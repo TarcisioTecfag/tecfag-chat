@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { db } from "../../db/index.js";
 import {
+  agentFlowStates,
   channelConfigs,
   contacts,
   conversations,
@@ -13,6 +14,7 @@ import {
   operators,
 } from "../../db/schema.js";
 import { eq, and, count, desc, ilike, inArray, or, sql } from "drizzle-orm";
+import { projectIndustrialMonitoring } from "../../lib/triage/industrial-monitor";
 import { shouldIgnoreJid } from "../../lib/baileys/jid-validator.js";
 import { requireSession } from "../../lib/auth-session.js";
 import { recordCrmAction } from "../../lib/crm/action-history";
@@ -237,6 +239,88 @@ export const Route = createFileRoute("/api/contacts")({
 
           const phonesByContact = await getContactPhonesMap(db, tenantId, contactIds, items);
 
+          const latestConvIds = Array.from(
+            new Set(
+              items
+                .map((item) => item.latestConversationId)
+                .filter((id): id is string => typeof id === "string" && id.length > 0),
+            ),
+          );
+          const latestConvStateById = new Map<
+            string,
+            { queueState: string | null; operatorId: string | null }
+          >();
+          const latestTriageByConvId = new Map<
+            string,
+            { state: string; label: string; targetFunnel: string | null }
+          >();
+
+          if (latestConvIds.length > 0) {
+            const convRows = await db
+              .select({
+                id: conversations.id,
+                queueState: conversations.queueState,
+                operatorId: conversations.operatorId,
+              })
+              .from(conversations)
+              .where(
+                and(
+                  eq(conversations.tenantId, tenantId),
+                  inArray(conversations.id, latestConvIds),
+                ),
+              );
+
+            const automationConvIds: string[] = [];
+            for (const row of convRows) {
+              latestConvStateById.set(row.id, {
+                queueState: row.queueState ?? null,
+                operatorId: row.operatorId ?? null,
+              });
+              if (row.queueState === "automacao" && !row.operatorId) {
+                automationConvIds.push(row.id);
+              }
+            }
+
+            if (automationConvIds.length > 0) {
+              const flowRows = await db
+                .select({
+                  conversationId: agentFlowStates.conversationId,
+                  startedAt: agentFlowStates.startedAt,
+                  outcome: agentFlowStates.outcome,
+                  metadata: agentFlowStates.metadata,
+                })
+                .from(agentFlowStates)
+                .where(
+                  and(
+                    eq(agentFlowStates.tenantId, tenantId),
+                    eq(agentFlowStates.agentType, "sdr"),
+                    inArray(agentFlowStates.conversationId, automationConvIds),
+                  ),
+                )
+                .orderBy(
+                  desc(agentFlowStates.lastInteractionAt),
+                  desc(agentFlowStates.startedAt),
+                );
+
+              for (const flow of flowRows) {
+                if (latestTriageByConvId.has(flow.conversationId)) continue;
+                const convInfo = latestConvStateById.get(flow.conversationId);
+                const monitoring = projectIndustrialMonitoring(flow, {
+                  operatorId: convInfo?.operatorId ?? null,
+                  queueState: convInfo?.queueState || "automacao",
+                });
+                latestTriageByConvId.set(flow.conversationId, {
+                  state: monitoring.state,
+                  label: monitoring.label,
+                  targetFunnel:
+                    monitoring.pendingApproval?.targetFunnel ||
+                    monitoring.targetFunnel ||
+                    null,
+                });
+              }
+            }
+          }
+
           if (contactIds.length > 0) {
             const dealLinks = await db
               .select({
@@ -364,8 +448,20 @@ export const Route = createFileRoute("/api/contacts")({
                 (Array.isArray(cf.linkedSiteContactIds) && cf.linkedSiteContactIds.length > 0),
             );
             const extractedEmails = extractContactEmails(item.email, cf);
+            const latestConvInfo = item.latestConversationId
+              ? latestConvStateById.get(item.latestConversationId)
+              : undefined;
+            const latestTriageInfo = item.latestConversationId
+              ? latestTriageByConvId.get(item.latestConversationId)
+              : undefined;
             return {
               ...item,
+              latestOperatorId:
+                latestConvInfo !== undefined ? latestConvInfo.operatorId : item.latestOperatorId,
+              latestQueueState: latestConvInfo?.queueState ?? null,
+              latestTriageState: latestTriageInfo?.state ?? null,
+              latestTriageLabel: latestTriageInfo?.label ?? null,
+              latestTriageTargetFunnel: latestTriageInfo?.targetFunnel ?? null,
               phone: primaryPhone,
               phones,
               email: extractedEmails.primaryEmail ?? item.email,

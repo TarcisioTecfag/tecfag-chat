@@ -11,6 +11,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { isNull, and, desc, eq, ne, notLike, or, sql } from "drizzle-orm";
 import { db } from "../../../../db";
 import {
+  agentFlowStates,
   channelConfigs,
   contacts,
   conversations,
@@ -25,6 +26,8 @@ import { conversationReadCondition } from "../../../../lib/access-control/conver
 import { canReadConversation } from "../../../../lib/access-control/conversation-policy";
 import { setAttendanceActor } from "../../../../lib/attendance-events";
 import { isStrictDedicatedBaileysOperator } from "../../../../lib/whatsapp/dedicated-routing";
+import { projectIndustrialMonitoring } from "../../../../lib/triage/industrial-monitor";
+import { buildContactConversationForbiddenError } from "../../../../lib/contacts/contact-attendance-status";
 
 export const Route = createFileRoute("/api/contacts/$contactId/conversations")({
   server: {
@@ -93,7 +96,7 @@ export const Route = createFileRoute("/api/contacts/$contactId/conversations")({
               contact.walletOperatorId &&
               contact.walletOperatorId !== session.operator.id
             ) {
-              return { forbidden: true } as const;
+              return { forbidden: true, reason: "wallet_only" as const } as const;
             }
 
             const now = new Date();
@@ -130,6 +133,7 @@ export const Route = createFileRoute("/api/contacts/$contactId/conversations")({
                   contactId: existingConv.contactId,
                   operatorId: existingConv.operatorId,
                   queueState: existingConv.queueState,
+                  whatsappConnectionId: existingConv.whatsappConnectionId ?? null,
                 }
               : null;
 
@@ -158,6 +162,7 @@ export const Route = createFileRoute("/api/contacts/$contactId/conversations")({
                     contactId: conversations.contactId,
                     operatorId: conversations.operatorId,
                     queueState: conversations.queueState,
+                    whatsappConnectionId: conversations.whatsappConnectionId,
                   })
                   .from(conversations)
                   .innerJoin(
@@ -200,7 +205,14 @@ export const Route = createFileRoute("/api/contacts/$contactId/conversations")({
                   ),
                 )
                 .limit(1);
-              if (!visible) return { forbidden: true } as const;
+              if (!visible) {
+                return {
+                  forbidden: true,
+                  reason: "conversation_not_visible" as const,
+                  targetConv,
+                  contactMainChannel: contact.mainChannel,
+                } as const;
+              }
             }
             const actualContactId = targetConv?.contactId || contactId;
             if (requestedDealId || body?.newDeal)
@@ -396,8 +408,73 @@ export const Route = createFileRoute("/api/contacts/$contactId/conversations")({
             };
           });
           if (!result) return Response.json({ error: "Contato não encontrado." }, { status: 404 });
-          if ("forbidden" in result)
-            return Response.json({ error: "Permissão insuficiente." }, { status: 403 });
+          if ("forbidden" in result) {
+            if (result.reason === "wallet_only") {
+              return Response.json(
+                {
+                  error: "Este contato pertence à carteira de outro operador.",
+                  code: "WALLET_FORBIDDEN",
+                },
+                { status: 403 },
+              );
+            }
+            let triageState: string | null = null;
+            let targetFunnel: string | null = null;
+            if (
+              result.targetConv.queueState === "automacao" &&
+              !result.targetConv.operatorId
+            ) {
+              try {
+                const [latestFlow] = await db
+                  .select({
+                    startedAt: agentFlowStates.startedAt,
+                    outcome: agentFlowStates.outcome,
+                    metadata: agentFlowStates.metadata,
+                  })
+                  .from(agentFlowStates)
+                  .where(
+                    and(
+                      eq(agentFlowStates.tenantId, tenantId),
+                      eq(agentFlowStates.conversationId, result.targetConv.id),
+                      eq(agentFlowStates.agentType, "sdr"),
+                    ),
+                  )
+                  .orderBy(
+                    desc(agentFlowStates.lastInteractionAt),
+                    desc(agentFlowStates.startedAt),
+                  )
+                  .limit(1);
+                if (latestFlow) {
+                  const monitoring = projectIndustrialMonitoring(latestFlow, {
+                    operatorId: result.targetConv.operatorId,
+                    queueState: result.targetConv.queueState || "automacao",
+                  });
+                  triageState = monitoring.state;
+                  targetFunnel =
+                    monitoring.pendingApproval?.targetFunnel ||
+                    monitoring.targetFunnel ||
+                    null;
+                }
+              } catch {
+                // Fallback seguro para mensagem genérica de automação caso a consulta de triagem falhe
+              }
+            }
+            const forbiddenPayload = buildContactConversationForbiddenError({
+              tenantId,
+              session,
+              targetConv: {
+                id: result.targetConv.id,
+                queueState: result.targetConv.queueState,
+                operatorId: result.targetConv.operatorId,
+                whatsappConnectionId: result.targetConv.whatsappConnectionId,
+                mainChannel: result.contactMainChannel,
+              },
+              preferredConnectionId,
+              triageState,
+              targetFunnel,
+            });
+            return Response.json(forbiddenPayload, { status: 403 });
+          }
           return Response.json(result, { status: result.created ? 201 : 200 });
         } catch (error) {
           if (error instanceof DealRequiredError)

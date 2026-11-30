@@ -65,7 +65,9 @@ import {
   Clock,
   Star,
   AlertCircle,
+  Bot,
 } from "lucide-react";
+import { resolveContactAttendanceDisplay } from "@/lib/contacts/contact-attendance-status";
 import { DealStatusBadge } from "@/components/crm/deal-status-config";
 import { Channel, Conversation, QueueType } from "@/lib/mockData";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -162,6 +164,10 @@ type ContactListItem = {
   walletOperatorId: string | null;
   responsibleName: string;
   latestConversationId: string | null;
+  latestQueueState: string | null;
+  latestTriageState: string | null;
+  latestTriageLabel: string | null;
+  latestTriageTargetFunnel: string | null;
   dealsCount: number;
   linkedDeals: ContactLinkedDealItem[];
 };
@@ -348,6 +354,10 @@ export function ContactsView() {
       walletOperatorId: item.walletOperatorId || null,
       responsibleName: item.responsibleName || "Na Fila",
       latestConversationId: item.latestConversationId || null,
+      latestQueueState: item.latestQueueState || null,
+      latestTriageState: item.latestTriageState || null,
+      latestTriageLabel: item.latestTriageLabel || null,
+      latestTriageTargetFunnel: item.latestTriageTargetFunnel || null,
       dealsCount: Number(item.dealsCount || (Array.isArray(item.linkedDeals) ? item.linkedDeals.length : 0)),
       linkedDeals: sortContactLinkedDeals(Array.isArray(item.linkedDeals) ? item.linkedDeals : []),
     }));
@@ -669,7 +679,9 @@ export function ContactsView() {
       setActiveView("chat");
       return true;
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Falha ao iniciar atendimento.");
+      toast.error(error instanceof Error ? error.message : "Falha ao iniciar atendimento.", {
+        duration: 7000,
+      });
       return false;
     }
   };
@@ -1540,16 +1552,53 @@ export function ContactsView() {
                       <td className="py-3.5 px-4">
                         {(() => {
                           const opName = c.operatorId ? operators.find(o => o.id === c.operatorId)?.name : null;
-                          const displayName = opName || (c.responsibleName === "Na Fila" || !c.responsibleName ? "Na Fila" : c.responsibleName);
-                          
-                          return displayName === "Na Fila" ? (
-                            <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide bg-amber-500/10 text-amber-600 dark:bg-amber-500/20 dark:text-amber-400">
-                              Na Fila
-                            </span>
-                          ) : (
+                          const attendance = resolveContactAttendanceDisplay({
+                            tenantId: tenant,
+                            operatorId: c.operatorId,
+                            operatorName: opName,
+                            responsibleName: c.responsibleName,
+                            latestQueueState: c.latestQueueState,
+                            latestTriageState: c.latestTriageState,
+                            latestTriageLabel: c.latestTriageLabel,
+                            latestTriageTargetFunnel: c.latestTriageTargetFunnel,
+                          });
+
+                          if (attendance.tone === "awaiting_approval") {
+                            return (
+                              <SystemTooltip content={attendance.tooltip || "Aguardando aprovação do SDR"}>
+                                <span className="inline-flex items-center gap-1.5 rounded-full border border-orange-500/30 bg-orange-500/15 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-orange-700 dark:text-orange-300">
+                                  <Clock className="h-3 w-3 shrink-0" />
+                                  {attendance.label}
+                                </span>
+                              </SystemTooltip>
+                            );
+                          }
+
+                          if (attendance.tone === "automation") {
+                            return (
+                              <SystemTooltip content={attendance.tooltip || "Atendimento na automação"}>
+                                <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-500/30 bg-sky-500/15 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-sky-700 dark:text-sky-300">
+                                  <Bot className="h-3 w-3 shrink-0" />
+                                  {attendance.label}
+                                </span>
+                              </SystemTooltip>
+                            );
+                          }
+
+                          if (attendance.tone === "queue") {
+                            return (
+                              <SystemTooltip content={attendance.tooltip || "Contato sem responsável atribuído"}>
+                                <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide bg-amber-500/10 text-amber-600 dark:bg-amber-500/20 dark:text-amber-400">
+                                  {attendance.label}
+                                </span>
+                              </SystemTooltip>
+                            );
+                          }
+
+                          return (
                             <span className="inline-flex items-center gap-1.5 font-bold text-foreground">
                               <span className="h-2 w-2 rounded-full bg-emerald-500 shrink-0" />
-                              {displayName}
+                              {attendance.label}
                             </span>
                           );
                         })()}
@@ -1702,7 +1751,30 @@ export function ContactsView() {
         ) : filteredContacts.length > 0 ? (
           filteredContacts.map((c) => {
             const opName = c.operatorId ? operators.find(o => o.id === c.operatorId)?.name : null;
-            const displayName = opName || (c.responsibleName === "Na Fila" || !c.responsibleName ? "Na Fila" : c.responsibleName);
+            const attendance = resolveContactAttendanceDisplay({
+              tenantId: tenant,
+              operatorId: c.operatorId,
+              operatorName: opName,
+              responsibleName: c.responsibleName,
+              latestQueueState: c.latestQueueState,
+              latestTriageState: c.latestTriageState,
+              latestTriageLabel: c.latestTriageLabel,
+              latestTriageTargetFunnel: c.latestTriageTargetFunnel,
+            });
+            const dotClass =
+              attendance.tone === "awaiting_approval"
+                ? "bg-orange-500"
+                : attendance.tone === "automation"
+                  ? "bg-sky-500"
+                  : attendance.tone === "queue"
+                    ? "bg-amber-500"
+                    : "bg-emerald-500";
+            const statusTextClass =
+              attendance.tone === "awaiting_approval"
+                ? "text-orange-600 dark:text-orange-400 font-semibold"
+                : attendance.tone === "automation"
+                  ? "text-sky-600 dark:text-sky-400 font-semibold"
+                  : "text-muted-foreground font-medium";
 
             return (
               <div key={c.id} className="bg-card rounded-2xl p-4 border border-border shadow-soft flex flex-col gap-3">
@@ -1712,9 +1784,9 @@ export function ContactsView() {
                     <ContactAvatar avatar={c.avatar} name={c.name} initials={c.initials} initialsBg={c.initialsBg} size="h-10 w-10" />
                     <div>
                       <span className="block font-bold text-sm text-foreground leading-tight">{c.name}</span>
-                      <span className="inline-flex items-center gap-1.5 text-[10px] text-muted-foreground font-medium">
-                        <span className={`h-1.5 w-1.5 rounded-full ${displayName === "Na Fila" ? "bg-amber-500" : "bg-emerald-500"}`} />
-                        {displayName === "Na Fila" ? "Na Fila de Espera" : displayName}
+                      <span className={`inline-flex items-center gap-1.5 text-[10px] ${statusTextClass}`}>
+                        <span className={`h-1.5 w-1.5 rounded-full ${dotClass}`} />
+                        {attendance.mobileLabel}
                       </span>
                     </div>
                   </div>
