@@ -658,7 +658,7 @@ export const IndustrialApprovalPanel = React.memo(function IndustrialApprovalPan
           animate={{ opacity: 1, height: "auto" }}
           exit={{ opacity: 0, height: 0 }}
           transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-          className="overflow-hidden"
+          className={isAwaitingApproval ? "overflow-visible" : "overflow-hidden"}
         >
         <div className="space-y-3 pt-1">
           {pending?.needsReview && (

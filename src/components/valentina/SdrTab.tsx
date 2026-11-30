@@ -2932,13 +2932,19 @@ export function SdrTab({
             {showRightPanel && (
               <motion.div
                 initial={isCompactViewport ? { opacity: 0, y: 6 } : { width: 0, opacity: 0 }}
-                animate={isCompactViewport ? { opacity: 1, y: 0 } : { width: "26%", opacity: 1 }}
+                animate={
+                  isCompactViewport
+                    ? { opacity: 1, y: 0 }
+                    : { width: isIndustrial ? "28%" : "26%", opacity: 1 }
+                }
                 exit={isCompactViewport ? { opacity: 0, y: 6 } : { width: 0, opacity: 0 }}
                 transition={{ duration: 0.2, ease: [0.4, 0, 0.2, 1] }}
                 className={
                   isCompactViewport
                     ? "w-full flex-1 min-h-0 flex flex-col overflow-hidden bg-card rounded-2xl border border-border shadow-soft"
-                    : "w-[26%] min-w-[270px] max-w-[340px] shrink-0 flex flex-col overflow-hidden bg-card rounded-2xl border border-border shadow-soft"
+                    : isIndustrial
+                      ? "w-[28%] min-w-[290px] max-w-[380px] shrink-0 flex flex-col overflow-hidden bg-card rounded-2xl border border-border shadow-soft"
+                      : "w-[26%] min-w-[270px] max-w-[340px] shrink-0 flex flex-col overflow-hidden bg-card rounded-2xl border border-border shadow-soft"
                 }
               >
                 {selectedSession ? (
@@ -3161,7 +3167,7 @@ export function SdrTab({
 
                         <div
                           key={selectedSession.id}
-                          className="flex-1 overflow-y-auto px-3 sm:px-4 py-3 space-y-2.5 scrollbar-thin sdr-enter"
+                          className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-4 py-3 space-y-2.5 scrollbar-thin sdr-enter"
                         >
                           {isIndustrial && selectedSession && (
                             <IndustrialApprovalPanel
@@ -3171,6 +3177,16 @@ export function SdrTab({
                               onActionCompleted={handleApprovalActionCompleted}
                             />
                           )}
+
+                          {isIndustrial &&
+                            (selectedSession.status === "awaiting_approval" ||
+                              selectedSession.monitoring?.state === "awaiting_approval") && (
+                              <div className="flex items-center gap-2 pt-1.5 pb-0.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                                <span className="h-px flex-1 bg-line" />
+                                <span>Dados &amp; detalhes da triagem</span>
+                                <span className="h-px flex-1 bg-line" />
+                              </div>
+                            )}
 
                           {isIndustrial && knownCompany && (
                             <div className="rounded-xl border border-primary/25 bg-primary-soft/40 p-2.5 space-y-1.5">
@@ -3238,165 +3254,85 @@ export function SdrTab({
                             </div>
                           ))}
 
-                          {isCompactViewport && selectedSession.monitoring && (
+                          {selectedSession.monitoring && (
                             <IndustrialMonitoringPanel
                               monitoring={selectedSession.monitoring}
                               className="rounded-xl border border-border bg-muted/30 p-3 space-y-2"
                             />
                           )}
 
-                          {isCompactViewport && (
-                            <div className="pt-2 border-t border-line space-y-2">
-                              {selectedSession.linkedDeal && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenLinkedCardFromPopup(selectedSession)}
-                                  className="w-full text-left rounded-xl border border-emerald-500/25 bg-emerald-500/10 hover:bg-emerald-500/15 hover:border-emerald-500/40 p-2.5 transition cursor-pointer group"
-                                >
-                                  <div className="flex items-center justify-between mb-0.5">
-                                    <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-wide flex items-center gap-1">
-                                      <ShieldCheck className="h-3 w-3 text-emerald-600" />
-                                      Negociação (CRM Local)
-                                    </span>
-                                    <span className="text-[9px] font-extrabold px-1.5 py-0.2 bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 rounded-md">
-                                      {selectedSession.linkedDeal.action === "reused_within_3h"
-                                        ? "Vinculado (< 3h)"
-                                        : selectedSession.linkedDeal.action === "created_new"
-                                          ? "Criado neste ciclo"
-                                          : "Vinculado"}
-                                    </span>
-                                  </div>
-                                  <div className="flex items-center justify-between gap-1 mt-0.5">
-                                    <p className="text-xs font-extrabold text-foreground truncate group-hover:text-primary transition">
-                                      {selectedSession.linkedDeal.dealTitle}
-                                    </p>
-                                    <ExternalLink className="h-3 w-3 text-muted-foreground group-hover:text-primary transition shrink-0" />
-                                  </div>
-                                </button>
-                              )}
-
-                              <div className="rounded-xl border border-primary/20 bg-primary-soft/30 p-2.5">
+                          <div className="pt-2 border-t border-line space-y-2">
+                            {selectedSession.linkedDeal && (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenLinkedCardFromPopup(selectedSession)}
+                                className="w-full text-left rounded-xl border border-emerald-500/25 bg-emerald-500/10 hover:bg-emerald-500/15 hover:border-emerald-500/40 p-2.5 transition cursor-pointer group"
+                              >
                                 <div className="flex items-center justify-between mb-0.5">
-                                  <span className="text-[10px] font-bold text-primary uppercase tracking-wide flex items-center gap-1">
-                                    <UserCheck className="h-3 w-3 text-primary" />
-                                    Responsável (Rodízio)
+                                  <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-wide flex items-center gap-1">
+                                    <ShieldCheck className="h-3 w-3 text-emerald-600" />
+                                    Negociação (CRM Local)
                                   </span>
-                                  <span className="text-[9px] font-extrabold px-1.5 py-0.2 bg-primary/15 text-primary rounded-md">
-                                    {selectedSession.monitoring
-                                      ? selectedSession.monitoring.operatorId
-                                        ? "Atribuído"
-                                        : "Sem atribuição"
-                                      : selectedSession.status === "completed"
-                                        ? "Alocado"
-                                        : "Pendente"}
+                                  <span className="text-[9px] font-extrabold px-1.5 py-0.2 bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 rounded-md">
+                                    {selectedSession.linkedDeal.action === "reused_within_3h"
+                                      ? "Vinculado (< 3h)"
+                                      : selectedSession.linkedDeal.action === "created_new"
+                                        ? "Criado neste ciclo"
+                                        : "Vinculado"}
                                   </span>
                                 </div>
-                                <p className="text-xs font-extrabold text-foreground mt-0.5">
-                                  {selectedSession.responsibleName || `${persona.name} IA (Em Triagem)`}
-                                </p>
-                              </div>
+                                <div className="flex items-center justify-between gap-1 mt-0.5">
+                                  <p className="text-xs font-extrabold text-foreground truncate group-hover:text-primary transition">
+                                    {selectedSession.linkedDeal.dealTitle}
+                                  </p>
+                                  <ExternalLink className="h-3 w-3 text-muted-foreground group-hover:text-primary transition shrink-0" />
+                                </div>
+                              </button>
+                            )}
 
-                              <div className="flex items-center justify-between text-[10px] text-muted-foreground pt-0.5 pb-1">
-                                <span className="flex items-center gap-1">
-                                  <Clock className="h-3 w-3 text-primary" />
-                                  Início:{" "}
-                                  {selectedSession.startedAt
-                                    ? new Date(selectedSession.startedAt).toLocaleTimeString("pt-BR", {
-                                        hour: "2-digit",
-                                        minute: "2-digit",
-                                        timeZone: "America/Sao_Paulo",
-                                      })
-                                    : "—"}
-                                </span>
-                                <span className="flex items-center gap-1 truncate max-w-[160px]">
-                                  <ChevronRight className="h-3 w-3 text-primary" />
-                                  Etapa:{" "}
-                                  <span className="font-bold text-foreground truncate">
-                                    {selectedSession.currentStep || "—"}
-                                  </span>
-                                </span>
-                              </div>
-                            </div>
-                          )}
-                        </div>
-
-                        {!isCompactViewport && selectedSession.monitoring && (
-                          <IndustrialMonitoringPanel monitoring={selectedSession.monitoring} />
-                        )}
-
-                        {!isCompactViewport && (
-                        <div className="px-4 py-3 border-t border-line shrink-0 space-y-2">
-                          {selectedSession.linkedDeal && (
-                            <button
-                              type="button"
-                              onClick={() => handleOpenLinkedCardFromPopup(selectedSession)}
-                              className="w-full text-left rounded-xl border border-emerald-500/25 bg-emerald-500/10 hover:bg-emerald-500/15 hover:border-emerald-500/40 p-2.5 transition cursor-pointer group"
-                            >
+                            <div className="rounded-xl border border-primary/20 bg-primary-soft/30 p-2.5">
                               <div className="flex items-center justify-between mb-0.5">
-                                <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-wide flex items-center gap-1">
-                                  <ShieldCheck className="h-3 w-3 text-emerald-600" />
-                                  Negociação (CRM Local)
+                                <span className="text-[10px] font-bold text-primary uppercase tracking-wide flex items-center gap-1">
+                                  <UserCheck className="h-3 w-3 text-primary" />
+                                  Responsável (Rodízio)
                                 </span>
-                                <span className="text-[9px] font-extrabold px-1.5 py-0.2 bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 rounded-md">
-                                  {selectedSession.linkedDeal.action === "reused_within_3h"
-                                    ? "Vinculado (< 3h)"
-                                    : selectedSession.linkedDeal.action === "created_new"
-                                      ? "Criado neste ciclo"
-                                      : "Vinculado"}
+                                <span className="text-[9px] font-extrabold px-1.5 py-0.2 bg-primary/15 text-primary rounded-md">
+                                  {selectedSession.monitoring
+                                    ? selectedSession.monitoring.operatorId
+                                      ? "Atribuído"
+                                      : "Sem atribuição"
+                                    : selectedSession.status === "completed"
+                                      ? "Alocado"
+                                      : "Pendente"}
                                 </span>
                               </div>
-                              <div className="flex items-center justify-between gap-1 mt-0.5">
-                                <p className="text-xs font-extrabold text-foreground truncate group-hover:text-primary transition">
-                                  {selectedSession.linkedDeal.dealTitle}
-                                </p>
-                                <ExternalLink className="h-3 w-3 text-muted-foreground group-hover:text-primary transition shrink-0" />
-                              </div>
-                            </button>
-                          )}
+                              <p className="text-xs font-extrabold text-foreground mt-0.5">
+                                {selectedSession.responsibleName || `${persona.name} IA (Em Triagem)`}
+                              </p>
+                            </div>
 
-                          <div className="rounded-xl border border-primary/20 bg-primary-soft/30 p-2.5">
-                            <div className="flex items-center justify-between mb-0.5">
-                              <span className="text-[10px] font-bold text-primary uppercase tracking-wide flex items-center gap-1">
-                                <UserCheck className="h-3 w-3 text-primary" />
-                                Responsável (Rodízio)
+                            <div className="flex items-center justify-between text-[10px] text-muted-foreground pt-0.5 pb-1">
+                              <span className="flex items-center gap-1">
+                                <Clock className="h-3 w-3 text-primary" />
+                                Início:{" "}
+                                {selectedSession.startedAt
+                                  ? new Date(selectedSession.startedAt).toLocaleTimeString("pt-BR", {
+                                      hour: "2-digit",
+                                      minute: "2-digit",
+                                      timeZone: "America/Sao_Paulo",
+                                    })
+                                  : "—"}
                               </span>
-                              <span className="text-[9px] font-extrabold px-1.5 py-0.2 bg-primary/15 text-primary rounded-md">
-                                {selectedSession.monitoring
-                                  ? selectedSession.monitoring.operatorId
-                                    ? "Atribuído"
-                                    : "Sem atribuição"
-                                  : selectedSession.status === "completed"
-                                    ? "Alocado"
-                                    : "Pendente"}
+                              <span className="flex items-center gap-1 truncate max-w-[160px]">
+                                <ChevronRight className="h-3 w-3 text-primary" />
+                                Etapa:{" "}
+                                <span className="font-bold text-foreground truncate">
+                                  {selectedSession.currentStep || "—"}
+                                </span>
                               </span>
                             </div>
-                            <p className="text-xs font-extrabold text-foreground mt-0.5">
-                              {selectedSession.responsibleName || `${persona.name} IA (Em Triagem)`}
-                            </p>
-                          </div>
-
-                          <div className="flex items-center justify-between text-[10px] text-muted-foreground pt-0.5">
-                            <span className="flex items-center gap-1">
-                              <Clock className="h-3 w-3 text-primary" />
-                              Início:{" "}
-                              {selectedSession.startedAt
-                                ? new Date(selectedSession.startedAt).toLocaleTimeString("pt-BR", {
-                                    hour: "2-digit",
-                                    minute: "2-digit",
-                                    timeZone: "America/Sao_Paulo",
-                                  })
-                                : "—"}
-                            </span>
-                            <span className="flex items-center gap-1 truncate max-w-[140px]">
-                              <ChevronRight className="h-3 w-3 text-primary" />
-                              Etapa:{" "}
-                              <span className="font-bold text-foreground truncate">
-                                {selectedSession.currentStep || "—"}
-                              </span>
-                            </span>
                           </div>
                         </div>
-                        )}
                       </>
                     );
                   })()
