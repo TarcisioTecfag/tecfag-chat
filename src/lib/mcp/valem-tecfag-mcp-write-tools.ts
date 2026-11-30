@@ -578,15 +578,22 @@ export const MCP_EXTENDED_TOOLS: McpToolDefinition[] = [
     name: "chat_transfer_conversation",
     access: "write",
     description:
-      "[ESCRITA] Transfere uma conversa para um operador específico (queueState='meus') ou para a fila de um setor (queueState='fila'), validando existência no mesmo tenant, gravando mensagem de sistema e emitindo evento SSE.",
+      "[ESCRITA] Transfere uma conversa para um operador específico (queueState='meus'), validando existência no mesmo tenant, gravando mensagem de sistema e emitindo evento SSE. Exige operatorId obrigatório (não é permitido transferir para fila sem operador).",
     inputSchema: {
       type: "object",
-      required: ["conversationId"],
+      required: ["conversationId", "operatorId"],
       properties: {
         tenantId: TENANT_ID_PROP,
         conversationId: { type: "string", description: "ID da conversa." },
-        operatorId: { type: "string", description: "ID do operador de destino (move para 'meus')." },
-        sectorId: { type: "string", description: "ID do setor de destino (se sem operatorId, move para 'fila' do setor)." },
+        operatorId: {
+          type: "string",
+          description: "ID do operador de destino (obrigatório — move para 'meus').",
+        },
+        sectorId: {
+          type: "string",
+          description:
+            "ID do setor de destino (opcional — classifica o setor junto ao operador informado; não permite transferir para fila sem operador).",
+        },
         reason: { type: "string", description: "Motivo ou contexto da transferência (opcional)." },
       },
     },
@@ -2638,8 +2645,10 @@ export async function executeExtendedMcpTool(
       const sectorId = asTrimmedString(args.sectorId);
       const reason = asTrimmedString(args.reason);
       if (!conversationId) throw new Error("Campo obrigatório 'conversationId' não informado.");
-      if (!operatorId && !sectorId) {
-        throw new Error("Informe 'operatorId' (para transferir para operador) ou 'sectorId' (para transferir para fila do setor).");
+      if (!operatorId) {
+        throw new Error(
+          "Campo obrigatório 'operatorId' não informado. Selecione um operador responsável para transferir o atendimento — não é permitido transferir para uma fila sem operador.",
+        );
       }
 
       const [conv] = await db
@@ -2652,6 +2661,11 @@ export async function executeExtendedMcpTool(
       }
 
       const targetOp = await assertOperatorInTenant(tenantId, operatorId);
+      if (!targetOp) {
+        throw new Error(
+          "Campo obrigatório 'operatorId' não informado. Selecione um operador responsável para transferir o atendimento — não é permitido transferir para uma fila sem operador.",
+        );
+      }
       let targetSector: { id: string; name: string } | null = null;
       if (sectorId) {
         const [sec] = await db
@@ -2665,7 +2679,7 @@ export async function executeExtendedMcpTool(
         targetSector = sec;
       }
 
-      const nextQueueState = targetOp ? "meus" : "fila";
+      const nextQueueState = "meus" as const;
       const now = new Date();
       const actorLabel = buildActorDisplayName(undefined, undefined, actor);
       const { isSiteConversationId } = await import("../livechat/site-channel-policy");
@@ -2674,7 +2688,7 @@ export async function executeExtendedMcpTool(
         resolveTargetConnectionForTransfer,
       } = await import("../whatsapp/dedicated-routing");
       const resolvedChannel = !isSiteConversationId(conv.id)
-        ? await resolveTargetConnectionForTransfer(db, tenantId, nextQueueState, targetOp?.id ?? null)
+        ? await resolveTargetConnectionForTransfer(db, tenantId, nextQueueState, targetOp.id)
         : { featureEnabled: false, connectionId: conv.whatsappConnectionId ?? null, connectionInfo: null };
       const needsChannelRedirect =
         resolvedChannel.featureEnabled &&
@@ -2689,8 +2703,8 @@ export async function executeExtendedMcpTool(
             targetConnectionId: resolvedChannel.connectionId,
             targetConnectionInfo: resolvedChannel.connectionInfo,
             targetQueueState: nextQueueState,
-            targetOperatorId: targetOp ? targetOp.id : null,
-            targetOperatorName: targetOp?.name ?? null,
+            targetOperatorId: targetOp.id,
+            targetOperatorName: targetOp.name,
             targetSectorId: targetSector ? targetSector.id : undefined,
             targetSectorName: targetSector?.name ?? null,
             actorName: actorLabel,
@@ -2715,21 +2729,19 @@ export async function executeExtendedMcpTool(
           version: handoff.targetConversation.version,
         });
 
-        if (targetOp) {
-          void import("../valentina/operator-notifications")
-            .then(({ notifyOperatorLeadTransferred }) =>
-              notifyOperatorLeadTransferred({
-                tenantId,
-                operatorId: targetOp.id,
-                operatorName: targetOp.name,
-                conversationId: handoff.targetConversation.id,
-                temperature: "quente",
-                transferSource: "manual_transfer",
-                transferredBy: actorLabel,
-              }),
-            )
-            .catch(() => {});
-        }
+        void import("../valentina/operator-notifications")
+          .then(({ notifyOperatorLeadTransferred }) =>
+            notifyOperatorLeadTransferred({
+              tenantId,
+              operatorId: targetOp.id,
+              operatorName: targetOp.name,
+              conversationId: handoff.targetConversation.id,
+              temperature: "quente",
+              transferSource: "manual_transfer",
+              transferredBy: actorLabel,
+            }),
+          )
+          .catch(() => {});
 
         return {
           success: true,
@@ -2744,7 +2756,7 @@ export async function executeExtendedMcpTool(
           ),
           queueState: handoff.targetConversation.queueState,
           operatorId: handoff.targetConversation.operatorId,
-          operatorName: targetOp?.name ?? null,
+          operatorName: targetOp.name,
           sectorId: handoff.targetConversation.sectorId,
           sectorName: targetSector?.name ?? null,
           version: handoff.targetConversation.version,
@@ -2755,7 +2767,7 @@ export async function executeExtendedMcpTool(
         .update(conversations)
         .set({
           queueState: nextQueueState,
-          operatorId: targetOp ? targetOp.id : null,
+          operatorId: targetOp.id,
           ...(targetSector ? { sectorId: targetSector.id } : {}),
           version: sql`${conversations.version} + 1`,
           updatedAt: now,
@@ -2764,9 +2776,7 @@ export async function executeExtendedMcpTool(
         .returning();
 
       const sysMsgId = `sys-${crypto.randomUUID()}`;
-      const sysText = targetOp
-        ? `Atendimento transferido para ${targetOp.name}${targetSector ? ` (Setor: ${targetSector.name})` : ""} via ${actorLabel}.${reason ? ` Motivo: ${reason}` : ""}`
-        : `Atendimento transferido para a fila do setor ${targetSector!.name} via ${actorLabel}.${reason ? ` Motivo: ${reason}` : ""}`;
+      const sysText = `Atendimento transferido para ${targetOp.name}${targetSector ? ` (Setor: ${targetSector.name})` : ""} via ${actorLabel}.${reason ? ` Motivo: ${reason}` : ""}`;
 
       await db.insert(messages).values({
         id: sysMsgId,
@@ -2793,21 +2803,19 @@ export async function executeExtendedMcpTool(
         version: updated.version,
       });
 
-      if (targetOp) {
-        void import("../valentina/operator-notifications")
-          .then(({ notifyOperatorLeadTransferred }) =>
-            notifyOperatorLeadTransferred({
-              tenantId,
-              operatorId: targetOp.id,
-              operatorName: targetOp.name,
-              conversationId,
-              temperature: "quente",
-              transferSource: "manual_transfer",
-              transferredBy: actorLabel,
-            }),
-          )
-          .catch(() => {});
-      }
+      void import("../valentina/operator-notifications")
+        .then(({ notifyOperatorLeadTransferred }) =>
+          notifyOperatorLeadTransferred({
+            tenantId,
+            operatorId: targetOp.id,
+            operatorName: targetOp.name,
+            conversationId,
+            temperature: "quente",
+            transferSource: "manual_transfer",
+            transferredBy: actorLabel,
+          }),
+        )
+        .catch(() => {});
 
       void recordCrmAction({
         tenantId,
@@ -2821,7 +2829,7 @@ export async function executeExtendedMcpTool(
           conversationId,
           queueState: updated.queueState,
           toOperatorId: updated.operatorId,
-          toOperatorName: targetOp?.name ?? null,
+          toOperatorName: targetOp.name,
           toSectorId: updated.sectorId,
           toSectorName: targetSector?.name ?? null,
           reason: reason ?? null,
@@ -2834,7 +2842,7 @@ export async function executeExtendedMcpTool(
         conversationId,
         queueState: updated.queueState,
         operatorId: updated.operatorId,
-        operatorName: targetOp?.name ?? null,
+        operatorName: targetOp.name,
         sectorId: updated.sectorId,
         sectorName: targetSector?.name ?? null,
         version: updated.version,

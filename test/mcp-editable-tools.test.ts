@@ -120,6 +120,16 @@ describe("MCP Editável Real (/api/mcp + permissão read/read_write + ponte stdi
       { name: "chat_send_message", args: { conversationId: "c1" }, expectedError: "'content'" },
       { name: "chat_add_internal_note", args: { conversationId: "c1" }, expectedError: "'content'" },
       { name: "chat_transfer_conversation", args: { conversationId: "c1" }, expectedError: "'operatorId'" },
+      {
+        name: "chat_transfer_conversation",
+        args: { conversationId: "c1", sectorId: "sec-maquinas" },
+        expectedError: "não é permitido transferir para uma fila sem operador",
+      },
+      {
+        name: "chat_transfer_conversation",
+        args: { conversationId: "c1", operatorId: "   ", sectorId: "sec-maquinas" },
+        expectedError: "'operatorId'",
+      },
       { name: "chat_close_conversation", args: {}, expectedError: "'conversationId'" },
       { name: "create_conversation", args: {}, expectedError: "'contactId'" },
       {
