@@ -7135,7 +7135,9 @@
     "line": "PERSONNALITE",
     "production": "",
     "description": "",
-    "aliases": [],
+    "aliases": [
+      "Extrusora e Dosadora de Biscoito e Bolacha 2 Sabores"
+    ],
     "active": true
   },
   {
@@ -7155,9 +7157,13 @@
     "sku": "923",
     "code": "PAMQGPAU092",
     "line": "PERSONNALITE",
-    "production": "",
-    "description": "",
-    "aliases": [],
+    "production": "Até 90 kg/h",
+    "description": "A Dosadora de Biscoitos Flavor Line é um equipamento para a fabricação de biscoitos e bolachas de 1 cor com capacidade de até 90 quilos de biscoitos moldados por hora. O funil com mixer trabalha a massa, pressionando-a através de moldes para dar forma aos biscoitos, bolachas e cookies.",
+    "aliases": [
+      "Flavor Line",
+      "Flavor Line - Extrusora e Dosadora para Fabricação de Biscoito 1 cor",
+      "Extrusora de Biscoito e Bolacha"
+    ],
     "active": true
   },
   {
@@ -7168,7 +7174,10 @@
     "line": "PERSONNALITE",
     "production": "",
     "description": "",
-    "aliases": [],
+    "aliases": [
+      "Misturadora de Massa de Biscoito e Bolacha",
+      "Masseira Industrial de Biscoito"
+    ],
     "active": true
   },
   {
@@ -7190,7 +7199,10 @@
     "line": "PERSONNALITE",
     "production": "",
     "description": "",
-    "aliases": [],
+    "aliases": [
+      "Formadora de Biscoito e Bolacha",
+      "Modeladora de Biscoito e Bolacha"
+    ],
     "active": true
   },
   {
@@ -7201,7 +7213,9 @@
     "line": "PERSONNALITE",
     "production": "",
     "description": "",
-    "aliases": [],
+    "aliases": [
+      "Forno Rotativo Elétrico para Biscoito e Bolacha"
+    ],
     "active": true
   },
   {
@@ -7353,9 +7367,12 @@
     "sku": "",
     "code": "PAMQLQAU113",
     "line": "PERSONNALITE",
-    "production": "",
-    "description": "",
-    "aliases": [],
+    "production": "Até 500 kg/h",
+    "description": "A Linha de Equipamentos para Fabricação de Biscoito Recheado e Alfajor Max Sensation Line 300 | 500 produz até 500 kg/h com aplicador de recheio, cobrideira de chocolate, túnel de resfriamento, separadora e empacotadora automática.",
+    "aliases": [
+      "Max Sensation Line",
+      "Linha de Equipamentos para Fabricação de Biscoito Recheado e Alfajor Max Sensation Line 300 | 500"
+    ],
     "active": true
   },
   {
@@ -7432,7 +7449,9 @@
     "line": "PERSONNALITE",
     "production": "",
     "description": "",
-    "aliases": [],
+    "aliases": [
+      "Max Sensation Line Alfajor e Biscoito"
+    ],
     "active": true
   },
   {
@@ -7551,9 +7570,13 @@
     "sku": "924",
     "code": "PAMQGPAU122",
     "line": "PERSONNALITE",
-    "production": "",
-    "description": "",
-    "aliases": [],
+    "production": "Até 120 kg/h",
+    "description": "A Flavor Plus Line é composta por extrusora com dosadora, organizador de biscoito e moldes para fabricação de biscoitos, bolachas, petiscos e cookies de 2 cores e 2 sabores no mesmo processo, com capacidade de até 120 kg/h.",
+    "aliases": [
+      "Flavor Plus Line",
+      "Flavor Plus Line - Máquina para Fabricação de Biscoitos 2 Sabores",
+      "Extrusora de Biscoito e Bolacha 2 Sabores"
+    ],
     "active": true
   },
   {
@@ -7562,9 +7585,12 @@
     "sku": "925",
     "code": "PAMQGPAU123",
     "line": "PERSONNALITE",
-    "production": "",
-    "description": "",
-    "aliases": [],
+    "production": "Até 250 kg/h",
+    "description": "A Linha para Fabricação de Biscoito e Aperitivos Proteicos ou PETs produz até 250 kg/h e reúne Misturador de Massa, Laminadora de Biscoito com Moldes Cilíndricos para formatar os biscoitos e bolachas, Forno Elétrico Rotativo e Carrinho de Bandejas.",
+    "aliases": [
+      "Linha para Fabricação de Biscoito e Aperitivos Proteicos ou Pets",
+      "Laminadora de Biscoitos e Bolachas"
+    ],
     "active": true
   },
   {

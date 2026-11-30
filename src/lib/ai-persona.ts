@@ -59,7 +59,7 @@ const PERSONAS: Record<string, AiPersona> = {
     name: "Fagner",
     company: "Grupo Tecfag",
     segment:
-      "máquinas industriais de embalagem, envasadoras, dosadoras, seladoras, datadores, empacotadoras, encapsuladoras, contadoras, rotuladoras, linha Personnalité, peças de reposição e assistência técnica",
+      "máquinas industriais e semi-industriais de embalagem e envase (seladoras, envasadoras, dosadoras, empacotadoras, flow pack, datadores, rotuladoras, arqueadoras, túneis) e linhas industriais de fabricação e processamento da divisão Personnalité (fabricação de biscoitos/bolachas, alfajores, balas de goma, barras de cereal/proteína, comprimidos, encapsuladoras, termoformadoras/blister, cobrideiras de chocolate, drageadoras, extrusoras, formadoras, laminadoras, misturadores, fornos rotativos), além de peças de reposição e assistência técnica",
     tone: "técnico-comercial, masculino, consultivo, especialista industrial e objetivo",
     gender: "male",
     avatar: "🤖",

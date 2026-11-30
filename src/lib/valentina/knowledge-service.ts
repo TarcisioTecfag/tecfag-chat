@@ -1,5 +1,5 @@
 import { db } from "../../db";
-import { agentConfigs, knowledgeFiles, knowledgeFolders } from "../../db/schema";
+import { agentConfigs, crmProducts, knowledgeFiles, knowledgeFolders } from "../../db/schema";
 import { eq, and, inArray, sql } from "drizzle-orm";
 import fs from "node:fs";
 import path from "node:path";
@@ -7,6 +7,12 @@ import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { getAiPersona } from "../ai-persona";
 import defaultTecfagCatalog from "../triage/tecfag-default-catalog.json";
+import {
+  enrichCatalogEntriesWithCrmProducts,
+  expandIndustrialSynonymTerms,
+  hasManufacturingProcessingIntent,
+  isManufacturingProcessingCatalogItem,
+} from "../triage/industrial-catalog-enrichment";
 import type { KnowledgeSourceItem, KnowledgeSourceStatus } from "../mockData";
 
 // Diretório físico onde as mídias de Formato Real são salvas.
@@ -756,7 +762,7 @@ export function searchIndustrialCatalogEntries(
     }
   }
 
-  const queryTerms = Array.from(
+  const rawQueryTerms = Array.from(
     new Set(
       normQuery
         .split(/[^a-z0-9]+/)
@@ -764,6 +770,8 @@ export function searchIndustrialCatalogEntries(
         .filter((t) => t.length >= 2 && !RAG_STOPWORDS.has(t) && !CATALOG_GENERIC_STOPWORDS.has(t)),
     ),
   );
+  const queryTerms = expandIndustrialSynonymTerms(rawQueryTerms);
+  const hasManufacturingIntent = hasManufacturingProcessingIntent(normQuery);
 
   if (queryTerms.length === 0 && compactQueryCodes.length === 0 && matchedInternalCodesFromAliases.size === 0) {
     return sections.join("\n\n");
@@ -879,6 +887,14 @@ export function searchIndustrialCatalogEntries(
       }
     }
 
+    if (score > 0 && hasManufacturingIntent && isManufacturingProcessingCatalogItem({
+      name: item.name,
+      description: item.description,
+      aliases: itemAliases,
+    })) {
+      score += 65;
+    }
+
     if (score > 0) {
       scored.push({
         item,
@@ -894,15 +910,25 @@ export function searchIndustrialCatalogEntries(
   const top = scored.slice(0, maxItems);
   if (top.length === 0) {
     sections.push(
-      `⚠️ CATÁLOGO OFICIAL (${activeCatalog.length} máquinas ativas — ${semiCount} Semi-Industrial, ${personnaliteCount} Personnalité): NENHUMA máquina do catálogo oficial correspondeu aos termos específicos desta consulta (${queryTerms.slice(0, 8).join(", ") || compactQueryCodes.slice(0, 4).join(", ")}). NÃO invente modelo, NÃO deduza compatibilidade por memória externa e NÃO afirme que temos máquina para esta aplicação — informe com transparência que precisa validar a viabilidade técnica com o time especialista.`,
+      `⚠️ CATÁLOGO OFICIAL (${activeCatalog.length} máquinas ativas — ${semiCount} Semi-Industrial, ${personnaliteCount} Personnalité): NENHUMA máquina do catálogo oficial correspondeu aos termos específicos desta consulta (${rawQueryTerms.slice(0, 8).join(", ") || compactQueryCodes.slice(0, 4).join(", ")}). NÃO invente modelo, NÃO deduza compatibilidade por memória externa e NÃO afirme que temos máquina para esta aplicação — mas TAMBÉM NUNCA afirme que "não comercializamos" ou "não trabalhamos" com essa máquina/processo sem aviso explícito "🚫 FAMÍLIA / EQUIPAMENTO NÃO COMERCIALIZADO DETECTADO" acima; informe com transparência que precisa validar a viabilidade técnica com o time especialista e prossiga a coleta.`,
     );
     return sections.join("\n\n");
   }
 
+  const topHasManufacturingEquipment = top.some(({ item, commercialAliases }) =>
+    isManufacturingProcessingCatalogItem({
+      name: item.name,
+      description: item.description,
+      aliases: commercialAliases,
+    }),
+  );
+
   if (options?.suppressModelListingUntilQualified) {
     sections.push(
       `🏭 CATÁLOGO OFICIAL — LINHA CONFIRMADA SEM LISTAGEM DE MODELOS NESTE TURNO (${top.length} referência(s) compatível(is) encontrada(s) entre ${activeCatalog.length} ativas):\n` +
-        `• Trabalhamos com equipamentos nessa categoria/linha.\n` +
+        (topHasManufacturingEquipment
+          ? `• Trabalhamos SIM com equipamentos industriais nessa categoria/linha (incluindo linhas de fabricação e processamento na divisão Personnalité). NUNCA diga que não trabalhamos com fabricação/processamento nem restrinja a empresa a "somente embalagem".\n`
+          : `• Trabalhamos com equipamentos nessa categoria/linha. NUNCA diga que não trabalhamos com essa categoria.\n`) +
         `• 🔒 TRAVA DE QUALIFICAÇÃO ATIVA: os modelos específicos foram intencionalmente ocultados neste turno porque a coleta completa ainda não terminou.\n` +
         `• NÃO ofereça, recomende nem cite nenhum modelo específico agora — confirme de forma breve que trabalhamos com a linha e colete primeiro todos os dados pendentes (nome, empresa/CNPJ, aplicação detalhada e produtividade aproximada). Somente depois disso (e sempre como uma possível sugestão inicial sujeita à validação do especialista) um modelo poderá ser mencionado.`,
     );
@@ -954,8 +980,10 @@ export function searchIndustrialCatalogEntries(
     }
     sections.push(
       `🏭 CATÁLOGO OFICIAL — COLETA EM ANDAMENTO (DEMAIS MODELOS OCULTADOS NESTE TURNO):\n` +
-        `• Trabalhamos com equipamentos nessa categoria/linha, porém os demais modelos do catálogo foram ocultados até a conclusão da coleta.\n` +
-        `• NUNCA diga ao cliente que o modelo citado por ele "não existe" ou "não foi localizado no catálogo": confirme que anotou o nome/código informado para o especialista validar e conclua a coleta de todos os dados pendentes sem oferecer outros modelos no chute.`,
+        (topHasManufacturingEquipment
+          ? `• Trabalhamos SIM com equipamentos industriais nessa categoria/linha (incluindo linhas de fabricação e processamento na divisão Personnalité), porém o código exato citado pode ser referência externa/mercado e os demais modelos foram ocultados até a conclusão da coleta.\n`
+          : `• Trabalhamos com equipamentos nessa categoria/linha, porém o código exato citado não correspondeu literalmente e os demais modelos do catálogo foram ocultados até a conclusão da coleta.\n`) +
+        `• NUNCA diga ao cliente que o modelo citado por ele "não existe", "não foi localizado no catálogo" ou que "não comercializamos esse tipo de equipamento": confirme que anotou o nome/código informado para o especialista validar a solução equivalente e conclua a coleta de todos os dados pendentes sem oferecer outros modelos no chute.`,
     );
     return sections.join("\n\n");
   }
@@ -1101,6 +1129,33 @@ async function getOrLoadTenantKnowledgeCache(tenantId: string): Promise<CachedKn
         }
         if (rawSettings && Array.isArray(rawSettings.blockedFamilies)) {
           industrialBlockedFamilies = rawSettings.blockedFamilies as BlockedFamilyEntry[];
+        }
+        try {
+          const activeCrmProducts = await db
+            .select({
+              name: crmProducts.name,
+              sku: crmProducts.sku,
+              description: crmProducts.description,
+              category: crmProducts.category,
+              isActive: crmProducts.isActive,
+            })
+            .from(crmProducts)
+            .where(and(eq(crmProducts.tenantId, tenantId), eq(crmProducts.isActive, true)));
+          industrialCatalog = enrichCatalogEntriesWithCrmProducts(
+            industrialCatalog,
+            activeCrmProducts,
+            defaultTecfagCatalog as CatalogEntry[],
+          );
+        } catch (crmEnrichErr: any) {
+          console.warn(
+            "[knowledge-service] Aviso ao hidratar descrições do catálogo com crm_products:",
+            crmEnrichErr?.message,
+          );
+          industrialCatalog = enrichCatalogEntriesWithCrmProducts(
+            industrialCatalog,
+            [],
+            defaultTecfagCatalog as CatalogEntry[],
+          );
         }
       } catch (indErr: any) {
         console.warn(
@@ -1382,7 +1437,7 @@ ${realMediaSection}
 
 DIRETRIZ CRÍTICA DE USO DA BASE DE CONHECIMENTO E SINCERIDADE TÉCNICA (ANTI-ALUCINAÇÃO):
 1. QUANDO A INFORMAÇÃO CONSTAR NOS MANUAIS OU NO CATÁLOGO ACIMA: Você tem autoridade total para usar as especificações técnicas, parâmetros de operação, faixas de dosagem/produção, requisitos pneumáticos/elétricos e regras dos MANUAIS TÉCNICOS e do CATÁLOGO OFICIAL acima para responder com precisão e segurança. NUNCA diga que um equipamento presente no Catálogo Oficial ou nos Manuais Técnicos acima "não foi encontrado".${isIndustrialPolicy ? " Porém, NUNCA ofereça/indique um modelo específico antes de coletar o que o cliente precisa (aplicação) e sua produtividade/volume aproximado; e quando sugerir algum modelo depois disso, deixe SEMPRE explícito que é apenas uma sugestão inicial de possível equipamento (nunca certeza), sujeita à validação do especialista." : ""}
-2. QUANDO A INFORMAÇÃO NÃO CONSTAR (PROIBIÇÃO ABSOLUTA DE ALUCINAR, DEDUZIR COMPATIBILIDADE OU INVENTAR): NUNCA cite, recomende ou confirme um modelo de máquina que NÃO esteja listado na seção "🏭 EQUIPAMENTOS ENCONTRADOS NO CATÁLOGO OFICIAL" ou nos "📖 MANUAIS TÉCNICOS" acima! Também NUNCA deduza por conta própria que uma máquina serve para uma aplicação diferente da que está descrita na ficha acima (por exemplo, não presuma que uma encapsuladora softgel farmacêutica fabrica bolinhas de paintball). Se o cliente perguntar sobre uma aplicação ou modelo que NÃO consta nos documentos/catálogo retornados acima, NUNCA chute nem afirme "sim, temos" — seja 100% sincero e transparente e informe que precisa validar a viabilidade técnica com o time especialista.
+2. QUANDO A INFORMAÇÃO NÃO CONSTAR (PROIBIÇÃO ABSOLUTA DE ALUCINAR, DEDUZIR COMPATIBILIDADE OU INVENTAR): NUNCA cite, recomende ou confirme um modelo de máquina que NÃO esteja listado na seção "🏭 EQUIPAMENTOS ENCONTRADOS NO CATÁLOGO OFICIAL" ou nos "📖 MANUAIS TÉCNICOS" acima! Também NUNCA deduza por conta própria que uma máquina serve para uma aplicação diferente da que está descrita na ficha acima (por exemplo, não presuma que uma encapsuladora softgel farmacêutica fabrica bolinhas de paintball). Se o cliente perguntar sobre uma aplicação ou modelo que NÃO consta nos documentos/catálogo retornados acima, NUNCA chute nem afirme "sim, temos" — ${isIndustrialPolicy ? 'e TAMBÉM NUNCA afirme que "não comercializamos" ou "não trabalhamos" sem haver aviso explícito "🚫 FAMÍLIA / EQUIPAMENTO NÃO COMERCIALIZADO DETECTADO" acima: ' : ""}seja 100% sincero e transparente e informe que precisa validar a viabilidade técnica com o time especialista.
 3. SINCERIDADE OBRIGATÓRIA: Quando não souber ou o dado específico não constar no manual/catálogo da base, seja 100% sincero e transparente: passe apenas os dados reais que constam no documento (se houver) e diga claramente que aquela informação específica precisa ser confirmada com o especialista técnico para não induzir a erro.`;
   } catch (err: any) {
     console.warn("[knowledge-service] Aviso ao carregar contexto da base de conhecimento:", err?.message);

@@ -524,17 +524,17 @@ export async function loadConversationRichContext(params: {
 // 3. PROMPTS ESPECIALISTAS PARA MELHOR RESPOSTA E RESUMO DO ATENDIMENTO
 // ═══════════════════════════════════════════════════════════════════════════════
 
-const TECFAG_INDUSTRIAL_EXPERTISE = `DIRETRIZES TÉCNICAS E COMERCIAIS — GRUPO TECFAG (MÁQUINAS INDUSTRIAIS DE EMBALAGEM):
+const TECFAG_INDUSTRIAL_EXPERTISE = `DIRETRIZES TÉCNICAS E COMERCIAIS — GRUPO TECFAG (MÁQUINAS INDUSTRIAIS DE EMBALAGEM, ENVASE E PROCESSAMENTO):
 - Linhas de Equipamentos do Grupo Tecfag:
   1. Seladoras: Manuais (ex: PCS200, PCS300, PCS400), Seladoras de Pedal, Seladoras Contínuas Automáticas (horizontais e verticais, com ou sem datador), Seladoras a Vácuo (câmara simples/dupla, ex: DZ260, DZ400, DZ500) e Seladoras por Indução Eletromagnética (para lacres de alumínio em potes/frascos).
   2. Envasadoras e Dosadoras: Líquidos, pastosos/viscosos (géis, cremes, molhos), pós e grãos (semi-automáticas e automáticas).
   3. Datadores e Codificadores: Datadores Inkjet (jato de tinta contínuo / TIJ), Hot Stamping, Thermal Transfer (TTO) e bancada.
   4. Empacotadoras, Encapsuladoras, Contadoras de Cápsulas/Comprimidos, Rotuladoras e Fechadoras de Caixas/Fardos.
-  5. Linha Personnalité: Projetos industriais customizados e linhas de alta produtividade.
+  5. Linha Personnalité: Projetos industriais customizados, linhas de alta produtividade para embalagem/envase E linhas industriais de fabricação e processamento (fabricação/extrusão/moldagem/laminação de biscoitos e bolachas — Flavor Line / Flavor Plus Line, alfajores Max Sensation Line, balas de goma, barras de cereal/proteína, prensas de comprimidos, cobrideiras de chocolate, drageadoras, misturadores de massa, fornos rotativos, formadoras de copos).
   6. Pós-Venda: Peças de Reposição (resistências, teflon, correias, placas, sensores) e Assistência Técnica Especializada.
 - Postura do Consultor Tecfag no WhatsApp:
   • Direto, técnico, consultivo e focado em destravar a venda ou o diagnóstico técnico.
-  • Para recomendar ou orçar máquina, as variáveis técnicas essenciais são: (1) Qual produto vai embalar/envasar/datar; (2) Tipo e medida da embalagem ou peso/volume da dose; (3) Produção estimada (unidades/hora ou dia); (4) CNPJ/CPF e CEP para proposta formal e cotação de frete.
+  • Para recomendar ou orçar máquina, as variáveis técnicas essenciais são: (1) Qual produto vai fabricar/processar/embalar/envasar/datar; (2) Tipo e medida da embalagem ou formato/peso/volume da dose; (3) Produção estimada (kg ou unidades/hora ou dia); (4) CNPJ/CPF e CEP para proposta formal e cotação de frete.
   • Para Peças ou Assistência Técnica: confirmar o modelo exato da máquina (ou pedir foto da etiqueta/plaqueta e vídeo curto do equipamento).`;
 
 import { lookupVtexProductsForAssistant } from "./vtex-assistant-service";

@@ -5,6 +5,11 @@ import {
   type IndustrialRoute,
 } from "./industrial-policy.ts";
 import type { IndustrialMachine, IndustrialSettings } from "./industrial-settings.ts";
+import {
+  expandIndustrialSynonymTerms,
+  hasManufacturingProcessingIntent,
+  isManufacturingProcessingCatalogItem,
+} from "./industrial-catalog-enrichment.ts";
 
 export interface MachineDecision {
   status: "confirmed" | "review" | "not_offered";
@@ -65,7 +70,7 @@ export function resolveEffectiveCatalogLine(machine: IndustrialMachine): {
   const normName = normalizeTriageText(machine.name || "");
   const isManualOrSemiName =
     /\b(?:manual|semi\s*automatic[ao]|semiautomatic[ao]|de\s+pedal)\b/.test(normName) &&
-    !/\b(?:termoformadora|blister|encapsuladora|prensa|comprimidos|goma|gummy|dragear|supositorio\w*|linha\s+semi\s*automatica|envasadora\s+semi\s*automatica\s+(?:para\s+pos|de\s+liquidos\s+para\s+bags|de\s+tintas))\b/.test(
+    !/\b(?:termoformadora|blister|encapsuladora|prensa|comprimidos|goma|gummy|dragear|drageador\w*|supositorio\w*|biscoito\w*|bolacha\w*|alfajor\w*|extrusor\w*|laminador\w*|cobrideir\w*|forno\s+rotativo|linha\s+semi\s*automatica|envasadora\s+semi\s*automatica\s+(?:para\s+pos|de\s+liquidos\s+para\s+bags|de\s+tintas))\b/.test(
       normName,
     );
   if (isManualOrSemiName) {
@@ -99,6 +104,12 @@ const categories = [
   "moinho",
   "polidora",
   "esteira",
+  "extrusora",
+  "laminadora",
+  "forno",
+  "cobrideira",
+  "drageadora",
+  "prensa",
 ];
 const STOPWORDS = new Set([
   "para",
@@ -182,6 +193,12 @@ export function machineCategories(text: string) {
     encaixotadora: ["encaixotar", "encaixotamento"],
     envolvedora: ["envolver", "stretch", "estiravel"],
     esteira: ["esteiras", "roletes"],
+    extrusora: ["extrusar", "extrusao", "extrusoras", "pingadeira"],
+    laminadora: ["laminar", "laminacao", "laminadoras"],
+    forno: ["fornos", "assamento"],
+    cobrideira: ["cobridora", "cobrideiras", "cobridoras"],
+    drageadora: ["dragear", "drageador", "drageadeira", "revestidora"],
+    prensa: ["prensas", "compressora"],
   };
   return Array.from(
     new Set([
@@ -194,8 +211,9 @@ export function machineCategories(text: string) {
   );
 }
 function compatibleCategory(interest: string, machine: IndustrialMachine) {
-  const literalName = namedMachineCategories(machine.name);
-  const fromName = literalName.length ? literalName : machineCategories(machine.name);
+  const nameAndAliases = `${machine.name} ${(machine.aliases || []).join(" ")}`.trim();
+  const literalName = namedMachineCategories(nameAndAliases);
+  const fromName = literalName.length ? literalName : machineCategories(nameAndAliases);
   const offered = fromName.length ? fromName : namedMachineCategories(machine.description || "");
 
   // Quando o interesse traz alternativas separadas por "/" ou "ou" (ex.: "Seladora / Empacotadora automática"),
@@ -228,13 +246,15 @@ function narrowBroadCandidates(
   const queryText = normalized(
     `${input.interest} ${input.application} ${input.production} ${input.customerContext}`,
   );
-  const queryTokens = Array.from(
+  const rawQueryTokens = Array.from(
     new Set(
       queryText
         .split(" ")
         .filter((token) => token.length >= 3 && !STOPWORDS.has(token)),
     ),
   );
+  const queryTokens = expandIndustrialSynonymTerms(rawQueryTokens);
+  const hasManufacturingIntent = hasManufacturingProcessingIntent(queryText);
   const scored = candidates.map((machine, index) => {
     const nameTokens = normalized(
       `${machine.name} ${machine.code} ${machine.sku} ${machine.aliases.join(" ")}`,
@@ -246,6 +266,9 @@ function narrowBroadCandidates(
       else if (nameTokens.includes(token)) score += 2;
       else if (` ${descTokens} `.includes(` ${token} `)) score += 2;
       else if (descTokens.includes(token)) score += 1;
+    }
+    if (score > 0 && hasManufacturingIntent && isManufacturingProcessingCatalogItem(machine)) {
+      score += 5;
     }
     return { machine, score, index };
   });

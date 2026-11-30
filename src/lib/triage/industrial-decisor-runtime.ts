@@ -1,4 +1,6 @@
 import { db } from "../../db";
+import { crmProducts } from "../../db/schema";
+import { and, eq } from "drizzle-orm";
 import { vertexAi } from "../vertex-ai";
 import { getAiPersona } from "../ai-persona";
 import { invalidateKnowledgeCache } from "../valentina/knowledge-service";
@@ -16,6 +18,7 @@ import {
   detectBlockedMachineFamily,
   type MachineDecisionInput,
 } from "./industrial-decisor";
+import { enrichCatalogEntriesWithCrmProducts } from "./industrial-catalog-enrichment";
 
 async function readOrHydrateIndustrialSettings(tenantId: string) {
   const current = await readIndustrialSettings(db, tenantId);
@@ -55,8 +58,38 @@ export async function runIndustrialDecisor(
     await readOrHydrateIndustrialSettings(tenantId);
   const persona = getAiPersona(tenantId);
   if (persona.triagePolicy !== "industrial") throw new Error("Perfil de triagem incompatível");
+  let effectiveSettings = settings;
+  try {
+    const activeCrmProducts = await db
+      .select({
+        name: crmProducts.name,
+        sku: crmProducts.sku,
+        description: crmProducts.description,
+        category: crmProducts.category,
+        isActive: crmProducts.isActive,
+      })
+      .from(crmProducts)
+      .where(and(eq(crmProducts.tenantId, tenantId), eq(crmProducts.isActive, true)));
+    effectiveSettings = {
+      ...settings,
+      catalog: enrichCatalogEntriesWithCrmProducts(
+        settings.catalog,
+        activeCrmProducts,
+        getDefaultIndustrialCatalog(),
+      ),
+    };
+  } catch {
+    effectiveSettings = {
+      ...settings,
+      catalog: enrichCatalogEntriesWithCrmProducts(
+        settings.catalog,
+        [],
+        getDefaultIndustrialCatalog(),
+      ),
+    };
+  }
   const decision = await decideIndustrialMachine({
-    settings,
+    settings: effectiveSettings,
     revision,
     input,
     suggest: async (candidates) => {
@@ -68,8 +101,8 @@ Não substitua envasadora/seladora/dosadora por empacotadora por ela realizar ta
 
 REGRAS OFICIAIS DE LINHA (SEMI-INDUSTRIAL vs. PERSONNALITE):
 1. PRIORIZE SEMPRE SEMI-INDUSTRIAL ("Máquinas") quando a aplicação e a produtividade puderem ser atendidas por equipamento manual, semiautomático, de pedal, de bancada/mesa, seladora manual/semiautomática (ex.: BSF-501, FQL450A/T, FQS450, seladoras de bandejas de mesa SBV210R/SBV271/SBV272/SBV240TS), esteira transportadora simples (lona/roletes BC*/RC*) ou operação de baixo/médio volume (ex.: 50 a 500 unidades/dia, 100 marmitas/dia, 80 a 150 pizzas/hora, 200 pacotes/dia, 250 unidades/hora em seladora em L).
-2. SELECIONE PERSONNALITE APENAS quando houver evidência técnica clara de necessidade industrial automática de alta performance, linha integrada (ex.: envasadora + rotuladora + rosqueadora), multi-bicos automática (4–6+ bicos), flowpack industrial, termoformadora/blister industrial, seladora de bandejas contínua industrial (SBV450A / SBV650A/3 para alta escala), seladora em L automática contínua (BSF-5545LE, BSF-5640LG, ASS* para alto volume/automação) ou projeto industrial customizado.
-3. ATENÇÃO A ITENS DO CATÁLOGO: se um item no catálogo tiver "Manual" ou "Semiautomática" em seladoras/rotuladoras/esteiras simples, trate-o como SEMI-INDUSTRIAL; respeite como PERSONNALITE apenas famílias especializadas (encapsuladoras, prensas de comprimidos, linhas de goma/blister, VSF pós industrial, seladoras em L automáticas e SBV450A contínua).
+2. SELECIONE PERSONNALITE quando houver evidência técnica clara de necessidade industrial automática de alta performance, linha integrada (ex.: envasadora + rotuladora + rosqueadora), multi-bicos automática (4–6+ bicos), flowpack industrial, termoformadora/blister industrial, seladora de bandejas contínua industrial (SBV450A / SBV650A/3 para alta escala), seladora em L automática contínua (BSF-5545LE, BSF-5640LG, ASS* para alto volume/automação), **linhas industriais de fabricação e processamento alimentício/farmacêutico** (fabricação/extrusão/moldagem/laminação de biscoitos e bolachas — Flavor Line / Flavor Plus Line, alfajores, balas de goma, barras de cereal/proteína, cobrideiras de chocolate, drageadoras, misturadores de massa, fornos rotativos, prensas de comprimidos, encapsuladoras) ou projeto industrial customizado.
+3. ATENÇÃO A ITENS DO CATÁLOGO: se um item no catálogo tiver "Manual" ou "Semiautomática" em seladoras/rotuladoras/esteiras simples, trate-o como SEMI-INDUSTRIAL; respeite como PERSONNALITE famílias especializadas de fabricação/processamento e alta automação (fabricação de biscoitos/bolachas, alfajores, linhas de goma/blister, barras de cereal/proteína, cobrideiras de chocolate, extrusoras/laminadoras/misturadores/fornos rotativos, encapsuladoras, prensas de comprimidos, VSF pós industrial, seladoras em L automáticas e SBV450A contínua).
 4. MODELO ÚNICO vs. MÚLTIPLOS MODELOS DA MESMA LINHA:
    - Se 1 único modelo do catálogo corresponde claramente em categoria, especificação, aplicação e capacidade: preencha "machineId" com o ID exato e "confidence" >= 0.95.
    - Se 2 ou 3 modelos do catálogo atendem bem (e o consultor humano escolherá o melhor modelo exato): retorne "machineId": null, preencha "candidateMachineIds" com esses 2–3 IDs reais do catálogo e "confidence" >= 0.85. Se todos pertencerem à mesma linha, o servidor confirmará a linha automaticamente; se houver modelos de linhas diferentes (Semi e Personnalité), o servidor enviará para revisão humana.

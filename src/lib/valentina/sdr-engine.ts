@@ -142,6 +142,10 @@ import {
 } from "../triage/industrial-final-classifier";
 import { collectedValue } from "../triage/industrial-policy";
 import {
+  guardIndustrialPortfolioDenial,
+  shouldBlockSilentDeclineAfterPortfolioDenial,
+} from "../triage/industrial-portfolio-guard";
+import {
   resolveConfiguredWhatsappProvider,
   resolveTenantActiveProvider,
   sendBotPresence,
@@ -1602,10 +1606,43 @@ INSTRUÇÕES OBRIGATÓRIAS:
         batchItems.some(
           (i) => i.mediaType === "image" || i.mediaType === "audio" || i.mediaType === "document",
         );
-      const isClientDeclinedTurn =
+      const rawClientDeclinedTurn =
         industrialTriage &&
         !hasMediaInBatch &&
         isClientDecliningTriage(combinedBatchText);
+      const recentCycleBotMessagesForDeclineGuard = rawClientDeclinedTurn
+        ? historyMsgs
+            .filter((m: any) => m.senderType === "bot" && !m.isInternalNote)
+            .slice(-5)
+            .map((m: any) => String(m.content || ""))
+        : [];
+      let blockedSilentDeclineAfterPortfolioDenial = false;
+      if (
+        rawClientDeclinedTurn &&
+        shouldBlockSilentDeclineAfterPortfolioDenial({
+          recentBotMessages: recentCycleBotMessagesForDeclineGuard,
+          clientMessage: combinedBatchText,
+        })
+      ) {
+        const priorInterestText =
+          collectedValue(existingCollectedData, "MÁQUINA / PEÇA / INTERESSE", "RAMO / O QUE EMBALA") ||
+          historyMsgs
+            .filter((m: any) => m.senderType === "client" && !m.isInternalNote)
+            .slice(-5)
+            .map((m: any) => String(m.content || ""))
+            .join(" ");
+        const priorBlockedFamily = priorInterestText
+          ? await lookupIndustrialBlockedFamily(tenantId, priorInterestText).catch(() => null)
+          : null;
+        if (!priorBlockedFamily) {
+          blockedSilentDeclineAfterPortfolioDenial = true;
+          console.warn(
+            `[SdrEngine][${tenantId}] 🛡️ Bloqueado encerramento silencioso ("Sem interesse") em ${conversationId} após dúvida/negativa de portfólio no turno anterior — encaminhando para revisão humana SDR.`,
+          );
+        }
+      }
+      const isClientDeclinedTurn =
+        rawClientDeclinedTurn && !blockedSilentDeclineAfterPortfolioDenial;
       const clientDeclinedWithFactualQuestion =
         isClientDeclinedTurn && hasClientFactualQuestionInDecline(combinedBatchText);
       const storeTurn =
@@ -2708,6 +2745,51 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
       let industrialReadiness = industrialRoute ? assessIndustrialReadiness(industrialRoute, updatedCollectedData) : null;
       const clientRescheduledNow = industrialTriage ? isClientReschedulingTurn(combinedBatchText) : false;
 
+      const hasMatchedBlockedFamilyInTurn = Boolean(
+        machineDecision?.status === "not_offered" ||
+          knowledgeContext.includes("🚫 FAMÍLIA / EQUIPAMENTO NÃO COMERCIALIZADO DETECTADO"),
+      );
+      const hasCatalogMatchesInTurn = Boolean(
+        knowledgeContext.includes("🏭 ") &&
+          !knowledgeContext.includes("NENHUMA máquina do catálogo oficial correspondeu"),
+      );
+      const portfolioGuardPendingKnownCompany =
+        knownClient &&
+        knownClientConfirmation === "pending" &&
+        isValidKnownCompanyName(knownClient.companyName)
+          ? knownClient.companyName
+          : null;
+      if (industrialTriage && industrialRoute && !isClientDeclinedTurn && !useVtexDirectReply) {
+        const portfolioGuard = guardIndustrialPortfolioDenial({
+          messages: aiResult.messagesToSend,
+          hasMatchedBlockedFamily: hasMatchedBlockedFamilyInTurn,
+          subflow: industrialRoute.subflow,
+          missingFields: industrialReadiness?.missing || [],
+          collectedData: updatedCollectedData,
+          knownCompanyToConfirm: portfolioGuardPendingKnownCompany,
+          hasCatalogMatches: hasCatalogMatchesInTurn,
+        });
+        if (portfolioGuard.intercepted) {
+          console.warn(
+            `[SdrEngine][${tenantId}] 🛡️ Guarda anti-negativa de portfólio interceptou resposta indevida (${conversationId}): ${portfolioGuard.reasons.join(", ")}`,
+          );
+          aiResult.messagesToSend = portfolioGuard.messages;
+          aiResult.messageQuotes = [];
+          aiResult.quoteMessageId = null;
+          if (portfolioGuard.shouldForceSpecialistReview) {
+            industrialRoute = {
+              subflow: "5A_CLIENTE",
+              funnelStage: "outros",
+              targetFunnel: INDUSTRIAL_REVIEW_FUNNEL,
+              needsReview: true,
+              reason: "specialist_review",
+            };
+            stageAndFunnel = industrialRoute;
+            industrialReadiness = assessIndustrialReadiness(industrialRoute, updatedCollectedData);
+          }
+        }
+      }
+
       // 📲 Resolução determinística + Gemini da migração sob demanda Site → WhatsApp no meio da triagem:
       // - No Site, se o cliente pedir WhatsApp/zap/telefone/ligação: Fagner oferece mandar msg no WhatsApp primeiro.
       // - Se o cliente confirmar ("sim", "pode mandar", ou informar o telefone após oferta): executa migração mid-triage!
@@ -2822,19 +2904,29 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
           llmRequestedEscalation ||
           clientRefusedOrRequestedCallback ||
           terseProductionFrustration ||
-          deadEndClosingWithSubstantialLead
+          deadEndClosingWithSubstantialLead ||
+          blockedSilentDeclineAfterPortfolioDenial
         ) {
           const escalationCause = [
             llmRequestedEscalation ? `llm:${aiResult.escalationReason || "true"}` : null,
             clientRefusedOrRequestedCallback ? "refused_or_callback_or_pix" : null,
             terseProductionFrustration ? "terse_production_frustration" : null,
             deadEndClosingWithSubstantialLead ? "dead_end_substantial_lead" : null,
+            blockedSilentDeclineAfterPortfolioDenial ? "blocked_decline_after_portfolio_denial" : null,
           ]
             .filter(Boolean)
             .join(",");
           console.log(
             `[SdrEngine] 🛟 Escalonamento garantido para Análise e revisão humana (${conversationId}): ${escalationCause}`,
           );
+          if (blockedSilentDeclineAfterPortfolioDenial) {
+            aiResult.isCompleted = true;
+            aiResult.messagesToSend = [
+              "Antes de encerrarmos, vou pedir para nosso time especialista validar certinho a melhor solução para a sua demanda e retornar para você.",
+            ];
+            aiResult.messageQuotes = [];
+            aiResult.quoteMessageId = null;
+          }
           if (
             !updatedCollectedData["VOLUME / PRODUÇÃO"]?.value &&
             ["MAQUINAS", "PERSONNALITE"].includes(industrialRoute.subflow || "") &&
@@ -3899,6 +3991,23 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
 
       // ── Salvar interpretação de mídia na mensagem do cliente (memória visual futura) ──
       if (industrialTriage) {
+        if (!isClientDeclinedTurn && !useVtexDirectReply) {
+          const finalPortfolioGuard = guardIndustrialPortfolioDenial({
+            messages: aiResult.messagesToSend,
+            hasMatchedBlockedFamily: hasMatchedBlockedFamilyInTurn,
+            subflow: industrialRoute?.subflow || null,
+            missingFields: isCompleted ? [] : industrialReadiness?.missing || [],
+            collectedData: updatedCollectedData,
+            knownCompanyToConfirm: portfolioGuardPendingKnownCompany,
+            hasCatalogMatches: hasCatalogMatchesInTurn,
+          });
+          if (finalPortfolioGuard.intercepted) {
+            console.warn(
+              `[SdrEngine][${tenantId}] 🛡️ Guarda final anti-negativa interceptou resposta pós-reescrita (${conversationId}): ${finalPortfolioGuard.reasons.join(", ")}`,
+            );
+            aiResult.messagesToSend = finalPortfolioGuard.messages;
+          }
+        }
         const trustedCommercialHistory = historyMsgs
           .filter((m: any) => (m.senderType === "bot" || m.senderType === "agent") && !m.isInternalNote)
           .slice(-12)
