@@ -440,6 +440,10 @@ export const operators = pgTable("operators", {
   usageDate: text("usage_date"), // 'YYYY-MM-DD' no fuso America/Sao_Paulo
   usageSecondsToday: integer("usage_seconds_today").default(0).notNull(),
   mustChangePassword: boolean("must_change_password").default(false).notNull(),
+  seenFeatureAnnouncements: jsonb("seen_feature_announcements")
+    .$type<Record<string, string>>()
+    .default({})
+    .notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => ({
   accountTenantUnique: uniqueIndex("idx_operators_account_tenant_unique").on(table.accountId, table.tenantId).where(sql`account_id IS NOT NULL`),

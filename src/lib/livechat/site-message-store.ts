@@ -210,5 +210,14 @@ export async function persistSiteOperatorMessage(
         })
         .where(and(eq(conversations.tenantId, tenantId), eq(conversations.id, conversationId)));
     return { message: canonical!, widgetMessage: widget, visitorId };
+  }).then((res) => {
+    if (res.message?.id && operatorId) {
+      void import("../commercial/tma")
+        .then(({ recordCommercialFirstResponse }) =>
+          recordCommercialFirstResponse(tenantId, conversationId, operatorId, res.message.id),
+        )
+        .catch(() => {});
+    }
+    return res;
   });
 }

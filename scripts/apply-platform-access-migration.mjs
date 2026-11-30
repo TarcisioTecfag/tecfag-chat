@@ -942,6 +942,66 @@ if (!databaseUrl) {
       );
     }
 
+    // 10j. Coluna de avisos/wizards confirmados por operador + ajuste único do grupo Vendedor da Tecfag
+    // para visualizar exclusivamente Meus e Fila no Chat (sem aba Todos/Bot/Fim), preservando histórico próprio
+    // finalizado no CRM/Contatos e deixando o tenant 'valem' 100% intocado (30/11/2026)
+    await sql`
+      ALTER TABLE operators
+      ADD COLUMN IF NOT EXISTS seen_feature_announcements jsonb NOT NULL DEFAULT '{}'::jsonb
+    `;
+
+    const tecfagVendedorChatQueuesName =
+      "configure_tecfag_vendedor_chat_queues_2026_11_30_v1";
+    const [appliedTecfagVendedorChatQueues] = await sql`
+      SELECT name FROM app_deploy_migrations WHERE name = ${tecfagVendedorChatQueuesName}
+    `;
+    if (!appliedTecfagVendedorChatQueues) {
+      await sql.begin(async (tx) => {
+        await tx`
+          ALTER TABLE access_groups
+          ADD COLUMN IF NOT EXISTS permissions jsonb DEFAULT '{}'::jsonb NOT NULL
+        `;
+        const patchChat = {
+          restrictToOwnChats: true,
+          canViewAllChats: false,
+          canOverrideChat: false,
+          canViewQueueAll: false,
+          canViewQueueMine: true,
+          canViewQueueWaiting: true,
+          canViewQueueBot: false,
+          canViewQueueClosed: false,
+          canReadOwnClosedHistory: true,
+        };
+        const updatedGroups = await tx`
+          UPDATE access_groups
+          SET
+            can_view_all_chats = false,
+            can_override_chat = false,
+            permissions = jsonb_set(
+              COALESCE(permissions, '{}'::jsonb),
+              '{chat}',
+              COALESCE(permissions -> 'chat', '{}'::jsonb) || ${tx.json(patchChat)},
+              true
+            )
+          WHERE tenant_id = 'tecfag'
+            AND LOWER(TRIM(name)) LIKE 'vendedor%'
+          RETURNING id, name
+        `;
+        await tx`
+          INSERT INTO app_deploy_migrations (name)
+          VALUES (${tecfagVendedorChatQueuesName})
+          ON CONFLICT (name) DO NOTHING
+        `;
+        console.log(
+          `[platform migration] ${tecfagVendedorChatQueuesName} concluída (${updatedGroups.length} grupo(s) atualizado(s)).`,
+        );
+      });
+    } else {
+      console.log(
+        `[platform migration] ${tecfagVendedorChatQueuesName} já aplicada anteriormente.`,
+      );
+    }
+
     // 11. Higienização contínua de sectors.operator_ids (remove IDs de operadores órfãos/excluídos e deduplica por setor)
     try {
       const [allSectors, allOperators] = await Promise.all([

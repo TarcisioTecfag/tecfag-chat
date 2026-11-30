@@ -1,6 +1,9 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useChat } from "@/hooks/useChatState";
+import { usePermissions } from "@/hooks/usePermissions";
+import { conversationReadRules } from "@/lib/access-control/conversation-policy";
+import { isPersonalPendingQueueEnabled } from "@/lib/chat-pending-queue";
 import { getChatLinkKey } from "@/lib/chat-link";
 
 const AI_ASSISTANT_SLUGS = new Set(["assistente", "ia", "fagner", "valentina"]);
@@ -13,9 +16,20 @@ function ChatLinkPage() {
   const { chatKey } = Route.useParams();
   const navigate = useNavigate();
   const {
-    activeChat, activeView, conversations, currentOperatorId, isAuthenticated, selectedChatId, setActiveQueue,
-    setActiveView, setSelectedChatId, refreshConversations,
+    tenant, activeChat, activeQueue, activeView, conversations, currentGroup, currentOperatorId,
+    isAuthenticated, selectedChatId, setActiveQueue, setActiveView, setSelectedChatId, refreshConversations,
   } = useChat();
+  const { permissions } = usePermissions();
+  const readRules = useMemo(
+    () =>
+      conversationReadRules({
+        tenantId: tenant ?? "",
+        operator: { id: currentOperatorId },
+        permissions,
+        accessGroup: currentGroup,
+      }),
+    [tenant, currentOperatorId, permissions, currentGroup],
+  );
   const [resolved, setResolved] = useState<{ key: string; id: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -31,12 +45,25 @@ function ChatLinkPage() {
       return;
     }
 
+    const fallbackQueue = readRules.canViewAllTab
+      ? "todos"
+      : readRules.queues[0] || "meus";
+
     // Uma troca feita na lista já atualizou o chat no estado compartilhado.
     // Navegar para a nova URL não precisa buscar nem remontar a tela inteira.
     if (activeChat && (activeChat.id === chatKey || getChatLinkKey(activeChat, conversations) === chatKey)) {
-      if (activeChat.queue === "fila" || activeChat.queue === "automacao" || activeChat.queue === "finalizados") {
-        setActiveQueue(activeChat.queue);
-      } else if (activeChat.operatorId !== currentOperatorId) {
+      const personalPendingMode = isPersonalPendingQueueEnabled(tenant);
+      if (activeChat.queue === "fila" && !personalPendingMode && readRules.queues.includes("fila")) {
+        setActiveQueue("fila");
+      } else if (activeChat.queue === "automacao" && readRules.queues.includes("automacao")) {
+        setActiveQueue("automacao");
+      } else if (activeChat.queue === "finalizados") {
+        if (readRules.queues.includes("finalizados")) {
+          setActiveQueue("finalizados");
+        } else if (activeQueue !== "meus" && activeQueue !== "fila") {
+          setActiveQueue(fallbackQueue);
+        }
+      } else if (activeChat.operatorId !== currentOperatorId && readRules.canViewAllTab) {
         setActiveQueue("todos");
       }
       setResolved({ key: chatKey, id: activeChat.id });
@@ -52,7 +79,7 @@ function ChatLinkPage() {
           await refreshConversations(data.conversationId);
         }
         if (cancelled) return;
-        setActiveQueue("todos");
+        setActiveQueue(fallbackQueue);
         setActiveView("chat");
         setSelectedChatId(data.conversationId);
         setResolved({ key: chatKey, id: data.conversationId });

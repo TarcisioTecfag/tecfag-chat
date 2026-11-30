@@ -13,7 +13,11 @@ import { useChat, Operator, AccessGroup } from "@/hooks/useChatState";
 import { useTabNavigation } from "@/hooks/useTabNavigation";
 import { CrmGroupPermissions } from "./CrmGroupPermissions";
 import { WhatsappGroupPermissions } from "./WhatsappGroupPermissions";
-import { OWN_CONVERSATIONS_PRESET } from "@/lib/access-control/conversation-policy";
+import {
+  OWN_CONVERSATIONS_PRESET,
+  VENDEDOR_MINE_AND_QUEUE_PRESET,
+} from "@/lib/access-control/conversation-policy";
+import { isPersonalPendingQueueEnabled } from "@/lib/chat-pending-queue";
 import { MultiTenantAccessPanel } from "./MultiTenantAccessPanel";
 import { MetaTemplatesManager } from "./MetaTemplatesManager";
 import { getAiPersona } from "@/lib/ai-persona";
@@ -1118,7 +1122,10 @@ export function GroupsView() {
       if (key === "restrictToOwnChats" && value === true) {
         categoryPatch.canViewAllChats = false;
         categoryPatch.canOverrideChat = false;
+        categoryPatch.canViewQueueAll = false;
       } else if (key === "canViewAllChats" && value === true) {
+        categoryPatch.restrictToOwnChats = false;
+      } else if (key === "canViewQueueAll" && value === true) {
         categoryPatch.restrictToOwnChats = false;
       } else if (key === "canOverrideChat" && value === true) {
         categoryPatch.restrictToOwnChats = false;
@@ -2924,7 +2931,7 @@ export function GroupsView() {
 
                     {openSections.chat && (
                       <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        {perms.chat.restrictToOwnChats && (perms.chat.canViewAllChats || perms.chat.canOverrideChat) && (
+                        {perms.chat.restrictToOwnChats && (perms.chat.canViewAllChats || perms.chat.canOverrideChat || perms.chat.canViewQueueAll) && (
                           <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs">
                             <div className="flex items-start gap-2.5 flex-1 min-w-[220px]">
                               <AlertCircle className="h-4 w-4 text-amber-500 shrink-0 mt-0.5" />
@@ -2933,39 +2940,57 @@ export function GroupsView() {
                                   Conflito de permissões ativo neste grupo
                                 </span>
                                 <span className="text-[11px] text-muted-foreground leading-snug block">
-                                  A trava <strong>Restringir somente aos próprios atendimentos</strong> está marcada e bloqueia abrir conversas que estão com outros operadores, mesmo com <em>Visualizar Todos os Chats</em> ou <em>Assumir Atendimento Alheio</em> habilitados.
+                                  A trava <strong>Restringir somente aos próprios atendimentos</strong> está marcada e bloqueia a aba <em>Todos</em> e conversas que estão com outros operadores, mesmo com <em>Visualizar Todos os Chats</em> ou <em>Assumir Atendimento Alheio</em> habilitados.
                                 </span>
                               </div>
                             </div>
                             <button
                               type="button"
-                              onClick={() => updateGroupCategoryPatch(selectedGroupId, "chat", { restrictToOwnChats: false, canViewAllChats: true })}
+                              onClick={() => updateGroupCategoryPatch(selectedGroupId, "chat", { restrictToOwnChats: false, canViewAllChats: true, canViewQueueAll: true })}
                               className="shrink-0 rounded-lg bg-primary px-3 py-1.5 text-[11px] font-bold text-primary-foreground shadow-soft hover:opacity-90 transition cursor-pointer"
                             >
                               Desativar restrição e liberar acesso
                             </button>
                           </div>
                         )}
-                        <button type="button" className="sm:col-span-2 rounded-xl border border-border p-3 text-left text-xs font-bold hover:bg-muted"
-                          onClick={() => { void updateAccessGroup(selectedGroupId, { permissions: { ...perms, chat: { ...perms.chat, ...OWN_CONVERSATIONS_PRESET } }, canViewAllChats: false, canOverrideChat: false }); }}>
-                          Aplicar visibilidade: somente Meus
-                        </button>
+                        <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <button type="button" className="rounded-xl border border-border p-3 text-left text-xs font-bold hover:bg-muted transition cursor-pointer"
+                            onClick={() => { void updateAccessGroup(selectedGroupId, { permissions: { ...perms, chat: { ...perms.chat, ...OWN_CONVERSATIONS_PRESET } }, canViewAllChats: false, canOverrideChat: false }); }}>
+                            Aplicar visibilidade: somente Meus
+                          </button>
+                          {isPersonalPendingQueueEnabled(tenant) && (
+                            <button type="button" className="rounded-xl border border-primary/35 bg-primary/5 p-3 text-left text-xs font-bold text-foreground hover:bg-primary/10 transition cursor-pointer"
+                              onClick={() => { void updateAccessGroup(selectedGroupId, { permissions: { ...perms, chat: { ...perms.chat, ...VENDEDOR_MINE_AND_QUEUE_PRESET } }, canViewAllChats: false, canOverrideChat: false }); }}>
+                              Aplicar visibilidade: Meus + Fila (Vendedor)
+                            </button>
+                          )}
+                        </div>
                         {[
                           { key: "canCaptureChat",           label: "Capturar Atendimentos", desc: "Puxar conversas da fila de espera ou IA para si" },
-                          { key: "canTransferChat",          label: "Transferir Atendimentos", desc: "Enviar diretamente a um operador ou para a fila de um setor; atendimento alheio também exige Assumir Atendimento Alheio" },
+                          { key: "canTransferChat",          label: "Transferir Atendimentos", desc: "Enviar diretamente a um operador; atendimento alheio também exige Assumir Atendimento Alheio" },
                           { key: "canFinishChat",            label: "Encerrar Atendimentos", desc: "Finalizar atendimentos ativos e arquivar" },
-                          { key: "canViewAllChats",          label: "Visualizar Todos os Chats", desc: "Ver conversas atribuídas a outros (leitura)" },
-                          { key: "restrictToOwnChats",       label: "Restringir somente aos próprios atendimentos", desc: "Trava restritiva: bloqueia abrir conversas sem responsável ou que estejam com outros operadores (desativa Visualizar Todos os Chats)" },
-                          { key: "canViewQueueMine",         label: "Visualizar fila Meus", desc: "Permitir conversas em atendimento humano dentro do alcance concedido" },
-                          { key: "canViewQueueWaiting",      label: "Visualizar fila de espera", desc: "Permitir consultar e capturar conversas da fila, se tiver direito de captura" },
-                          { key: "canViewQueueBot",          label: "Visualizar Automação", desc: "Permitir consultar conversas que estão com o bot" },
-                          { key: "canViewQueueClosed",       label: "Visualizar Finalizados", desc: "Permitir consultar históricos encerrados dentro do alcance concedido" },
+                          { key: "canViewAllChats",          label: "Visualizar Todos os Chats", desc: "Ver conversas atribuídas a outros operadores (leitura)" },
+                          { key: "restrictToOwnChats",       label: "Restringir somente aos próprios atendimentos", desc: "Trava restritiva: bloqueia abrir conversas sem responsável ou que estejam com outros operadores (desativa Visualizar Todos os Chats e aba Todos)" },
+                          { key: "canViewQueueMine",         label: "Visualizar aba Meus", desc: "Exibir a aba Meus na barra do Chat" },
+                          { key: "canViewQueueAll",          label: "Visualizar aba Todos", desc: "Exibir a aba Todos na barra do Chat (requer trava de próprios atendimentos desativada)" },
+                          {
+                            key: "canViewQueueWaiting",
+                            label: isPersonalPendingQueueEnabled(tenant)
+                              ? "Visualizar aba Fila (Pendentes)"
+                              : "Visualizar fila de espera",
+                            desc: isPersonalPendingQueueEnabled(tenant)
+                              ? "Exibir o filtro pessoal Fila com leads não respondidos e transferidos sem 1ª mensagem"
+                              : "Permitir consultar e capturar conversas da fila, se tiver direito de captura",
+                          },
+                          { key: "canViewQueueBot",          label: "Visualizar Automação (Bot)", desc: "Exibir a aba Bot e consultar conversas em atendimento com a IA" },
+                          { key: "canViewQueueClosed",       label: "Visualizar aba Finalizados (Fim)", desc: "Exibir a aba Fim e consultar históricos encerrados dentro do alcance concedido" },
+                          { key: "canReadOwnClosedHistory",  label: "Ler próprio histórico finalizado no CRM/Contatos", desc: "Permite abrir o histórico das próprias conversas encerradas pelo CRM/Contatos mesmo com a aba Fim oculta no Chat" },
                           { key: "canOverrideChat",          label: "Assumir Atendimento Alheio", desc: "Permite tomar ou transferir conversa de outro operador dentro da visibilidade concedida" },
                           { key: "canSendInternalNotes",     label: "Enviar Notas Internas", desc: "Criar recados e anotações ocultas para a equipe" },
                           { key: "canEditClientInfo",        label: "Editar Cadastro no Chat", desc: "Alterar CNPJ, Razão Social, E-mail na barra lateral" },
                           { key: "canManageTags",            label: "Gerenciar Tags", desc: "Adicionar ou remover etiquetas de clientes" },
                           { key: "canManageRdCrm",           label: "Criar Oportunidade RD CRM", desc: "Disparar lead para o funil do RD Station CRM" },
-                          { key: "canChangeWallet",  label: "Alterar Carteira no Chat", desc: "Reatribuir a titularidade do cliente diretamente na conversa" },
+                          { key: "canChangeWallet",          label: "Alterar Carteira no Chat", desc: "Reatribuir a titularidade do cliente diretamente na conversa" },
                         ].map(({ key, label, desc }) => {
                           if (!matchesSearch(label, desc)) return null;
                           const isChecked = perms.chat[key as keyof typeof perms.chat] ?? false;

@@ -203,6 +203,12 @@ export const Route = createFileRoute("/api/baileys/send-media")({
               })
               .where(and(eq(conversations.id, conversationId), eq(conversations.tenantId, tenantId)));
 
+            void import("../../../lib/commercial/tma")
+              .then(({ recordCommercialFirstResponse }) =>
+                recordCommercialFirstResponse(tenantId, conversationId, session.operator.id, sentMsg.key.id),
+              )
+              .catch(() => {});
+
             // Persistir a mídia permanentemente no banco de dados (Base64)
             try {
               const base64Data = buffer.toString("base64");

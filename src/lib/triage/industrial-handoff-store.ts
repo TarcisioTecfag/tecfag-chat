@@ -286,7 +286,7 @@ export function createIndustrialHandoffStore(
       options: { signal?: AbortSignal; recovery?: boolean } = {},
     ): Promise<IndustrialStoredResult> {
       try {
-        return await database.transaction(async (tx): Promise<IndustrialStoredResult> => {
+        const commitResult = await database.transaction(async (tx): Promise<IndustrialStoredResult> => {
           await setAttendanceActor(tx, key.tenantId, getAiPersona(key.tenantId).name, null);
           // Reserva por tenant, não por processo. Abrange seleção, CRM, carteira, contador e recibo.
           const rodizio = await lockIndustrialRodizio(tx, key.tenantId);
@@ -786,6 +786,21 @@ export function createIndustrialHandoffStore(
           await persist(tx, key, state, result, meta);
           return result;
         });
+        if (commitResult.status === "transferred" && commitResult.operator?.id) {
+          const targetConvId = commitResult.targetConversationId || key.conversationId;
+          void import("../commercial/tma")
+            .then(({ recordCommercialTransfer }) =>
+              recordCommercialTransfer(
+                key.tenantId,
+                targetConvId,
+                commitResult.operator!.id,
+                commitResult.conversationVersion ?? 1,
+                new Date(),
+              ),
+            )
+            .catch(() => {});
+        }
+        return commitResult;
       } catch (error) {
         // A transação anterior já reverteu TODOS os efeitos. Só a pendência é registrada agora.
         await database.transaction(async (tx) => {

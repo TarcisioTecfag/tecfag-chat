@@ -13,6 +13,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { StatusWizardModal } from "./StatusWizardModal";
+import { FilaFeatureWizardSpotlight } from "./FilaFeatureWizardSpotlight";
 import { ProfilePopover } from "./ProfileModal";
 import { AiAvatar } from "@/components/ui/AiAvatar";
 import { SystemTooltip } from "@/components/ui/tooltip";
@@ -21,6 +22,12 @@ import { useWhatsappConnections } from "@/hooks/useWhatsappConnections";
 import { useOptionalOnboarding } from "@/hooks/useOnboarding";
 import { useOnboardingAdapter } from "@/hooks/useOnboardingAdapter";
 import { canReadConversation, conversationReadRules } from "@/lib/access-control/conversation-policy";
+import {
+  formatPendingQueueBadge,
+  getPendingQueueReasonLabel,
+  isPersonalPendingQueueEnabled,
+  resolveConversationPendingQueueReason,
+} from "@/lib/chat-pending-queue";
 import {
   classifyConversationMessageSender,
   getConversationLastRealMessage,
@@ -136,8 +143,10 @@ export function ChatList({ embedded = false }: { embedded?: boolean }) {
     pinChat,
     logout,
     isValentinaTyping,
+    pendingQueueCount,
   } = useChat();
   const aiPersona = getAiPersona(tenant);
+  const personalPendingQueueMode = isPersonalPendingQueueEnabled(tenant);
   const aiConv = React.useMemo(
     () => conversations.find((c) => c.id === "valentina"),
     [conversations]
@@ -213,15 +222,19 @@ export function ChatList({ embedded = false }: { embedded?: boolean }) {
       ) {
         continue;
       }
-      if (activeQueue !== "todos" && conv.queue !== activeQueue) continue;
-      if (activeQueue === "meus" && conv.operatorId !== currentOperatorId) continue;
+      if (activeQueue === "fila" && personalPendingQueueMode) {
+        if (!resolveConversationPendingQueueReason(conv, currentOperatorId)) continue;
+      } else {
+        if (activeQueue !== "todos" && conv.queue !== activeQueue) continue;
+        if (activeQueue === "meus" && conv.operatorId !== currentOperatorId) continue;
+      }
       const entry = stats.get(conv.whatsappConnectionId) || { total: 0, unread: 0 };
       entry.total += 1;
       if ((conv.unreadCount || 0) > 0) entry.unread += conv.unreadCount;
       stats.set(conv.whatsappConnectionId, entry);
     }
     return stats;
-  }, [conversations, personalConnectedBaileys, activeQueue, currentOperatorId, readPrincipal, tenant]);
+  }, [conversations, personalConnectedBaileys, activeQueue, personalPendingQueueMode, currentOperatorId, readPrincipal, tenant]);
 
   const [showStatusDropdown, setShowStatusDropdown] = React.useState(false);
   const [showStatusWizard, setShowStatusWizard] = React.useState(false);
@@ -269,7 +282,8 @@ export function ChatList({ embedded = false }: { embedded?: boolean }) {
     pageLoadingRef.current = false;
     setLoadingMoreQueue(false);
     const scopeKey = currentScopeKey;
-    const needsInitialScopeFetch = !fetchedQueueScopesRef.current.has(scopeKey);
+    const isPersonalPendingTab = personalPendingQueueMode && activeQueue === "fila";
+    const needsInitialScopeFetch = isPersonalPendingTab || !fetchedQueueScopesRef.current.has(scopeKey);
     if (!needsInitialScopeFetch) {
       const savedCursor = scopeCursorByKeyRef.current.get(scopeKey) ?? null;
       pageCursorRef.current = savedCursor;
@@ -297,7 +311,7 @@ export function ChatList({ embedded = false }: { embedded?: boolean }) {
           setLoadingMoreQueue(false);
         }
       });
-  }, [activeQueue, baileysConnectionFilter, chatListReady, currentOperatorId, currentScopeKey, tenant]);
+  }, [activeQueue, baileysConnectionFilter, chatListReady, currentOperatorId, currentScopeKey, personalPendingQueueMode, tenant]);
 
   const loadNextPage = () => {
     const cursor = pageCursorRef.current;
@@ -342,7 +356,7 @@ export function ChatList({ embedded = false }: { embedded?: boolean }) {
     { id: "fila", label: "Fila", tourKey: "chat.queue-waiting" },
     { id: "automacao", label: "Bot", tourKey: "chat.queue-bot" },
     { id: "finalizados", label: "Fim", tourKey: "chat.queue-finished" },
-  ].filter((queue) => readRules.enabled && (queue.id === "todos" ? !readRules.ownOnly && readRules.queues.length > 1 :
+  ].filter((queue) => readRules.enabled && (queue.id === "todos" ? readRules.canViewAllTab :
     readRules.queues.includes(queue.id as typeof readRules.queues[number]))), [readRules]);
 
   const queueTabIds: QueueType[] = React.useMemo(() => queues.map((q) => q.id as QueueType), [queues]);
@@ -350,19 +364,30 @@ export function ChatList({ embedded = false }: { embedded?: boolean }) {
     if (queueTabIds.length && !queueTabIds.includes(activeQueue)) {
       const nextQueue = queueTabIds[0];
       setActiveQueue(nextQueue);
+      const selectedConv = selectedChatId ? conversations.find((c) => c.id === selectedChatId) : undefined;
       const keepSelected =
-        Boolean(selectedChatId) &&
-        conversations.some(
-          (c) =>
-            c.id === selectedChatId &&
-            (nextQueue === "todos" || c.queue === nextQueue) &&
-            (nextQueue !== "meus" || c.operatorId === currentOperatorId),
+        selectedChatId === "valentina" ||
+        Boolean(
+          selectedConv &&
+            canReadConversation(readPrincipal, {
+              tenantId: tenant ?? "",
+              operatorId: selectedConv.operatorId ?? null,
+              queueState: selectedConv.queue,
+              mainChannel: selectedConv.channel,
+            }) &&
+            ((nextQueue === "fila" && personalPendingQueueMode
+              ? resolveConversationPendingQueueReason(selectedConv, currentOperatorId) !== null
+              : (nextQueue === "todos" || selectedConv.queue === nextQueue) &&
+                (nextQueue !== "meus" || selectedConv.operatorId === currentOperatorId)) ||
+              (readRules.allowOwnClosedHistory &&
+                selectedConv.queue === "finalizados" &&
+                selectedConv.operatorId === currentOperatorId)),
         );
       if (!keepSelected) {
         setSelectedChatId(null);
       }
     }
-  }, [queueTabIds, activeQueue, setActiveQueue, setSelectedChatId, selectedChatId, conversations, currentOperatorId]);
+  }, [queueTabIds, activeQueue, setActiveQueue, setSelectedChatId, selectedChatId, conversations, currentOperatorId, personalPendingQueueMode, readPrincipal, readRules.allowOwnClosedHistory, tenant]);
   useTabNavigation({
     tabs: queueTabIds,
     activeTab: activeQueue,
@@ -379,10 +404,15 @@ export function ChatList({ embedded = false }: { embedded?: boolean }) {
     return conversations.filter((c) => c.id !== "valentina").filter((c) => {
     if (!canReadConversation(readPrincipal, { tenantId: tenant ?? "", operatorId: c.operatorId ?? null, queueState: c.queue, mainChannel: c.channel })) return false;
     // 1. Queue Filter
-    if (activeQueue !== "todos" && c.queue !== activeQueue) return false;
-
-    // Se for a fila 'meus', apenas exibir se pertencer ao operador ativo
-    if (activeQueue === "meus" && c.operatorId !== currentOperatorId) return false;
+    if (activeQueue === "fila" && personalPendingQueueMode) {
+      if (!resolveConversationPendingQueueReason(c, currentOperatorId)) return false;
+    } else if (activeQueue === "todos") {
+      if (!readRules.queues.includes("finalizados") && c.queue === "finalizados") return false;
+    } else {
+      if (c.queue !== activeQueue) return false;
+      // Se for a fila 'meus', apenas exibir se pertencer ao operador ativo
+      if (activeQueue === "meus" && c.operatorId !== currentOperatorId) return false;
+    }
 
     // 2. Channel Filter
     if (channelFilter !== "all" && c.channel !== channelFilter) return false;
@@ -412,7 +442,7 @@ export function ChatList({ embedded = false }: { embedded?: boolean }) {
     return true;
   }).sort((a, b) => compareConversationsForList(a as any, b as any, currentOperatorId));
   },
-    [conversations, activeQueue, currentOperatorId, channelFilter, baileysConnectionFilter, searchQuery, readPrincipal, tenant]);
+    [conversations, activeQueue, personalPendingQueueMode, currentOperatorId, channelFilter, baileysConnectionFilter, searchQuery, readPrincipal, readRules.queues, tenant]);
 
   return (
     <>
@@ -810,7 +840,10 @@ export function ChatList({ embedded = false }: { embedded?: boolean }) {
       <div className="mt-2 md:mt-3 flex items-center gap-1 rounded-xl bg-muted p-1 relative">
         {queues.map((q) => {
           const isActive = activeQueue === q.id;
-          return (
+          const isPersonalFilaTab = q.id === "fila" && personalPendingQueueMode;
+          const filaBadge = isPersonalFilaTab ? formatPendingQueueBadge(pendingQueueCount) : null;
+          const useInlineBadge = queues.length <= 3;
+          const tabLink = (
             <AppNavLink
               key={q.id}
               href={buildChatQueuePath(q.id)}
@@ -821,6 +854,8 @@ export function ChatList({ embedded = false }: { embedded?: boolean }) {
                 if (!embedded) setActiveView("chat");
               }}
               className={`relative flex-1 rounded-lg py-1.5 text-center text-xs font-semibold transition-colors duration-200 cursor-pointer z-10 ${
+                isPersonalFilaTab && useInlineBadge ? "inline-flex items-center justify-center gap-1.5" : ""
+              } ${
                 isActive
                   ? "text-foreground font-bold"
                   : "text-muted-foreground hover:text-foreground"
@@ -833,9 +868,33 @@ export function ChatList({ embedded = false }: { embedded?: boolean }) {
                   transition={{ type: "spring", stiffness: 350, damping: 28 }}
                 />
               )}
-              {q.label}
+              <span>{q.label}</span>
+              {filaBadge && (
+                <span
+                  aria-label={`${pendingQueueCount} atendimentos pendentes na fila`}
+                  className={
+                    useInlineBadge
+                      ? "inline-flex h-4 min-w-[18px] items-center justify-center rounded-full bg-primary px-1 text-[10px] font-extrabold leading-none text-primary-foreground tabular-nums shadow-2xs"
+                      : "pointer-events-none absolute -top-1.5 -right-1 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-primary px-1 text-[9px] font-extrabold leading-none text-primary-foreground tabular-nums shadow-xs ring-2 ring-muted"
+                  }
+                >
+                  {filaBadge}
+                </span>
+              )}
             </AppNavLink>
           );
+          if (isPersonalFilaTab) {
+            return (
+              <SystemTooltip
+                key={q.id}
+                side="bottom"
+                content="Filtro rápido: leads sem resposta e transferidos sem 1ª mensagem"
+              >
+                {tabLink}
+              </SystemTooltip>
+            );
+          }
+          return tabLink;
         })}
       </div>
 
@@ -950,6 +1009,10 @@ export function ChatList({ embedded = false }: { embedded?: boolean }) {
           ) : filteredConvs.length > 0 ? (
             filteredConvs.map((c) => {
                 const isSelected = c.id === selectedChatId;
+                const pendingReason =
+                  personalPendingQueueMode && activeQueue === "fila"
+                    ? resolveConversationPendingQueueReason(c, currentOperatorId)
+                    : null;
                 const hasSupervisorAttention = hasActiveSupervisorAttention(c, currentOperatorId);
                 const supervisorAttentionTooltip = hasSupervisorAttention
                   ? `Cobrança de ${c.supervisorAttention?.by || "Supervisão"}${
@@ -1106,8 +1169,8 @@ export function ChatList({ embedded = false }: { embedded?: boolean }) {
                           )}
                         </div>
 
-                        {/* Render tags & Baileys chip badge below preview */}
-                        {(hasSupervisorAttention || c.whatsappConnectionId || (c.tags && c.tags.length > 0) || c.sectorName) && (() => {
+                        {/* Render tags, pending pill & Baileys chip badge below preview */}
+                        {(hasSupervisorAttention || pendingReason || c.whatsappConnectionId || (c.tags && c.tags.length > 0) || c.sectorName) && (() => {
                           const chipInfo = c.whatsappConnectionId
                             ? baileysConnectionsById.get(c.whatsappConnectionId)
                             : undefined;
@@ -1121,6 +1184,17 @@ export function ChatList({ embedded = false }: { embedded?: boolean }) {
                                     <span>ATENÇÃO!</span>
                                   </span>
                                 </SystemTooltip>
+                              )}
+                              {pendingReason && (
+                                <span
+                                  className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[9px] font-extrabold tracking-tight ${
+                                    pendingReason === "transferred_no_first_reply"
+                                      ? "border-sky-500/30 bg-sky-500/12 text-sky-700 dark:border-sky-400/30 dark:bg-sky-400/12 dark:text-sky-300"
+                                      : "border-primary/25 bg-primary/10 text-primary"
+                                  }`}
+                                >
+                                  {getPendingQueueReasonLabel(pendingReason)}
+                                </span>
                               )}
                               {c.whatsappConnectionId && (
                                 <SystemTooltip
@@ -1175,8 +1249,16 @@ export function ChatList({ embedded = false }: { embedded?: boolean }) {
               className="flex flex-col items-center justify-center text-center py-12 text-muted-foreground"
             >
               <MessageSquare className="h-8 w-8 text-muted-foreground/30 mb-2" strokeWidth={1.5} />
-              <p className="text-xs font-semibold">Nenhum atendimento</p>
-              <p className="text-[10px] mt-0.5 max-w-[180px]">Não há conversas nesta fila com os filtros aplicados.</p>
+              <p className="text-xs font-semibold">
+                {personalPendingQueueMode && activeQueue === "fila" && !searchQuery.trim()
+                  ? "Tudo em dia!"
+                  : "Nenhum atendimento"}
+              </p>
+              <p className="text-[10px] mt-0.5 max-w-[190px]">
+                {personalPendingQueueMode && activeQueue === "fila" && !searchQuery.trim()
+                  ? "Nenhum lead aguardando resposta ou primeira mensagem."
+                  : "Não há conversas nesta fila com os filtros aplicados."}
+              </p>
               {baileysConnectionFilter && (
                 <button
                   type="button"
@@ -1275,6 +1357,12 @@ export function ChatList({ embedded = false }: { embedded?: boolean }) {
     <StatusWizardModal
       isOpen={showStatusWizard}
       onClose={() => setShowStatusWizard(false)}
+    />
+
+    {/* Wizard pós-deploy do Fagner apresentando a nova função da aba Fila */}
+    <FilaFeatureWizardSpotlight
+      embedded={embedded}
+      canSeeFilaTab={queues.some((q) => q.id === "fila")}
     />
     </>
   );

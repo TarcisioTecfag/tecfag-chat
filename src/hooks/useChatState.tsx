@@ -12,6 +12,11 @@ import {
   OperatorTemplate,
 } from "@/lib/mockData";
 import { GroupPermissions, DEFAULT_ADMIN_PERMISSIONS, normalizeGroupPermissions } from "@/lib/rbac";
+import { conversationReadRules } from "@/lib/access-control/conversation-policy";
+import {
+  isPersonalPendingQueueEnabled,
+  resolveConversationPendingQueueReason,
+} from "@/lib/chat-pending-queue";
 import { parseAppRoute, parseChatQueueFromSearch } from "@/lib/app-routes";
 import { clearWhatsappConnectionsCache } from "./useWhatsappConnections";
 import { getAiPersona } from "@/lib/ai-persona";
@@ -152,6 +157,10 @@ type ChatContextType = {
   availableTenants: ("tecfag" | "valem")[];
   activeQueue: QueueType;
   setActiveQueue: (queue: QueueType) => void;
+  pendingQueueCount: number;
+  refreshPendingQueueCount: () => Promise<void>;
+  seenFeatureAnnouncements: Record<string, string>;
+  ackFeatureAnnouncement: (key: string) => Promise<void>;
   selectedChatId: string | null;
   setSelectedChatId: (id: string | null) => void;
   conversations: Conversation[];
@@ -777,6 +786,9 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // A identidade de escrita vem sempre da sessão do servidor, nunca do localStorage.
   const [currentOperatorId, setCurrentOperatorId] = useState("");
   const [mustChangePassword, setMustChangePassword] = useState(false);
+  const [seenFeatureAnnouncements, setSeenFeatureAnnouncements] = useState<Record<string, string>>({});
+  const [pendingQueueCount, setPendingQueueCount] = useState(0);
+  const pendingCountTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [sessionPermissions, setSessionPermissions] = useState<GroupPermissions | null>(null);
   const [sessionRole, setSessionRole] = useState<string | null>(null);
   const [isCommercialConsultant, setIsCommercialConsultant] = useState(false);
@@ -962,6 +974,12 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
               updateDocumentTitle(activeTenant, "baileys");
             }
             setCurrentOperatorId(data.operator.id);
+            setSeenFeatureAnnouncements(
+              data.operator.seenFeatureAnnouncements &&
+                typeof data.operator.seenFeatureAnnouncements === "object"
+                ? data.operator.seenFeatureAnnouncements
+                : {},
+            );
             setSessionPermissions(data.permissions || null);
             setSessionRole(data.operator.role || null);
             setIsCommercialConsultant(Boolean(data.isCommercialConsultant));
@@ -982,6 +1000,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           } else {
             setIsAuthenticated(false);
             setMustChangePassword(false);
+            setSeenFeatureAnnouncements({});
+            setPendingQueueCount(0);
             setSessionPermissions(null);
             setSessionRole(null);
             setIsCommercialConsultant(false);
@@ -993,6 +1013,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         .catch(() => {
           setIsAuthenticated(false);
           setMustChangePassword(false);
+          setSeenFeatureAnnouncements({});
+          setPendingQueueCount(0);
           setSessionPermissions(null);
           setSessionRole(null);
           setIsCommercialConsultant(false);
@@ -2140,6 +2162,19 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     qrCodeUrl: "",
   });
 
+  const matchesActiveQueue = useCallback(
+    (c: Conversation, queueTab: QueueType) => {
+      if (queueTab === "todos") return true;
+      if (queueTab === "fila" && isPersonalPendingQueueEnabled(tenant)) {
+        return resolveConversationPendingQueueReason(c, currentOperatorId) !== null;
+      }
+      if (c.queue !== queueTab) return false;
+      if (queueTab === "meus" && c.operatorId !== currentOperatorId) return false;
+      return true;
+    },
+    [tenant, currentOperatorId],
+  );
+
   // Load default selected chat when tenant changes
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -2155,19 +2190,103 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setSelectedChatId(savedSelectedId);
       return;
     }
-    const firstChat = currentConvs.find((c) => (activeQueue === "todos" || c.queue === activeQueue) && (activeQueue !== "meus" || c.operatorId === currentOperatorId)) || currentConvs[0];
+    const firstChat = currentConvs.find((c) => matchesActiveQueue(c, activeQueue)) || currentConvs[0];
     setSelectedChatId(firstChat ? firstChat.id : null);
   }, [tenant]);
+
+  const refreshPendingQueueCount = useCallback(async () => {
+    if (
+      typeof window === "undefined" ||
+      !isAuthenticated ||
+      !tenant ||
+      !currentOperatorId ||
+      !isPersonalPendingQueueEnabled(tenant)
+    ) {
+      setPendingQueueCount(0);
+      return;
+    }
+    try {
+      const params = new URLSearchParams({ pendingCountOnly: "1" });
+      if (baileysConnectionFilter) params.set("connectionId", baileysConnectionFilter);
+      const res = await fetch(`${BACKEND_URL}/api/chats?${params}`, {
+        credentials: "include",
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data && typeof data.count === "number" && Number.isFinite(data.count)) {
+        setPendingQueueCount(Math.max(0, Math.floor(data.count)));
+      }
+    } catch {
+      // Silencioso para não interromper a experiência do chat
+    }
+  }, [isAuthenticated, tenant, currentOperatorId, baileysConnectionFilter]);
+
+  const scheduleRefreshPendingQueueCount = useCallback(() => {
+    if (!tenant || !isPersonalPendingQueueEnabled(tenant)) return;
+    if (pendingCountTimerRef.current) clearTimeout(pendingCountTimerRef.current);
+    pendingCountTimerRef.current = setTimeout(() => {
+      pendingCountTimerRef.current = null;
+      void refreshPendingQueueCount();
+    }, 220);
+  }, [tenant, refreshPendingQueueCount]);
+
+  useEffect(() => {
+    void refreshPendingQueueCount();
+    return () => {
+      if (pendingCountTimerRef.current) {
+        clearTimeout(pendingCountTimerRef.current);
+        pendingCountTimerRef.current = null;
+      }
+    };
+  }, [refreshPendingQueueCount]);
+
+  const ackFeatureAnnouncement = useCallback(async (key: string) => {
+    const cleanKey = key.trim();
+    if (!cleanKey) return;
+    const optimisticIso = new Date().toISOString();
+    setSeenFeatureAnnouncements((prev) => ({ ...prev, [cleanKey]: optimisticIso }));
+    try {
+      const res = await fetch(`${BACKEND_URL}/api/auth/announcements`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key: cleanKey }),
+      });
+      if (res.ok) {
+        const data = await res.json().catch(() => null);
+        if (data?.seenFeatureAnnouncements && typeof data.seenFeatureAnnouncements === "object") {
+          setSeenFeatureAnnouncements(data.seenFeatureAnnouncements);
+        }
+      }
+    } catch (err) {
+      console.warn("[ackFeatureAnnouncement] Falha ao persistir confirmação do aviso:", err);
+    }
+  }, []);
 
   // Sync tab/queue changes to first chat in that queue if present
   useEffect(() => {
     const currentConvs = tenant === "tecfag" ? tecfagConvs : valemConvs;
     if (currentConvs.length === 0) return;
-    if (selectedChatId && currentConvs.some((c) =>
-      c.id === selectedChatId && (activeQueue === "todos" || c.queue === activeQueue) &&
-      (activeQueue !== "meus" || c.operatorId === currentOperatorId)
-    )) return;
-    const firstInQueue = currentConvs.find((c) => (activeQueue === "todos" || c.queue === activeQueue) && (activeQueue !== "meus" || c.operatorId === currentOperatorId));
+    const currentReadRules = conversationReadRules({
+      tenantId: tenant ?? "",
+      operator: { id: currentOperatorId, role: sessionRole ?? undefined },
+      permissions: sessionPermissions ?? undefined,
+    });
+    if (
+      selectedChatId &&
+      currentConvs.some(
+        (c) =>
+          c.id === selectedChatId &&
+          (matchesActiveQueue(c, activeQueue) ||
+            (currentReadRules.allowOwnClosedHistory &&
+              c.queue === "finalizados" &&
+              c.operatorId === currentOperatorId)),
+      )
+    ) {
+      return;
+    }
+    const firstInQueue = currentConvs.find((c) => matchesActiveQueue(c, activeQueue));
     if (firstInQueue) {
       setSelectedChatId(firstInQueue.id);
     } else {
@@ -4031,7 +4150,13 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
               ...c,
               lastMessageTime: finalLastTime,
               lastMessageAtISO: finalLastIso,
-              ...(isInternalNote ? {} : { supervisorAttention: null }),
+              ...(isInternalNote
+                ? {}
+                : {
+                    supervisorAttention: null,
+                    pendingQueueReason: null,
+                    pendingTransferAtISO: null,
+                  }),
               messages: extraMessages.length > 0 ? [...updatedMessages, ...extraMessages] : updatedMessages,
             };
           }
@@ -4043,7 +4168,13 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             ...c,
             ...(isInternalNote
               ? {}
-              : { lastMessageTime: finalLastTime, lastMessageAtISO: finalLastIso, supervisorAttention: null }),
+              : {
+                  lastMessageTime: finalLastTime,
+                  lastMessageAtISO: finalLastIso,
+                  supervisorAttention: null,
+                  pendingQueueReason: null,
+                  pendingTransferAtISO: null,
+                }),
             messages: [
               ...existingMessages,
               ...messagesToAdd.filter(
@@ -4064,6 +4195,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setIncomingSupervisorAlerts((prev) =>
         removeSupervisorAttentionAlert(prev, { conversationId: targetChatId }),
       );
+      scheduleRefreshPendingQueueCount();
     }
     return true;
   };
@@ -4278,8 +4410,18 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           return chat;
         }),
       );
-      setActiveQueue("todos");
-      setSelectedChatId(redirected ? (updated.whatsappConnectionId && targetOp?.id !== currentOperatorId ? id : targetConvId) : id);
+      const transferRules = conversationReadRules({
+        tenantId: tenant ?? "",
+        operator: { id: currentOperatorId, role: sessionRole ?? undefined },
+        permissions: sessionPermissions ?? undefined,
+      });
+      if (transferRules.canViewAllTab) {
+        setActiveQueue("todos");
+        setSelectedChatId(redirected ? (updated.whatsappConnectionId && targetOp?.id !== currentOperatorId ? id : targetConvId) : id);
+      } else {
+        setSelectedChatId(targetOp.id === currentOperatorId ? (redirected ? targetConvId : id) : null);
+      }
+      scheduleRefreshPendingQueueCount();
       void refreshConversations(redirected ? targetConvId : id).catch((error) => console.warn("Atendimento transferido; falha ao recarregar o histórico:", error));
       const channelSuffix = updated.targetConnectionName
         ? ` (WhatsApp dedicado: ${updated.targetConnectionName})`
@@ -4325,14 +4467,26 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             ...c,
             queue: "finalizados",
             responsibleName: "Na Fila",
+            pendingQueueReason: null,
+            pendingTransferAtISO: null,
             messages: [...c.messages, systemMsg],
           };
         }
         return c;
       })
     );
-    setActiveQueue("finalizados");
-    setSelectedChatId(id);
+    const finishRules = conversationReadRules({
+      tenantId: tenant ?? "",
+      operator: { id: currentOperatorId, role: sessionRole ?? undefined },
+      permissions: sessionPermissions ?? undefined,
+    });
+    if (finishRules.queues.includes("finalizados")) {
+      setActiveQueue("finalizados");
+      setSelectedChatId(id);
+    } else {
+      setSelectedChatId(null);
+    }
+    scheduleRefreshPendingQueueCount();
 
     try {
       const dealContext = cachedDealContext(tenant!, currentOperatorId!, id) || await fetchDealContext(tenant!, currentOperatorId!, id);
@@ -4899,6 +5053,13 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     const response = await fetch(`${BACKEND_URL}/api/chats?${params}`, { credentials: "include" });
     if (!response.ok) throw new Error("Não foi possível carregar mais atendimentos.");
+    const pendingHeader = response.headers.get("X-Pending-Queue-Count");
+    if (pendingHeader !== null) {
+      const parsedCount = Number(pendingHeader);
+      if (Number.isFinite(parsedCount) && parsedCount >= 0) {
+        setPendingQueueCount(Math.floor(parsedCount));
+      }
+    }
     const page = (await response.json()) as Conversation[];
     if (!Array.isArray(page)) throw new Error("Resposta inválida ao carregar atendimentos.");
     if (page.length) {
@@ -4909,11 +5070,21 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (stored) pinnedIds = JSON.parse(stored);
       } catch {}
       setConversations((previous) => {
+        const pageById = new Map(page.map((chat) => [chat.id, chat]));
+        const updatedExisting = previous.map((chat) => {
+          const fresh = pageById.get(chat.id);
+          if (!fresh) return chat;
+          return {
+            ...chat,
+            pendingQueueReason: fresh.pendingQueueReason ?? null,
+            pendingTransferAtISO: fresh.pendingTransferAtISO ?? null,
+          };
+        });
         const known = new Set(previous.map((chat) => chat.id));
         const additions = page
           .filter((chat) => !known.has(chat.id))
           .map((chat) => ({ ...chat, pinned: pinnedIds.includes(chat.id) }));
-        return additions.length ? [...previous, ...additions] : previous;
+        return additions.length ? [...updatedExisting, ...additions] : updatedExisting;
       });
     }
     const last = page.at(-1);
@@ -5659,6 +5830,29 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
                     Boolean(message.clearSupervisorAttention) ||
                     (!incomingMsg.isInternalNote && incomingMsg.senderType === "agent");
 
+                  const effectiveNextQueue = message.queue || c.queue;
+                  const effectiveNextOpId =
+                    message.operatorId !== undefined ? message.operatorId : c.operatorId;
+                  const isOwnActiveAfterMsg =
+                    effectiveNextQueue === "meus" &&
+                    effectiveNextOpId === currentOperatorIdRef.current;
+                  let nextPendingReason = c.pendingQueueReason ?? null;
+                  let nextPendingTransferAtISO = c.pendingTransferAtISO ?? null;
+                  if (!incomingMsg.isInternalNote) {
+                    if (incomingMsg.senderType === "agent") {
+                      nextPendingReason = null;
+                      nextPendingTransferAtISO = null;
+                    } else if (isOwnActiveAfterMsg && (isClientMsg || incomingMsg.senderType === "bot")) {
+                      nextPendingReason =
+                        nextPendingReason === "transferred_no_first_reply"
+                          ? "transferred_no_first_reply"
+                          : "unanswered";
+                    }
+                  }
+                  if (isOwnActiveAfterMsg && !incomingMsg.isInternalNote) {
+                    scheduleRefreshPendingQueueCount();
+                  }
+
                   return {
                   ...c,
                   name: nextName,
@@ -5670,8 +5864,10 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
                   messages: updatedList,
                   phone: message.phone || c.phone,
                   avatar: message.avatar || c.avatar,
-                  queue: message.queue || c.queue,
-                  operatorId: message.operatorId !== undefined ? message.operatorId : c.operatorId,
+                  queue: effectiveNextQueue,
+                  operatorId: effectiveNextOpId,
+                  pendingQueueReason: nextPendingReason,
+                  pendingTransferAtISO: nextPendingTransferAtISO,
                   walletOperatorId: message.walletOperatorId !== undefined ? message.walletOperatorId : c.walletOperatorId,
                   supervisorAttention: shouldClearAttentionFromMsg
                     ? null
@@ -5854,6 +6050,14 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
               console.warn("Falha ao carregar atendimento recebido:", error)
             );
           }
+          if (
+            newOperatorId === currentOperatorIdRef.current ||
+            conversationsRef.current.some(
+              (c) => c.id === conversationId && c.operatorId === currentOperatorIdRef.current,
+            )
+          ) {
+            scheduleRefreshPendingQueueCount();
+          }
           if (typeof window !== "undefined" && conversationId && queueState === "automacao") {
             window.dispatchEvent(
               new CustomEvent("sdr_live_activity", {
@@ -5892,12 +6096,27 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
                       .map((w: string) => w[0]?.toUpperCase() || "")
                       .join("") || c.initials
                   : c.initials;
+                const nextOpId = newOperatorId !== undefined ? newOperatorId : c.operatorId;
+                const transferredToMe =
+                  queueState === "meus" &&
+                  nextOpId === currentOperatorIdRef.current &&
+                  (c.operatorId !== currentOperatorIdRef.current || c.queue !== "meus");
+                const leftMyActive =
+                  queueState !== "meus" || nextOpId !== currentOperatorIdRef.current;
                 return {
                   ...c,
                   name: nextName,
                   initials: nextInitials,
                   queue: queueState,
-                  operatorId: newOperatorId !== undefined ? newOperatorId : c.operatorId,
+                  operatorId: nextOpId,
+                  ...(transferredToMe
+                    ? {
+                        pendingQueueReason: "transferred_no_first_reply" as const,
+                        pendingTransferAtISO: new Date().toISOString(),
+                      }
+                    : leftMyActive
+                      ? { pendingQueueReason: null, pendingTransferAtISO: null }
+                      : {}),
                   ...(resolvedWalletOperatorId !== undefined
                     ? { walletOperatorId: resolvedWalletOperatorId }
                     : {}),
@@ -6899,6 +7118,12 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           if (!sessionResponse.ok) throw new Error("Não foi possível confirmar as permissões da sessão.");
           const confirmedSession = await sessionResponse.json();
           setCurrentOperatorId(confirmedSession.operator.id);
+          setSeenFeatureAnnouncements(
+            confirmedSession.operator.seenFeatureAnnouncements &&
+              typeof confirmedSession.operator.seenFeatureAnnouncements === "object"
+              ? confirmedSession.operator.seenFeatureAnnouncements
+              : {},
+          );
           setMustChangePassword(Boolean(confirmedSession.operator.mustChangePassword ?? matchedOp.mustChangePassword));
           setSessionRole(confirmedSession.operator.role || null);
           setSessionPermissions(confirmedSession.permissions || null);
@@ -6951,6 +7176,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setTenantState(null);
       setAvailableTenants([]);
       setCurrentOperatorId("");
+      setSeenFeatureAnnouncements({});
+      setPendingQueueCount(0);
       setIncomingLeadAlerts([]);
       setIncomingSupervisorAlerts([]);
       supervisorAlertRecoveryKeyRef.current = "";
@@ -7094,6 +7321,10 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         availableTenants,
         activeQueue,
         setActiveQueue,
+        pendingQueueCount,
+        refreshPendingQueueCount,
+        seenFeatureAnnouncements,
+        ackFeatureAnnouncement,
         selectedChatId,
         setSelectedChatId,
         conversations,

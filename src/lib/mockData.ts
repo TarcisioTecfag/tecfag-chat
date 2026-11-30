@@ -209,6 +209,8 @@ export type Conversation = {
   siteContext?: any;
   siteContinuityCode?: string | null;
   queue: QueueType;
+  pendingQueueReason?: import("./chat-pending-queue").PendingQueueReason | null;
+  pendingTransferAtISO?: string | null;
   messages: Message[];
   lastMessageTime: string;
   lastMessageAtISO?: string;

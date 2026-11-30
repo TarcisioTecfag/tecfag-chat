@@ -59,9 +59,11 @@ export interface ViewPermissions {
 
 export interface ChatPermissions {
   canViewQueueMine?: boolean;
+  canViewQueueAll?: boolean;
   canViewQueueWaiting?: boolean;
   canViewQueueBot?: boolean;
   canViewQueueClosed?: boolean;
+  canReadOwnClosedHistory?: boolean;
   restrictToOwnChats?: boolean;
   canCaptureChat: boolean;
   canTransferChat: boolean;
@@ -203,9 +205,11 @@ export const DEFAULT_ADMIN_PERMISSIONS: GroupPermissions = {
   },
   chat: {
     canViewQueueMine: true,
+    canViewQueueAll: true,
     canViewQueueWaiting: true,
     canViewQueueBot: true,
     canViewQueueClosed: true,
+    canReadOwnClosedHistory: false,
     restrictToOwnChats: false,
     canCaptureChat: true,
     canTransferChat: true,
@@ -512,6 +516,13 @@ export const ROLE_PRESETS: Record<string, { name: string; description: string; p
         canManageProposals: true,
       },
       chat: {
+        canViewQueueMine: true,
+        canViewQueueAll: false,
+        canViewQueueWaiting: true,
+        canViewQueueBot: false,
+        canViewQueueClosed: false,
+        canReadOwnClosedHistory: true,
+        restrictToOwnChats: true,
         canCaptureChat: true,
         canTransferChat: true,
         canFinishChat: true,
@@ -915,24 +926,35 @@ export function normalizeGroupPermissions(rawGroup: any): GroupPermissions {
       groups: existingPerms.views?.groups ?? (rawGroup.canCreateUser || baseFallback.views.groups),
       settings: existingPerms.views?.settings ?? (isLegacyAdmin || baseFallback.views.settings),
     },
-    chat: {
-      canViewQueueMine: existingPerms.chat?.canViewQueueMine ?? true,
-      canViewQueueWaiting: existingPerms.chat?.canViewQueueWaiting ?? true,
-      canViewQueueBot: existingPerms.chat?.canViewQueueBot ?? true,
-      canViewQueueClosed: existingPerms.chat?.canViewQueueClosed ?? true,
-      restrictToOwnChats: existingPerms.chat?.restrictToOwnChats ?? false,
-      canCaptureChat: existingPerms.chat?.canCaptureChat ?? rawGroup.canCaptureChat ?? baseFallback.chat.canCaptureChat,
-      canTransferChat: existingPerms.chat?.canTransferChat ?? rawGroup.canTransferChat ?? baseFallback.chat.canTransferChat,
-      canFinishChat: existingPerms.chat?.canFinishChat ?? rawGroup.canFinishChat ?? baseFallback.chat.canFinishChat,
-      canViewAllChats: existingPerms.chat?.canViewAllChats ?? rawGroup.canViewAllChats ?? baseFallback.chat.canViewAllChats,
-      canOverrideChat: existingPerms.chat?.canOverrideChat ?? rawGroup.canOverrideChat ?? baseFallback.chat.canOverrideChat,
-      canSendInternalNotes: existingPerms.chat?.canSendInternalNotes ?? baseFallback.chat.canSendInternalNotes,
-      canEditClientInfo: existingPerms.chat?.canEditClientInfo ?? rawGroup.canEditProfile ?? baseFallback.chat.canEditClientInfo,
-      canManageTags: existingPerms.chat?.canManageTags ?? baseFallback.chat.canManageTags,
-      canManageRdCrm: existingPerms.chat?.canManageRdCrm ?? baseFallback.chat.canManageRdCrm,
-      canChangeWallet: existingPerms.chat?.canChangeWallet ?? baseFallback.chat.canChangeWallet,
-      canDeleteMessages: existingPerms.chat?.canDeleteMessages ?? isLegacyAdmin,
-    },
+    chat: (() => {
+      const normalizedRestrictOwn = existingPerms.chat?.restrictToOwnChats ?? false;
+      const normalizedCanViewAllChats =
+        existingPerms.chat?.canViewAllChats ?? rawGroup.canViewAllChats ?? baseFallback.chat.canViewAllChats;
+      const normalizedCanViewQueueAll =
+        existingPerms.chat?.canViewQueueAll !== undefined
+          ? Boolean(existingPerms.chat.canViewQueueAll) && !normalizedRestrictOwn
+          : !normalizedRestrictOwn && Boolean(normalizedCanViewAllChats);
+      return {
+        canViewQueueMine: existingPerms.chat?.canViewQueueMine ?? true,
+        canViewQueueAll: normalizedCanViewQueueAll,
+        canViewQueueWaiting: existingPerms.chat?.canViewQueueWaiting ?? true,
+        canViewQueueBot: existingPerms.chat?.canViewQueueBot ?? true,
+        canViewQueueClosed: existingPerms.chat?.canViewQueueClosed ?? true,
+        canReadOwnClosedHistory: existingPerms.chat?.canReadOwnClosedHistory ?? false,
+        restrictToOwnChats: normalizedRestrictOwn,
+        canCaptureChat: existingPerms.chat?.canCaptureChat ?? rawGroup.canCaptureChat ?? baseFallback.chat.canCaptureChat,
+        canTransferChat: existingPerms.chat?.canTransferChat ?? rawGroup.canTransferChat ?? baseFallback.chat.canTransferChat,
+        canFinishChat: existingPerms.chat?.canFinishChat ?? rawGroup.canFinishChat ?? baseFallback.chat.canFinishChat,
+        canViewAllChats: normalizedCanViewAllChats,
+        canOverrideChat: existingPerms.chat?.canOverrideChat ?? rawGroup.canOverrideChat ?? baseFallback.chat.canOverrideChat,
+        canSendInternalNotes: existingPerms.chat?.canSendInternalNotes ?? baseFallback.chat.canSendInternalNotes,
+        canEditClientInfo: existingPerms.chat?.canEditClientInfo ?? rawGroup.canEditProfile ?? baseFallback.chat.canEditClientInfo,
+        canManageTags: existingPerms.chat?.canManageTags ?? baseFallback.chat.canManageTags,
+        canManageRdCrm: existingPerms.chat?.canManageRdCrm ?? baseFallback.chat.canManageRdCrm,
+        canChangeWallet: existingPerms.chat?.canChangeWallet ?? baseFallback.chat.canChangeWallet,
+        canDeleteMessages: existingPerms.chat?.canDeleteMessages ?? isLegacyAdmin,
+      };
+    })(),
     crm: {
       pipelineScope: normalizedPipelineScope,
       allowedPipelineIds: normalizedAllowedPipelineIds,

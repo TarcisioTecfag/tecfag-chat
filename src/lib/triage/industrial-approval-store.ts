@@ -1492,6 +1492,18 @@ export async function approveIndustrialTriage(
 
   let operatorNotified = false;
   try {
+    const { recordCommercialTransfer } = await import("../commercial/tma");
+    await recordCommercialTransfer(
+      tenantId,
+      deliveredConversationId,
+      committed.operator.id,
+      committed.conversation.version ?? 1,
+      new Date(),
+    );
+  } catch (tmaErr: any) {
+    console.warn("[IndustrialApproval] Falha não-crítica ao registrar TMA de transferência:", tmaErr?.message);
+  }
+  try {
     operatorNotified = await notifyOperatorLeadTransferred({
       tenantId,
       operatorId: committed.operator.id,

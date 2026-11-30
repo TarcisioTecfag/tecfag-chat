@@ -1268,6 +1268,19 @@ export const Route = createFileRoute("/api/gestao/live")({
               console.warn("[gestao/live PATCH] Falha não-crítica ao emitir SSE:", sseErr?.message);
             }
 
+            if (action === "transfer" && newOperatorId) {
+              import("../../../lib/commercial/tma")
+                .then(({ recordCommercialTransfer }) =>
+                  recordCommercialTransfer(
+                    tenantId,
+                    handoff.targetConversation.id,
+                    newOperatorId!,
+                    handoff.targetConversation.version ?? 1,
+                    now,
+                  ),
+                )
+                .catch(() => {});
+            }
             if (action === "transfer" && newOperatorId && newOperatorId !== session.operator.id) {
               import("../../../lib/valentina/operator-notifications")
                 .then(({ notifyOperatorLeadTransferred }) =>
@@ -1385,6 +1398,19 @@ export const Route = createFileRoute("/api/gestao/live")({
             console.warn("[gestao/live PATCH] Falha não-crítica ao emitir SSE:", sseErr?.message);
           }
 
+          if (action === "transfer" && newOperatorId) {
+            import("../../../lib/commercial/tma")
+              .then(({ recordCommercialTransfer }) =>
+                recordCommercialTransfer(
+                  tenantId,
+                  conversationId,
+                  newOperatorId!,
+                  (conv.version || 1) + 1,
+                  now,
+                ),
+              )
+              .catch(() => {});
+          }
           if (action === "transfer" && newOperatorId && newOperatorId !== session.operator.id) {
             import("../../../lib/valentina/operator-notifications")
               .then(({ notifyOperatorLeadTransferred }) =>

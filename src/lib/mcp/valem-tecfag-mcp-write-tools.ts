@@ -2729,6 +2729,18 @@ export async function executeExtendedMcpTool(
           version: handoff.targetConversation.version,
         });
 
+        void import("../commercial/tma")
+          .then(({ recordCommercialTransfer }) =>
+            recordCommercialTransfer(
+              tenantId,
+              handoff.targetConversation.id,
+              targetOp.id,
+              handoff.targetConversation.version ?? 1,
+              now,
+            ),
+          )
+          .catch(() => {});
+
         void import("../valentina/operator-notifications")
           .then(({ notifyOperatorLeadTransferred }) =>
             notifyOperatorLeadTransferred({
@@ -2802,6 +2814,18 @@ export async function executeExtendedMcpTool(
         sectorId: updated.sectorId,
         version: updated.version,
       });
+
+      void import("../commercial/tma")
+        .then(({ recordCommercialTransfer }) =>
+          recordCommercialTransfer(
+            tenantId,
+            conversationId,
+            targetOp.id,
+            updated.version ?? 1,
+            now,
+          ),
+        )
+        .catch(() => {});
 
       void import("../valentina/operator-notifications")
         .then(({ notifyOperatorLeadTransferred }) =>

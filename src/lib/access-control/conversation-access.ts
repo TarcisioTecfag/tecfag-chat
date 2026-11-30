@@ -96,9 +96,20 @@ export function conversationReadCondition(session: ConversationPrincipal) {
   const channelCondition = channelParts.length > 1 ? or(...channelParts) : channelParts[0];
   if (!channelCondition) return sql`false`;
 
+  const queueCondition =
+    rules.allowOwnClosedHistory && !rules.queues.includes("finalizados")
+      ? or(
+          inArray(conversations.queueState, rules.queues),
+          and(
+            eq(conversations.queueState, "finalizados"),
+            eq(conversations.operatorId, session.operator.id),
+          ),
+        )
+      : inArray(conversations.queueState, rules.queues);
+
   return and(
     eq(conversations.tenantId, session.tenantId),
-    inArray(conversations.queueState, rules.queues),
+    queueCondition,
     or(
       isNull(conversations.whatsappConnectionId),
       exists(

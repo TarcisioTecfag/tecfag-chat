@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { db } from "../../db";
 import { conversations, contacts, messages, mediaFiles, sectors, operators } from "../../db/schema";
-import { eq, and, or, desc, lt, inArray, isNull, sql } from "drizzle-orm";
+import { eq, and, or, desc, lt, inArray, isNull, ne, sql } from "drizzle-orm";
 import { rdRequest, getCachedUsers } from "../../lib/rdCrmService";
 import { requireSession } from "../../lib/auth-session";
 import { getAiPersona } from "../../lib/ai-persona";
@@ -14,6 +14,12 @@ import { getContactPhonesMap } from "../../lib/crm/contact-phones";
 import { computeContactPhoneIdentity, getContactPhoneTypeLabel } from "../../lib/contact-phone-types";
 import { isSiteConversationId } from "../../lib/livechat/site-channel-policy";
 import { resolveEffectiveConversationUnreadCount } from "../../lib/chat-preview";
+import { isPersonalPendingQueueEnabled } from "../../lib/chat-pending-queue";
+import {
+  evaluatePendingQueueForCandidates,
+  listPersonalPendingQueueEntries,
+  type PendingQueueEntry,
+} from "../../lib/chat-pending-queue-db";
 
 export const Route = createFileRoute("/api/chats")({
   server: {
@@ -581,86 +587,189 @@ export const Route = createFileRoute("/api/chats")({
               headers: { "Cache-Control": "no-store" },
             });
           }
-          if (!conversationReadRules(session).enabled) return Response.json({ error: "Permissão insuficiente.", code: "FORBIDDEN" }, { status: 403 });
+          const readRules = conversationReadRules(session);
+          if (!readRules.enabled) return Response.json({ error: "Permissão insuficiente.", code: "FORBIDDEN" }, { status: 403 });
 
-          // 1. Montar condições da query com isolamento por tenant
-          const conditions = [eq(conversations.tenantId, session.tenantId), conversationReadCondition(session)];
+          const personalPendingMode = isPersonalPendingQueueEnabled(session.tenantId);
 
-          if (requestedConversationId) {
-            conditions.push(eq(conversations.id, requestedConversationId));
-          }
-
-          if (queueFilter && queueFilter !== "todos") {
-            conditions.push(eq(conversations.queueState, queueFilter));
-          }
-          if (queueFilter === "meus" && url.searchParams.get("mine") === "1") {
-            conditions.push(eq(conversations.operatorId, session.operator.id));
-          }
-          if (connectionIdFilter) {
-            if (connectionIdFilter === "corporate") {
-              conditions.push(isNull(conversations.whatsappConnectionId));
-            } else if (connectionIdFilter.length <= 160) {
-              conditions.push(eq(conversations.whatsappConnectionId, connectionIdFilter));
+          if (url.searchParams.get("pendingCountOnly") === "1") {
+            if (!personalPendingMode || !readRules.queues.includes("fila")) {
+              return Response.json(
+                { tenantId: session.tenantId, count: 0 },
+                { headers: { ...corsHeaders, "X-Pending-Queue-Count": "0" } },
+              );
             }
+            const entries = await listPersonalPendingQueueEntries(session, { connectionIdFilter });
+            return Response.json(
+              { tenantId: session.tenantId, count: entries.length },
+              { headers: { ...corsHeaders, "X-Pending-Queue-Count": String(entries.length) } },
+            );
           }
 
-          if (beforeCursor) {
-            const beforeDate = new Date(beforeCursor);
-            if (!isNaN(beforeDate.getTime())) {
-              // Conversas com tag ATENÇÃO! sempre aparecem no topo da página 1
-              conditions.push(isNull(conversations.supervisorAttentionAt));
-              const olderInGroup = beforeId
-                ? or(lt(conversations.lastMessageTime, beforeDate), and(
-                    eq(conversations.lastMessageTime, beforeDate), lt(conversations.id, beforeId),
-                  ))!
-                : lt(conversations.lastMessageTime, beforeDate);
-              if ((!queueFilter || queueFilter === "todos") && (beforeQueue === "active" || beforeQueue === "finalizados")) {
-                const rank = beforeQueue === "active" ? 0 : 1;
-                const queueRank = sql<number>`CASE WHEN ${conversations.queueState} != 'finalizados' THEN 0 ELSE 1 END`;
-                conditions.push(or(sql`${queueRank} > ${rank}`, and(sql`${queueRank} = ${rank}`, olderInGroup))!);
-              } else {
-                conditions.push(olderInGroup);
+          let precomputedPendingMap: Map<string, PendingQueueEntry> | null = null;
+          let pendingTotalHeader: string | null = null;
+          let rows: Array<{
+            conversation: typeof conversations.$inferSelect;
+            contact: typeof contacts.$inferSelect;
+            sectorName: string | null;
+          }> = [];
+          let allOperators: Array<{ id: string; name: string }> = [];
+          let hasMore = false;
+
+          if (personalPendingMode && queueFilter === "fila" && !requestedConversationId) {
+            if (!readRules.queues.includes("fila")) {
+              return new Response(JSON.stringify([]), {
+                headers: { ...corsHeaders, "X-Has-More": "0", "X-Pending-Queue-Count": "0" },
+              });
+            }
+            const allPending = await listPersonalPendingQueueEntries(session, { connectionIdFilter });
+            pendingTotalHeader = String(allPending.length);
+            precomputedPendingMap = new Map(allPending.map((entry) => [entry.conversationId, entry]));
+
+            let slicedEntries = allPending;
+            if (beforeCursor) {
+              const beforeDate = new Date(beforeCursor);
+              if (!isNaN(beforeDate.getTime())) {
+                const beforeMs = beforeDate.getTime();
+                slicedEntries = allPending.filter((entry) => {
+                  if (entry.supervisorAttentionAt) return false;
+                  const entryMs = entry.lastMessageTime.getTime();
+                  if (entryMs < beforeMs) return true;
+                  if (beforeId && entryMs === beforeMs && entry.conversationId < beforeId) return true;
+                  return false;
+                });
               }
             }
-          }
 
-          // 2. Buscar conversas com contacts e sectors via INNER JOIN eficiente
-          // Prioriza sempre conversas ativas com tag ATENÇÃO! no 1º lugar (página 1), depois ativas e finalizadas
-          const orderClauses = beforeCursor
-            ? [
-                sql`CASE WHEN ${conversations.queueState} != 'finalizados' THEN 0 ELSE 1 END`,
-                desc(conversations.lastMessageTime),
-                desc(conversations.id),
-              ]
-            : [
-                sql`CASE WHEN ${conversations.queueState} != 'finalizados' AND ${conversations.supervisorAttentionAt} IS NOT NULL THEN 0 WHEN ${conversations.queueState} != 'finalizados' THEN 1 ELSE 2 END`,
-                sql`${conversations.supervisorAttentionAt} DESC NULLS LAST`,
-                desc(conversations.lastMessageTime),
-                desc(conversations.id),
-              ];
-          const rowsQuery = db
-            .select({
-              conversation: conversations,
-              contact: contacts,
-              sectorName: sectors.name,
-            })
-            .from(conversations)
-            .innerJoin(contacts, and(eq(conversations.contactId, contacts.id), eq(contacts.tenantId, session.tenantId)))
-            .leftJoin(sectors, and(eq(conversations.sectorId, sectors.id), eq(sectors.tenantId, session.tenantId)))
-            .where(and(...conditions))
-            .orderBy(...orderClauses)
-            .limit(requestedConversationId ? 1 : limit + 1);
-          const [allOperators, fetchedRows] = await Promise.all([
-            db.select({ id: operators.id, name: operators.name }).from(operators)
-              .where(eq(operators.tenantId, session.tenantId)),
-            rowsQuery,
-          ]);
+            hasMore = slicedEntries.length > limit;
+            const pageEntries = hasMore ? slicedEntries.slice(0, limit) : slicedEntries;
+            const pageIds = pageEntries.map((entry) => entry.conversationId);
+
+            if (pageIds.length === 0) {
+              return new Response(JSON.stringify([]), {
+                headers: {
+                  ...corsHeaders,
+                  "X-Has-More": "0",
+                  "X-Pending-Queue-Count": pendingTotalHeader,
+                },
+              });
+            }
+
+            const [opsList, fetchedRows] = await Promise.all([
+              db.select({ id: operators.id, name: operators.name }).from(operators)
+                .where(eq(operators.tenantId, session.tenantId)),
+              db
+                .select({
+                  conversation: conversations,
+                  contact: contacts,
+                  sectorName: sectors.name,
+                })
+                .from(conversations)
+                .innerJoin(contacts, and(eq(conversations.contactId, contacts.id), eq(contacts.tenantId, session.tenantId)))
+                .leftJoin(sectors, and(eq(conversations.sectorId, sectors.id), eq(sectors.tenantId, session.tenantId)))
+                .where(
+                  and(
+                    eq(conversations.tenantId, session.tenantId),
+                    inArray(conversations.id, pageIds),
+                    conversationReadCondition(session),
+                  ),
+                ),
+            ]);
+            allOperators = opsList;
+            const rowById = new Map(fetchedRows.map((r) => [r.conversation.id, r]));
+            rows = pageIds.map((id) => rowById.get(id)).filter(Boolean) as typeof rows;
+          } else {
+            // 1. Montar condições da query com isolamento por tenant
+            const conditions = [eq(conversations.tenantId, session.tenantId), conversationReadCondition(session)];
+
+            if (requestedConversationId) {
+              conditions.push(eq(conversations.id, requestedConversationId));
+            }
+
+            if (queueFilter && queueFilter !== "todos") {
+              conditions.push(eq(conversations.queueState, queueFilter));
+            } else if (!requestedConversationId && !readRules.queues.includes("finalizados")) {
+              // Grupos com aba 'Fim' oculta (ex.: Vendedor com canReadOwnClosedHistory=true)
+              // mantêm leitura do próprio histórico finalizado no CRM/Contatos por ID,
+              // mas nunca misturam finalizados na listagem da sidebar do Chat.
+              conditions.push(ne(conversations.queueState, "finalizados"));
+            }
+            if (queueFilter === "meus" && url.searchParams.get("mine") === "1") {
+              conditions.push(eq(conversations.operatorId, session.operator.id));
+            }
+            if (connectionIdFilter) {
+              if (connectionIdFilter === "corporate") {
+                conditions.push(isNull(conversations.whatsappConnectionId));
+              } else if (connectionIdFilter.length <= 160) {
+                conditions.push(eq(conversations.whatsappConnectionId, connectionIdFilter));
+              }
+            }
+
+            if (beforeCursor) {
+              const beforeDate = new Date(beforeCursor);
+              if (!isNaN(beforeDate.getTime())) {
+                // Conversas com tag ATENÇÃO! sempre aparecem no topo da página 1
+                conditions.push(isNull(conversations.supervisorAttentionAt));
+                const olderInGroup = beforeId
+                  ? or(lt(conversations.lastMessageTime, beforeDate), and(
+                      eq(conversations.lastMessageTime, beforeDate), lt(conversations.id, beforeId),
+                    ))!
+                  : lt(conversations.lastMessageTime, beforeDate);
+                if ((!queueFilter || queueFilter === "todos") && (beforeQueue === "active" || beforeQueue === "finalizados")) {
+                  const rank = beforeQueue === "active" ? 0 : 1;
+                  const queueRank = sql<number>`CASE WHEN ${conversations.queueState} != 'finalizados' THEN 0 ELSE 1 END`;
+                  conditions.push(or(sql`${queueRank} > ${rank}`, and(sql`${queueRank} = ${rank}`, olderInGroup))!);
+                } else {
+                  conditions.push(olderInGroup);
+                }
+              }
+            }
+
+            // 2. Buscar conversas com contacts e sectors via INNER JOIN eficiente
+            // Prioriza sempre conversas ativas com tag ATENÇÃO! no 1º lugar (página 1), depois ativas e finalizadas
+            const orderClauses = beforeCursor
+              ? [
+                  sql`CASE WHEN ${conversations.queueState} != 'finalizados' THEN 0 ELSE 1 END`,
+                  desc(conversations.lastMessageTime),
+                  desc(conversations.id),
+                ]
+              : [
+                  sql`CASE WHEN ${conversations.queueState} != 'finalizados' AND ${conversations.supervisorAttentionAt} IS NOT NULL THEN 0 WHEN ${conversations.queueState} != 'finalizados' THEN 1 ELSE 2 END`,
+                  sql`${conversations.supervisorAttentionAt} DESC NULLS LAST`,
+                  desc(conversations.lastMessageTime),
+                  desc(conversations.id),
+                ];
+            const rowsQuery = db
+              .select({
+                conversation: conversations,
+                contact: contacts,
+                sectorName: sectors.name,
+              })
+              .from(conversations)
+              .innerJoin(contacts, and(eq(conversations.contactId, contacts.id), eq(contacts.tenantId, session.tenantId)))
+              .leftJoin(sectors, and(eq(conversations.sectorId, sectors.id), eq(sectors.tenantId, session.tenantId)))
+              .where(and(...conditions))
+              .orderBy(...orderClauses)
+              .limit(requestedConversationId ? 1 : limit + 1);
+            const [opsList, fetchedRows] = await Promise.all([
+              db.select({ id: operators.id, name: operators.name }).from(operators)
+                .where(eq(operators.tenantId, session.tenantId)),
+              rowsQuery,
+            ]);
+            allOperators = opsList;
+            hasMore = !requestedConversationId && fetchedRows.length > limit;
+            rows = hasMore ? fetchedRows.slice(0, limit) : fetchedRows;
+          }
           const operatorMap = new Map(allOperators.map((operator) => [operator.id, operator.name]));
-          const hasMore = !requestedConversationId && fetchedRows.length > limit;
-          const rows = hasMore ? fetchedRows.slice(0, limit) : fetchedRows;
 
           if (rows.length === 0) {
-            return new Response(JSON.stringify([]), { headers: { ...corsHeaders, "X-Has-More": "0" } });
+            return new Response(JSON.stringify([]), {
+              headers: {
+                ...corsHeaders,
+                "X-Has-More": "0",
+                ...(pendingTotalHeader !== null ? { "X-Pending-Queue-Count": pendingTotalHeader } : {}),
+              },
+            });
           }
 
           // A lista só precisa da última mensagem para o preview. O histórico
@@ -690,7 +799,7 @@ export const Route = createFileRoute("/api/chats")({
             .where(and(eq(messages.tenantId, session.tenantId), eq(messages.conversationId, conversations.id)))
             .orderBy(desc(messages.sentAt), desc(messages.id))
             .limit(recentPerConversation).as("latest_message");
-          const [recentMessages, latestClientTimes, phonesByContactId] = await Promise.all([
+          const [recentMessages, latestClientTimes, phonesByContactId, pendingMap] = await Promise.all([
             db.select().from(conversations)
               .leftJoinLateral(latestMessage, sql`true`)
               .where(and(eq(conversations.tenantId, session.tenantId), inArray(conversations.id, convIds)))
@@ -714,6 +823,15 @@ export const Route = createFileRoute("/api/chats")({
               contactIds,
               rows.map((r) => r.contact),
             ),
+            precomputedPendingMap
+              ? Promise.resolve(precomputedPendingMap)
+              : personalPendingMode
+                ? evaluatePendingQueueForCandidates(
+                    session.tenantId,
+                    session.operator.id,
+                    rows.map((r) => r.conversation),
+                  )
+                : Promise.resolve(new Map<string, PendingQueueEntry>()),
           ]);
 
           const lastClientTimeByConv = new Map<string, string>();
@@ -872,6 +990,8 @@ export const Route = createFileRoute("/api/chats")({
               siteContext: cf.siteContext || null,
               siteContinuityCode: cf.siteContinuityCode || null,
               queue: row.conversation.queueState || "fila",
+              pendingQueueReason: pendingMap.get(row.conversation.id)?.reason ?? null,
+              pendingTransferAtISO: pendingMap.get(row.conversation.id)?.pendingTransferAtISO ?? null,
               operatorId: row.conversation.operatorId || null,
               walletOperatorId: row.contact.walletOperatorId || null,
               responsibleName: respName,
@@ -941,7 +1061,11 @@ export const Route = createFileRoute("/api/chats")({
           });
 
           return new Response(JSON.stringify(chatList), {
-            headers: { ...corsHeaders, "X-Has-More": hasMore ? "1" : "0" },
+            headers: {
+              ...corsHeaders,
+              "X-Has-More": hasMore ? "1" : "0",
+              ...(pendingTotalHeader !== null ? { "X-Pending-Queue-Count": pendingTotalHeader } : {}),
+            },
           });
 
         } catch (e: any) {

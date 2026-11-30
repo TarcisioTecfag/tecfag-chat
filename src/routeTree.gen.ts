@@ -147,6 +147,7 @@ import { Route as ApiAuthSwitchTenantRouteImport } from './routes/api/auth/switc
 import { Route as ApiAuthSessionRouteImport } from './routes/api/auth/session'
 import { Route as ApiAuthLogoutRouteImport } from './routes/api/auth/logout'
 import { Route as ApiAuthLoginRouteImport } from './routes/api/auth/login'
+import { Route as ApiAuthAnnouncementsRouteImport } from './routes/api/auth/announcements'
 import { Route as ApiAdminResetRouteImport } from './routes/api/admin/reset'
 import { Route as ApiV1MarketingIndexRouteImport } from './routes/api/v1/marketing/index'
 import { Route as ApiSettingsWebhooksIndexRouteImport } from './routes/api/settings/webhooks/index'
@@ -921,6 +922,11 @@ const ApiAuthLoginRoute = ApiAuthLoginRouteImport.update({
   path: '/api/auth/login',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiAuthAnnouncementsRoute = ApiAuthAnnouncementsRouteImport.update({
+  id: '/api/auth/announcements',
+  path: '/api/auth/announcements',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiAdminResetRoute = ApiAdminResetRouteImport.update({
   id: '/api/admin/reset',
   path: '/api/admin/reset',
@@ -1340,6 +1346,7 @@ export interface FileRoutesByFullPath {
   '/call/$roomId': typeof CallRoomIdRoute
   '/chat/$chatKey': typeof ChatChatKeyRoute
   '/api/admin/reset': typeof ApiAdminResetRoute
+  '/api/auth/announcements': typeof ApiAuthAnnouncementsRoute
   '/api/auth/login': typeof ApiAuthLoginRoute
   '/api/auth/logout': typeof ApiAuthLogoutRoute
   '/api/auth/session': typeof ApiAuthSessionRoute
@@ -1547,6 +1554,7 @@ export interface FileRoutesByTo {
   '/call/$roomId': typeof CallRoomIdRoute
   '/chat/$chatKey': typeof ChatChatKeyRoute
   '/api/admin/reset': typeof ApiAdminResetRoute
+  '/api/auth/announcements': typeof ApiAuthAnnouncementsRoute
   '/api/auth/login': typeof ApiAuthLoginRoute
   '/api/auth/logout': typeof ApiAuthLogoutRoute
   '/api/auth/session': typeof ApiAuthSessionRoute
@@ -1755,6 +1763,7 @@ export interface FileRoutesById {
   '/call/$roomId': typeof CallRoomIdRoute
   '/chat/$chatKey': typeof ChatChatKeyRoute
   '/api/admin/reset': typeof ApiAdminResetRoute
+  '/api/auth/announcements': typeof ApiAuthAnnouncementsRoute
   '/api/auth/login': typeof ApiAuthLoginRoute
   '/api/auth/logout': typeof ApiAuthLogoutRoute
   '/api/auth/session': typeof ApiAuthSessionRoute
@@ -1964,6 +1973,7 @@ export interface FileRouteTypes {
     | '/call/$roomId'
     | '/chat/$chatKey'
     | '/api/admin/reset'
+    | '/api/auth/announcements'
     | '/api/auth/login'
     | '/api/auth/logout'
     | '/api/auth/session'
@@ -2171,6 +2181,7 @@ export interface FileRouteTypes {
     | '/call/$roomId'
     | '/chat/$chatKey'
     | '/api/admin/reset'
+    | '/api/auth/announcements'
     | '/api/auth/login'
     | '/api/auth/logout'
     | '/api/auth/session'
@@ -2378,6 +2389,7 @@ export interface FileRouteTypes {
     | '/call/$roomId'
     | '/chat/$chatKey'
     | '/api/admin/reset'
+    | '/api/auth/announcements'
     | '/api/auth/login'
     | '/api/auth/logout'
     | '/api/auth/session'
@@ -2586,6 +2598,7 @@ export interface RootRouteChildren {
   CallRoomIdRoute: typeof CallRoomIdRoute
   ChatChatKeyRoute: typeof ChatChatKeyRoute
   ApiAdminResetRoute: typeof ApiAdminResetRoute
+  ApiAuthAnnouncementsRoute: typeof ApiAuthAnnouncementsRoute
   ApiAuthLoginRoute: typeof ApiAuthLoginRoute
   ApiAuthLogoutRoute: typeof ApiAuthLogoutRoute
   ApiAuthSessionRoute: typeof ApiAuthSessionRoute
@@ -3667,6 +3680,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAuthLoginRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/auth/announcements': {
+      id: '/api/auth/announcements'
+      path: '/api/auth/announcements'
+      fullPath: '/api/auth/announcements'
+      preLoaderRoute: typeof ApiAuthAnnouncementsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/admin/reset': {
       id: '/api/admin/reset'
       path: '/api/admin/reset'
@@ -4532,6 +4552,7 @@ const rootRouteChildren: RootRouteChildren = {
   CallRoomIdRoute: CallRoomIdRoute,
   ChatChatKeyRoute: ChatChatKeyRoute,
   ApiAdminResetRoute: ApiAdminResetRoute,
+  ApiAuthAnnouncementsRoute: ApiAuthAnnouncementsRoute,
   ApiAuthLoginRoute: ApiAuthLoginRoute,
   ApiAuthLogoutRoute: ApiAuthLogoutRoute,
   ApiAuthSessionRoute: ApiAuthSessionRoute,

@@ -6,8 +6,26 @@ export const SITE_CONVERSATION_PREFIX = "conv-lc-";
 export const QUEUE_PERMISSION = {
   meus: "canViewQueueMine", fila: "canViewQueueWaiting", automacao: "canViewQueueBot", finalizados: "canViewQueueClosed",
 } as const;
-export const OWN_CONVERSATIONS_PRESET = { restrictToOwnChats: true, canViewAllChats: false,
-  canViewQueueMine: true, canViewQueueWaiting: false, canViewQueueBot: false, canViewQueueClosed: false } as const;
+export const OWN_CONVERSATIONS_PRESET = {
+  restrictToOwnChats: true,
+  canViewAllChats: false,
+  canViewQueueAll: false,
+  canViewQueueMine: true,
+  canViewQueueWaiting: false,
+  canViewQueueBot: false,
+  canViewQueueClosed: false,
+  canReadOwnClosedHistory: false,
+} as const;
+export const VENDEDOR_MINE_AND_QUEUE_PRESET = {
+  restrictToOwnChats: true,
+  canViewAllChats: false,
+  canViewQueueAll: false,
+  canViewQueueMine: true,
+  canViewQueueWaiting: true,
+  canViewQueueBot: false,
+  canViewQueueClosed: false,
+  canReadOwnClosedHistory: true,
+} as const;
 export interface ConversationPrincipal {
   tenantId: string;
   operator: { id: string; role?: string; groupId?: string | null };
@@ -45,12 +63,26 @@ export function conversationReadRules(session: ConversationPrincipal) {
   const configuredChannels = session.accessGroup?.allowedChannels;
   const channels = configuredChannels === undefined ? [...CONVERSATION_CHANNELS] :
     Array.isArray(configuredChannels) ? CONVERSATION_CHANNELS.filter((channel) => configuredChannels.includes(channel)) : [];
+  const queues = CONVERSATION_QUEUES.filter(
+    (queue) => permissions?.[QUEUE_PERMISSION[queue]] === undefined || permissions?.[QUEUE_PERMISSION[queue]] === true,
+  );
+  const ownOnly = permissions?.restrictToOwnChats !== undefined && permissions?.restrictToOwnChats !== false;
+  const others = permissions?.canViewAllChats === true;
+  const explicitAllTab = permissions?.canViewQueueAll;
+  const canViewAllTab =
+    !ownOnly &&
+    queues.length > 1 &&
+    (explicitAllTab !== undefined ? explicitAllTab === true : others);
+  const allowOwnClosedHistory =
+    permissions?.canReadOwnClosedHistory === true && queues.includes("meus");
   return {
     enabled: !!session.tenantId && !!session.operator?.id && session.permissions?.views?.chat === true,
-    queues: CONVERSATION_QUEUES.filter((queue) => permissions?.[QUEUE_PERMISSION[queue]] === undefined || permissions?.[QUEUE_PERMISSION[queue]] === true),
+    queues,
     channels,
-    ownOnly: permissions?.restrictToOwnChats !== undefined && permissions?.restrictToOwnChats !== false,
-    others: permissions?.canViewAllChats === true,
+    ownOnly,
+    others,
+    canViewAllTab,
+    allowOwnClosedHistory,
   };
 }
 export function canReadConversation(session: ConversationPrincipal, resource: {
@@ -60,8 +92,13 @@ export function canReadConversation(session: ConversationPrincipal, resource: {
 }): boolean {
   const rules = conversationReadRules(session);
   const effectiveChannel = resolveEffectiveConversationChannel(resource);
+  const queueAllowed =
+    rules.queues.includes(resource.queueState as typeof CONVERSATION_QUEUES[number]) ||
+    (rules.allowOwnClosedHistory &&
+      resource.queueState === "finalizados" &&
+      resource.operatorId === session.operator.id);
   if (!rules.enabled || resource.tenantId !== session.tenantId ||
-      !rules.queues.includes(resource.queueState as typeof CONVERSATION_QUEUES[number]) ||
+      !queueAllowed ||
       !rules.channels.includes(effectiveChannel as typeof CONVERSATION_CHANNELS[number])) return false;
   if (resource.whatsappConnectionId && session.operator.role !== "admin" && resource.connectionOwnerOperatorId !== session.operator.id && resource.connectionCanRead !== true) return false;
   if (rules.ownOnly) return resource.operatorId === session.operator.id;
