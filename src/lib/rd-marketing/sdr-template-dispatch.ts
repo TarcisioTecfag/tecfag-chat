@@ -371,7 +371,7 @@ export async function dispatchRdSdrTemplatePostCommit(
         // podem receber o disparo automático do SDR preservando a carteira do contato.
         if (conv.queueState === "meus") {
           const [latestRealMessage] = await tx
-            .select({ id: messages.id, timestamp: messages.timestamp })
+            .select({ id: messages.id, sentAt: messages.sentAt })
             .from(messages)
             .where(
               and(
@@ -380,12 +380,12 @@ export async function dispatchRdSdrTemplatePostCommit(
                 eq(messages.isInternalNote, false),
               ),
             )
-            .orderBy(desc(messages.timestamp))
+            .orderBy(desc(messages.sentAt))
             .limit(1);
 
           const lastActivityTime =
-            latestRealMessage?.timestamp instanceof Date
-              ? latestRealMessage.timestamp.getTime()
+            latestRealMessage?.sentAt instanceof Date
+              ? latestRealMessage.sentAt.getTime()
               : conv.lastMessageTime instanceof Date
                 ? conv.lastMessageTime.getTime()
                 : 0;

@@ -1,6 +1,7 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { messages } from "../../db/schema";
 import {
+  isAutomatedBotOrUraMessage,
   isClientDecliningTriage,
   isPostCloseCourtesyOnlyMessage,
   type CollectedFields,
@@ -98,6 +99,45 @@ export function isReopenableCompletedIndustrialFlow(
 }
 
 /**
+ * Verifica se um fluxo industrial que havia sido marcado como `stopped` por uma auto-resposta
+ * de URA/WhatsApp Business (`ignoredReason: "external_bot_or_ura"`, NÃO 0800) pode ser reaberto
+ * quando um humano real responde em seguida (ex.: cliente disse "Sim, podemos!" após a saudação automática).
+ */
+export function isReopenableStoppedUraIndustrialFlow(
+  input: Pick<
+    IndustrialSdrGuardInput,
+    | "queueState"
+    | "operatorId"
+    | "flowOutcome"
+    | "flowCurrentStep"
+    | "flowMetadata"
+    | "incomingText"
+    | "hasIncomingMedia"
+  >,
+): boolean {
+  if (input.operatorId) return false;
+  const queue = (input.queueState || "").trim().toLowerCase();
+  if (queue !== "automacao") return false;
+  if (input.flowOutcome !== "stopped") return false;
+
+  const meta = (input.flowMetadata || {}) as Record<string, unknown>;
+  if (meta.dismissedBy || meta.pendingApproval || meta.handoffRequest) return false;
+  if (meta.ignoredReason === "toll_free_0800") return false;
+  const stepNorm = String(input.flowCurrentStep || "")
+    .trim()
+    .toLowerCase();
+  const stoppedByUra =
+    meta.ignoredReason === "external_bot_or_ura" || stepNorm === "ignorado (ura/bot externo)";
+  if (!stoppedByUra) return false;
+
+  if (input.hasIncomingMedia) return true;
+  const text = String(input.incomingText || "").trim();
+  if (!text) return false;
+  if (isAutomatedBotOrUraMessage({ text })) return false;
+  return true;
+}
+
+/**
  * Constrói o patch de reabertura limpa de um fluxo industrial encerrado sem transferência,
  * arquivando o ciclo anterior em `previousTriages`, preservando identidade já coletada e
  * limpando intenção/funil antigos para classificar a nova demanda do cliente do zero.
@@ -160,6 +200,7 @@ export function buildIndustrialPostCloseReopenPatch(input: {
   };
 
   // Nunca gravar null literal em JSONB para handoffRequest/pendingApproval (em PostgreSQL 'null'::jsonb IS NULL é FALSE).
+  delete nextMetadata.ignoredReason;
   delete nextMetadata.handoffRequest;
   delete nextMetadata.handoffReceipt;
   delete nextMetadata.handoffOutbox;
@@ -240,11 +281,13 @@ export function evaluateIndustrialSdrOwnershipGuard(
     } else {
       return { blocked: true, reason: "flow_outcome:completed" };
     }
-  } else if (
-    input.flowOutcome === "transferred" ||
-    input.flowOutcome === "stopped" ||
-    input.flowOutcome === "paused"
-  ) {
+  } else if (input.flowOutcome === "stopped") {
+    if (isReopenableStoppedUraIndustrialFlow(input)) {
+      reopenCompletedFlow = true;
+    } else {
+      return { blocked: true, reason: "flow_outcome:stopped" };
+    }
+  } else if (input.flowOutcome === "transferred" || input.flowOutcome === "paused") {
     return { blocked: true, reason: `flow_outcome:${input.flowOutcome}` };
   }
 

@@ -126,6 +126,7 @@ export function isSiteChannelMigrationOrCallRequest(raw: string): boolean {
     /\b(?:poderia|pode|consegue|da\s+pra)\s+me\s+(?:chamar|ligar|contactar|contatar)\s*(?:(?:via|no|por|pelo)\s+(?:celular|telefone|fone|ligacao|whats(?:app)?|zap|wpp))?\b/.test(
       text,
     ) ||
+    /\b(?:me|mim)\s+cham(?:a|e)\b/.test(text) ||
     /\b(?:pode|poderia|consegue)\s+me\s+ligar\b/.test(text) ||
     /\b(?:me\s+liga|liga\s+(?:pra|para)\s+mim)\b/.test(text) ||
     /\b(?:podemos|quero|prefiro)\s+(?:falar|conversar)\s+(?:no|por|pelo|ao)\s+(?:telefone|celular|ligacao)\b/.test(
@@ -136,6 +137,38 @@ export function isSiteChannelMigrationOrCallRequest(raw: string): boolean {
   }
 
   return false;
+}
+
+/**
+ * Detecta quando o visitante do Site já pede de forma direta e inequívoca para ser chamado
+ * no WhatsApp (ex.: "Me chama no WhatsApp", "Mim chama", "Pode me chamar no zap", "Chama lá no zap")
+ * — distinto de pedir ligação telefônica ou apenas perguntar "vocês têm whatsapp?".
+ * Quando o telefone já foi informado no pré-chat, permite acionar a ponte imediatamente sem
+ * perder o cliente em uma pergunta redundante "Pode ser?".
+ */
+export function isDirectWhatsappCallCommand(raw: string): boolean {
+  const clean = String(raw || "").trim();
+  if (!clean || clean.length > 220) return false;
+  const text = normalizeTriageText(clean);
+  if (!text) return false;
+  if (isExplicitPhoneCallInsistence(clean)) return false;
+  if (/\b(?:ligacao|me\s+liga|ligar|por\s+voz|telefone\s+fixo)\b/.test(text)) return false;
+  if (/\b(?:nao|prefiro\s+(?:aqui|no\s+site))\b/.test(text)) return false;
+
+  return (
+    /\b(?:me|mim)\s+cham(?:a|e)\s*(?:no|pelo|por|via|la\s+no)?\s*(?:whats(?:app)?|zap|wpp)?\b/.test(
+      text,
+    ) ||
+    /\b(?:pode|poderia|consegue)\s+(?:me|mim)\s+(?:chamar|mandar\s+(?:msg|mensagem))\s+(?:no|pelo|via|la\s+no)?\s*(?:whats(?:app)?|zap|wpp)\b/.test(
+      text,
+    ) ||
+    /\b(?:chama|manda\s+(?:uma\s+)?(?:msg|mensagem))\s+(?:la\s+)?(?:no|pelo|via)\s*(?:whats(?:app)?|zap|wpp)\b/.test(
+      text,
+    ) ||
+    /\b(?:quero|prefiro|vamos|bora)\s+(?:continuar|seguir|falar|conversar|ir)\s+(?:no|pelo|pro|para\s+o|via)\s*(?:whats(?:app)?|zap|wpp)\b/.test(
+      text,
+    )
+  );
 }
 
 /**

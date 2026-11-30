@@ -64,6 +64,8 @@ import {
   isTerseProductionFrustrationTurn,
   hasClientFactualQuestionInDecline,
   isAutomatedBotOrUraMessage,
+  isTollFree0800Phone,
+  isValidTriageDocument,
   type SystemOperatorCandidate,
   type DirectOperatorAiDecision,
   type ResolvedDirectOperator,
@@ -159,6 +161,7 @@ import { evaluateSiteCrossChannelTurnWithGemini } from "../livechat/site-cross-c
 import {
   executeMidTriageSiteToWhatsApp,
   extractSitePhoneCandidate,
+  isDirectWhatsappCallCommand,
   isExplicitPhoneCallInsistence,
   isExplicitWhatsappMigrationConfirmation,
   isSiteChannelMigrationOrCallRequest,
@@ -683,6 +686,7 @@ export class SdrEngine {
                     .limit(15),
                   db
                     .select({
+                      id: messages.id,
                       senderType: messages.senderType,
                       senderName: messages.senderName,
                       content: messages.content,
@@ -725,6 +729,67 @@ export class SdrEngine {
                   .join("\n");
 
                 const currentFlowMeta = (flowState?.metadata as Record<string, any>) || flowMetaCheck;
+                const alreadyAskedChoiceFromHistory = siteRecentMsgs.some(
+                  (m) =>
+                    m.senderType === "bot" &&
+                    ((typeof m.id === "string" && m.id.startsWith("msg-site-xch-")) ||
+                      /acabei de te chamar no seu whatsapp|continuarmos por l[aá]|seguir por l[aá]/i.test(
+                        String(m.content || ""),
+                      )),
+                );
+                const detectedPostBridgeCnpj = extractCnpjFromText(latestClientMessage);
+                const detectedPostBridgeCpfMatch = !detectedPostBridgeCnpj
+                  ? latestClientMessage.match(/\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/)
+                  : null;
+                const detectedPostBridgeDoc =
+                  detectedPostBridgeCnpj ||
+                  (detectedPostBridgeCpfMatch && isValidTriageDocument(detectedPostBridgeCpfMatch[0])
+                    ? detectedPostBridgeCpfMatch[0].replace(/\D/g, "")
+                    : null);
+                if (detectedPostBridgeDoc) {
+                  try {
+                    const [waFlowRow] = await db
+                      .select()
+                      .from(agentFlowStates)
+                      .where(
+                        and(
+                          eq(agentFlowStates.tenantId, tenantId),
+                          eq(agentFlowStates.conversationId, waConvId),
+                          eq(agentFlowStates.agentType, "sdr"),
+                        ),
+                      )
+                      .orderBy(desc(agentFlowStates.startedAt))
+                      .limit(1);
+                    if (waFlowRow) {
+                      const waData =
+                        ((waFlowRow.collectedData as Record<string, { value?: string; status?: string }>) || {});
+                      if (!waData["CNPJ OU CPF"]?.value) {
+                        const formattedDoc =
+                          detectedPostBridgeDoc.length === 14
+                            ? `${detectedPostBridgeDoc.slice(0, 2)}.${detectedPostBridgeDoc.slice(2, 5)}.${detectedPostBridgeDoc.slice(5, 8)}/${detectedPostBridgeDoc.slice(8, 12)}-${detectedPostBridgeDoc.slice(12)}`
+                            : detectedPostBridgeDoc;
+                        await db
+                          .update(agentFlowStates)
+                          .set({
+                            collectedData: {
+                              ...waData,
+                              "CNPJ OU CPF": { value: formattedDoc, status: "filled" },
+                            },
+                            lastInteractionAt: suppressNow,
+                          })
+                          .where(and(eq(agentFlowStates.tenantId, tenantId), eq(agentFlowStates.id, waFlowRow.id)));
+                        console.log(
+                          `[SdrEngine] 🧾 Documento pós-ponte (${formattedDoc}) enviado no Site ${conversationId} sincronizado para o fluxo WhatsApp ${waConvId}.`,
+                        );
+                      }
+                    }
+                  } catch (docSyncErr: any) {
+                    console.warn(
+                      `[SdrEngine] Aviso ao sincronizar CNPJ/CPF pós-ponte (${conversationId} -> ${waConvId}):`,
+                      docSyncErr?.message,
+                    );
+                  }
+                }
                 const dialogRes = await evaluateSiteCrossChannelTurnWithGemini({
                   tenantId,
                   siteConversationId: conversationId,
@@ -740,7 +805,8 @@ export class SdrEngine {
                   whatsappHistoryExcerpt: waHistoryExcerpt,
                   siteHistoryExcerpt,
                   latestClientMessage,
-                  alreadyAskedChannelChoice: Boolean(currentFlowMeta.crossChannelAskedChoice),
+                  alreadyAskedChannelChoice:
+                    Boolean(currentFlowMeta.crossChannelAskedChoice) || alreadyAskedChoiceFromHistory,
                   signal,
                 });
 
@@ -1304,25 +1370,38 @@ export class SdrEngine {
 
       const combinedBatchText = batchItems.map((i) => i.text).join(" ");
 
-      // 🛑 FILTRO ANTI-BOT / URA 0800 (perfil industrial): nunca responde a URAs externas (ex.: 0800) nem cria card CWR
+      // 🛑 FILTRO ANTI-BOT / URA 0800 (perfil industrial): nunca responde a URAs externas (ex.: 0800) nem cria card CWR.
+      // Para números 0800, encerra definitivamente em `stopped` (`toll_free_0800`).
+      // Para auto-respostas de WhatsApp Business/ausência de contatos humanos, apenas silencia este lote
+      // preservando o fluxo ativo para quando a pessoa real responder em seguida (ex.: "Sim, podemos!").
       if (
         industrialTriage &&
         isAutomatedBotOrUraMessage({ phone: contactPhone, text: combinedBatchText })
       ) {
+        const isTollFree = isTollFree0800Phone(contactPhone);
         console.log(
-          `[SdrEngine] 🤖 URA/Bot externo ou 0800 detectado (${contactPhone}) na conversa ${conversationId}. Encerrando fluxo sem resposta nem card CRM.`,
+          `[SdrEngine] 🤖 URA/Bot externo${isTollFree ? " (0800)" : " (auto-resposta)"} detectado (${contactPhone}) na conversa ${conversationId}. ${isTollFree ? "Encerrando fluxo permanentemente" : "Silenciando apenas este lote e mantendo fluxo apto a resposta humana"}.`,
         );
         if (flowState) {
-          await db
-            .update(agentFlowStates)
-            .set({
-              currentStep: "Ignorado (URA/Bot externo)",
-              outcome: "stopped",
-              completedAt: new Date(),
-              lastInteractionAt: new Date(),
-              metadata: sql`${agentFlowStates.metadata} || '{"ignoredReason":"external_bot_or_ura"}'::jsonb`,
-            })
-            .where(and(eq(agentFlowStates.id, flowState.id), eq(agentFlowStates.tenantId, tenantId)));
+          if (isTollFree) {
+            await db
+              .update(agentFlowStates)
+              .set({
+                currentStep: "Ignorado (URA/Bot externo)",
+                outcome: "stopped",
+                completedAt: new Date(),
+                lastInteractionAt: new Date(),
+                metadata: sql`${agentFlowStates.metadata} || '{"ignoredReason":"toll_free_0800"}'::jsonb`,
+              })
+              .where(and(eq(agentFlowStates.id, flowState.id), eq(agentFlowStates.tenantId, tenantId)));
+          } else {
+            await db
+              .update(agentFlowStates)
+              .set({
+                metadata: sql`${agentFlowStates.metadata} || ${JSON.stringify({ lastIgnoredUraAt: new Date().toISOString() })}::jsonb`,
+              })
+              .where(and(eq(agentFlowStates.id, flowState.id), eq(agentFlowStates.tenantId, tenantId)));
+          }
         }
         return false;
       }
@@ -2669,10 +2748,17 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
             siteMigrationAction = "offer_whatsapp";
           }
         } else {
+          const hasKnownOrProvidedPhone = Boolean(knownSitePhoneRaw || siteMigrationProvidedPhone);
           if (aiMigIntent === "insist_phone_call" || isExplicitPhoneCallInsistence(combinedBatchText)) {
             siteMigrationAction = "insist_phone_call";
           } else if (
+            hasKnownOrProvidedPhone &&
+            (aiMigIntent === "confirm_whatsapp" || isDirectWhatsappCallCommand(combinedBatchText))
+          ) {
+            siteMigrationAction = "confirm_whatsapp";
+          } else if (
             aiMigIntent === "offer_whatsapp" ||
+            aiMigIntent === "confirm_whatsapp" ||
             isSiteChannelMigrationOrCallRequest(combinedBatchText)
           ) {
             siteMigrationAction = "offer_whatsapp";

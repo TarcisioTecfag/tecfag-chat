@@ -552,13 +552,15 @@ export function guardVtexMessages(
 ) {
   const shippingOrLeadTime =
     /\bfrete\s+gr[aá]tis|\b(?:entrega|chega|prazo)\b.{0,30}(?:\d+\s*(?:dias?|horas?|h\b|bd\b)|amanh[aã]|hoje|semana)/i;
+  const nonPromisedFreeShipping =
+    /\b(?:n[aã]o\s+(?:consigo|conseguimos|posso|podemos|tenho|temos|oferecemos|liberamos|h[aá])\b.{0,45}\bfrete\s+gr[aá]tis|(?:especialista|consultor|equipe|vendedor|time\s+comercial|setor)\b.{0,55}\b(?:verifica|confirma|confere|analisa|avalia|informa|passa|valida|v[eê]|checa|trata)\b.{0,55}\bfrete\s+gr[aá]tis|\bfrete\s+gr[aá]tis\b.{0,45}\b(?:especialista|consultor|equipe|vendedor|time\s+comercial|setor)\b)/i;
   const currencyOrCostClaim =
     /R\$|\breais\b|\b(?:custa|custam)\b|\b(?:desconto\s+de\s+\d|\d+\s*%\s*(?:de\s+)?desconto|\bdesconto\b.{0,20}\d+\s*%)/i;
   const priceNumberAfterLabel = /\b(?:pre[cç]o|valor)\b.{0,40}(?:^|[^\w-])\d/i;
   const stockClaim =
     /\b(?:temos|tem|h[aá]|est[aá]|produto)\b.{0,25}\b(?:estoque|dispon[ií]vel|pronta entrega)\b/i;
   const nonStockAvailability =
-    /\b(?:n[aã]o\s+(?:tenho|temos|est[aá]|h[aá]|possuo|possu[ií]mos)\b.{0,35}\b(?:dispon[ií]vel|estoque|pronta entrega)|(?:foto|fotos|v[ií]deo|v[ií]deos|imagem|imagens|cat[aá]logo|manual|material|atendente|especialista|consultor|equipe)\b.{0,25}\bdispon[ií]vel|(?:equipe|especialista|consultor|setor)\b.{0,35}\b(?:confirma|verifica|confere|informa|passa|valida)\b.{0,35}\b(?:estoque|dispon[ií]vel|disponibilidade|pronta entrega|desconto|condi[cç][oõ]es))/i;
+    /\b(?:n[aã]o\s+(?:tenho|temos|est[aá]|h[aá]|possuo|possu[ií]mos)\b.{0,35}\b(?:dispon[ií]vel|estoque|pronta entrega)|(?:foto|fotos|v[ií]deo|v[ií]deos|imagem|imagens|cat[aá]logo|manual|material|atendente|especialista|consultor|equipe)\b.{0,25}\bdispon[ií]vel|(?:equipe|especialista|consultor|setor)\b.{0,35}\b(?:confirma|verifica|confere|informa|passa|valida)\b.{0,35}\b(?:estoque|dispon[ií]vel|disponibilidade|pronta entrega|desconto|condi[cç][oõ]es)|(?:pe[cç]as?(?:\s+de\s+reposi[cç][aã]o)?|reposi[cç][aã]o|componentes?)\b.{0,30}\b(?:estoque|dispon[ií]ve(?:l|is))|(?:estoque\s+(?:nacional|no\s+brasil|pr[oó]prio)))\b/i;
 
   const trustedText = (options?.trustedCommercialHistory || []).join("\n");
   const trustedAmounts = new Set(extractNormalizedCurrencyAmounts(trustedText));
@@ -567,7 +569,7 @@ export function guardVtexMessages(
 
   const isGroundedInTrustedHistory = (message: string): boolean => {
     if (!hasTrustedOffer) return false;
-    if (shippingOrLeadTime.test(message)) return false;
+    if (shippingOrLeadTime.test(message) && !nonPromisedFreeShipping.test(message)) return false;
     const msgAmounts = extractNormalizedCurrencyAmounts(message);
     const msgPcts = extractNormalizedDiscountPcts(message);
     if (msgAmounts.length === 0 && msgPcts.length === 0) return false;
@@ -578,7 +580,7 @@ export function guardVtexMessages(
   };
 
   const isUnauthorizedCommercial = (message: string) => {
-    if (shippingOrLeadTime.test(message)) return true;
+    if (shippingOrLeadTime.test(message) && !nonPromisedFreeShipping.test(message)) return true;
     const cleanedForPriceLabel = stripNonPriceNumberTokens(message);
     const hasCurrencyOrDiscount =
       currencyOrCostClaim.test(message) || priceNumberAfterLabel.test(cleanedForPriceLabel);

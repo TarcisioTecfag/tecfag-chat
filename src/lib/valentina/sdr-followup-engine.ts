@@ -429,19 +429,31 @@ export class SdrFollowupEngine {
         }
 
         let partialLeadRescuedAt: string | undefined;
-        let rescuedDeal: Awaited<ReturnType<typeof ensureLocalCrmDealBeforeTransfer>> | null = null;
+        let rescuedDeal: { dealId: string; dealTitle: string; action: string } | null = null;
         if (decision.rescuePartialLead) {
           try {
-            rescuedDeal = await ensureLocalCrmDealBeforeTransfer({
+            const isSitePartial = isSiteConversationId(flow.conversationId);
+            const { ensureCwrDealOnContacting } = await import("../triage/industrial-cwr-crm");
+            const { getDefaultSiteCampaignLabel } = await import("../marketing/crm-attribution");
+            const cwrRescue = await ensureCwrDealOnContacting(db, {
               tenantId,
               conversationId: flow.conversationId,
+              siteConversationId: isSitePartial ? flow.conversationId : null,
               contactId: conv?.contactId || null,
-              contactPhone,
-              targetFunnel: String(meta.targetFunnel || "Máquinas"),
-              funnelStage: String(meta.funnelStage || "triagem"),
-              collectedData,
-              allocatedOperator: null,
+              clientName: String(collectedData["NOME COMPLETO"]?.value || "").trim() || null,
+              companyName: String(collectedData["EMPRESA"]?.value || "").trim() || null,
+              actorName: persona.name,
+              entryChannelOverride: isSitePartial ? "livechat" : "whatsapp",
+              campaignOverride: isSitePartial ? getDefaultSiteCampaignLabel(tenantId) : null,
+              isSiteOriginated: isSitePartial,
             });
+            if (cwrRescue.ok && cwrRescue.dealId) {
+              rescuedDeal = {
+                dealId: cwrRescue.dealId,
+                dealTitle: cwrRescue.dealTitle || String(collectedData["NOME COMPLETO"]?.value || "Lead"),
+                action: cwrRescue.action,
+              };
+            }
             partialLeadRescuedAt = now.toISOString();
           } catch (rescueErr: any) {
             console.warn(

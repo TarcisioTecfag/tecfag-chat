@@ -1956,6 +1956,12 @@ export function isPostCloseCourtesyOnlyMessage(raw: string): boolean {
   return true;
 }
 
+/** Identifica números 0800 brasileiros (URAs corporativas que nunca devem ser respondidas). */
+export function isTollFree0800Phone(phone?: string | null): boolean {
+  const digits = String(phone || "").replace(/\D/g, "");
+  return /^550?800\d{6,8}$/.test(digits) || /^0?800\d{6,8}$/.test(digits);
+}
+
 /**
  * Detecta mensagens vindas de URAs/bots automáticos externos, pesquisas NPS ou números 0800
  * (ex.: Grupo Caçola 558007222652, bot NPS DSM) para evitar loop bot-a-bot e card falso no FUNIL CWR.
@@ -1964,8 +1970,7 @@ export function isAutomatedBotOrUraMessage(params: {
   phone?: string | null;
   text?: string | null;
 }): boolean {
-  const digits = String(params.phone || "").replace(/\D/g, "");
-  if (/^550?800\d{6,8}$/.test(digits) || /^0?800\d{6,8}$/.test(digits)) {
+  if (isTollFree0800Phone(params.phone)) {
     return true;
   }
   const raw = String(params.text || "");
@@ -2022,6 +2027,13 @@ export function isAutomatedBotOrUraMessage(params: {
     /\b(?:chame no numero|entre em contato pelo numero|para receber atendimento|atendimento pelo whatsapp)\b/.test(
       text,
     );
+  const hasOutOfOfficeAwayReply =
+    /\b(?:estarei|estou|ficarei)\s+(?:fora\s+de\s+area|fora\s+do\s+escritorio|ausente|em\s+ferias|de\s+ferias|sem\s+sinal)\b/.test(
+      text,
+    ) &&
+    /\b(?:pode falar direto|fale com|chame no|pelo whatsapp|assim que (?:voltar|retornar|possivel)|retorno\s+(?:em|na|no|dia)|de\s+(?:segunda|terca|quarta|quinta|sexta|sabado|domingo)\s+a\s+(?:segunda|terca|quarta|quinta|sexta|sabado|domingo)|\d{1,2}\s*(?:a|\/)\s*\d{1,2})\b/.test(
+      text,
+    );
   const hasActiveBuyingOrSupportAsk =
     /\b(?:quero comprar|preciso de uma?|gostaria de|orcamento|cotacao|quanto custa|minha maquina|defeito|quebrou|nao liga|nao funciona|segunda via|2a via|boleto|nota fiscal|rastreio)\b/.test(
       text,
@@ -2030,7 +2042,8 @@ export function isAutomatedBotOrUraMessage(params: {
     (hasExplicitAwayHeader ||
       hasGreetingAutoReply ||
       hasWelcomeAutoReply ||
-      hasNumberChangeAutoReply) &&
+      hasNumberChangeAutoReply ||
+      hasOutOfOfficeAwayReply) &&
     !hasActiveBuyingOrSupportAsk
   ) {
     return true;
