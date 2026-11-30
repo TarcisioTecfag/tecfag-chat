@@ -13,6 +13,7 @@ import { getDealContext, recordConversationAction, assertDealContextVersion, Dea
 import { getContactPhonesMap } from "../../lib/crm/contact-phones";
 import { computeContactPhoneIdentity, getContactPhoneTypeLabel } from "../../lib/contact-phone-types";
 import { isSiteConversationId } from "../../lib/livechat/site-channel-policy";
+import { resolveEffectiveConversationUnreadCount } from "../../lib/chat-preview";
 
 export const Route = createFileRoute("/api/chats")({
   server: {
@@ -877,10 +878,13 @@ export const Route = createFileRoute("/api/chats")({
               sectorId: row.conversation.sectorId || null,
               sectorName: row.sectorName || null,
               // Leitura de lista nunca escreve no banco. O contador é mantido
-              // pelos fluxos de mensagem e marcação de leitura.
-              unreadCount: convMsgs.at(-1)?.senderType === "client"
-                ? row.conversation.unreadCount
-                : 0,
+              // pelos fluxos de mensagem e marcação de leitura; mensagens do bot
+              // (ex.: espelhamento Site→WhatsApp ou encaminhamento) e notas internas
+              // não podem mascarar/zerar pendências de resposta humana.
+              unreadCount: resolveEffectiveConversationUnreadCount(
+                row.conversation.unreadCount,
+                convMsgs,
+              ),
               version: row.conversation.version || 1, // Concorrência otimista (Entrega C)
               supervisorAttention:
                 row.conversation.queueState !== "finalizados" && row.conversation.supervisorAttentionAt

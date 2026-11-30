@@ -1,6 +1,6 @@
 import type { Conversation, Message } from "./mockData";
 
-export type PreviewSenderRole = "client" | "operator" | "none";
+export type PreviewSenderRole = "client" | "operator" | "bot" | "none";
 
 type PreviewMessageLike = Message & {
   sender?: string;
@@ -128,8 +128,12 @@ export function getConversationLastRealMessage(messages?: Message[] | null): Mes
 }
 
 /**
- * Classifica o remetente de uma mensagem de preview como "client", "operator" ou "none".
+ * Classifica o remetente de uma mensagem de preview como "client", "operator" (humano),
+ * "bot" (IA/espelhamento automático) ou "none".
  * Notas internas, logs de sistema e avisos retornam "none".
+ *
+ * Separar "bot" de "operator" impede que respostas automáticas/espelhadas (ex.: Site→WhatsApp
+ * ou aviso de encaminhamento) pintem o avatar de preto como "já respondido pelo consultor".
  */
 export function classifyConversationMessageSender(msg?: Message | null): PreviewSenderRole {
   if (!msg) return "none";
@@ -142,7 +146,8 @@ export function classifyConversationMessageSender(msg?: Message | null): Preview
     return "none";
   }
   if (msg.senderType === "client") return "client";
-  if (msg.senderType === "agent" || msg.senderType === "bot") return "operator";
+  if (msg.senderType === "bot") return "bot";
+  if (msg.senderType === "agent") return "operator";
   if (msg.side === "in") return "client";
   if (msg.side === "out") return "operator";
   return "none";
@@ -150,13 +155,87 @@ export function classifyConversationMessageSender(msg?: Message | null): Preview
 
 /**
  * Retorna o prefixo exibido antes da última mensagem na preview do atendimento:
- * - "Você" quando a mensagem foi enviada pelo operador
+ * - "Você" quando a mensagem foi enviada pelo operador humano
  * - "Ele" quando foi enviada pelo cliente
+ * - "IA" quando foi enviada pelo assistente/bot (triagem, encaminhamento ou espelhamento)
  * - null para notas internas, mensagens de sistema ou conversa vazia
  */
-export function getConversationPreviewPrefix(msg?: Message | null): "Você" | "Ele" | null {
+export function getConversationPreviewPrefix(msg?: Message | null): "Você" | "Ele" | "IA" | null {
   const role = classifyConversationMessageSender(msg);
   if (role === "operator") return "Você";
   if (role === "client") return "Ele";
+  if (role === "bot") return "IA";
   return null;
+}
+
+export interface UnreadMessageLike {
+  id?: string | null;
+  senderType?: string | null;
+  senderName?: string | null;
+  author?: string | null;
+  content?: string | null;
+  text?: string | null;
+  isInternalNote?: boolean | null;
+  isWarning?: boolean | null;
+  isSupervisorWhisper?: boolean | null;
+  metaDetails?: unknown;
+}
+
+function isAttentionNoteMessage(msg?: UnreadMessageLike | null): boolean {
+  if (!msg) return false;
+  const meta = (msg.metaDetails as Record<string, unknown> | null) || null;
+  if (msg.isSupervisorWhisper || Boolean(meta?.supervisorWhisper)) return true;
+  if (typeof msg.id === "string" && msg.id.startsWith("note-sxch-")) return true;
+  if (meta?.copiedFrom && typeof meta.copiedFrom === "object") return true;
+  return false;
+}
+
+/**
+ * Resolve o `unreadCount` efetivo exibido na lista de conversas com base no contador
+ * persistido no banco e nas mensagens recentes (ordem cronológica crescente).
+ *
+ * Regras:
+ * - Nunca zera `unreadCount` quando a última mensagem real for do cliente OU do bot
+ *   (ex.: espelhamento Site→WhatsApp ou aviso de encaminhamento), nem quando houver
+ *   notas internas/logs de sistema após a interação do cliente.
+ * - Quando a última mensagem real for de um operador humano (`senderType === "agent"`),
+ *   preserva o contador se houver sussurro da supervisão ou recado espelhado do Site posterior.
+ */
+export function resolveEffectiveConversationUnreadCount(
+  dbUnreadCount: number | null | undefined,
+  recentMessages?: readonly UnreadMessageLike[] | null,
+): number {
+  const safeDbUnread = Math.max(0, Math.floor(Number(dbUnreadCount) || 0));
+  if (safeDbUnread === 0) return 0;
+  if (!Array.isArray(recentMessages) || recentMessages.length === 0) {
+    return safeDbUnread;
+  }
+
+  let lastRealIdx = -1;
+  let lastRealSenderType: string | null = null;
+
+  for (let i = recentMessages.length - 1; i >= 0; i--) {
+    const m = recentMessages[i];
+    if (!m) continue;
+    const text = (m.content ?? m.text ?? "").trim();
+    const isSys = m.senderType === "system" || m.senderName === "Sistema" || m.author === "Sistema";
+    if (m.isInternalNote || m.isWarning || isSys || isAutoDealContextNote(text)) {
+      continue;
+    }
+    lastRealIdx = i;
+    lastRealSenderType = m.senderType ?? null;
+    break;
+  }
+
+  if (lastRealIdx === -1 || lastRealSenderType !== "agent") {
+    return safeDbUnread;
+  }
+
+  for (let i = lastRealIdx + 1; i < recentMessages.length; i++) {
+    if (isAttentionNoteMessage(recentMessages[i])) {
+      return safeDbUnread;
+    }
+  }
+
+  return 0;
 }

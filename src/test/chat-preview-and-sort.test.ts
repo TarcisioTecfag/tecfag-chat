@@ -10,6 +10,7 @@ import {
   getConversationPreviewMessage,
   getConversationPreviewPrefix,
   getConversationPreviewTime,
+  resolveEffectiveConversationUnreadCount,
 } from "../lib/chat-preview";
 
 function makeMsg(overrides: Partial<Message>): Message {
@@ -45,13 +46,13 @@ describe("chat-preview sender classification & prefixes", () => {
     expect(getConversationPreviewPrefix(msg)).toBe("Ele");
   });
 
-  it("classifies operator messages (with or without senderType) as 'operator' with prefix 'Você'", () => {
+  it("classifies human operator messages as 'operator' ('Você') and bot messages as 'bot' ('IA')", () => {
     const confirmed = makeMsg({ side: "out", senderType: "agent", author: "Você", text: "Olá!" });
     const optimistic = makeMsg({ side: "out", author: "Você", text: "Enviando..." });
     const bot = makeMsg({
       side: "out",
       senderType: "bot",
-      author: "Fagner",
+      author: "Assistente IA",
       text: "Posso ajudar?",
     });
 
@@ -59,8 +60,8 @@ describe("chat-preview sender classification & prefixes", () => {
     expect(getConversationPreviewPrefix(confirmed)).toBe("Você");
     expect(classifyConversationMessageSender(optimistic)).toBe("operator");
     expect(getConversationPreviewPrefix(optimistic)).toBe("Você");
-    expect(classifyConversationMessageSender(bot)).toBe("operator");
-    expect(getConversationPreviewPrefix(bot)).toBe("Você");
+    expect(classifyConversationMessageSender(bot)).toBe("bot");
+    expect(getConversationPreviewPrefix(bot)).toBe("IA");
   });
 
   it("returns 'none' / null prefix for internal notes and system logs", () => {
@@ -304,5 +305,116 @@ describe("getConversationPreviewTime (HH:mm - DD/MM/YYYY in BRT)", () => {
       messages: [],
     });
     expect(getConversationPreviewTime(legacyNoIso)).toBe("Agora");
+  });
+});
+
+describe("resolveEffectiveConversationUnreadCount & bot mirroring visibility", () => {
+  it("preserves unreadCount and avoids 'operator' status when mirrored Site→WhatsApp ends with a bot reply (caso Gabriel/Lucimara)", () => {
+    const mirroredMsgs = [
+      makeMsg({
+        id: "lcx-client-1",
+        side: "in",
+        senderType: "client",
+        author: "Gabriel Nogueira",
+        text: "retorna quando? pq ja estou esperando esse retorno a 5 dias",
+      }),
+      makeMsg({
+        id: "lcx-bot-1",
+        side: "out",
+        senderType: "bot",
+        author: "Fagner (SDR)",
+        text: "Entendido, Gabriel. Peço desculpas pelo atraso. Vou verificar com a Lucimara...",
+      }),
+      makeMsg({
+        id: "note-sxch-abc",
+        side: "out",
+        senderType: "system",
+        author: "Fagner (Site → WhatsApp)",
+        isInternalNote: true,
+        text: "Recado do cliente enviado pelo Chat do Site",
+      }),
+    ];
+
+    const lastReal = getConversationLastRealMessage(mirroredMsgs);
+    expect(lastReal?.id).toBe("lcx-bot-1");
+    expect(classifyConversationMessageSender(lastReal)).toBe("bot");
+    expect(classifyConversationMessageSender(lastReal) === "operator").toBe(false);
+    expect(getConversationPreviewPrefix(lastReal)).toBe("IA");
+    expect(resolveEffectiveConversationUnreadCount(24, mirroredMsgs)).toBe(24);
+  });
+
+  it("preserves unreadCount after handoff notice from bot and system logs", () => {
+    const handoffMsgs = [
+      { id: "m1", senderType: "client", content: "Quero comprar", isInternalNote: false },
+      {
+        id: "hconf-1",
+        senderType: "bot",
+        content: "Seu atendimento foi encaminhado.",
+        isInternalNote: false,
+      },
+      {
+        id: "sys-1",
+        senderType: "system",
+        senderName: "Sistema",
+        content: "Triagem aprovada",
+        isInternalNote: true,
+      },
+    ];
+    expect(resolveEffectiveConversationUnreadCount(5, handoffMsgs)).toBe(5);
+  });
+
+  it("clears stale unreadCount when the last real message is from a human operator without later attention notes", () => {
+    const repliedMsgs = [
+      { id: "m1", senderType: "client", content: "Bom dia", isInternalNote: false },
+      { id: "m2", senderType: "bot", content: "Encaminhado", isInternalNote: false },
+      {
+        id: "m3",
+        senderType: "agent",
+        content: "Bom dia! Já vou verificar seu pedido.",
+        isInternalNote: false,
+      },
+    ];
+    expect(resolveEffectiveConversationUnreadCount(3, repliedMsgs)).toBe(0);
+    expect(resolveEffectiveConversationUnreadCount(0, repliedMsgs)).toBe(0);
+  });
+
+  it("preserves unreadCount even after human reply when a supervisor whisper or Site mirror note arrives afterwards", () => {
+    const withWhisper = [
+      { id: "m1", senderType: "agent", content: "Já vou ver", isInternalNote: false },
+      {
+        id: "m2",
+        senderType: "agent",
+        content: "Cobrar entrega urgente",
+        isInternalNote: true,
+        metaDetails: { supervisorWhisper: true },
+      },
+    ];
+    expect(resolveEffectiveConversationUnreadCount(1, withWhisper)).toBe(1);
+
+    const withSiteNote = [
+      { id: "m1", senderType: "agent", content: "Já vou ver", isInternalNote: false },
+      {
+        id: "note-sxch-999",
+        senderType: "system",
+        content: "Recado do cliente enviado pelo Chat do Site",
+        isInternalNote: true,
+      },
+    ];
+    expect(resolveEffectiveConversationUnreadCount(2, withSiteNote)).toBe(2);
+  });
+
+  it("preserves unreadCount when only internal notes/system logs are in the recent window", () => {
+    const onlyNotes = [
+      {
+        id: "n1",
+        senderType: "system",
+        senderName: "Sistema",
+        content: "Nota 1",
+        isInternalNote: true,
+      },
+      { id: "n2", senderType: "agent", content: "Nota 2", isInternalNote: true },
+    ];
+    expect(resolveEffectiveConversationUnreadCount(4, onlyNotes)).toBe(4);
+    expect(resolveEffectiveConversationUnreadCount(4, [])).toBe(4);
   });
 });
