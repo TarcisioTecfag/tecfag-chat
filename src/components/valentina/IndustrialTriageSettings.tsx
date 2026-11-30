@@ -78,6 +78,11 @@ import {
   resolveAutomaticSectorId,
   type IndustrialChoices,
 } from "@/lib/triage/tecfag-default-catalog";
+import {
+  emitIndustrialSettingsUpdated,
+  INDUSTRIAL_SETTINGS_UPDATED_EVENT,
+  type IndustrialSettingsUpdatedDetail,
+} from "@/lib/triage/industrial-approval-selection";
 
 const draftId = () =>
   globalThis.crypto?.randomUUID?.() || `draft-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -511,6 +516,11 @@ export function IndustrialTriageSettings() {
                 setRevision(savedData.revision);
                 setDirty(false);
                 setReferenceDateTime(new Date());
+                emitIndustrialSettingsUpdated({
+                  tenantId: tenant || "tecfag",
+                  revision: savedData.revision,
+                  settings: savedData.settings,
+                });
               }
             } catch {
               // Mantém no rascunho pronto para salvar com 1 clique
@@ -526,6 +536,31 @@ export function IndustrialTriageSettings() {
 
     return () => controller.abort();
   }, [tenant, backend]);
+
+  // Sincroniza quando um destino CRM é salvo diretamente pela faixa de uma Pasta em FluxosTab
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const activeTenant = tenant || "tecfag";
+    const handleSettingsSynced = (event: Event) => {
+      const detail = (event as CustomEvent<IndustrialSettingsUpdatedDetail>).detail;
+      if (!detail || detail.tenantId !== activeTenant) return;
+      setRevision((prev) => (detail.revision > prev ? detail.revision : prev));
+      setSettings((prev) => {
+        if (!dirty) return detail.settings;
+        return {
+          ...prev,
+          destinations: detail.settings.destinations,
+          ...(detail.settings.sectorDestinations
+            ? { sectorDestinations: detail.settings.sectorDestinations }
+            : {}),
+        };
+      });
+    };
+    window.addEventListener(INDUSTRIAL_SETTINGS_UPDATED_EVENT, handleSettingsSynced);
+    return () => {
+      window.removeEventListener(INDUSTRIAL_SETTINGS_UPDATED_EVENT, handleSettingsSynced);
+    };
+  }, [tenant, dirty]);
 
   const update = (next: IndustrialSettings) => {
     setSettings(next);
@@ -586,6 +621,11 @@ export function IndustrialTriageSettings() {
       setMessage(
         "Catálogo e vínculos de Funis do CRM salvos com sucesso! O Decisor IA já está operando com esta revisão.",
       );
+      emitIndustrialSettingsUpdated({
+        tenantId: tenant || "tecfag",
+        revision: data.revision,
+        settings: data.settings,
+      });
       toast.success("Catálogo e vínculos do CRM salvos com sucesso!");
     } catch (error) {
       const errMsg = error instanceof Error ? error.message : "Falha ao salvar";

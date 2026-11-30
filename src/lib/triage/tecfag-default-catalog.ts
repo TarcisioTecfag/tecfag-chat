@@ -4,6 +4,7 @@ import {
   INDUSTRIAL_DESTINATIONS,
   resolveIndustrialDestination,
   setIndustrialDestination,
+  setIndustrialSectorDestination,
   type IndustrialDestinationKey,
   type IndustrialMachine,
   type IndustrialSettings,
@@ -109,6 +110,7 @@ export const DESTINATION_DETAILS: Record<
     fluxosFolderName: string;
     sectorKeywords: string[];
     pipelineKeywords: string[];
+    stageKeywords?: string[];
   }
 > = {
   MAQUINAS: {
@@ -119,7 +121,8 @@ export const DESTINATION_DETAILS: Record<
     flowBadge: "Fluxo 1 • Comercial",
     fluxosFolderName: "Pasta Máquinas",
     sectorKeywords: ["maquinas", "maquina", "comercial", "vendas", "tecfag"],
-    pipelineKeywords: ["funil maquinas", "maquinas", "semi"],
+    pipelineKeywords: ["funil cwr", "cwr", "funil maquinas", "maquinas", "semi"],
+    stageKeywords: ["atender", "leads recebidos", "recebido", "triagem", "entrada", "novo"],
   },
   PERSONNALITE: {
     title: "Personnalité (Projetos Industriais)",
@@ -129,7 +132,8 @@ export const DESTINATION_DETAILS: Record<
     flowBadge: "Fluxo 1 • Industrial",
     fluxosFolderName: "Pasta Personnalité",
     sectorKeywords: ["personnalite", "personalite", "projetos", "comercial", "tecfag"],
-    pipelineKeywords: ["personnalite", "personalite", "projetos"],
+    pipelineKeywords: ["funil cwr", "cwr", "personnalite", "personalite", "projetos"],
+    stageKeywords: ["atender", "leads recebidos", "recebido", "triagem", "entrada", "novo"],
   },
   PECAS: {
     title: "Peças & Insumos de Reposição",
@@ -140,6 +144,7 @@ export const DESTINATION_DETAILS: Record<
     fluxosFolderName: "Pasta Peças",
     sectorKeywords: ["pecas", "peca", "pos-venda", "assistencia", "comercial", "tecfag"],
     pipelineKeywords: ["pecas", "insumos"],
+    stageKeywords: ["leads recebidos", "recebido", "triagem", "entrada", "novo"],
   },
   FINANCEIRO: {
     title: "Financeiro (Boleto, NF e Cobrança)",
@@ -150,6 +155,7 @@ export const DESTINATION_DETAILS: Record<
     fluxosFolderName: "Pasta Financeiro",
     sectorKeywords: ["financeiro", "cobranca", "faturamento", "administrativo", "comercial"],
     pipelineKeywords: ["financeiro", "cobranca"],
+    stageKeywords: ["contato", "leads recebidos", "recebido", "triagem", "entrada", "novo"],
   },
   "3_AT": {
     title: "Assistência Técnica & Suporte",
@@ -159,7 +165,8 @@ export const DESTINATION_DETAILS: Record<
     flowBadge: "Fluxo 3 • Suporte Técnico",
     fluxosFolderName: "Pasta Assistência Técnica",
     sectorKeywords: ["suporte", "assistencia", "tecnica", "manutencao", "pos-venda", "comercial"],
-    pipelineKeywords: ["assistencia", "suporte", "tecnica", "pos-venda", "pos venda"],
+    pipelineKeywords: ["suporte tecnico", "suporte", "assistencia", "tecnica", "pos-venda", "pos venda"],
+    stageKeywords: ["triagem", "leads recebidos", "recebido", "entrada", "novo"],
   },
   POS_VENDA: {
     title: "Pós-Venda (Rastreio, Entrega e Pedidos)",
@@ -169,7 +176,8 @@ export const DESTINATION_DETAILS: Record<
     flowBadge: "Fluxo 4 • Pós-Venda",
     fluxosFolderName: "Pasta Pós-Venda",
     sectorKeywords: ["pos-venda", "pos venda", "logistica", "atendimento", "suporte", "comercial"],
-    pipelineKeywords: ["pos-venda", "pos venda", "suporte", "entrega"],
+    pipelineKeywords: ["suporte tecnico", "suporte", "pos-venda", "pos venda", "entrega"],
+    stageKeywords: ["triagem", "leads recebidos", "recebido", "entrada", "novo"],
   },
   REVIEW: {
     title: "Análise e Revisão Humana (Especialista SDR)",
@@ -180,8 +188,39 @@ export const DESTINATION_DETAILS: Record<
     fluxosFolderName: "Pasta Análise e revisão humana",
     sectorKeywords: ["sdr", "analise", "revisao", "recepcao", "triagem", "atendimento", "comercial", "tecfag"],
     pipelineKeywords: ["funil sdr", "sdr", "triagem", "analise", "revisao"],
+    stageKeywords: ["analise", "revisao", "triagem", "leads recebidos", "recebido"],
   },
 };
+
+function findBestPipelineByKeywords(
+  pipelines: { id: string; name: string }[],
+  keywords: string[],
+) {
+  for (const kw of keywords) {
+    const kwNorm = norm(kw);
+    if (!kwNorm) continue;
+    const exact = pipelines.find((p) => norm(p.name) === kwNorm);
+    if (exact) return exact;
+    const partial = pipelines.find((p) => norm(p.name).includes(kwNorm));
+    if (partial) return partial;
+  }
+  return undefined;
+}
+
+function findBestStageByKeywords(
+  stages: { id: string; name: string; pipelineId: string }[],
+  keywords: string[],
+) {
+  for (const kw of keywords) {
+    const kwNorm = norm(kw);
+    if (!kwNorm) continue;
+    const exact = stages.find((st) => norm(st.name) === kwNorm);
+    if (exact) return exact;
+    const partial = stages.find((st) => norm(st.name).includes(kwNorm));
+    if (partial) return partial;
+  }
+  return undefined;
+}
 
 export function resolveAutomaticSectorId(
   key: IndustrialDestinationKey,
@@ -226,11 +265,8 @@ export function autoMatchIndustrialDestinations(
     );
     if (!matchedSectorId) continue;
 
-    // 2. Encontrar melhor funil CRM
-    let matchedPipeline = choices.pipelines.find((p) => {
-      const pNorm = norm(p.name);
-      return meta.pipelineKeywords.some((kw) => pNorm.includes(norm(kw)));
-    });
+    // 2. Encontrar melhor funil CRM respeitando estritamente a prioridade de pipelineKeywords
+    let matchedPipeline = findBestPipelineByKeywords(choices.pipelines, meta.pipelineKeywords);
     if (!matchedPipeline && choices.pipelines.length > 0) {
       matchedPipeline = choices.pipelines[0];
     }
@@ -244,27 +280,15 @@ export function autoMatchIndustrialDestinations(
       continue;
     }
 
-    // 3. Encontrar melhor etapa de entrada daquele funil
+    // 3. Encontrar melhor etapa de entrada daquele funil respeitando a prioridade de stageKeywords
     const stagesForPipeline = choices.stages.filter((st) => st.pipelineId === matchedPipeline!.id);
-    let matchedStage = stagesForPipeline.find((st) => {
-      const stNorm = norm(st.name);
-      if (key === "REVIEW") {
-        return (
-          stNorm.includes("analise") ||
-          stNorm.includes("revisao") ||
-          stNorm.includes("triagem") ||
-          stNorm.includes("leads recebidos") ||
-          stNorm.includes("recebido")
-        );
-      }
-      return (
-        stNorm.includes("leads recebidos") ||
-        stNorm.includes("recebido") ||
-        stNorm.includes("triagem") ||
-        stNorm.includes("entrada") ||
-        stNorm.includes("novo")
-      );
-    });
+    const defaultStageKeywords =
+      meta.stageKeywords && meta.stageKeywords.length > 0
+        ? meta.stageKeywords
+        : key === "REVIEW"
+          ? ["analise", "revisao", "triagem", "leads recebidos", "recebido"]
+          : ["leads recebidos", "recebido", "triagem", "entrada", "novo"];
+    let matchedStage = findBestStageByKeywords(stagesForPipeline, defaultStageKeywords);
     if (!matchedStage && stagesForPipeline.length > 0) {
       matchedStage = stagesForPipeline[0];
     }
@@ -278,6 +302,41 @@ export function autoMatchIndustrialDestinations(
     } else if (!policy.createsDeal) {
       next = setIndustrialDestination(next, key, {
         sectorId: matchedSectorId,
+      });
+    }
+  }
+
+  // 4. Vincular automaticamente setores extras fora das 7 áreas oficiais quando houver funil equivalente (ex.: Projetos → FUNIL PROJETOS / ABORDAGEM)
+  const boundSectorIds = new Set(
+    DESTINATION_KEYS.map((key) => resolveIndustrialDestination(next, key).destination?.sectorId).filter(
+      (id): id is string => Boolean(id),
+    ),
+  );
+  for (const sector of choices.sectors) {
+    if (boundSectorIds.has(sector.id)) continue;
+    const existingExtra = next.sectorDestinations?.[sector.id];
+    if (!overwriteExisting && existingExtra?.pipelineId && existingExtra?.stageId) continue;
+
+    const sectorNorm = norm(sector.name);
+    if (!sectorNorm.includes("projeto")) continue;
+
+    const projetosPipeline = findBestPipelineByKeywords(choices.pipelines, [
+      "funil projetos",
+      "projetos",
+    ]);
+    if (!projetosPipeline) continue;
+    const projetosStages = choices.stages.filter((st) => st.pipelineId === projetosPipeline.id);
+    const projetosStage =
+      findBestStageByKeywords(projetosStages, [
+        "abordagem",
+        "leads recebidos",
+        "triagem",
+        "entrada",
+      ]) || projetosStages[0];
+    if (projetosStage) {
+      next = setIndustrialSectorDestination(next, sector.id, {
+        pipelineId: projetosPipeline.id,
+        stageId: projetosStage.id,
       });
     }
   }

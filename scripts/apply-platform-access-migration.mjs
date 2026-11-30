@@ -1002,6 +1002,197 @@ if (!databaseUrl) {
       );
     }
 
+    // 10k. Ajuste único idempotente dos destinos CRM padrão em Fluxos para o tenant 'tecfag':
+    // - Máquinas e Personnalité -> FUNIL CWR / ATENDER
+    // - Setor extra Projetos -> FUNIL PROJETOS / ABORDAGEM
+    // Preserva os demais destinos (Peças, Financeiro, Suporte Técnico, Pós-Venda, Revisão),
+    // nunca sobrescreve ajustes manuais futuros e deixa o tenant 'valem' 100% intocado (30/11/2026).
+    const tecfagFluxosCwrDestinationsName =
+      "configure_tecfag_fluxos_crm_destinations_cwr_2026_11_30_v1";
+    const [appliedTecfagFluxosCwrDestinations] = await sql`
+      SELECT name FROM app_deploy_migrations WHERE name = ${tecfagFluxosCwrDestinationsName}
+    `;
+    if (!appliedTecfagFluxosCwrDestinations) {
+      await sql.begin(async (tx) => {
+        await tx`
+          SELECT pg_advisory_xact_lock(hashtext('tecfag'), hashtext('industrial-settings-v1'))
+        `;
+        const normalizeText = (value) =>
+          String(value || "")
+            .normalize("NFD")
+            .replace(/[\u0300-\u036f]/g, "")
+            .toLowerCase()
+            .trim();
+
+        const [settingsRows, pipelineRows, stageRows, sectorRows] = await Promise.all([
+          tx`
+            SELECT id, config
+            FROM agent_configs
+            WHERE tenant_id = 'tecfag' AND agent_type = 'industrial_triage'
+            LIMIT 1
+          `,
+          tx`
+            SELECT id, name
+            FROM crm_pipelines
+            WHERE tenant_id = 'tecfag'
+            ORDER BY order_index ASC
+          `,
+          tx`
+            SELECT id, name, pipeline_id, is_win_stage, is_loss_stage
+            FROM crm_stages
+            WHERE tenant_id = 'tecfag'
+            ORDER BY order_index ASC
+          `,
+          tx`
+            SELECT id, name
+            FROM sectors
+            WHERE tenant_id = 'tecfag'
+            ORDER BY name ASC
+          `,
+        ]);
+
+        const row = settingsRows[0];
+        const openStages = stageRows.filter((st) => !st.is_win_stage && !st.is_loss_stage);
+        const cwrPipeline =
+          pipelineRows.find((p) => normalizeText(p.name) === "funil cwr") ||
+          pipelineRows.find((p) => normalizeText(p.name).includes("cwr")) ||
+          null;
+        const atenderStage = cwrPipeline
+          ? openStages.find(
+              (st) => st.pipeline_id === cwrPipeline.id && normalizeText(st.name) === "atender",
+            ) ||
+            openStages.find(
+              (st) =>
+                st.pipeline_id === cwrPipeline.id && normalizeText(st.name).includes("atender"),
+            ) ||
+            null
+          : null;
+
+        const projetosSector =
+          sectorRows.find((s) => normalizeText(s.name).includes("projeto")) || null;
+        const projetosPipeline =
+          pipelineRows.find((p) => normalizeText(p.name) === "funil projetos") ||
+          pipelineRows.find((p) => normalizeText(p.name).includes("projeto")) ||
+          null;
+        const abordagemStage = projetosPipeline
+          ? openStages.find(
+              (st) =>
+                st.pipeline_id === projetosPipeline.id && normalizeText(st.name) === "abordagem",
+            ) ||
+            openStages.find(
+              (st) =>
+                st.pipeline_id === projetosPipeline.id &&
+                normalizeText(st.name).includes("abordagem"),
+            ) ||
+            null
+          : null;
+
+        let updatedSummary = "nenhuma configuração industrial_triage encontrada";
+        if (
+          row &&
+          row.config &&
+          typeof row.config === "object" &&
+          row.config.settings &&
+          typeof row.config.settings === "object"
+        ) {
+          const currentConfig = row.config;
+          const currentSettings = currentConfig.settings;
+          const nextDestinations = {
+            ...(currentSettings.destinations && typeof currentSettings.destinations === "object"
+              ? currentSettings.destinations
+              : {}),
+          };
+          const changedKeys = [];
+
+          if (cwrPipeline && atenderStage) {
+            const maquinasSectorId =
+              nextDestinations.MAQUINAS?.sectorId ||
+              sectorRows.find((s) => normalizeText(s.name).includes("maquina"))?.id ||
+              null;
+            if (maquinasSectorId) {
+              nextDestinations.MAQUINAS = {
+                sectorId: maquinasSectorId,
+                pipelineId: cwrPipeline.id,
+                stageId: atenderStage.id,
+              };
+              changedKeys.push(`MAQUINAS->${cwrPipeline.name}/${atenderStage.name}`);
+            }
+
+            const personnaliteSectorId =
+              nextDestinations.PERSONNALITE?.sectorId ||
+              sectorRows.find(
+                (s) =>
+                  normalizeText(s.name).includes("personnalite") ||
+                  normalizeText(s.name).includes("personalite"),
+              )?.id ||
+              null;
+            if (personnaliteSectorId) {
+              nextDestinations.PERSONNALITE = {
+                sectorId: personnaliteSectorId,
+                pipelineId: cwrPipeline.id,
+                stageId: atenderStage.id,
+              };
+              changedKeys.push(`PERSONNALITE->${cwrPipeline.name}/${atenderStage.name}`);
+            }
+          }
+
+          const nextSectorDestinations = {
+            ...(currentSettings.sectorDestinations &&
+            typeof currentSettings.sectorDestinations === "object"
+              ? currentSettings.sectorDestinations
+              : {}),
+          };
+          if (projetosSector && projetosPipeline && abordagemStage) {
+            nextSectorDestinations[projetosSector.id] = {
+              pipelineId: projetosPipeline.id,
+              stageId: abordagemStage.id,
+            };
+            changedKeys.push(
+              `sector[${projetosSector.name}]->${projetosPipeline.name}/${abordagemStage.name}`,
+            );
+          }
+
+          if (changedKeys.length > 0) {
+            const nextSettings = {
+              ...currentSettings,
+              destinations: nextDestinations,
+              ...(Object.keys(nextSectorDestinations).length > 0
+                ? { sectorDestinations: nextSectorDestinations }
+                : {}),
+            };
+            const nextRevision = Math.max(1, Number(currentConfig.revision || 0) + 1);
+            const nextConfig = {
+              ...currentConfig,
+              settings: nextSettings,
+              revision: nextRevision,
+              updatedBy: `migration:${tecfagFluxosCwrDestinationsName}`,
+            };
+            await tx`
+              UPDATE agent_configs
+              SET config = ${tx.json(nextConfig)}, updated_at = NOW()
+              WHERE id = ${row.id} AND tenant_id = 'tecfag'
+            `;
+            updatedSummary = `${changedKeys.join(", ")} (rev ${nextRevision})`;
+          } else {
+            updatedSummary = "nenhum funil/etapa alvo encontrado no banco";
+          }
+        }
+
+        await tx`
+          INSERT INTO app_deploy_migrations (name)
+          VALUES (${tecfagFluxosCwrDestinationsName})
+          ON CONFLICT (name) DO NOTHING
+        `;
+        console.log(
+          `[platform migration] ${tecfagFluxosCwrDestinationsName} concluída (${updatedSummary}).`,
+        );
+      });
+    } else {
+      console.log(
+        `[platform migration] ${tecfagFluxosCwrDestinationsName} já aplicada anteriormente.`,
+      );
+    }
+
     // 11. Higienização contínua de sectors.operator_ids (remove IDs de operadores órfãos/excluídos e deduplica por setor)
     try {
       const [allSectors, allOperators] = await Promise.all([

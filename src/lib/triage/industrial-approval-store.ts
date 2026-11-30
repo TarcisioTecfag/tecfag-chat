@@ -388,15 +388,17 @@ export async function computePendingApprovalSuggestion(
         }
       }
     } else if (sectorOpIds && sectorOpIds.length > 0) {
-      // Fallback por setor (ex.: setor Peças onde os membros ainda não estão no rodízio):
-      // pré-seleciona o membro disponível do setor com menor carga pendente para evitar dropdown vazio.
+      // Fallback por setor: considera apenas membros do setor que estejam ATIVOS no Fluxo
+      // (`isParticipating === true`, sem folga e não ausentes), evitando sugerir quem foi
+      // explicitamente desligado ou não participa do rodízio.
       const flowById = new Map(flowOps.map((op) => [op.id, op]));
       const sectorCandidates = sectorOpIds
         .map((id) => opById.get(id))
         .filter((op): op is NonNullable<typeof op> => Boolean(op))
         .filter((op) => {
           const fOp = flowById.get(op.id);
-          const onLeave = Boolean(fOp && isOperatorOnLeaveToday(fOp, todayBrt));
+          if (!fOp || !(fOp.isParticipating ?? false)) return false;
+          const onLeave = isOperatorOnLeaveToday(fOp, todayBrt);
           const isAusente = normalizeTriageText(op.status || "") === "ausente";
           return !onLeave && !isAusente;
         })
@@ -422,13 +424,17 @@ export async function computePendingApprovalSuggestion(
     }
   }
 
-  // Resolver Funil + Etapa CRM sugeridos (de Fluxos, ou fallback por nome do destino)
-  let suggestedPipeline = resolvedDest?.pipelineId
-    ? tenantPipelines.find((p) => p.id === resolvedDest.pipelineId) || null
+  // Resolver Funil + Etapa CRM sugeridos (de Fluxos / setor extra, ou fallback por nome do destino)
+  const sectorExtraDest =
+    suggestedSector?.id ? settingsState.settings.sectorDestinations?.[suggestedSector.id] || null : null;
+  const effectivePipelineId = resolvedDest?.pipelineId || sectorExtraDest?.pipelineId || null;
+  const effectiveStageId = resolvedDest?.stageId || sectorExtraDest?.stageId || null;
+  let suggestedPipeline = effectivePipelineId
+    ? tenantPipelines.find((p) => p.id === effectivePipelineId) || null
     : null;
-  let suggestedStage = resolvedDest?.stageId
+  let suggestedStage = effectiveStageId
     ? tenantStages.find(
-        (st) => st.id === resolvedDest.stageId && (!suggestedPipeline || st.pipelineId === suggestedPipeline.id),
+        (st) => st.id === effectiveStageId && (!suggestedPipeline || st.pipelineId === suggestedPipeline.id),
       ) || null
     : null;
 
@@ -828,6 +834,16 @@ export async function loadIndustrialApprovalOptions(
     };
   }
 
+  const sectorDestinations: Record<string, { pipelineId: string; stageId: string }> = {};
+  for (const [secId, secDest] of Object.entries(settingsState.settings.sectorDestinations || {})) {
+    if (secDest?.pipelineId && secDest?.stageId) {
+      sectorDestinations[secId] = {
+        pipelineId: secDest.pipelineId,
+        stageId: secDest.stageId,
+      };
+    }
+  }
+
   return {
     sectors: tenantSectors.map((s) => ({
       id: s.id,
@@ -844,6 +860,7 @@ export async function loadIndustrialApprovalOptions(
         role: op.role,
         status: op.status,
         avatar: op.avatar || null,
+        area: typeof fOp?.area === "string" && fOp.area.trim() ? fOp.area : null,
         funnels: Array.isArray(fOp?.funnels) ? fOp!.funnels : [],
         isParticipating: fOp ? (fOp.isParticipating ?? true) : false,
         isOnLeave: fOp ? isOperatorOnLeaveToday(fOp, todayBrt) : false,
@@ -864,6 +881,7 @@ export async function loadIndustrialApprovalOptions(
     pipelines: tenantPipelines,
     stages: tenantStages.filter((st) => !st.isWinStage && !st.isLossStage),
     destinations,
+    sectorDestinations,
   };
 }
 

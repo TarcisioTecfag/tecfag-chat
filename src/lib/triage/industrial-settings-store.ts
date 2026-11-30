@@ -145,6 +145,13 @@ export async function saveIndustrialSettings(
       );
     for (const destination of Object.values(settings.destinations))
       await validateIndustrialDestination(tx, tenantId, destination);
+    for (const [sectorId, sectorDest] of Object.entries(settings.sectorDestinations || {})) {
+      await validateIndustrialDestination(tx, tenantId, {
+        sectorId,
+        pipelineId: sectorDest.pipelineId,
+        stageId: sectorDest.stageId,
+      });
+    }
     const config = { settings, revision: current.revision + 1, updatedBy: operatorId };
     if (current.row)
       await tx

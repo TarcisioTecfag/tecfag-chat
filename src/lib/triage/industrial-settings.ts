@@ -57,6 +57,12 @@ export const destinationSchema = z
     stageId: identifier.optional(),
   })
   .strict();
+export const sectorDestinationSchema = z
+  .object({
+    pipelineId: identifier,
+    stageId: identifier,
+  })
+  .strict();
 export const industrialSettingsSchema = z
   .object({
     version: z.literal(1),
@@ -74,6 +80,7 @@ export const industrialSettingsSchema = z
       )
       .max(200),
     destinations: z.record(destinationSchema),
+    sectorDestinations: z.record(sectorDestinationSchema).optional(),
     schedule: industrialScheduleSchema.optional(),
   })
   .strict()
@@ -104,6 +111,17 @@ export const industrialSettingsSchema = z
           path: ["destinations", key],
           message: "Funil e etapa devem ser informados juntos",
         });
+    }
+    if (value.sectorDestinations) {
+      for (const sectorKey of Object.keys(value.sectorDestinations)) {
+        if (!sectorKey.trim() || sectorKey.length > 160) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ["sectorDestinations", sectorKey],
+            message: "Identificador de setor inválido",
+          });
+        }
+      }
     }
     for (const [field, entries] of [
       ["catalog", value.catalog],
@@ -136,6 +154,7 @@ export function findCatalogConflicts(catalog: IndustrialMachine[]) {
   return conflicts;
 }
 export type IndustrialDestination = z.infer<typeof destinationSchema>;
+export type IndustrialSectorDestination = z.infer<typeof sectorDestinationSchema>;
 export const emptyIndustrialSettings = (): IndustrialSettings => ({
   version: 1,
   catalog: [],
@@ -178,6 +197,31 @@ export function setIndustrialDestination(
   for (const alias of INDUSTRIAL_DESTINATIONS[key].aliases) delete destinations[alias];
   if (value) destinations[key] = value;
   return { ...settings, destinations };
+}
+export function setIndustrialSectorDestination(
+  settings: IndustrialSettings,
+  sectorId: string,
+  value?: IndustrialSectorDestination | null,
+): IndustrialSettings {
+  const trimmedSectorId = sectorId.trim();
+  if (!trimmedSectorId) return settings;
+  const nextMap: Record<string, IndustrialSectorDestination> = {
+    ...(settings.sectorDestinations || {}),
+  };
+  if (value) {
+    nextMap[trimmedSectorId] = {
+      pipelineId: value.pipelineId,
+      stageId: value.stageId,
+    };
+  } else {
+    delete nextMap[trimmedSectorId];
+  }
+  if (Object.keys(nextMap).length === 0) {
+    const rest = { ...settings };
+    delete rest.sectorDestinations;
+    return rest;
+  }
+  return { ...settings, sectorDestinations: nextMap };
 }
 export function consolidateIndustrialDestinations(
   settings: IndustrialSettings,

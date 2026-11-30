@@ -37,6 +37,12 @@ import {
   UserPlus,
   ShieldCheck,
   RotateCcw,
+  Kanban,
+  Layers,
+  Building2,
+  Loader2,
+  ArrowRight,
+  Lock,
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
@@ -44,12 +50,40 @@ import { getAiPersona } from "@/lib/ai-persona";
 import { SystemTooltip } from "@/components/ui/tooltip";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   FlowOperator,
   getFlowConfiguration,
   getDefaultRoleTagForArea,
   getDefaultDepartmentForArea,
   getBrtTodayYmd,
 } from "@/lib/valentina/rodizio-types";
+import {
+  DESTINATION_KEYS,
+  INDUSTRIAL_DESTINATIONS,
+  resolveIndustrialDestination,
+  setIndustrialDestination,
+  setIndustrialSectorDestination,
+  type IndustrialDestinationKey,
+  type IndustrialSectorDestination,
+  type IndustrialSettings,
+} from "@/lib/triage/industrial-settings";
+import {
+  resolveAutomaticSectorId,
+  type IndustrialChoices,
+} from "@/lib/triage/tecfag-default-catalog";
+import {
+  emitIndustrialRodizioUpdated,
+  emitIndustrialSettingsUpdated,
+  INDUSTRIAL_SETTINGS_UPDATED_EVENT,
+  mapFlowAreaIdToDestinationKey,
+  type IndustrialSettingsUpdatedDetail,
+} from "@/lib/triage/industrial-approval-selection";
 
 // ─── Ícone por Área ─────────────────────────────────────────────────────────
 
@@ -124,8 +158,10 @@ function OperatorAvatar({
 // ══════════════════════════════════════════════════════════════════════════════
 
 export function FluxosTab() {
-  const { tenant, operators: globalOperators, setActiveView, setSelectedChatId } = useChat();
+  const { tenant, sessionRole, operators: globalOperators, setActiveView, setSelectedChatId } = useChat();
   const persona = getAiPersona(tenant || "tecfag");
+  const isIndustrialPolicy = persona.triagePolicy === "industrial";
+  const isAdmin = sessionRole === "admin";
   const { areas: FLOW_AREAS, funnels: ALL_FLOW_FUNNELS } = useMemo(() => getFlowConfiguration(tenant || ""), [tenant]);
 
   const [operators, setOperators] = useState<FlowOperator[]>([]);
@@ -134,6 +170,19 @@ export function FluxosTab() {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedAreaFilter, setSelectedAreaFilter] = useState<string>("all");
   const [collapsedAreas, setCollapsedAreas] = useState<Record<string, boolean>>({});
+  const [extraSectorsExpanded, setExtraSectorsExpanded] = useState(false);
+
+  // Destinos CRM por Pasta / Setor (sincronizados com industrial_triage.settings)
+  const [industrialSettings, setIndustrialSettings] = useState<IndustrialSettings | null>(null);
+  const [industrialRevision, setIndustrialRevision] = useState<number>(0);
+  const [industrialChoices, setIndustrialChoices] = useState<IndustrialChoices | null>(null);
+  const [readOnlyDestinations, setReadOnlyDestinations] = useState<
+    Record<string, { sectorId: string | null; pipelineId: string | null; stageId: string | null }> | null
+  >(null);
+  const [readOnlySectorDestinations, setReadOnlySectorDestinations] = useState<
+    Record<string, IndustrialSectorDestination> | null
+  >(null);
+  const [savingDestinationTarget, setSavingDestinationTarget] = useState<string | null>(null);
 
   // Modais
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -146,6 +195,264 @@ export function FluxosTab() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || "";
+
+  // Carrega destinos CRM das Pastas e Setores Extras (100% isolado por tenant via sessão)
+  const fetchIndustrialDestinationConfig = useCallback(async () => {
+    if (!isIndustrialPolicy || !tenant) return;
+    try {
+      if (isAdmin) {
+        const res = await fetch(`${BACKEND_URL}/api/valentina/industrial-settings`, {
+          credentials: "include",
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        setIndustrialSettings(data.settings || null);
+        setIndustrialRevision(Number(data.revision || 0));
+        setIndustrialChoices(data.choices || { sectors: [], pipelines: [], stages: [] });
+        setReadOnlyDestinations(null);
+        setReadOnlySectorDestinations(null);
+      } else {
+        const res = await fetch(`${BACKEND_URL}/api/valentina/triage-approval`, {
+          credentials: "include",
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        setIndustrialChoices({
+          sectors: Array.isArray(data.sectors)
+            ? data.sectors.map((s: { id: string; name: string }) => ({ id: s.id, name: s.name }))
+            : [],
+          pipelines: Array.isArray(data.pipelines) ? data.pipelines : [],
+          stages: Array.isArray(data.stages) ? data.stages : [],
+        });
+        setReadOnlyDestinations(data.destinations || {});
+        setReadOnlySectorDestinations(data.sectorDestinations || {});
+      }
+    } catch (err) {
+      console.warn("[FluxosTab] Erro ao carregar destinos CRM:", err);
+    }
+  }, [isIndustrialPolicy, isAdmin, tenant, BACKEND_URL]);
+
+  useEffect(() => {
+    fetchIndustrialDestinationConfig();
+  }, [fetchIndustrialDestinationConfig]);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !isIndustrialPolicy || !tenant) return;
+    const handleSettingsSynced = (event: Event) => {
+      const detail = (event as CustomEvent<IndustrialSettingsUpdatedDetail>).detail;
+      if (!detail || detail.tenantId !== tenant) return;
+      if (isAdmin) {
+        setIndustrialSettings(detail.settings);
+        setIndustrialRevision((prev) => (detail.revision > prev ? detail.revision : prev));
+      } else {
+        void fetchIndustrialDestinationConfig();
+      }
+    };
+    window.addEventListener(INDUSTRIAL_SETTINGS_UPDATED_EVENT, handleSettingsSynced);
+    return () => {
+      window.removeEventListener(INDUSTRIAL_SETTINGS_UPDATED_EVENT, handleSettingsSynced);
+    };
+  }, [isIndustrialPolicy, isAdmin, tenant, fetchIndustrialDestinationConfig]);
+
+  // Salva rapidamente Funil + Etapa CRM direto da faixa de uma Pasta de Área
+  const handleQuickSaveAreaDestination = async (
+    destKey: IndustrialDestinationKey,
+    nextPipelineId: string,
+    nextStageId?: string,
+  ) => {
+    if (!isAdmin || !industrialSettings || !industrialChoices || !tenant) return;
+
+    const policy = INDUSTRIAL_DESTINATIONS[destKey];
+    const currentResolved = resolveIndustrialDestination(industrialSettings, destKey).destination;
+    const sectorId = resolveAutomaticSectorId(
+      destKey,
+      industrialChoices.sectors,
+      currentResolved?.sectorId,
+    );
+    if (!sectorId) {
+      toast.error("Nenhum setor disponível para vincular esta pasta.");
+      return;
+    }
+
+    let nextSettings: IndustrialSettings;
+    if (nextPipelineId === "__clear__") {
+      if (policy.createsDeal) {
+        toast.error("Esta área exige Funil CRM e Etapa de Entrada configurados.");
+        return;
+      }
+      nextSettings = setIndustrialDestination(industrialSettings, destKey, { sectorId });
+    } else {
+      const stagesForPipe = industrialChoices.stages.filter((st) => st.pipelineId === nextPipelineId);
+      const resolvedStageId =
+        nextStageId && stagesForPipe.some((st) => st.id === nextStageId)
+          ? nextStageId
+          : stagesForPipe[0]?.id || "";
+      if (!resolvedStageId) {
+        toast.error("O funil selecionado não possui etapas abertas disponíveis.");
+        return;
+      }
+      nextSettings = setIndustrialDestination(industrialSettings, destKey, {
+        sectorId,
+        pipelineId: nextPipelineId,
+        stageId: resolvedStageId,
+      });
+    }
+
+    const previousSettings = industrialSettings;
+    setIndustrialSettings(nextSettings);
+    setSavingDestinationTarget(destKey);
+
+    try {
+      const res = await fetch(`${BACKEND_URL}/api/valentina/industrial-settings`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          expectedRevision: industrialRevision,
+          settings: nextSettings,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setIndustrialSettings(previousSettings);
+        if (res.status === 409) {
+          toast.error("A configuração foi alterada em outra aba. Recarregando dados atualizados...");
+          void fetchIndustrialDestinationConfig();
+        } else {
+          toast.error(data?.error || "Não foi possível salvar o destino CRM da pasta.");
+        }
+        return;
+      }
+      setIndustrialSettings(data.settings);
+      setIndustrialRevision(data.revision);
+      emitIndustrialSettingsUpdated({
+        tenantId: tenant,
+        revision: data.revision,
+        settings: data.settings,
+      });
+      toast.success(`Destino CRM de ${policy.label} atualizado!`);
+    } catch {
+      setIndustrialSettings(previousSettings);
+      toast.error("Erro de comunicação ao salvar destino CRM.");
+    } finally {
+      setSavingDestinationTarget(null);
+    }
+  };
+
+  // Salva rapidamente Funil + Etapa CRM para setores extras fora das 7 pastas (ex.: Projetos)
+  const handleQuickSaveExtraSectorDestination = async (
+    sectorId: string,
+    sectorName: string,
+    nextPipelineId: string,
+    nextStageId?: string,
+  ) => {
+    if (!isAdmin || !industrialSettings || !industrialChoices || !tenant) return;
+
+    let nextSettings: IndustrialSettings;
+    if (nextPipelineId === "__none__") {
+      nextSettings = setIndustrialSectorDestination(industrialSettings, sectorId, null);
+    } else {
+      const stagesForPipe = industrialChoices.stages.filter((st) => st.pipelineId === nextPipelineId);
+      const resolvedStageId =
+        nextStageId && stagesForPipe.some((st) => st.id === nextStageId)
+          ? nextStageId
+          : stagesForPipe[0]?.id || "";
+      if (!resolvedStageId) {
+        toast.error("O funil selecionado não possui etapas abertas disponíveis.");
+        return;
+      }
+      nextSettings = setIndustrialSectorDestination(industrialSettings, sectorId, {
+        pipelineId: nextPipelineId,
+        stageId: resolvedStageId,
+      });
+    }
+
+    const previousSettings = industrialSettings;
+    const targetKey = `sector:${sectorId}`;
+    setIndustrialSettings(nextSettings);
+    setSavingDestinationTarget(targetKey);
+
+    try {
+      const res = await fetch(`${BACKEND_URL}/api/valentina/industrial-settings`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          expectedRevision: industrialRevision,
+          settings: nextSettings,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setIndustrialSettings(previousSettings);
+        if (res.status === 409) {
+          toast.error("A configuração foi alterada em outra aba. Recarregando dados atualizados...");
+          void fetchIndustrialDestinationConfig();
+        } else {
+          toast.error(data?.error || "Não foi possível salvar o destino CRM do setor.");
+        }
+        return;
+      }
+      setIndustrialSettings(data.settings);
+      setIndustrialRevision(data.revision);
+      emitIndustrialSettingsUpdated({
+        tenantId: tenant,
+        revision: data.revision,
+        settings: data.settings,
+      });
+      toast.success(
+        nextPipelineId === "__none__"
+          ? `Destino padrão do setor ${sectorName} removido.`
+          : `Destino CRM do setor ${sectorName} atualizado!`,
+      );
+    } catch {
+      setIndustrialSettings(previousSettings);
+      toast.error("Erro de comunicação ao salvar destino do setor.");
+    } finally {
+      setSavingDestinationTarget(null);
+    }
+  };
+
+  // Resolve destino CRM atual de uma pasta (suporta admin editável ou SDR somente leitura)
+  const getAreaCrmDestination = useCallback(
+    (destKey: IndustrialDestinationKey | null) => {
+      if (!destKey) return { sectorId: null, pipelineId: "", stageId: "" };
+      if (industrialSettings) {
+        const resolved = resolveIndustrialDestination(industrialSettings, destKey).destination;
+        return {
+          sectorId: resolved?.sectorId || null,
+          pipelineId: resolved?.pipelineId || "",
+          stageId: resolved?.stageId || "",
+        };
+      }
+      if (readOnlyDestinations && readOnlyDestinations[destKey]) {
+        const ro = readOnlyDestinations[destKey];
+        return {
+          sectorId: ro.sectorId || null,
+          pipelineId: ro.pipelineId || "",
+          stageId: ro.stageId || "",
+        };
+      }
+      return { sectorId: null, pipelineId: "", stageId: "" };
+    },
+    [industrialSettings, readOnlyDestinations],
+  );
+
+  // Setores extras que não estão vinculados a nenhuma das 7 pastas oficiais (ex.: Projetos, Recepção)
+  const extraSectors = useMemo(() => {
+    if (!isIndustrialPolicy || !industrialChoices?.sectors?.length) return [];
+    const boundSectorIds = new Set<string>();
+    for (const key of DESTINATION_KEYS) {
+      const dest = getAreaCrmDestination(key);
+      if (dest.sectorId) boundSectorIds.add(dest.sectorId);
+    }
+    return industrialChoices.sectors.filter((sec) => !boundSectorIds.has(sec.id));
+  }, [isIndustrialPolicy, industrialChoices, getAreaCrmDestination]);
+
+  const effectiveSectorDestinations = useMemo(() => {
+    if (industrialSettings?.sectorDestinations) return industrialSettings.sectorDestinations;
+    return readOnlySectorDestinations || {};
+  }, [industrialSettings, readOnlySectorDestinations]);
 
   // Carregar dados REAIS da escala e operadores do rodízio via API
   const fetchRodizioData = useCallback(async () => {
@@ -208,6 +515,7 @@ export function FluxosTab() {
       });
 
       if (res.ok) {
+        if (tenant) emitIndustrialRodizioUpdated(tenant);
         toast.success(
           exists
             ? `Funil "${funnel}" desativado para ${targetOp.name}!`
@@ -262,6 +570,7 @@ export function FluxosTab() {
         if (data && Array.isArray(data.operators)) {
           setOperators(data.operators);
         }
+        if (tenant) emitIndustrialRodizioUpdated(tenant);
         toast.success(
           nextLeave
             ? `${targetOp.name} está em folga hoje (removido do rodízio do dia, sem alterar compensação).`
@@ -335,6 +644,7 @@ export function FluxosTab() {
       });
 
       if (res.ok) {
+        if (tenant) emitIndustrialRodizioUpdated(tenant);
         toast.success(
           nextPart
             ? `${targetOp.name} marcado como ATIVO na escala!`
@@ -377,6 +687,7 @@ export function FluxosTab() {
       });
 
       if (res.ok) {
+        if (tenant) emitIndustrialRodizioUpdated(tenant);
         toast.success(`Compensação de ${targetOp.name} atualizada para +${cleanVal}!`);
       } else {
         toast.error("Erro ao atualizar compensação.");
@@ -410,6 +721,7 @@ export function FluxosTab() {
       });
 
       if (res.ok) {
+        if (tenant) emitIndustrialRodizioUpdated(tenant);
         toast.success(`${op.name} removido da escala de atendimento!`);
       } else {
         toast.error("Erro ao remover operador da escala.");
@@ -440,6 +752,7 @@ export function FluxosTab() {
         if (Array.isArray(data.operators)) {
           setOperators(data.operators);
         }
+        if (tenant) emitIndustrialRodizioUpdated(tenant);
         toast.success("Contadores de leads dos fluxos reiniciados!");
       } else {
         toast.error("Erro ao reiniciar contadores.");
@@ -685,7 +998,18 @@ export function FluxosTab() {
             const areaOperators = operatorsByArea[area.id] || [];
             const activeInArea = areaOperators.filter((o) => o.isParticipating && !o.isOnLeave).length;
             const isCollapsed = Boolean(collapsedAreas[area.id]);
-            const AreaIcon = getAreaIcon(area.icon);
+            const destKey = isIndustrialPolicy ? mapFlowAreaIdToDestinationKey(area.id) : null;
+            const areaDest = getAreaCrmDestination(destKey);
+            const destPolicy = destKey ? INDUSTRIAL_DESTINATIONS[destKey] : null;
+            const availablePipelines = industrialChoices?.pipelines || [];
+            const stagesForAreaPipeline = (industrialChoices?.stages || []).filter(
+              (st) => st.pipelineId === areaDest.pipelineId,
+            );
+            const currentPipelineName =
+              availablePipelines.find((p) => p.id === areaDest.pipelineId)?.name || null;
+            const currentStageName =
+              stagesForAreaPipeline.find((st) => st.id === areaDest.stageId)?.name || null;
+            const isSavingAreaDest = Boolean(destKey && savingDestinationTarget === destKey);
 
             return (
               <div
@@ -697,24 +1021,38 @@ export function FluxosTab() {
                   onClick={() => toggleAreaCollapse(area.id)}
                   className="px-5 py-3.5 border-b border-line flex items-center justify-between gap-3 cursor-pointer hover:bg-muted/30 transition select-none"
                 >
-                  <div className="flex items-center gap-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
                     {/* Ícone de Pasta Vermelha como na referência */}
-                    <div className="p-2 rounded-xl bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/20">
+                    <div className="p-2 rounded-xl bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/20 shrink-0">
                       <Folder className="h-4.5 w-4.5 fill-red-500/20" />
                     </div>
 
-                    <div>
-                      <div className="flex items-center gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <h2 className="text-sm font-extrabold text-foreground">{area.name}</h2>
                         <span className="text-[11px] font-bold text-muted-foreground">
                           ({activeInArea} ativos / {areaOperators.length} total)
                         </span>
+                        {isIndustrialPolicy && destKey && currentPipelineName && (
+                          <SystemTooltip content="Funil e etapa do CRM pré-selecionados na Aprovação SDR para esta área">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 max-w-full">
+                              <Kanban className="h-2.5 w-2.5 shrink-0" />
+                              <span className="truncate">{currentPipelineName}</span>
+                              {currentStageName && (
+                                <>
+                                  <ArrowRight className="h-2.5 w-2.5 opacity-60 shrink-0" />
+                                  <span className="truncate">{currentStageName}</span>
+                                </>
+                              )}
+                            </span>
+                          </SystemTooltip>
+                        )}
                       </div>
                       <p className="text-[10px] text-muted-foreground">{area.description}</p>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                  <div className="flex items-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
                     <SystemTooltip content={`Adicionar operador especificamente no rodízio de ${area.name}`}>
                       <button
                         onClick={() => {
@@ -740,6 +1078,114 @@ export function FluxosTab() {
                     </button>
                   </div>
                 </div>
+
+                {/* Faixa didática de Destino CRM Padrão por Pasta (sincronizada com industrial_triage.settings) */}
+                {isIndustrialPolicy && destKey && industrialChoices && availablePipelines.length > 0 && (
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className="px-5 py-2.5 border-b border-line bg-muted/20 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <SystemTooltip content="Define o Funil e a Etapa de Entrada sugeridos automaticamente na Aprovação SDR quando este setor é selecionado (o SDR ainda pode alterar na hora de aprovar).">
+                        <div className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-foreground shrink-0 cursor-help">
+                          <Kanban className="h-3.5 w-3.5 text-primary" />
+                          <span>Destino CRM padrão ao aprovar</span>
+                        </div>
+                      </SystemTooltip>
+                      {isSavingAreaDest && (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold text-primary">
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                          Salvando...
+                        </span>
+                      )}
+                      {!isAdmin && (
+                        <SystemTooltip content="Somente administradores podem alterar o funil e etapa padrão">
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[9px] font-bold bg-muted text-muted-foreground border border-border">
+                            <Lock className="h-2.5 w-2.5" />
+                            Somente leitura
+                          </span>
+                        </SystemTooltip>
+                      )}
+                    </div>
+
+                    {isAdmin && industrialSettings ? (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 lg:w-[460px] shrink-0">
+                        <div className="min-w-0">
+                          <Select
+                            value={areaDest.pipelineId || (destPolicy?.createsDeal ? "" : "__clear__")}
+                            disabled={isSavingAreaDest}
+                            onValueChange={(val) => handleQuickSaveAreaDestination(destKey, val)}
+                          >
+                            <SelectTrigger className="h-8 text-[11px] rounded-xl bg-card">
+                              <div className="flex items-center gap-1.5 truncate">
+                                <Kanban className="h-3 w-3 text-muted-foreground shrink-0" />
+                                <SelectValue placeholder="Funil CRM de entrada..." />
+                              </div>
+                            </SelectTrigger>
+                            <SelectContent>
+                              {!destPolicy?.createsDeal && (
+                                <SelectItem value="__clear__" className="text-xs text-muted-foreground">
+                                  Sem funil padrão (opcional)
+                                </SelectItem>
+                              )}
+                              {availablePipelines.map((pipe) => (
+                                <SelectItem key={pipe.id} value={pipe.id} className="text-xs">
+                                  {pipe.name}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+
+                        <div className="min-w-0">
+                          <Select
+                            value={areaDest.stageId}
+                            disabled={isSavingAreaDest || !areaDest.pipelineId}
+                            onValueChange={(val) =>
+                              handleQuickSaveAreaDestination(destKey, areaDest.pipelineId, val)
+                            }
+                          >
+                            <SelectTrigger className="h-8 text-[11px] rounded-xl bg-card">
+                              <div className="flex items-center gap-1.5 truncate">
+                                <Layers className="h-3 w-3 text-muted-foreground shrink-0" />
+                                <SelectValue
+                                  placeholder={
+                                    areaDest.pipelineId
+                                      ? "Etapa de entrada..."
+                                      : "Selecione o funil primeiro"
+                                  }
+                                />
+                              </div>
+                            </SelectTrigger>
+                            <SelectContent>
+                              {stagesForAreaPipeline.map((st) => (
+                                <SelectItem key={st.id} value={st.id} className="text-xs">
+                                  {st.name}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground">
+                        {currentPipelineName ? (
+                          <>
+                            <span className="text-foreground font-bold">{currentPipelineName}</span>
+                            {currentStageName && (
+                              <>
+                                <ArrowRight className="h-3 w-3 opacity-60" />
+                                <span className="text-foreground font-bold">{currentStageName}</span>
+                              </>
+                            )}
+                          </>
+                        ) : (
+                          <span>Sem funil padrão configurado</span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {/* Conteúdo da Área (Cards dos Operadores) */}
                 <AnimatePresence>
@@ -1016,6 +1462,175 @@ export function FluxosTab() {
         )}
       </div>
 
+      {/* ── DESTINOS CRM PARA SETORES EXTRAS (EX.: PROJETOS, RECEPÇÃO) ───────── */}
+      {isIndustrialPolicy && extraSectors.length > 0 && industrialChoices && (
+        <div className="rounded-3xl border border-border bg-card shadow-xs overflow-hidden transition-all">
+          <div
+            onClick={() => setExtraSectorsExpanded((prev) => !prev)}
+            className="px-5 py-3.5 border-b border-line flex items-center justify-between gap-3 cursor-pointer hover:bg-muted/30 transition select-none"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="p-2 rounded-xl bg-primary/10 text-primary border border-primary/20 shrink-0">
+                <Building2 className="h-4 w-4" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="text-sm font-extrabold text-foreground">
+                    Destinos CRM de Setores Extras
+                  </h2>
+                  <span className="text-[11px] font-bold text-muted-foreground">
+                    ({Object.keys(effectiveSectorDestinations).filter((id) => extraSectors.some((s) => s.id === id)).length} configurados / {extraSectors.length} setores)
+                  </span>
+                </div>
+                <p className="text-[10px] text-muted-foreground">
+                  Define o Funil e Etapa sugeridos na Aprovação SDR quando o atendente escolher manualmente um setor fora das pastas de rodízio (ex.: Projetos).
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setExtraSectorsExpanded((prev) => !prev);
+                }}
+                className="p-1 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition cursor-pointer"
+              >
+                {extraSectorsExpanded ? (
+                  <ChevronUp className="h-4 w-4" />
+                ) : (
+                  <ChevronDown className="h-4 w-4" />
+                )}
+              </button>
+            </div>
+          </div>
+
+          <AnimatePresence initial={false}>
+            {extraSectorsExpanded && (
+              <motion.div
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: "auto" }}
+                exit={{ opacity: 0, height: 0 }}
+                transition={{ duration: 0.2 }}
+                className="p-4 flex flex-col gap-2.5"
+              >
+                {extraSectors.map((sector) => {
+                  const cfg = effectiveSectorDestinations[sector.id];
+                  const selectedPipeId = cfg?.pipelineId || "";
+                  const selectedStageId = cfg?.stageId || "";
+                  const stagesForSecPipe = industrialChoices.stages.filter(
+                    (st) => st.pipelineId === selectedPipeId,
+                  );
+                  const pipeName =
+                    industrialChoices.pipelines.find((p) => p.id === selectedPipeId)?.name || null;
+                  const stageName =
+                    stagesForSecPipe.find((st) => st.id === selectedStageId)?.name || null;
+                  const isSavingThis = savingDestinationTarget === `sector:${sector.id}`;
+
+                  return (
+                    <div
+                      key={sector.id}
+                      className="p-3 rounded-2xl border border-border bg-muted/15 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="text-xs font-extrabold text-foreground truncate">
+                          {sector.name}
+                        </span>
+                        {isSavingThis && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-primary">
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                            Salvando...
+                          </span>
+                        )}
+                      </div>
+
+                      {isAdmin && industrialSettings ? (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 lg:w-[460px] shrink-0">
+                          <Select
+                            value={selectedPipeId || "__none__"}
+                            disabled={isSavingThis}
+                            onValueChange={(val) =>
+                              handleQuickSaveExtraSectorDestination(sector.id, sector.name, val)
+                            }
+                          >
+                            <SelectTrigger className="h-8 text-[11px] rounded-xl bg-card">
+                              <div className="flex items-center gap-1.5 truncate">
+                                <Kanban className="h-3 w-3 text-muted-foreground shrink-0" />
+                                <SelectValue placeholder="Sem funil padrão..." />
+                              </div>
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="__none__" className="text-xs text-muted-foreground">
+                                Sem funil padrão
+                              </SelectItem>
+                              {industrialChoices.pipelines.map((pipe) => (
+                                <SelectItem key={pipe.id} value={pipe.id} className="text-xs">
+                                  {pipe.name}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+
+                          <Select
+                            value={selectedStageId}
+                            disabled={isSavingThis || !selectedPipeId}
+                            onValueChange={(val) =>
+                              handleQuickSaveExtraSectorDestination(
+                                sector.id,
+                                sector.name,
+                                selectedPipeId,
+                                val,
+                              )
+                            }
+                          >
+                            <SelectTrigger className="h-8 text-[11px] rounded-xl bg-card">
+                              <div className="flex items-center gap-1.5 truncate">
+                                <Layers className="h-3 w-3 text-muted-foreground shrink-0" />
+                                <SelectValue
+                                  placeholder={
+                                    selectedPipeId
+                                      ? "Etapa de entrada..."
+                                      : "Selecione o funil primeiro"
+                                  }
+                                />
+                              </div>
+                            </SelectTrigger>
+                            <SelectContent>
+                              {stagesForSecPipe.map((st) => (
+                                <SelectItem key={st.id} value={st.id} className="text-xs">
+                                  {st.name}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground">
+                          {pipeName ? (
+                            <>
+                              <span className="text-foreground font-bold">{pipeName}</span>
+                              {stageName && (
+                                <>
+                                  <ArrowRight className="h-3 w-3 opacity-60" />
+                                  <span className="text-foreground font-bold">{stageName}</span>
+                                </>
+                              )}
+                            </>
+                          ) : (
+                            <span>Sem funil padrão</span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      )}
+
       {/* ── SEÇÃO INFERIOR: HISTÓRICO RECENTE DE DISTRIBUIÇÃO DA IA ─────────── */}
       <div className="p-5 rounded-3xl border border-border bg-card shadow-xs flex flex-col gap-3">
         <div className="flex items-center justify-between border-b border-line pb-2.5">
@@ -1085,6 +1700,7 @@ export function FluxosTab() {
           onSuccess={() => {
             setIsAddModalOpen(false);
             fetchRodizioData();
+            if (tenant) emitIndustrialRodizioUpdated(tenant);
           }}
         />
       )}

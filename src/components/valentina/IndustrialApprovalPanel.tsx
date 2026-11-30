@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   CheckCircle2,
   XCircle,
@@ -8,6 +8,8 @@ import {
   Kanban,
   Layers,
   User,
+  Users,
+  Filter,
   Loader2,
   AlertTriangle,
   ChevronDown,
@@ -31,6 +33,12 @@ import {
   isInformativeClosureSession,
   isUnhiddenInformativeSession,
 } from "./sdr-kanban-data";
+import {
+  filterApprovalOperatorsForSector,
+  INDUSTRIAL_RODIZIO_UPDATED_EVENT,
+  INDUSTRIAL_SETTINGS_UPDATED_EVENT,
+  resolveLiveApprovalCrmDestination,
+} from "@/lib/triage/industrial-approval-selection";
 
 export interface ApprovalOptionsPayload {
   sectors: Array<{ id: string; name: string; operatorIds: string[] }>;
@@ -41,6 +49,7 @@ export interface ApprovalOptionsPayload {
     role: string;
     status: string;
     avatar: string | null;
+    area?: string | null;
     funnels: string[];
     isParticipating: boolean;
     isOnLeave: boolean;
@@ -67,10 +76,25 @@ export interface ApprovalOptionsPayload {
       stageId: string | null;
     }
   >;
+  sectorDestinations?: Record<
+    string,
+    {
+      pipelineId: string;
+      stageId: string;
+    }
+  >;
 }
 
 const optionsCacheByTenant = new Map<string, { data: ApprovalOptionsPayload; fetchedAt: number }>();
 const OPTIONS_CACHE_TTL_MS = 180_000;
+
+function invalidateApprovalOptionsCache(tenantId?: string) {
+  if (tenantId) {
+    optionsCacheByTenant.delete(tenantId);
+  } else {
+    optionsCacheByTenant.clear();
+  }
+}
 
 export interface IndustrialApprovalPanelProps {
   tenantId: string;
@@ -105,13 +129,19 @@ export const IndustrialApprovalPanel = React.memo(function IndustrialApprovalPan
   const [expanded, setExpanded] = useState(isAwaitingApproval);
   const [options, setOptions] = useState<ApprovalOptionsPayload | null>(null);
   const [loadingOptions, setLoadingOptions] = useState(false);
+  const [optionsReloadTick, setOptionsReloadTick] = useState(0);
 
   const pending = session.pendingApproval || session.monitoring?.pendingApproval || null;
+  const isDirectOperatorRequest = pending?.reason === "direct_operator_requested";
 
   const [sectorId, setSectorId] = useState<string>(pending?.suggestedSectorId || "");
   const [operatorId, setOperatorId] = useState<string>(pending?.suggestedOperatorId || "");
   const [pipelineId, setPipelineId] = useState<string>(pending?.suggestedPipelineId || "");
   const [stageId, setStageId] = useState<string>(pending?.suggestedStageId || "");
+  const [showAllOperators, setShowAllOperators] = useState(false);
+
+  const userEditedCrmRef = useRef(false);
+  const userEditedOperatorRef = useRef(false);
 
   const [showDismissBox, setShowDismissBox] = useState(false);
   const [dismissReason, setDismissReason] = useState("");
@@ -126,6 +156,9 @@ export const IndustrialApprovalPanel = React.memo(function IndustrialApprovalPan
     setExpanded(isAwaitingApproval);
     setShowDismissBox(false);
     setDismissReason("");
+    setShowAllOperators(false);
+    userEditedCrmRef.current = false;
+    userEditedOperatorRef.current = false;
   }, [session.conversationId, isAwaitingApproval]);
 
   useEffect(() => {
@@ -133,6 +166,9 @@ export const IndustrialApprovalPanel = React.memo(function IndustrialApprovalPan
     setOperatorId(pending?.suggestedOperatorId || "");
     setPipelineId(pending?.suggestedPipelineId || "");
     setStageId(pending?.suggestedStageId || "");
+    setShowAllOperators(false);
+    userEditedCrmRef.current = false;
+    userEditedOperatorRef.current = false;
   }, [
     session.conversationId,
     pending?.suggestedSectorId,
@@ -140,6 +176,23 @@ export const IndustrialApprovalPanel = React.memo(function IndustrialApprovalPan
     pending?.suggestedPipelineId,
     pending?.suggestedStageId,
   ]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleExternalUpdate = (event: Event) => {
+      const detail = (event as CustomEvent<{ tenantId?: string }>).detail;
+      if (!detail?.tenantId || detail.tenantId === tenantId) {
+        invalidateApprovalOptionsCache(tenantId);
+        setOptionsReloadTick((prev) => prev + 1);
+      }
+    };
+    window.addEventListener(INDUSTRIAL_SETTINGS_UPDATED_EVENT, handleExternalUpdate);
+    window.addEventListener(INDUSTRIAL_RODIZIO_UPDATED_EVENT, handleExternalUpdate);
+    return () => {
+      window.removeEventListener(INDUSTRIAL_SETTINGS_UPDATED_EVENT, handleExternalUpdate);
+      window.removeEventListener(INDUSTRIAL_RODIZIO_UPDATED_EVENT, handleExternalUpdate);
+    };
+  }, [tenantId]);
 
   useEffect(() => {
     if (isInformativeClosure || isAlreadyDone || (!expanded && !isAwaitingApproval)) return;
@@ -174,32 +227,110 @@ export const IndustrialApprovalPanel = React.memo(function IndustrialApprovalPan
       clearTimeout(timeoutId);
       controller.abort();
     };
-  }, [tenantId, expanded, isAwaitingApproval, isAlreadyDone, isInformativeClosure]);
+  }, [tenantId, expanded, isAwaitingApproval, isAlreadyDone, isInformativeClosure, optionsReloadTick]);
 
   const stagesForSelectedPipeline = useMemo(() => {
     if (!options || !pipelineId) return [];
     return options.stages.filter((s) => s.pipelineId === pipelineId);
   }, [options, pipelineId]);
 
-  const sortedOperators = useMemo(() => {
-    if (!options) return [];
-    const selectedSector = options.sectors.find((s) => s.id === sectorId);
-    const sectorOpSet = new Set(selectedSector?.operatorIds || []);
-    return [...options.operators].sort((a, b) => {
-      const aSuggested = a.id === pending?.suggestedOperatorId ? 0 : 1;
-      const bSuggested = b.id === pending?.suggestedOperatorId ? 0 : 1;
-      if (aSuggested !== bSuggested) return aSuggested - bSuggested;
-      const aInSector = sectorOpSet.has(a.id) ? 0 : 1;
-      const bInSector = sectorOpSet.has(b.id) ? 0 : 1;
-      if (aInSector !== bInSector) return aInSector - bInSector;
-      return a.name.localeCompare(b.name);
+  const liveCrmDestination = useMemo(() => {
+    if (!options) return null;
+    return resolveLiveApprovalCrmDestination({
+      sectorId,
+      destinationKey: pending?.destinationKey || null,
+      destinations: options.destinations,
+      sectorDestinations: options.sectorDestinations,
+      pipelines: options.pipelines,
+      stages: options.stages,
+      fallbackPipelineId: pending?.suggestedPipelineId || null,
+      fallbackStageId: pending?.suggestedStageId || null,
     });
-  }, [options, sectorId, pending?.suggestedOperatorId]);
+  }, [
+    options,
+    sectorId,
+    pending?.destinationKey,
+    pending?.suggestedPipelineId,
+    pending?.suggestedStageId,
+  ]);
 
-  const selectedSectorOps = useMemo(() => {
-    const sec = options?.sectors.find((s) => s.id === sectorId);
-    return new Set(sec?.operatorIds || []);
-  }, [options, sectorId]);
+  const operatorFilter = useMemo(() => {
+    if (!options) {
+      return {
+        visibleItems: [],
+        eligibleItems: [],
+        eligibleCount: 0,
+        totalOperatorsCount: 0,
+        hiddenCount: 0,
+        hasMappedFlowArea: false,
+        isEmptyDueToNoFlow: false,
+        recommendedOperatorId: "",
+      };
+    }
+    return filterApprovalOperatorsForSector({
+      sectorId,
+      destinationKey: pending?.destinationKey || null,
+      sectors: options.sectors,
+      operators: options.operators,
+      destinations: options.destinations,
+      showAll: showAllOperators,
+      suggestedOperatorId: pending?.suggestedOperatorId || null,
+      isDirectOperatorRequest,
+    });
+  }, [
+    options,
+    sectorId,
+    pending?.destinationKey,
+    pending?.suggestedOperatorId,
+    isDirectOperatorRequest,
+    showAllOperators,
+  ]);
+
+  // Sincroniza Funil + Etapa ao vivo a partir de Fluxos mesmo para cards que já estavam em awaiting_approval
+  useEffect(() => {
+    if (!liveCrmDestination || userEditedCrmRef.current) return;
+    if (
+      liveCrmDestination.source === "live_destination" ||
+      liveCrmDestination.source === "live_sector_destination"
+    ) {
+      if (liveCrmDestination.pipelineId && liveCrmDestination.pipelineId !== pipelineId) {
+        setPipelineId(liveCrmDestination.pipelineId);
+      }
+      if (liveCrmDestination.stageId !== stageId) {
+        setStageId(liveCrmDestination.stageId);
+      }
+    }
+  }, [liveCrmDestination, pipelineId, stageId]);
+
+  // Garante que o operador pré-selecionado esteja ativo no fluxo do setor (exceto pedido nominal direto)
+  useEffect(() => {
+    if (!options || userEditedOperatorRef.current) return;
+    if (showAllOperators) return;
+    const isCurrentVisible = operatorFilter.visibleItems.some((item) => item.operator.id === operatorId);
+    if (!isCurrentVisible && operatorFilter.recommendedOperatorId !== operatorId) {
+      setOperatorId(operatorFilter.recommendedOperatorId);
+    }
+  }, [options, operatorFilter, operatorId, showAllOperators]);
+
+  const effectiveSuggestedOperatorName = useMemo(() => {
+    if (!options) return pending?.suggestedOperatorName || null;
+    if (operatorFilter.recommendedOperatorId) {
+      const rec = options.operators.find((o) => o.id === operatorFilter.recommendedOperatorId);
+      if (rec) return rec.name;
+    }
+    if (isDirectOperatorRequest && pending?.suggestedOperatorName) {
+      return pending.suggestedOperatorName;
+    }
+    return null;
+  }, [options, operatorFilter.recommendedOperatorId, isDirectOperatorRequest, pending?.suggestedOperatorName]);
+
+  const isUsingLiveFlowDefault = Boolean(
+    liveCrmDestination &&
+      (liveCrmDestination.source === "live_destination" ||
+        liveCrmDestination.source === "live_sector_destination") &&
+      liveCrmDestination.pipelineId === pipelineId &&
+      liveCrmDestination.stageId === stageId,
+  );
 
   const handleHideInformative = async () => {
     setSubmittingAction("hide");
@@ -275,84 +406,93 @@ export const IndustrialApprovalPanel = React.memo(function IndustrialApprovalPan
 
   const handleSectorChange = (nextSectorId: string) => {
     setSectorId(nextSectorId);
+    setShowAllOperators(false);
+    userEditedCrmRef.current = false;
+    userEditedOperatorRef.current = false;
     if (!options) return;
-    // Se houver destino configurado em Fluxos para esse setor, atualiza Funil e Etapa padrão
-    const matchedDest = Object.values(options.destinations).find(
-      (d) => d.sectorId === nextSectorId,
-    );
-    if (matchedDest?.pipelineId) {
-      setPipelineId(matchedDest.pipelineId);
-      if (matchedDest.stageId) {
-        setStageId(matchedDest.stageId);
-      } else {
-        const firstStage = options.stages.find((s) => s.pipelineId === matchedDest.pipelineId);
-        setStageId(firstStage?.id || "");
-      }
+
+    // 1. Atualiza Funil + Etapa padrão configurados ao vivo em Fluxos (áreas oficiais ou setores extras como Projetos)
+    const nextDest = resolveLiveApprovalCrmDestination({
+      sectorId: nextSectorId,
+      destinationKey: null,
+      destinations: options.destinations,
+      sectorDestinations: options.sectorDestinations,
+      pipelines: options.pipelines,
+      stages: options.stages,
+      fallbackPipelineId: null,
+      fallbackStageId: null,
+    });
+    if (nextDest.pipelineId) {
+      setPipelineId(nextDest.pipelineId);
+      setStageId(nextDest.stageId);
     }
-    // Se operador atual não está no novo setor, sugere o próximo elegível desse setor:
-    // prioriza estritamente operadores participantes do rodízio (`isParticipating === true`)
-    // para evitar puxar membros fora da fila (ex.: Adriano Ordonho em Personnalité).
-    const sec = options.sectors.find((s) => s.id === nextSectorId);
-    if (sec && sec.operatorIds.length > 0 && !sec.operatorIds.includes(operatorId)) {
-      const sortByLoad = (
-        a: ApprovalOptionsPayload["operators"][number],
-        b: ApprovalOptionsPayload["operators"][number],
-      ) =>
-        a.leadsReceivedCount - a.compensation - (b.leadsReceivedCount - b.compensation) ||
-        a.name.localeCompare(b.name);
-      const participatingCandidates = options.operators
-        .filter((op) => sec.operatorIds.includes(op.id) && op.isParticipating && !op.isOnLeave)
-        .sort(sortByLoad);
-      const fallbackSectorCandidates =
-        participatingCandidates.length > 0
-          ? participatingCandidates
-          : options.operators
-              .filter(
-                (op) =>
-                  sec.operatorIds.includes(op.id) &&
-                  !op.isOnLeave &&
-                  op.status?.toLowerCase() !== "ausente",
-              )
-              .sort(sortByLoad);
-      if (fallbackSectorCandidates[0]) {
-        setOperatorId(fallbackSectorCandidates[0].id);
-      }
+
+    // 2. Filtra e auto-seleciona o próximo operador ativo no fluxo daquele setor
+    const nextFilter = filterApprovalOperatorsForSector({
+      sectorId: nextSectorId,
+      destinationKey: null,
+      sectors: options.sectors,
+      operators: options.operators,
+      destinations: options.destinations,
+      showAll: false,
+      suggestedOperatorId: pending?.suggestedOperatorId || null,
+      isDirectOperatorRequest: false,
+    });
+    const stillEligible = nextFilter.eligibleItems.some((item) => item.operator.id === operatorId);
+    if (!stillEligible) {
+      setOperatorId(nextFilter.recommendedOperatorId);
     }
   };
 
-  // Sincroniza o Setor de Destino quando o aprovador escolhe um operador pertencente a outro setor
-  // (evita gravar "Máquinas" no histórico quando o lead foi encaminhado para um consultor de Personnalité/Peças).
+  // Sincroniza o Setor de Destino apenas quando o aprovador escolhe (via "Mostrar todos")
+  // um operador que NÃO pertence ao fluxo/setor atualmente selecionado.
   const handleOperatorChange = (nextOperatorId: string) => {
+    userEditedOperatorRef.current = true;
     setOperatorId(nextOperatorId);
     if (!options) return;
+
+    const eligibleInCurrent = operatorFilter.eligibleItems.some(
+      (item) => item.operator.id === nextOperatorId,
+    );
     const currentSector = options.sectors.find((s) => s.id === sectorId);
-    if (currentSector && currentSector.operatorIds.includes(nextOperatorId)) {
+    if (eligibleInCurrent || (currentSector && currentSector.operatorIds.includes(nextOperatorId))) {
       return;
     }
+
     const operatorSectors = options.sectors.filter((s) => s.operatorIds.includes(nextOperatorId));
     if (operatorSectors.length === 1) {
       const targetSec = operatorSectors[0];
       setSectorId(targetSec.id);
-      const matchedDest = Object.values(options.destinations).find(
-        (d) => d.sectorId === targetSec.id,
-      );
-      if (matchedDest?.pipelineId) {
-        setPipelineId(matchedDest.pipelineId);
-        if (matchedDest.stageId) {
-          setStageId(matchedDest.stageId);
-        } else {
-          const firstStage = options.stages.find((s) => s.pipelineId === matchedDest.pipelineId);
-          setStageId(firstStage?.id || "");
+      if (!userEditedCrmRef.current) {
+        const nextDest = resolveLiveApprovalCrmDestination({
+          sectorId: targetSec.id,
+          destinationKey: null,
+          destinations: options.destinations,
+          sectorDestinations: options.sectorDestinations,
+          pipelines: options.pipelines,
+          stages: options.stages,
+          fallbackPipelineId: null,
+          fallbackStageId: null,
+        });
+        if (nextDest.pipelineId) {
+          setPipelineId(nextDest.pipelineId);
+          setStageId(nextDest.stageId);
         }
       }
     }
   };
 
   const handlePipelineChange = (nextPipelineId: string) => {
+    userEditedCrmRef.current = true;
     setPipelineId(nextPipelineId);
     if (!options) return;
     const firstStage = options.stages.find((s) => s.pipelineId === nextPipelineId);
     setStageId(firstStage?.id || "");
+  };
+
+  const handleStageChange = (nextStageId: string) => {
+    userEditedCrmRef.current = true;
+    setStageId(nextStageId);
   };
 
   const handleApprove = async () => {
@@ -399,6 +539,7 @@ export const IndustrialApprovalPanel = React.memo(function IndustrialApprovalPan
       } else {
         toast.success(`Triagem aprovada! Lead encaminhado para ${opName}${channelInfo} e card movido no CRM.`);
       }
+      invalidateApprovalOptionsCache(tenantId);
       onActionCompleted("approved", session.conversationId);
     } catch {
       toast.error("Erro de conexão ao aprovar triagem.");
@@ -589,30 +730,88 @@ export const IndustrialApprovalPanel = React.memo(function IndustrialApprovalPan
 
                 {/* Operador */}
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground flex items-center flex-wrap gap-x-1.5 gap-y-0.5">
-                    <span className="inline-flex items-center gap-1">
+                  <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                    <label className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground inline-flex items-center gap-1">
                       <User className="h-3 w-3 text-primary shrink-0" />
                       Operador (Rodízio)
-                    </span>
-                    {pending?.suggestedOperatorName && (
-                      <span className="ml-auto text-[10px] sm:text-[9px] font-semibold text-emerald-600 dark:text-emerald-400 normal-case truncate max-w-full">
-                        {pending?.suggestedBySectorFallback ? "Equipe:" : "Próx. Rodízio:"}{" "}
-                        {pending.suggestedOperatorName}
-                      </span>
-                    )}
-                  </label>
+                    </label>
+                    <div className="flex items-center gap-1.5 ml-auto min-w-0">
+                      {effectiveSuggestedOperatorName && (
+                        <span className="text-[10px] sm:text-[9px] font-semibold text-emerald-600 dark:text-emerald-400 truncate max-w-[155px]">
+                          {isDirectOperatorRequest ? "Pedido:" : "Próx. Rodízio:"}{" "}
+                          {effectiveSuggestedOperatorName}
+                        </span>
+                      )}
+                      {options && options.operators.length > 0 && (
+                        <SystemTooltip
+                          content={
+                            showAllOperators
+                              ? "Voltar a exibir apenas operadores ativos configurados no fluxo deste setor"
+                              : `Exibir todos os ${operatorFilter.totalOperatorsCount} operadores da empresa (incluindo ausentes e fora do fluxo) para exceções`
+                          }
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowAllOperators((prev) => {
+                                const next = !prev;
+                                if (!next) {
+                                  userEditedOperatorRef.current = false;
+                                }
+                                return next;
+                              });
+                            }}
+                            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[9px] font-bold border transition cursor-pointer shrink-0 ${
+                              showAllOperators
+                                ? "bg-primary/10 text-primary border-primary/30 hover:bg-primary/15"
+                                : "bg-muted/60 text-muted-foreground border-border hover:text-foreground hover:bg-muted"
+                            }`}
+                          >
+                            {showAllOperators ? (
+                              <>
+                                <Filter className="h-2.5 w-2.5" />
+                                <span>Só do fluxo ({operatorFilter.eligibleCount})</span>
+                              </>
+                            ) : (
+                              <>
+                                <Users className="h-2.5 w-2.5" />
+                                <span>Mostrar todos</span>
+                              </>
+                            )}
+                          </button>
+                        </SystemTooltip>
+                      )}
+                    </div>
+                  </div>
                   <Select value={operatorId} onValueChange={handleOperatorChange}>
                     <SelectTrigger className="h-10 sm:h-8.5 text-xs rounded-xl">
-                      <SelectValue placeholder="Selecione o responsável..." />
+                      <SelectValue
+                        placeholder={
+                          operatorFilter.isEmptyDueToNoFlow && !showAllOperators
+                            ? "Nenhum operador ativo no fluxo deste setor"
+                            : "Selecione o responsável..."
+                        }
+                      />
                     </SelectTrigger>
                     <SelectContent>
-                      {sortedOperators.map((op) => {
-                        const isSuggested = op.id === pending?.suggestedOperatorId;
-                        const inSector = selectedSectorOps.has(op.id);
+                      {operatorFilter.visibleItems.map((item) => {
+                        const op = item.operator;
+                        const isRecommended =
+                          Boolean(operatorFilter.recommendedOperatorId) &&
+                          op.id === operatorFilter.recommendedOperatorId;
                         const badgeParts: string[] = [];
-                        if (isSuggested) badgeParts.push("Sugerido");
-                        if (op.isOnLeave) badgeParts.push("Ausente");
-                        else if (inSector) badgeParts.push(`${op.activeChatsNow} chats`);
+                        if (item.isDirectRequestMatch) badgeParts.push("Pedido direto");
+                        else if (isRecommended) badgeParts.push("Sugerido");
+                        if (op.isOnLeave || op.status?.toLowerCase() === "ausente") {
+                          badgeParts.push("Ausente");
+                        } else if (!op.isParticipating) {
+                          badgeParts.push("Fora do fluxo");
+                        } else if (showAllOperators && !item.isEligibleForSectorFlow && !item.inSector) {
+                          badgeParts.push("Outro fluxo");
+                        }
+                        if (item.isActiveInFlow) {
+                          badgeParts.push(`${op.activeChatsNow} chats`);
+                        }
                         if (op.dedicatedConnection) {
                           badgeParts.push(
                             op.dedicatedConnection.isConnectedLive
@@ -629,8 +828,29 @@ export const IndustrialApprovalPanel = React.memo(function IndustrialApprovalPan
                       })}
                     </SelectContent>
                   </Select>
+                  {operatorFilter.isEmptyDueToNoFlow && !showAllOperators && (
+                    <div className="mt-1 flex items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-[10px] text-amber-800 dark:text-amber-200">
+                      <span className="leading-snug">
+                        Nenhum operador ativo no fluxo deste setor.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowAllOperators(true)}
+                        className="shrink-0 font-extrabold underline underline-offset-2 hover:opacity-80 cursor-pointer"
+                      >
+                        Mostrar todos
+                      </button>
+                    </div>
+                  )}
+                  {!operatorFilter.isEmptyDueToNoFlow && !showAllOperators && operatorFilter.hiddenCount > 0 && (
+                    <p className="text-[9px] text-muted-foreground px-0.5">
+                      Exibindo {operatorFilter.eligibleCount}{" "}
+                      {operatorFilter.eligibleCount === 1 ? "operador ativo" : "operadores ativos"} no
+                      fluxo deste setor.
+                    </p>
+                  )}
                   {(() => {
-                    const selectedOpObj = sortedOperators.find((o) => o.id === operatorId);
+                    const selectedOpObj = options?.operators.find((o) => o.id === operatorId);
                     const dc = selectedOpObj?.dedicatedConnection;
                     if (!dc) return null;
                     return (
@@ -656,9 +876,16 @@ export const IndustrialApprovalPanel = React.memo(function IndustrialApprovalPan
 
                 {/* Funil CRM */}
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground flex items-center gap-1">
-                    <Kanban className="h-3 w-3 text-primary shrink-0" />
-                    Mover Card para Funil CRM
+                  <label className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground flex items-center flex-wrap gap-x-1.5 gap-y-0.5">
+                    <span className="inline-flex items-center gap-1">
+                      <Kanban className="h-3 w-3 text-primary shrink-0" />
+                      Mover Card para Funil CRM
+                    </span>
+                    {isUsingLiveFlowDefault && (
+                      <span className="ml-auto text-[9px] font-semibold text-emerald-600 dark:text-emerald-400 normal-case">
+                        Padrão do Fluxo
+                      </span>
+                    )}
                   </label>
                   <Select value={pipelineId} onValueChange={handlePipelineChange}>
                     <SelectTrigger className="h-10 sm:h-8.5 text-xs rounded-xl">
@@ -681,7 +908,7 @@ export const IndustrialApprovalPanel = React.memo(function IndustrialApprovalPan
                       <Layers className="h-3 w-3 text-primary shrink-0" />
                       Etapa de Entrada
                     </label>
-                    <Select value={stageId} onValueChange={setStageId}>
+                    <Select value={stageId} onValueChange={handleStageChange}>
                       <SelectTrigger className="h-10 sm:h-8.5 text-xs rounded-xl">
                         <SelectValue placeholder="Selecione a etapa..." />
                       </SelectTrigger>
