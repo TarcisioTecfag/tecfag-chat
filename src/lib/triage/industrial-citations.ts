@@ -16,8 +16,20 @@ export interface QuotableMessageRef {
   mediaType?: string | null;
   status?: string | null;
   isInternalNote?: boolean | null;
+  sentAt?: Date | string | null;
   /** True quando a mensagem chegou no lote atual (já garantidamente entregue no canal). */
   isCurrentBatch?: boolean;
+}
+
+/**
+ * Janela máxima para o bot citar uma pergunta própria anterior (`unanswered_question`).
+ * Evita citar mensagens antigas de horas/dias atrás que não estão mais visíveis na tela do cliente.
+ */
+export const MAX_BOT_UNANSWERED_QUOTE_AGE_MS = 2 * 60 * 60 * 1000;
+
+export interface QuotableChannelOptions {
+  now?: Date;
+  maxBotQuoteAgeMs?: number;
 }
 
 const FAILED_STATUSES = new Set(["failed", "error"]);
@@ -26,7 +38,7 @@ const STANDALONE_GREETING_RE =
   /^(?:(?:bom\s+dia|boa\s+tarde|boa\s+noite|ol[aá]|oi)[!.,\s😊👋]*(?:(?:eu\s+)?sou\s+(?:(?:a|o)\s+)?\S+[^?!]*)?|(?:eu\s+)?sou\s+(?:(?:a|o)\s+)?\S+[^?!]*)$/iu;
 
 const REASK_CUE_RE =
-  /(?:s[oó]\s+me\s+respond|me\s+respond(?:e|er)\s+isso|me\s+passa\s+isso|me\s+confirma\s+isso|antes\s*,?\s*(?:poderia|consegue|pode|me\s+diz|me\s+passa|s[oó])|isso\s+(?:aqui\s+)?rapidinho|essa\s+informa[cç][aã]o\s+rapidinho|s[oó]\s+essa\s+parte\s+rapidinho)/i;
+  /(?:s[oó]\s+me\s+respond|me\s+respond(?:e|er)\s+isso|me\s+passa\s+isso|me\s+confirma\s+isso|antes\s+de\s+(?:seguir|seguirmos|avan[cç]ar|encaminhar|prosseguir|eu\s+encaminhar)|antes\s*,?\s*(?:poderia|consegue|pode|me\s+diz|me\s+passa|s[oó])|isso\s+(?:aqui\s+)?rapidinho|essa\s+informa[cç][aã]o\s+rapidinho|s[oó]\s+essa\s+parte\s+rapidinho)/i;
 
 /**
  * Resolve o `message_id` real aceito pelo endpoint Meta Cloud API (`context.message_id`),
@@ -74,6 +86,7 @@ export function isMessageQuotableOnChannel(
   msg: QuotableMessageRef,
   channel: "whatsapp" | "site",
   tenantId: string,
+  options?: QuotableChannelOptions,
 ): boolean {
   const id = String(msg.id || "").trim();
   if (!id) return false;
@@ -83,6 +96,19 @@ export function isMessageQuotableOnChannel(
     .trim()
     .toLowerCase();
   if (FAILED_STATUSES.has(status)) return false;
+
+  // Nunca permitir que o bot cite uma pergunta própria muito antiga (ex.: horas/dias atrás)
+  if (msg.senderType === "bot" && msg.sentAt != null) {
+    const sentMs =
+      msg.sentAt instanceof Date ? msg.sentAt.getTime() : new Date(msg.sentAt).getTime();
+    if (Number.isFinite(sentMs)) {
+      const nowMs = (options?.now ?? new Date()).getTime();
+      const maxAgeMs = options?.maxBotQuoteAgeMs ?? MAX_BOT_UNANSWERED_QUOTE_AGE_MS;
+      if (nowMs - sentMs > maxAgeMs) {
+        return false;
+      }
+    }
+  }
 
   if (channel === "site") {
     return true;
@@ -275,6 +301,7 @@ export interface ResolveIndustrialBubbleQuotesInput {
   isGenericGreetingOnly?: boolean;
   isTerminalOrClosingTurn?: boolean;
   wasFullyRewritten?: boolean;
+  now?: Date;
 }
 
 /**
@@ -299,7 +326,7 @@ export function resolveIndustrialBubbleQuotes(
 
   const allowedById = new Map<string, QuotableMessageRef>();
   for (const msg of input.quotableMessages) {
-    if (isMessageQuotableOnChannel(msg, input.channel, input.tenantId)) {
+    if (isMessageQuotableOnChannel(msg, input.channel, input.tenantId, { now: input.now })) {
       allowedById.set(msg.id, msg);
     }
   }

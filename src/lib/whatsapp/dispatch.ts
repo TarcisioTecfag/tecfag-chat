@@ -66,6 +66,7 @@ export async function dispatchStored(
     errorMessage: string | null,
     retryable = false,
     externalId?: string,
+    quoteDropped = false,
   ) => {
     const [updated] = await db
       .update(messages)
@@ -73,6 +74,13 @@ export async function dispatchStored(
         status,
         errorMessage,
         ...(externalId ? { externalId } : {}),
+        ...(quoteDropped && status === "accepted"
+          ? {
+              quotedMessageId: null,
+              quotedMessageSender: null,
+              quotedMessageContent: null,
+            }
+          : {}),
         ...(externalId && msg.whatsappConnectionId && msg.provider === "baileys" ? { metaDetails: { ...msg.metaDetails, wireStanzaId: baileysStanzaId(externalId) } } : {}),
         retryCount: sql`${messages.retryCount} + 1`,
         nextRetryAt: retryable
@@ -181,6 +189,7 @@ export async function dispatchStored(
       result.status === "accepted" ? null : result.error || "Falha no envio.",
       result.retryable,
       result.externalId,
+      result.quoteDropped === true,
     );
     if (result.status === "accepted") {
       // Efeitos auxiliares não podem converter um envio confirmado em falha.
@@ -226,9 +235,9 @@ export async function dispatchStored(
               status: "accepted",
               provider: msg.provider,
               clientMessageId: msg.idempotencyKey || undefined,
-              quotedMessageId: msg.quotedMessageId,
-              quotedMessageSender: msg.quotedMessageSender,
-              quotedMessageContent: msg.quotedMessageContent,
+              quotedMessageId: result.quoteDropped ? null : msg.quotedMessageId,
+              quotedMessageSender: result.quoteDropped ? null : msg.quotedMessageSender,
+              quotedMessageContent: result.quoteDropped ? null : msg.quotedMessageContent,
               queue: conv.queueState,
               operatorId: conv.operatorId,
               walletOperatorId: contact.walletOperatorId,

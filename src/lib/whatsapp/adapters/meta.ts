@@ -531,6 +531,7 @@ export class MetaAdapter implements WhatsAppAdapter {
       }
 
       // Contexto de resposta a mensagem anterior (quoted) se fornecido (suportado para texto e mídia)
+      let quoteDropped = false;
       if (!message.templateName && message.quotedMessageId) {
         const [quoted] = await db
           .select({ externalId: messages.externalId, provider: messages.provider })
@@ -550,6 +551,11 @@ export class MetaAdapter implements WhatsAppAdapter {
         );
         if (replyContextId) {
           bodyPayload.context = { message_id: replyContextId };
+        } else {
+          quoteDropped = true;
+          console.warn(
+            `[MetaAdapter] Citação ignorada no envio para ${userId ? "[BSUID]" : cleanTo} (tenant=${tenantId}, conv=${message.conversationId}, quotedMessageId=${message.quotedMessageId}): externalId não citável na Meta (provider=${quoted?.provider || "none"}, externalId=${quoted?.externalId || "null"}).`,
+          );
         }
       }
 
@@ -575,6 +581,10 @@ export class MetaAdapter implements WhatsAppAdapter {
           `${data?.error?.message || ""} ${data?.error?.error_data?.details || ""}`,
         )
       ) {
+        quoteDropped = true;
+        console.warn(
+          `[MetaAdapter] Meta rejeitou context.message_id=${bodyPayload.context.message_id} para ${userId ? "[BSUID]" : cleanTo} (tenant=${tenantId}, conv=${message.conversationId}, quotedMessageId=${message.quotedMessageId || "n/a"}, code=${data?.error?.code || "n/a"}): ${data?.error?.message || "sem detalhe"} — reenviando sem citação.`,
+        );
         const { context: _droppedContext, ...fallbackPayload } = bodyPayload;
         response = await fetch(messagesEndpoint, {
           method: "POST",
@@ -642,6 +652,7 @@ export class MetaAdapter implements WhatsAppAdapter {
       return {
         externalId,
         status: "accepted",
+        ...(quoteDropped ? { quoteDropped: true } : {}),
       };
     } catch (err: any) {
       console.error(`[MetaAdapter.send] Exceção (tenant ${tenantId}):`, err);

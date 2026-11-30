@@ -1146,6 +1146,7 @@ export class SdrEngine {
             m,
             isSiteConversationId(conversationId) ? "site" : "whatsapp",
             tenantId,
+            { now: promptNow },
           )
             ? `[ID MENSAGEM: ${m.id}] `
             : "";
@@ -4342,6 +4343,7 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
               isTerminalOrClosingTurn:
                 isIndustrialClosingOrHandoffTurn || isInformativeNonLeadClosure,
               wasFullyRewritten: industrialReplyWasRewritten,
+              now: new Date(),
             });
             industrialQuoteIdsByIndex = [
               ...industrialGreetingMessages.map(() => undefined),

@@ -87,6 +87,7 @@ export interface WhatsAppAdapter {
     status: DeliveryStatus;
     error?: string;
     retryable?: boolean;
+    quoteDropped?: boolean;
   }>;
   getStatus(tenantId: string): Promise<{
     status: "disconnected" | "connecting" | "connected" | "qr_ready" | "error";

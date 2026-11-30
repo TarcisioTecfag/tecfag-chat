@@ -26,7 +26,7 @@ const schedule = loadAccessSource("src/lib/triage/industrial-silence-policy.ts",
 const envelope = loadAccessSource("src/lib/whatsapp/envelope.ts");
 const tenantId = "delivery-company-a", otherTenant = "delivery-company-b";
 const persona = { getAiPersona: (id) => id === tenantId ? { name: "Assistente teste", triagePolicy: "industrial" } : { name: "Outro" } };
-let client, db, delivery, context, dispatch, providerCalls, socketEvents, notifyFails, sendImpl;
+let client, db, delivery, context, dispatch, providerCalls, socketEvents, publicNotifications, notifyFails, sendImpl;
 let rejectAcceptedWrite = false;
 let conversationId = "conversation-a";
 const tables = [schema.tenants, schema.agentConfigs, schema.agentFlowStates, schema.channelConfigs, schema.contacts,
@@ -58,7 +58,7 @@ before(async () => {
       },
     },
   });
-  const manager = { SessionManager: { getInstance: () => ({ notifyPublic() { if (notifyFails) throw Error("SSE unavailable"); } }) } };
+  const manager = { SessionManager: { getInstance: () => ({ notifyPublic(_tid, ev) { if (notifyFails) throw Error("SSE unavailable"); publicNotifications.push(ev); } }) } };
   const adapter = { send: async (_, payload) => {
     const [stored] = await db.select().from(schema.messages).where(orm.and(orm.eq(schema.messages.tenantId, tenantId), orm.eq(schema.messages.status, "sending")));
     assert.ok(stored, "Provider must see a persisted claimed envelope");
@@ -98,7 +98,7 @@ function loadDelivery(database, manager = { SessionManager: { getInstance: () =>
   });
 }
 beforeEach(async () => {
-  conversationId = "conversation-a"; providerCalls = []; socketEvents = []; notifyFails = false;
+  conversationId = "conversation-a"; providerCalls = []; socketEvents = []; publicNotifications = []; notifyFails = false;
   rejectAcceptedWrite = false;
   sendImpl = async () => ({ status: "accepted", externalId: `external-${providerCalls.length}` });
   for (const table of tables.toReversed()) await client.exec(`TRUNCATE "${pg.getTableConfig(table).name}"`);
@@ -329,6 +329,30 @@ describe("integracao com engine e silencio", () => {
     assert.equal(chatReplyEvt.quotedMessageId, "usr_1");
     assert.equal(chatReplyEvt.quotedMessageSender, "Você");
     assert.equal(chatReplyEvt.quotedMessageContent, "Vocês entregam em todo o Brasil?");
+  });
+  it("fallback sem citacao da Meta limpa quotedMessage* no banco e no evento SSE", async () => {
+    sendImpl = async () => ({ status: "accepted", externalId: "wamid.fallback-no-quote", quoteDropped: true });
+    const res = await delivery.sendIndustrialBotBatch({
+      tenantId,
+      conversationId,
+      scope: "reply",
+      items: [{ text: "Qual seria a produção aproximada por dia?", quotedMessageId: "in-a" }],
+    });
+    assert.equal(res.sent, true);
+    const saved = await list();
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0].status, "accepted");
+    assert.equal(saved[0].externalId, "wamid.fallback-no-quote");
+    assert.equal(saved[0].quotedMessageId, null);
+    assert.equal(saved[0].quotedMessageSender, null);
+    assert.equal(saved[0].quotedMessageContent, null);
+    const sseMsg = publicNotifications.find(
+      (ev) => ev?.type === "message" && ev?.message?.status === "accepted",
+    );
+    assert.ok(sseMsg);
+    assert.equal(sseMsg.message.quotedMessageId, null);
+    assert.equal(sseMsg.message.quotedMessageSender, null);
+    assert.equal(sseMsg.message.quotedMessageContent, null);
   });
   it("silencio nao progride enquanto a resposta do turno aguarda entrega ou revisao", async () => {
     await park();

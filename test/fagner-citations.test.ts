@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { getAiPersona } from "../src/lib/ai-persona";
 import { parseIndustrialAiResult } from "../src/lib/triage/industrial-ai-result";
 import {
+  MAX_BOT_UNANSWERED_QUOTE_AGE_MS,
   formatQuotedPreviewForSite,
   isMessageQuotableOnChannel,
   resolveIndustrialBubbleQuotes,
@@ -37,7 +38,8 @@ describe("Fagner — Citações inteligentes por balão (WhatsApp + Widget do Si
     expect(prompt).toContain("client_question");
     expect(prompt).toContain("client_media");
     expect(prompt).toContain("repetir sem ser repetitivo");
-    expect(prompt).toContain("Antes, poderia só me responder isso rapidinho?");
+    expect(prompt).toContain("AUTOSSUFICIENTE que NOMEIE objetivamente o dado");
+    expect(prompt).toContain('NUNCA** escreva `"Consegue só me confirmar isso rapidinho?"`');
     expect(prompt).toContain('"messageQuotes"');
   });
 
@@ -394,5 +396,78 @@ describe("Fagner — Citações inteligentes por balão (WhatsApp + Widget do Si
     expect(mirrored.quotedMessageId).toBe(buildMirroredSiteMessageId("conv-wa-1", "site-msg-1"));
     expect(mirrored.quotedMessageSender).toBe("Fagner (SDR)");
     expect(mirrored.quotedMessageContent).toBe("Qual é o seu CNPJ ou CPF?");
+  });
+
+  it("bloqueia citação de pergunta própria do bot com mais de 2h (ex.: 5 dias atrás) mas permite recentes e mensagens do cliente", () => {
+    const now = new Date("2026-11-28T21:56:00.000Z");
+    const oldBotMsg: QuotableMessageRef = {
+      id: "bot-5-days-ago",
+      senderType: "bot",
+      provider: "meta",
+      externalId: "wamid.HBgMOLD",
+      content: "Me informe seu nome completo e o CNPJ da empresa.",
+      sentAt: new Date("2026-11-23T18:35:05.000Z"),
+    };
+    const recentBotMsg: QuotableMessageRef = {
+      id: "bot-10-min-ago",
+      senderType: "bot",
+      provider: "meta",
+      externalId: "wamid.HBgMRECENT",
+      content: "O que você pretende embalar e qual a produção aproximada?",
+      sentAt: new Date(now.getTime() - 10 * 60 * 1000),
+    };
+    const oldClientMsg: QuotableMessageRef = {
+      id: "cli-5-hours-ago",
+      senderType: "client",
+      provider: "meta",
+      externalId: "meta:tecfag:wamid.HBgMCLIOLD",
+      content: "Vocês têm assistência técnica?",
+      sentAt: new Date(now.getTime() - 5 * 60 * 60 * 1000),
+    };
+
+    expect(MAX_BOT_UNANSWERED_QUOTE_AGE_MS).toBe(2 * 60 * 60 * 1000);
+    expect(isMessageQuotableOnChannel(oldBotMsg, "whatsapp", tenantId, { now })).toBe(false);
+    expect(isMessageQuotableOnChannel(oldBotMsg, "site", tenantId, { now })).toBe(false);
+    expect(isMessageQuotableOnChannel(recentBotMsg, "whatsapp", tenantId, { now })).toBe(true);
+    expect(isMessageQuotableOnChannel(oldClientMsg, "whatsapp", tenantId, { now })).toBe(true);
+
+    // Tentativa de citar pergunta do bot de 5 dias atrás é descartada; citação recente funciona com frase autossuficiente
+    const blockedPlan = resolveIndustrialBubbleQuotes({
+      tenantId,
+      channel: "whatsapp",
+      initialAiMessages: [
+        "Olá! Claro, vamos dar sequência no seu atendimento.",
+        "Antes de eu encaminhar, qual o seu nome completo e CNPJ?",
+      ],
+      finalMessages: [
+        "Olá! Claro, vamos dar sequência no seu atendimento.",
+        "Antes de eu encaminhar, qual o seu nome completo e CNPJ?",
+      ],
+      aiMessageQuotes: [
+        { messageIndex: 1, quoteMessageId: "bot-5-days-ago", reason: "unanswered_question" },
+      ],
+      quotableMessages: [oldBotMsg],
+      now,
+    });
+    expect(blockedPlan).toEqual([undefined, undefined]);
+
+    const allowedPlan = resolveIndustrialBubbleQuotes({
+      tenantId,
+      channel: "whatsapp",
+      initialAiMessages: [
+        "Entendido, a SF-150W é ótima!",
+        "Antes de seguirmos, o que você pretende embalar e qual seria a produção aproximada?",
+      ],
+      finalMessages: [
+        "Entendido, a SF-150W é ótima!",
+        "Antes de seguirmos, o que você pretende embalar e qual seria a produção aproximada?",
+      ],
+      aiMessageQuotes: [
+        { messageIndex: 1, quoteMessageId: "bot-10-min-ago", reason: "unanswered_question" },
+      ],
+      quotableMessages: [recentBotMsg],
+      now,
+    });
+    expect(allowedPlan).toEqual([undefined, "bot-10-min-ago"]);
   });
 });
