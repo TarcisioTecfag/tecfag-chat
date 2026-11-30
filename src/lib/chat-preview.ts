@@ -128,12 +128,40 @@ export function getConversationLastRealMessage(messages?: Message[] | null): Mes
 }
 
 /**
- * Classifica o remetente de uma mensagem de preview como "client", "operator" (humano),
- * "bot" (IA/espelhamento automático) ou "none".
+ * Identifica mensagens automáticas de bot (`senderType === "bot"`) que NÃO representam
+ * atendimento/disparo outbound aguardando retorno do cliente, e sim pendência real de
+ * atenção humana:
+ * - Espelhamento Site→WhatsApp (`id` começando com `lcx-`, `provider === "livechat"` ou `metaDetails.copiedFrom`)
+ * - Aviso de encaminhamento pós-triagem (`id` começando com `hconf-` ou "Seu atendimento foi encaminhado para ...")
+ *
+ * Follow-ups e disparos outbound comuns do bot no WhatsApp (`fu-ind-*`, templates de resgate, etc.)
+ * sem resposta posterior do cliente retornam `false`, evitando ressuscitar `unreadCount`/alertas
+ * antigos na aba `Meus` dos operadores.
+ */
+export function isPendingHumanAttentionBotMessage(
+  msg?: (UnreadMessageLike & { provider?: string | null }) | null,
+): boolean {
+  if (!msg || msg.senderType !== "bot") return false;
+  const id = typeof msg.id === "string" ? msg.id : "";
+  if (id.startsWith("lcx-") || id.startsWith("hconf-")) return true;
+  const provider = typeof msg.provider === "string" ? msg.provider.trim().toLowerCase() : "";
+  if (provider === "livechat") return true;
+  const meta = (msg.metaDetails as Record<string, unknown> | null) || null;
+  if (meta?.copiedFrom && typeof meta.copiedFrom === "object") return true;
+  const text = (msg.content ?? msg.text ?? "").trim();
+  if (/^Seu atendimento foi encaminhado para\s+/i.test(text)) return true;
+  return false;
+}
+
+/**
+ * Classifica o remetente de uma mensagem de preview como "client", "operator",
+ * "bot" (espelhamento Site→WA ou encaminhamento aguardando resposta humana) ou "none".
  * Notas internas, logs de sistema e avisos retornam "none".
  *
- * Separar "bot" de "operator" impede que respostas automáticas/espelhadas (ex.: Site→WhatsApp
- * ou aviso de encaminhamento) pintem o avatar de preto como "já respondido pelo consultor".
+ * - Mensagens `bot` de espelhamento Site→WhatsApp ou aviso de encaminhamento retornam `"bot"`,
+ *   impedindo que pintem o avatar de preto como "já respondido pelo consultor".
+ * - Mensagens `bot` outbound comuns (follow-ups/templates de resgate sem resposta do cliente)
+ *   retornam `"operator"` para o status visual, preservando o prefixo `"IA"` na preview.
  */
 export function classifyConversationMessageSender(msg?: Message | null): PreviewSenderRole {
   if (!msg) return "none";
@@ -146,7 +174,9 @@ export function classifyConversationMessageSender(msg?: Message | null): Preview
     return "none";
   }
   if (msg.senderType === "client") return "client";
-  if (msg.senderType === "bot") return "bot";
+  if (msg.senderType === "bot") {
+    return isPendingHumanAttentionBotMessage(msg) ? "bot" : "operator";
+  }
   if (msg.senderType === "agent") return "operator";
   if (msg.side === "in") return "client";
   if (msg.side === "out") return "operator";
@@ -157,14 +187,15 @@ export function classifyConversationMessageSender(msg?: Message | null): Preview
  * Retorna o prefixo exibido antes da última mensagem na preview do atendimento:
  * - "Você" quando a mensagem foi enviada pelo operador humano
  * - "Ele" quando foi enviada pelo cliente
- * - "IA" quando foi enviada pelo assistente/bot (triagem, encaminhamento ou espelhamento)
+ * - "IA" quando foi enviada pelo assistente/bot (triagem, encaminhamento, follow-up ou espelhamento)
  * - null para notas internas, mensagens de sistema ou conversa vazia
  */
 export function getConversationPreviewPrefix(msg?: Message | null): "Você" | "Ele" | "IA" | null {
   const role = classifyConversationMessageSender(msg);
+  if (role === "none") return null;
+  if (msg?.senderType === "bot" || role === "bot") return "IA";
   if (role === "operator") return "Você";
   if (role === "client") return "Ele";
-  if (role === "bot") return "IA";
   return null;
 }
 
@@ -173,6 +204,7 @@ export interface UnreadMessageLike {
   senderType?: string | null;
   senderName?: string | null;
   author?: string | null;
+  provider?: string | null;
   content?: string | null;
   text?: string | null;
   isInternalNote?: boolean | null;
@@ -195,11 +227,12 @@ function isAttentionNoteMessage(msg?: UnreadMessageLike | null): boolean {
  * persistido no banco e nas mensagens recentes (ordem cronológica crescente).
  *
  * Regras:
- * - Nunca zera `unreadCount` quando a última mensagem real for do cliente OU do bot
- *   (ex.: espelhamento Site→WhatsApp ou aviso de encaminhamento), nem quando houver
- *   notas internas/logs de sistema após a interação do cliente.
- * - Quando a última mensagem real for de um operador humano (`senderType === "agent"`),
- *   preserva o contador se houver sussurro da supervisão ou recado espelhado do Site posterior.
+ * - Preserva `unreadCount` quando a última mensagem real for do cliente, quando for
+ *   espelhamento Site→WhatsApp (`lcx-*` / `livechat` / `copiedFrom`) ou aviso de encaminhamento
+ *   (`hconf-*`), ou quando houver apenas notas/logs de sistema na janela recente.
+ * - Quando a última mensagem real for de um operador humano (`agent`) OU de um disparo/follow-up
+ *   outbound comum do bot (`fu-ind-*`, templates de resgate sem resposta do cliente), zera para `0`
+ *   — preservando o contador apenas se houver sussurro da supervisão ou recado espelhado posterior.
  */
 export function resolveEffectiveConversationUnreadCount(
   dbUnreadCount: number | null | undefined,
@@ -212,7 +245,7 @@ export function resolveEffectiveConversationUnreadCount(
   }
 
   let lastRealIdx = -1;
-  let lastRealSenderType: string | null = null;
+  let lastRealMsg: UnreadMessageLike | null = null;
 
   for (let i = recentMessages.length - 1; i >= 0; i--) {
     const m = recentMessages[i];
@@ -223,11 +256,19 @@ export function resolveEffectiveConversationUnreadCount(
       continue;
     }
     lastRealIdx = i;
-    lastRealSenderType = m.senderType ?? null;
+    lastRealMsg = m;
     break;
   }
 
-  if (lastRealIdx === -1 || lastRealSenderType !== "agent") {
+  if (lastRealIdx === -1 || !lastRealMsg) {
+    return safeDbUnread;
+  }
+
+  const lastRealSenderType = lastRealMsg.senderType ?? null;
+  if (
+    lastRealSenderType !== "agent" &&
+    (lastRealSenderType !== "bot" || isPendingHumanAttentionBotMessage(lastRealMsg))
+  ) {
     return safeDbUnread;
   }
 

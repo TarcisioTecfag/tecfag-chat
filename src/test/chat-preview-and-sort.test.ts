@@ -46,22 +46,32 @@ describe("chat-preview sender classification & prefixes", () => {
     expect(getConversationPreviewPrefix(msg)).toBe("Ele");
   });
 
-  it("classifies human operator messages as 'operator' ('Você') and bot messages as 'bot' ('IA')", () => {
+  it("classifies human operator messages as 'operator' ('Você'), regular bot outbound as 'operator' ('IA'), and Site mirror/handoff bot as 'bot' ('IA')", () => {
     const confirmed = makeMsg({ side: "out", senderType: "agent", author: "Você", text: "Olá!" });
     const optimistic = makeMsg({ side: "out", author: "Você", text: "Enviando..." });
-    const bot = makeMsg({
+    const botOutbound = makeMsg({
+      id: "fu-ind-s1-abc",
       side: "out",
       senderType: "bot",
       author: "Assistente IA",
-      text: "Posso ajudar?",
+      text: "Olá! Conseguiu ver minha última mensagem?",
+    });
+    const botHandoff = makeMsg({
+      id: "hconf-abc",
+      side: "out",
+      senderType: "bot",
+      author: "Assistente IA",
+      text: "Seu atendimento foi encaminhado para Isabella.",
     });
 
     expect(classifyConversationMessageSender(confirmed)).toBe("operator");
     expect(getConversationPreviewPrefix(confirmed)).toBe("Você");
     expect(classifyConversationMessageSender(optimistic)).toBe("operator");
     expect(getConversationPreviewPrefix(optimistic)).toBe("Você");
-    expect(classifyConversationMessageSender(bot)).toBe("bot");
-    expect(getConversationPreviewPrefix(bot)).toBe("IA");
+    expect(classifyConversationMessageSender(botOutbound)).toBe("operator");
+    expect(getConversationPreviewPrefix(botOutbound)).toBe("IA");
+    expect(classifyConversationMessageSender(botHandoff)).toBe("bot");
+    expect(getConversationPreviewPrefix(botHandoff)).toBe("IA");
   });
 
   it("returns 'none' / null prefix for internal notes and system logs", () => {
@@ -416,5 +426,39 @@ describe("resolveEffectiveConversationUnreadCount & bot mirroring visibility", (
     ];
     expect(resolveEffectiveConversationUnreadCount(4, onlyNotes)).toBe(4);
     expect(resolveEffectiveConversationUnreadCount(4, [])).toBe(4);
+  });
+
+  it("clears stale unreadCount when the last real message is a bot outbound/follow-up without client reply (caso fila Isabella 23/11)", () => {
+    const staleFollowupMsgs = [
+      {
+        id: "msg_in_1",
+        senderType: "client",
+        provider: "meta",
+        content: "Olá! Gostaria de saber mais sobre as soluções da Tecfag.",
+        isInternalNote: false,
+      },
+      {
+        id: "msg-1795384882670-w8ngi",
+        senderType: "bot",
+        provider: "meta",
+        content: "Olá, tudo bem? Aqui é o Fagner, da Tecfag...",
+        isInternalNote: false,
+      },
+      {
+        id: "fu-ind-s1-958455ff",
+        senderType: "bot",
+        provider: "meta",
+        content: "Olá! Conseguiu ver minha última mensagem?",
+        isInternalNote: false,
+      },
+      {
+        id: "sys-sdr-off-aaa19900",
+        senderType: "system",
+        senderName: "Sistema",
+        content: "Atendimento direcionado automaticamente para Isabella Inhesta",
+        isInternalNote: true,
+      },
+    ];
+    expect(resolveEffectiveConversationUnreadCount(1, staleFollowupMsgs)).toBe(0);
   });
 });
