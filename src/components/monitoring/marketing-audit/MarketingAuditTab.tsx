@@ -2,14 +2,14 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
-  Database,
   GitMerge,
-  Globe,
+  History,
   LayoutDashboard,
   Loader2,
   Lock,
   Power,
   RefreshCw,
+  Settings2,
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
@@ -23,11 +23,13 @@ import { OverviewAndQueueSubtab } from "./OverviewAndQueueSubtab";
 import { AttributionAndDeparaSubtab } from "./AttributionAndDeparaSubtab";
 import { CwrClassificationSubtab } from "./CwrClassificationSubtab";
 import { BackfillSubtab } from "./BackfillSubtab";
-import { BiIntegrationsSubtab } from "./BiIntegrationsSubtab";
+import { SettingsSubtab } from "./SettingsSubtab";
 import type {
+  BackfillJobType,
   MarketingAuditOverviewResponse,
   MarketingAuditSettingsPatch,
   MarketingAuditSettingsResponse,
+  MarketingAuditSettingsSectionId,
   MarketingAuditSubtabId,
 } from "./types";
 
@@ -39,6 +41,11 @@ export function MarketingAuditTab() {
   const aiPersonaName = persona?.name || "Assistente IA";
 
   const [activeSubtab, setActiveSubtab] = useState<MarketingAuditSubtabId>("overview");
+  const [settingsSection, setSettingsSection] =
+    useState<MarketingAuditSettingsSectionId>("general");
+  const [backfillPreferredType, setBackfillPreferredType] =
+    useState<BackfillJobType>("cwr_classification");
+
   const [overview, setOverview] = useState<MarketingAuditOverviewResponse | null>(null);
   const [settingsBundle, setSettingsBundle] = useState<MarketingAuditSettingsResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -146,15 +153,15 @@ export function MarketingAuditTab() {
         });
         if (!seedRes.ok) {
           toast.warning(
-            "Auditoria MKT ativada e campos CWR provisionados, mas não foi possível carregar as 12 regras padrão agora.",
+            "Auditoria MKT ativada e campos CWR criados, mas não foi possível carregar as regras padrão agora.",
           );
         } else {
           toast.success(
-            "Auditoria MKT ativada! Campos CWR provisionados e 12 regras De-Para carregadas.",
+            "Auditoria MKT ativada! Campos CWR criados e regras De-Para padrão carregadas.",
           );
         }
       } else {
-        toast.success("Auditoria MKT ativada e campos CWR provisionados!");
+        toast.success("Auditoria MKT ativada e campos CWR criados!");
       }
 
       await fetchAll(true);
@@ -175,46 +182,68 @@ export function MarketingAuditTab() {
     }
   };
 
+  const navigateToSettings = useCallback((section: MarketingAuditSettingsSectionId) => {
+    setSettingsSection(section);
+    setActiveSubtab("settings");
+  }, []);
+
+  const navigateToBackfill = useCallback((preferredType?: BackfillJobType) => {
+    if (preferredType) setBackfillPreferredType(preferredType);
+    setActiveSubtab("backfill");
+  }, []);
+
   const settings = settingsBundle?.settings ?? overview?.settings ?? null;
   const isEnabled = Boolean(settings?.enabled);
-  const pendingCount = overview?.kpis?.totalPendingReviews ?? 0;
+  const pendingAttr = overview?.kpis?.pendingAttributionReviews ?? 0;
+  const pendingCwr = overview?.kpis?.pendingClassificationReviews ?? 0;
   const activeBackfills = overview?.kpis?.activeBackfillJobsCount ?? 0;
 
   const subtabs: Array<{
     id: MarketingAuditSubtabId;
     label: string;
+    tooltip: string;
     icon: React.ElementType;
     badge?: number;
-    badgeTone?: "amber" | "primary";
+    badgeTone?: "warning" | "primary";
   }> = [
     {
       id: "overview",
-      label: "Visão Geral & Fila",
+      label: "Resumo",
+      tooltip: "Visão geral separada das duas frentes e guia rápido de cada aba",
       icon: LayoutDashboard,
-      badge: pendingCount > 0 ? pendingCount : undefined,
-      badgeTone: "amber",
     },
     {
       id: "attribution",
-      label: "Atribuição & De-Para",
+      label: "Campanhas & Duplicidades",
+      tooltip:
+        "Painel operacional RD Marketing × WhatsApp: origem, campanha, unificação de contatos duplicados e fila de revisão",
       icon: GitMerge,
+      badge: pendingAttr > 0 ? pendingAttr : undefined,
+      badgeTone: "warning",
     },
     {
       id: "classification",
-      label: "Classificação CWR",
+      label: "Semi × Personnalité",
+      tooltip: `Painel operacional do Funil CWR: classificação automática via ${aiPersonaName}, travas individuais e fila de revisão`,
       icon: Sparkles,
+      badge: pendingCwr > 0 ? pendingCwr : undefined,
+      badgeTone: "warning",
     },
     {
       id: "backfill",
-      label: "Backfill Histórico",
-      icon: Database,
+      label: "Preencher Passado",
+      tooltip:
+        "Preenchimento retroativo dos cards antigos em 2 passos seguros (simulação antes de aplicar no CRM)",
+      icon: History,
       badge: activeBackfills > 0 ? activeBackfills : undefined,
       badgeTone: "primary",
     },
     {
-      id: "bi",
-      label: "BI & Integrações",
-      icon: Globe,
+      id: "settings",
+      label: "Configurações",
+      tooltip:
+        "Aba dedicada para ajustar o motor, tabela De-Para, gatilhos automáticos e integrações (API, Webhooks e MCP)",
+      icon: Settings2,
     },
   ];
 
@@ -222,7 +251,7 @@ export function MarketingAuditTab() {
     return (
       <div className="flex-1 flex flex-col items-center justify-center gap-3 py-16 text-muted-foreground">
         <Loader2 className="h-6 w-6 animate-spin text-primary" />
-        <p className="text-xs font-semibold">Carregando cockpit de Auditoria MKT...</p>
+        <p className="text-xs font-semibold">Carregando painel de Auditoria MKT...</p>
       </div>
     );
   }
@@ -230,85 +259,91 @@ export function MarketingAuditTab() {
   if (error && !overview) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center gap-3 py-16 px-4 text-center">
-        <div className="h-11 w-11 rounded-2xl bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center">
+        <div className="h-11 w-11 rounded-2xl bg-destructive/12 text-destructive border border-destructive/25 flex items-center justify-center">
           <AlertTriangle className="h-5 w-5" />
         </div>
         <div className="space-y-1 max-w-md">
           <h3 className="text-sm font-extrabold text-foreground">Erro ao carregar Auditoria MKT</h3>
           <p className="text-xs text-muted-foreground">{error}</p>
         </div>
-        <button
-          type="button"
-          onClick={() => void fetchAll(false)}
-          className="inline-flex items-center gap-1.5 h-9 px-4 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold cursor-pointer"
-        >
-          <RefreshCw className="h-3.5 w-3.5" />
-          <span>Tentar novamente</span>
-        </button>
+        <SystemTooltip content="Tentar carregar novamente os dados da Auditoria MKT">
+          <button
+            type="button"
+            onClick={() => void fetchAll(false)}
+            className="inline-flex items-center gap-1.5 h-9 px-4 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold cursor-pointer"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            <span>Tentar novamente</span>
+          </button>
+        </SystemTooltip>
       </div>
     );
   }
 
   return (
     <div className="flex flex-col flex-1 min-h-0 overflow-hidden gap-3">
-      {/* Top Cockpit Bar */}
+      {/* Cabeçalho Principal */}
       <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 pb-1">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="h-8 w-8 rounded-xl bg-primary/12 text-primary flex items-center justify-center shrink-0">
+          <div className="h-8 w-8 rounded-xl bg-primary/10 text-primary border border-primary/20 flex items-center justify-center shrink-0">
             <ShieldCheck className="h-4 w-4" />
           </div>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-sm font-extrabold text-foreground truncate">
-                Auditoria MKT · Atribuição &amp; Classificação CWR
-              </h2>
-              <span
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-extrabold ${
+              <h2 className="text-sm font-extrabold text-foreground truncate">Auditoria MKT</h2>
+              <SystemTooltip
+                content={
                   isEnabled
-                    ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30"
-                    : "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/35"
-                }`}
+                    ? "O módulo está ligado e processando leads novos automaticamente conforme as regras configuradas"
+                    : "O módulo está desligado — nenhuma automação de atribuição ou classificação está rodando"
+                }
               >
                 <span
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    isEnabled ? "bg-emerald-500" : "bg-amber-500"
+                  className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] font-bold ${
+                    isEnabled
+                      ? "bg-primary/10 text-primary border-primary/25"
+                      : "bg-muted text-muted-foreground border-border"
                   }`}
-                />
-                {isEnabled ? "Motor Ativo" : "Desativado (Opt-in)"}
-              </span>
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      isEnabled ? "bg-primary" : "bg-muted-foreground/60"
+                    }`}
+                  />
+                  {isEnabled ? "Ativo" : "Desativado"}
+                </span>
+              </SystemTooltip>
               {!canManageMarketingAudit && (
-                <SystemTooltip content="Seu grupo possui permissão de visualização somente leitura na Auditoria MKT">
+                <SystemTooltip content="Seu grupo pode consultar os dados, mas apenas gestores autorizados podem aprovar itens ou alterar configurações">
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-muted border border-border text-[10px] font-bold text-muted-foreground">
                     <Lock className="h-2.5 w-2.5" />
-                    Somente leitura
+                    Somente visualização
                   </span>
                 </SystemTooltip>
               )}
             </div>
             <p className="text-[11px] text-muted-foreground truncate">
-              Correlação RD × WhatsApp, regras De-Para, classificação SEMI/Personnalité via{" "}
-              {aiPersonaName} e backfill histórico auditável
+              Separação clara entre campanhas/duplicidades (RD × WhatsApp), classificação Semi ×
+              Personnalité (CWR) e configurações
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
           {canManageMarketingAudit && (
             <SystemTooltip
               content={
                 isEnabled
-                  ? "Desativar o motor de Auditoria MKT para esta empresa (interrompe automações mantendo o histórico)"
-                  : "Ativar o motor de Auditoria MKT para esta empresa"
+                  ? "Desligar temporariamente as automações da Auditoria MKT (mantém todo o histórico salvo)"
+                  : "Ligar as automações da Auditoria MKT para esta empresa"
               }
             >
-              <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-xl border border-border bg-muted/25">
+              <div className="inline-flex items-center gap-2 h-8 px-2.5 rounded-xl border border-border bg-muted/30">
                 <Power
-                  className={`h-3.5 w-3.5 ${
-                    isEnabled ? "text-emerald-500" : "text-muted-foreground"
-                  }`}
+                  className={`h-3.5 w-3.5 ${isEnabled ? "text-primary" : "text-muted-foreground"}`}
                 />
                 <span className="text-[11px] font-bold text-foreground hidden sm:inline">
-                  {isEnabled ? "Ativo" : "Inativo"}
+                  {isEnabled ? "Ligado" : "Desligado"}
                 </span>
                 <Switch
                   checked={isEnabled}
@@ -319,133 +354,135 @@ export function MarketingAuditTab() {
             </SystemTooltip>
           )}
 
-          <SystemTooltip content="Atualizar métricas e configurações da Auditoria MKT">
+          <SystemTooltip content="Recarregar números, filas e configurações agora">
             <button
               type="button"
               disabled={refreshing}
               onClick={() => void fetchAll(true)}
               className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl border border-border bg-card hover:bg-muted text-xs font-bold text-muted-foreground hover:text-foreground transition cursor-pointer disabled:opacity-50"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${refreshing ? "animate-spin text-primary" : ""}`}
+              />
               <span className="hidden sm:inline">Atualizar</span>
             </button>
           </SystemTooltip>
         </div>
       </div>
 
-      {/* Global Opt-in Banner when Disabled */}
+      {/* Aviso quando o módulo está desativado */}
       {!isEnabled && (
-        <div className="shrink-0 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3.5 flex flex-wrap items-center justify-between gap-3">
+        <div className="shrink-0 rounded-2xl border border-border border-l-2 border-l-primary bg-muted/30 p-3.5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-start gap-2.5 min-w-0 flex-1">
-            <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-300 shrink-0 mt-0.5" />
+            <AlertTriangle className="h-4 w-4 text-primary shrink-0 mt-0.5" />
             <div className="space-y-0.5 min-w-0">
-              <p className="text-xs font-extrabold text-amber-900 dark:text-amber-100">
-                Auditoria MKT está desativada para esta empresa (modo seguro opt-in)
+              <p className="text-xs font-extrabold text-foreground">
+                A Auditoria MKT está desativada no momento
               </p>
-              <p className="text-[11px] text-amber-800/90 dark:text-amber-200/90 leading-snug">
-                Nenhuma atribuição automática RD × WhatsApp ou reavaliação CWR via {aiPersonaName}{" "}
-                está sendo executada. Ative em 1 clique para provisionar os campos{" "}
-                <strong>SEMI - PERSONNALITÉ</strong> e <strong>MÁQUINA DE INTERESSE</strong> e
-                carregar as 12 regras padrão De-Para.
+              <p className="text-[11px] text-muted-foreground leading-snug">
+                Enquanto estiver desligada, nenhuma atribuição automática RD × WhatsApp ou
+                classificação Semi × Personnalité pelo {aiPersonaName} será executada. Ative abaixo
+                para criar os 2 campos no CRM e carregar as regras De-Para padrão.
               </p>
             </div>
           </div>
 
           {canManageMarketingAudit && (
             <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <SystemTooltip content="Ativa o módulo, provisiona os campos CWR no CRM e carrega as 12 regras De-Para padrão de forma idempotente">
+              <SystemTooltip content="Liga o módulo, cria os 2 campos CWR no CRM e carrega as regras De-Para padrão sem duplicar existentes">
                 <button
                   type="button"
                   disabled={activatingOneClick}
                   onClick={() => void handleActivateOneClick(true)}
-                  className="inline-flex items-center gap-1.5 h-8.5 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-xs transition cursor-pointer disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold shadow-xs transition cursor-pointer disabled:opacity-50"
                 >
                   {activatingOneClick ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   ) : (
                     <CheckCircle2 className="h-3.5 w-3.5" />
                   )}
-                  <span>Ativar + Provisionar CWR + 12 Regras</span>
+                  <span>Ativar + Criar Campos + Carregar Regras</span>
                 </button>
               </SystemTooltip>
-              <button
-                type="button"
-                disabled={activatingOneClick}
-                onClick={() => void handleActivateOneClick(false)}
-                className="inline-flex items-center gap-1 h-8.5 px-3 rounded-xl border border-amber-600/35 bg-card/80 hover:bg-card text-amber-900 dark:text-amber-100 text-xs font-bold transition cursor-pointer disabled:opacity-50"
-              >
-                <span>Só Ativar &amp; Provisionar</span>
-              </button>
+              <SystemTooltip content="Liga o módulo e cria os 2 campos CWR sem mexer na tabela De-Para">
+                <button
+                  type="button"
+                  disabled={activatingOneClick}
+                  onClick={() => void handleActivateOneClick(false)}
+                  className="inline-flex items-center gap-1 h-8 px-3 rounded-xl border border-border bg-card hover:bg-muted text-foreground text-xs font-bold transition cursor-pointer disabled:opacity-50"
+                >
+                  <span>Só Ativar</span>
+                </button>
+              </SystemTooltip>
             </div>
           )}
         </div>
       )}
 
-      {/* 5 Internal Sub-tabs */}
-      <div className="shrink-0 flex items-center gap-1.5 p-1 rounded-2xl border border-border bg-muted/30 overflow-x-auto scrollbar-none">
+      {/* Barra das 5 Abas (padrão visual do MonitorView) */}
+      <div className="shrink-0 flex items-center gap-1 p-1 rounded-2xl border border-border bg-muted/30 overflow-x-auto scrollbar-none">
         {subtabs.map((tab) => {
           const Icon = tab.icon;
           const active = activeSubtab === tab.id;
           return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveSubtab(tab.id)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition shrink-0 whitespace-nowrap cursor-pointer ${
-                active
-                  ? "bg-card text-foreground shadow-2xs border border-border"
-                  : "text-muted-foreground hover:text-foreground hover:bg-muted/60 border border-transparent"
-              }`}
-            >
-              <Icon className={`h-3.5 w-3.5 ${active ? "text-primary" : ""}`} />
-              <span>{tab.label}</span>
-              {tab.badge !== undefined && tab.badge > 0 && (
-                <span
-                  className={`ml-0.5 h-4 min-w-4 px-1 rounded-full text-[9px] font-extrabold flex items-center justify-center tabular-nums ${
-                    tab.badgeTone === "amber"
-                      ? "bg-amber-500 text-white"
-                      : "bg-primary text-primary-foreground"
-                  }`}
-                >
-                  {tab.badge}
-                </span>
-              )}
-            </button>
+            <SystemTooltip key={tab.id} content={tab.tooltip}>
+              <button
+                type="button"
+                onClick={() => setActiveSubtab(tab.id)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition shrink-0 whitespace-nowrap cursor-pointer ${
+                  active
+                    ? "bg-primary text-primary-foreground shadow-soft font-bold"
+                    : "text-muted-foreground hover:text-foreground hover:bg-muted/70"
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                <span>{tab.label}</span>
+                {tab.badge !== undefined && tab.badge > 0 && (
+                  <span
+                    className={`ml-0.5 h-4 min-w-4 px-1 rounded-full text-[9px] font-extrabold flex items-center justify-center tabular-nums ${
+                      active
+                        ? "bg-white/25 text-primary-foreground"
+                        : tab.badgeTone === "warning"
+                          ? "bg-warning/20 text-warning border border-warning/35"
+                          : "bg-primary/15 text-primary"
+                    }`}
+                  >
+                    {tab.badge}
+                  </span>
+                )}
+              </button>
+            </SystemTooltip>
           );
         })}
       </div>
 
-      {/* Scrollable Sub-tab Body */}
-      <div className="flex-1 min-h-0 overflow-y-auto pr-1 scrollbar-thin">
+      {/* Área de Conteúdo (rolagem única limpa, sem scrollbar nativa) */}
+      <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none pr-0.5">
         {activeSubtab === "overview" && (
           <OverviewAndQueueSubtab
             overview={overview}
-            canManage={canManageMarketingAudit}
             aiPersonaName={aiPersonaName}
-            onRefreshOverview={() => void fetchAll(true)}
             onNavigateSubtab={setActiveSubtab}
+            onNavigateSettings={navigateToSettings}
+            onNavigateBackfill={navigateToBackfill}
           />
         )}
 
         {activeSubtab === "attribution" && (
           <AttributionAndDeparaSubtab
-            settings={settings}
-            rdFlows={settingsBundle?.rdFlows || []}
             canManage={canManageMarketingAudit}
-            onSaveSettings={handleSaveSettings}
             onRefreshOverview={() => void fetchAll(true)}
+            onOpenSettings={() => navigateToSettings("attribution_depara")}
           />
         )}
 
         {activeSubtab === "classification" && (
           <CwrClassificationSubtab
-            settings={settings}
-            cwrFieldsProvisioned={overview?.cwrFieldsProvisioned ?? null}
-            pipelines={settingsBundle?.pipelines || []}
+            cwrDistribution={overview?.kpis?.cwrDistribution}
             canManage={canManageMarketingAudit}
             aiPersonaName={aiPersonaName}
-            onSaveSettings={handleSaveSettings}
             onRefreshOverview={() => void fetchAll(true)}
+            onOpenSettings={() => navigateToSettings("cwr_triggers")}
           />
         )}
 
@@ -453,11 +490,25 @@ export function MarketingAuditTab() {
           <BackfillSubtab
             pipelines={settingsBundle?.pipelines || []}
             canManage={canManageMarketingAudit}
+            initialJobType={backfillPreferredType}
             onRefreshOverview={() => void fetchAll(true)}
           />
         )}
 
-        {activeSubtab === "bi" && <BiIntegrationsSubtab aiPersonaName={aiPersonaName} />}
+        {activeSubtab === "settings" && (
+          <SettingsSubtab
+            activeSection={settingsSection}
+            onSectionChange={setSettingsSection}
+            settings={settings}
+            cwrFieldsProvisioned={overview?.cwrFieldsProvisioned ?? null}
+            rdFlows={settingsBundle?.rdFlows || []}
+            pipelines={settingsBundle?.pipelines || []}
+            canManage={canManageMarketingAudit}
+            aiPersonaName={aiPersonaName}
+            onSaveSettings={handleSaveSettings}
+            onRefreshOverview={() => void fetchAll(true)}
+          />
+        )}
       </div>
     </div>
   );

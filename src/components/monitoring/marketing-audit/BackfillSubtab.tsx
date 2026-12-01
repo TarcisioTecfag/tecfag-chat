@@ -8,8 +8,9 @@ import {
   ChevronRight,
   Coins,
   Cpu,
-  Database,
   GitMerge,
+  HelpCircle,
+  History,
   Loader2,
   Pause,
   Play,
@@ -29,6 +30,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
+  NO_SPIN_NUMBER_CLASS,
   formatBrlFromUsd,
   formatConfidencePct,
   formatCwrLineBadgeClass,
@@ -45,6 +47,7 @@ import {
 interface BackfillSubtabProps {
   pipelines: PipelineOptionDto[];
   canManage: boolean;
+  initialJobType?: BackfillJobType;
   onRefreshOverview: () => void;
 }
 
@@ -58,37 +61,37 @@ function formatJobStatusMeta(status: BackfillJobStatus | string): {
     case "pending":
       return {
         label: "Na Fila",
-        className: "bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30",
+        className: "bg-muted text-foreground border-border",
       };
     case "running":
       return {
         label: "Processando",
-        className: "bg-primary/15 text-primary border-primary/30",
+        className: "bg-primary/12 text-primary border-primary/25",
       };
     case "ready_to_apply":
       return {
-        label: "Prévia Pronta",
-        className: "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/35",
+        label: "Simulação Pronta",
+        className: "bg-warning/15 text-warning border-warning/35",
       };
     case "paused":
       return {
         label: "Pausado",
-        className: "bg-slate-500/15 text-slate-700 dark:text-slate-300 border-slate-500/30",
+        className: "bg-muted text-muted-foreground border-border",
       };
     case "completed":
       return {
         label: "Concluído",
-        className: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30",
+        className: "bg-primary/12 text-primary border-primary/25",
       };
     case "failed":
       return {
         label: "Falhou",
-        className: "bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30",
+        className: "bg-destructive/12 text-destructive border-destructive/30",
       };
     case "cancelled":
       return {
         label: "Cancelado",
-        className: "bg-muted text-muted-foreground border-border",
+        className: "bg-muted/60 text-muted-foreground border-border",
       };
     default:
       return {
@@ -103,27 +106,27 @@ function formatItemStatusMeta(status: string): { label: string; className: strin
     case "preview":
       return {
         label: "Prévia",
-        className: "bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30",
+        className: "bg-muted text-foreground border-border",
       };
     case "applied":
       return {
         label: "Aplicado",
-        className: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30",
+        className: "bg-primary/12 text-primary border-primary/25",
       };
     case "pending_review":
       return {
-        label: "Fila Revisão",
-        className: "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/35",
+        label: "Aguardando Revisão",
+        className: "bg-warning/15 text-warning border-warning/35",
       };
     case "skipped":
       return {
         label: "Ignorado",
-        className: "bg-muted text-muted-foreground border-border",
+        className: "bg-muted/60 text-muted-foreground border-border",
       };
     case "error":
       return {
         label: "Erro",
-        className: "bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30",
+        className: "bg-destructive/12 text-destructive border-destructive/30",
       };
     default:
       return {
@@ -154,9 +157,13 @@ function summarizeBeforeOrProposed(
   };
 }
 
-export function BackfillSubtab({ pipelines, canManage, onRefreshOverview }: BackfillSubtabProps) {
-  // ── 1. Launcher form state ──────────────────────────────────────────────────
-  const [jobType, setJobType] = useState<BackfillJobType>("cwr_classification");
+export function BackfillSubtab({
+  pipelines,
+  canManage,
+  initialJobType = "cwr_classification",
+  onRefreshOverview,
+}: BackfillSubtabProps) {
+  const [jobType, setJobType] = useState<BackfillJobType>(initialJobType);
   const [createdFrom, setCreatedFrom] = useState<string | null>(null);
   const [createdTo, setCreatedTo] = useState<string | null>(null);
   const [statuses, setStatuses] = useState<string[]>(["open", "won", "lost"]);
@@ -166,7 +173,6 @@ export function BackfillSubtab({ pipelines, canManage, onRefreshOverview }: Back
   const [limit, setLimit] = useState<number>(300);
   const [launching, setLaunching] = useState(false);
 
-  // ── 2. Jobs list & selected job detail ──────────────────────────────────────
   const [jobs, setJobs] = useState<MarketingBackfillJobDto[]>([]);
   const [loadingJobs, setLoadingJobs] = useState(true);
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
@@ -177,6 +183,10 @@ export function BackfillSubtab({ pipelines, canManage, onRefreshOverview }: Back
   const [selectedItemIds, setSelectedItemIds] = useState<Set<string>>(new Set());
   const [actionBusy, setActionBusy] = useState<string | null>(null);
 
+  useEffect(() => {
+    setJobType(initialJobType);
+  }, [initialJobType]);
+
   const fetchJobs = useCallback(async (selectFirstIfEmpty = false) => {
     setLoadingJobs(true);
     try {
@@ -185,7 +195,7 @@ export function BackfillSubtab({ pipelines, canManage, onRefreshOverview }: Back
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        toast.error(data?.error || "Não foi possível carregar jobs de backfill.");
+        toast.error(data?.error || "Não foi possível carregar o histórico de execuções.");
         return;
       }
       const list: MarketingBackfillJobDto[] = Array.isArray(data?.jobs) ? data.jobs : [];
@@ -194,7 +204,7 @@ export function BackfillSubtab({ pipelines, canManage, onRefreshOverview }: Back
         setSelectedJobId((prev) => prev || list[0].id);
       }
     } catch {
-      toast.error("Erro de conexão ao carregar histórico de backfills.");
+      toast.error("Erro de conexão ao carregar o histórico retroativo.");
     } finally {
       setLoadingJobs(false);
     }
@@ -226,7 +236,7 @@ export function BackfillSubtab({ pipelines, canManage, onRefreshOverview }: Back
           setJobs((prev) => prev.map((j) => (j.id === nextDetail.job!.id ? nextDetail.job! : j)));
         }
       } catch {
-        // Silent retry on next poll
+        // Retry silencioso
       } finally {
         if (!silent) setLoadingDetail(false);
       }
@@ -261,10 +271,11 @@ export function BackfillSubtab({ pipelines, canManage, onRefreshOverview }: Back
     return () => clearInterval(timer);
   }, [selectedJobId, isPolling, fetchJobDetail]);
 
-  const toggleStatusFilter = (st: string) => {
-    setStatuses((prev) =>
-      prev.includes(st) ? (prev.length > 1 ? prev.filter((x) => x !== st) : prev) : [...prev, st],
-    );
+  const toggleStatusFilter = (st: string, checked: boolean) => {
+    setStatuses((prev) => {
+      if (checked) return Array.from(new Set([...prev, st]));
+      return prev.length > 1 ? prev.filter((x) => x !== st) : prev;
+    });
   };
 
   const handleCreateDryRun = async () => {
@@ -293,11 +304,13 @@ export function BackfillSubtab({ pipelines, canManage, onRefreshOverview }: Back
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        toast.error(data?.error || "Não foi possível iniciar o Dry-Run.");
+        toast.error(data?.error || "Não foi possível iniciar a simulação.");
         return;
       }
       const createdJob: MarketingBackfillJobDto | null = data?.job || null;
-      toast.success("Dry-Run criado e em execução! Acompanhe a prévia e o custo estimado abaixo.");
+      toast.success(
+        "Simulação iniciada! Nenhum card foi alterado — confira a prévia e o custo estimado abaixo.",
+      );
       setSelectedItemIds(new Set());
       setItemOffset(0);
       setItemStatusFilter("all");
@@ -308,7 +321,7 @@ export function BackfillSubtab({ pipelines, canManage, onRefreshOverview }: Back
       }
       onRefreshOverview();
     } catch {
-      toast.error("Erro de conexão ao criar Dry-Run de backfill.");
+      toast.error("Erro de conexão ao iniciar simulação.");
     } finally {
       setLaunching(false);
     }
@@ -333,24 +346,24 @@ export function BackfillSubtab({ pipelines, canManage, onRefreshOverview }: Back
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        toast.error(data?.error || `Erro ao executar ação '${action}' no job.`);
+        toast.error(data?.error || "Não foi possível executar esta ação no lote.");
         return;
       }
       const msgMap: Record<string, string> = {
         apply:
           selectedItemIds.size > 0
-            ? `Aplicação iniciada para ${selectedItemIds.size} item(ns) selecionado(s).`
-            : "Aplicação do lote iniciada em background!",
-        pause: "Job pausado.",
-        resume: "Job retomado.",
-        cancel: "Job cancelado.",
+            ? `Aplicação iniciada para ${selectedItemIds.size} card(s) selecionado(s).`
+            : "Aplicação do lote iniciada em segundo plano!",
+        pause: "Processamento pausado.",
+        resume: "Processamento retomado.",
+        cancel: "Execução cancelada.",
       };
       toast.success(msgMap[action]);
       setSelectedItemIds(new Set());
       await fetchJobDetail(activeJob.id);
       onRefreshOverview();
     } catch {
-      toast.error("Erro de conexão ao controlar job de backfill.");
+      toast.error("Erro de conexão ao controlar execução.");
     } finally {
       setActionBusy(null);
     }
@@ -379,55 +392,110 @@ export function BackfillSubtab({ pipelines, canManage, onRefreshOverview }: Back
   const currentItemPage = Math.floor(itemOffset / ITEMS_PAGE_SIZE) + 1;
 
   return (
-    <div className="space-y-5 pb-6">
-      {/* 1. Lançador de Backfill Histórico */}
-      <div className="rounded-2xl border border-border bg-card p-4 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="text-xs font-extrabold text-foreground flex items-center gap-1.5">
-              <Database className="h-3.5 w-3.5 text-primary" />
-              Lançador de Backfill Histórico (Dry-Run Obrigatório)
-            </h3>
-            <p className="text-[11px] text-muted-foreground mt-0.5">
-              Simule o lote, confira o diff item a item e o custo Vertex AI estimado antes de gravar
-              qualquer dado no CRM
-            </p>
+    <div className="space-y-4 pb-6">
+      {/* Guia simples em 3 passos */}
+      <div className="rounded-2xl border border-border bg-card p-4 space-y-3">
+        <div className="flex items-start gap-3">
+          <div className="h-9 w-9 rounded-xl bg-primary/10 text-primary border border-primary/20 flex items-center justify-center shrink-0">
+            <History className="h-4 w-4" />
           </div>
-
-          {/* Job type selector */}
-          <div className="flex items-center rounded-xl border border-border bg-background p-0.5">
-            <button
-              type="button"
-              onClick={() => setJobType("cwr_classification")}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-                jobType === "cwr_classification"
-                  ? "bg-primary text-primary-foreground shadow-2xs"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              <span>Classificação CWR</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setJobType("rd_wa_attribution")}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-                jobType === "rd_wa_attribution"
-                  ? "bg-primary text-primary-foreground shadow-2xs"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <GitMerge className="h-3.5 w-3.5" />
-              <span>Atribuição Retroativa (De-Para)</span>
-            </button>
+          <div className="space-y-0.5">
+            <h3 className="text-xs font-extrabold text-foreground">
+              Preencher Passado (Cards antigos do CRM)
+            </h3>
+            <p className="text-[11px] text-muted-foreground leading-relaxed">
+              Use esta tela para preencher os cards que já existiam antes da ativação. Por
+              segurança, o sistema <strong>sempre simula primeiro</strong> sem gravar nada no CRM.
+            </p>
           </div>
         </div>
 
-        {/* Filters Grid */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-[11px]">
+          <div className="rounded-xl border border-border bg-muted/20 p-3 flex items-start gap-2.5">
+            <span className="h-5 w-5 rounded-full bg-primary/15 text-primary text-[10px] font-extrabold flex items-center justify-center shrink-0">
+              1
+            </span>
+            <div>
+              <p className="font-bold text-foreground">Escolha o tipo e o período</p>
+              <p className="text-muted-foreground">
+                Selecione Semi × Personnalité ou Campanhas e filtre as datas desejadas.
+              </p>
+            </div>
+          </div>
+          <div className="rounded-xl border border-border bg-muted/20 p-3 flex items-start gap-2.5">
+            <span className="h-5 w-5 rounded-full bg-primary/15 text-primary text-[10px] font-extrabold flex items-center justify-center shrink-0">
+              2
+            </span>
+            <div>
+              <p className="font-bold text-foreground">Rode a Simulação (sem alterar nada)</p>
+              <p className="text-muted-foreground">
+                Veja quantos cards seriam preenchidos e o custo estimado de IA antes de decidir.
+              </p>
+            </div>
+          </div>
+          <div className="rounded-xl border border-border bg-muted/20 p-3 flex items-start gap-2.5">
+            <span className="h-5 w-5 rounded-full bg-primary/15 text-primary text-[10px] font-extrabold flex items-center justify-center shrink-0">
+              3
+            </span>
+            <div>
+              <p className="font-bold text-foreground">Aplique no CRM quando aprovar</p>
+              <p className="text-muted-foreground">
+                Aplique o lote inteiro ou marque apenas os cards que desejar na prévia.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* 1. Configurador da Simulação */}
+      <div className="rounded-2xl border border-border bg-card p-4 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h4 className="text-xs font-extrabold text-foreground">Nova Simulação Retroativa</h4>
+            <p className="text-[11px] text-muted-foreground mt-0.5">
+              {jobType === "cwr_classification"
+                ? "Analisa cards antigos do Funil CWR para preencher SEMI - PERSONNALITÉ e MÁQUINA DE INTERESSE."
+                : "Analisa cards antigos sem campanha usando a tabela De-Para de frases do WhatsApp."}
+            </p>
+          </div>
+
+          <div className="flex items-center rounded-xl border border-border bg-muted/30 p-0.5">
+            <SystemTooltip content="Preencher SEMI - PERSONNALITÉ e MÁQUINA DE INTERESSE em cards antigos do Funil CWR">
+              <button
+                type="button"
+                onClick={() => setJobType("cwr_classification")}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                  jobType === "cwr_classification"
+                    ? "bg-primary text-primary-foreground shadow-2xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>Semi × Personnalité (CWR)</span>
+              </button>
+            </SystemTooltip>
+            <SystemTooltip content="Recuperar campanha e fonte de cards antigos pela frase inicial do WhatsApp (De-Para)">
+              <button
+                type="button"
+                onClick={() => setJobType("rd_wa_attribution")}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                  jobType === "rd_wa_attribution"
+                    ? "bg-primary text-primary-foreground shadow-2xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <GitMerge className="h-3.5 w-3.5" />
+                <span>Campanhas (De-Para)</span>
+              </button>
+            </SystemTooltip>
+          </div>
+        </div>
+
+        {/* Filtros */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
           <div className="space-y-1">
             <label className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
-              Data Inicial (Criação)
+              Criados a partir de
             </label>
             <CrmDatePicker
               value={createdFrom}
@@ -441,7 +509,7 @@ export function BackfillSubtab({ pipelines, canManage, onRefreshOverview }: Back
 
           <div className="space-y-1">
             <label className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
-              Data Final (Criação)
+              Criados até
             </label>
             <CrmDatePicker
               value={createdTo}
@@ -455,7 +523,7 @@ export function BackfillSubtab({ pipelines, canManage, onRefreshOverview }: Back
 
           <div className="space-y-1">
             <label className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
-              Funil CRM (Opcional)
+              Funil CRM (opcional)
             </label>
             <Select
               value={pipelineId || "__all__"}
@@ -463,11 +531,11 @@ export function BackfillSubtab({ pipelines, canManage, onRefreshOverview }: Back
               disabled={!canManage || launching}
             >
               <SelectTrigger className="h-8 text-xs rounded-lg">
-                <SelectValue placeholder="Funil CWR padrão / Todos" />
+                <SelectValue placeholder="Padrão (FUNIL CWR)" />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="__all__" className="text-xs">
-                  Padrão do Motor (FUNIL CWR)
+                  Padrão (FUNIL CWR)
                 </SelectItem>
                 {pipelines.map((p) => (
                   <SelectItem key={p.id} value={p.id} className="text-xs">
@@ -479,27 +547,33 @@ export function BackfillSubtab({ pipelines, canManage, onRefreshOverview }: Back
           </div>
 
           <div className="space-y-1">
-            <label className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
-              Limite Máximo de Cards
-            </label>
+            <div className="flex items-center justify-between">
+              <label className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                Máximo de cards no lote
+              </label>
+              <SystemTooltip content="Comece com lotes menores (ex.: 100 ou 300) para validar rápido antes de rodar toda a base">
+                <HelpCircle className="h-3 w-3 text-muted-foreground cursor-help" />
+              </SystemTooltip>
+            </div>
             <input
               type="number"
+              inputMode="numeric"
               min={1}
               max={5000}
               disabled={!canManage || launching}
               value={limit}
               onChange={(e) => setLimit(Number(e.target.value) || 300)}
-              className="w-full h-8 rounded-lg border border-border bg-card px-2.5 text-xs font-bold text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-60"
+              className={`w-full h-8 rounded-lg border border-border bg-card px-2.5 text-xs font-bold text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-60 ${NO_SPIN_NUMBER_CLASS}`}
             />
           </div>
         </div>
 
-        {/* Status multi-toggle & safety checkboxes */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-1 border-t border-border/60">
-          <div className="flex flex-wrap items-center gap-4">
-            <div className="flex items-center gap-1.5">
+        {/* Flags com Checkbox do sistema */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-line">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+            <div className="flex flex-wrap items-center gap-3">
               <span className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
-                Status:
+                Status dos cards:
               </span>
               {(
                 [
@@ -507,82 +581,78 @@ export function BackfillSubtab({ pipelines, canManage, onRefreshOverview }: Back
                   { id: "won", label: "Ganho" },
                   { id: "lost", label: "Perdido" },
                 ] as const
-              ).map((st) => {
-                const active = statuses.includes(st.id);
-                return (
-                  <button
-                    key={st.id}
-                    type="button"
+              ).map((st) => (
+                <label
+                  key={st.id}
+                  className="inline-flex items-center gap-1.5 text-xs text-foreground cursor-pointer select-none"
+                >
+                  <Checkbox
+                    checked={statuses.includes(st.id)}
+                    onCheckedChange={(v) => toggleStatusFilter(st.id, v === true)}
                     disabled={!canManage || launching}
-                    onClick={() => toggleStatusFilter(st.id)}
-                    className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold transition cursor-pointer disabled:opacity-50 ${
-                      active
-                        ? "border-primary bg-primary/15 text-primary"
-                        : "border-border bg-muted/30 text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    {st.label}
-                  </button>
-                );
-              })}
+                  />
+                  <span className="text-[11px] font-semibold">{st.label}</span>
+                </label>
+              ))}
             </div>
 
-            <label className="inline-flex items-center gap-2 text-xs text-foreground cursor-pointer select-none">
-              <Checkbox
-                checked={excludeBlackNovember}
-                onCheckedChange={(v) => setExcludeBlackNovember(v === true)}
-                disabled={!canManage || launching}
-              />
-              <span className="font-semibold text-[11px]">
-                Excluir carga em massa Black November (22/11)
-              </span>
-            </label>
+            <SystemTooltip content="Pula os cards da importação em massa de 22/11 da Black November para não gerar custo desnecessário">
+              <label className="inline-flex items-center gap-2 text-xs text-foreground cursor-pointer select-none">
+                <Checkbox
+                  checked={excludeBlackNovember}
+                  onCheckedChange={(v) => setExcludeBlackNovember(v === true)}
+                  disabled={!canManage || launching}
+                />
+                <span className="font-semibold text-[11px]">
+                  Ignorar carga Black November (22/11)
+                </span>
+              </label>
+            </SystemTooltip>
 
-            <label className="inline-flex items-center gap-2 text-xs text-foreground cursor-pointer select-none">
-              <Checkbox
-                checked={onlyEmpty}
-                onCheckedChange={(v) => setOnlyEmpty(v === true)}
-                disabled={!canManage || launching}
-              />
-              <span className="font-semibold text-[11px]">
-                Somente cards sem preenchimento (onlyEmpty)
-              </span>
-            </label>
+            <SystemTooltip content="Pula cards que já possuem os campos preenchidos">
+              <label className="inline-flex items-center gap-2 text-xs text-foreground cursor-pointer select-none">
+                <Checkbox
+                  checked={onlyEmpty}
+                  onCheckedChange={(v) => setOnlyEmpty(v === true)}
+                  disabled={!canManage || launching}
+                />
+                <span className="font-semibold text-[11px]">Somente cards vazios</span>
+              </label>
+            </SystemTooltip>
           </div>
 
           <SystemTooltip
             content={
               canManage
-                ? "Cria job em modo prévia (dry_run) sem alterar nenhum card no CRM"
-                : "Somente gestores autorizados podem executar backfills"
+                ? "Gera uma prévia completa com custo estimado sem alterar nenhum card no CRM"
+                : "Somente gestores autorizados podem iniciar simulações"
             }
           >
             <button
               type="button"
               disabled={!canManage || launching}
               onClick={() => void handleCreateDryRun()}
-              className="inline-flex items-center gap-1.5 h-9 px-4 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-extrabold shadow-xs transition cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 h-8.5 px-4 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold shadow-xs transition cursor-pointer disabled:opacity-50"
             >
               {launching ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
                 <Rocket className="h-3.5 w-3.5" />
               )}
-              <span>Executar Dry-Run (Prévia + Custo)</span>
+              <span>Simular (Prévia + Custo)</span>
             </button>
           </SystemTooltip>
         </div>
       </div>
 
-      {/* 2. Seletor de Jobs + Painel de Progresso */}
+      {/* 2. Lista de Execuções + Progresso */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        {/* Lista lateral de jobs */}
         <div className="lg:col-span-4 rounded-2xl border border-border bg-card overflow-hidden flex flex-col">
           <div className="px-3.5 py-2.5 border-b border-line bg-muted/20 flex items-center justify-between">
             <span className="text-xs font-extrabold text-foreground">
-              Jobs Recentes ({jobs.length})
+              Execuções Recentes ({jobs.length})
             </span>
-            <SystemTooltip content="Atualizar lista de jobs">
+            <SystemTooltip content="Recarregar lista de execuções">
               <button
                 type="button"
                 onClick={() => void fetchJobs(false)}
@@ -593,15 +663,16 @@ export function BackfillSubtab({ pipelines, canManage, onRefreshOverview }: Back
               </button>
             </SystemTooltip>
           </div>
-          <div className="divide-y divide-line max-h-[420px] overflow-y-auto">
+          <div className="divide-y divide-line max-h-[380px] overflow-y-auto scrollbar-none">
             {loadingJobs && jobs.length === 0 ? (
               <div className="py-8 flex items-center justify-center gap-2 text-xs text-muted-foreground">
                 <Loader2 className="h-4 w-4 animate-spin text-primary" />
-                <span>Carregando jobs...</span>
+                <span>Carregando execuções...</span>
               </div>
             ) : jobs.length === 0 ? (
               <div className="py-8 px-4 text-center text-xs text-muted-foreground">
-                Nenhum job de backfill executado ainda.
+                Nenhuma simulação executada ainda. Configure os filtros acima e clique em{" "}
+                <strong className="text-foreground">Simular</strong>.
               </div>
             ) : (
               jobs.map((job) => {
@@ -628,18 +699,21 @@ export function BackfillSubtab({ pipelines, canManage, onRefreshOverview }: Back
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-extrabold text-foreground truncate">
                         {job.jobType === "cwr_classification"
-                          ? "Classificação CWR"
-                          : "Atribuição De-Para"}
+                          ? "Semi × Personnalité"
+                          : "Campanhas De-Para"}
                       </span>
                       <span
-                        className={`px-1.5 py-0.5 rounded-md border text-[9px] font-extrabold shrink-0 ${st.className}`}
+                        className={`px-1.5 py-0.5 rounded-md border text-[9px] font-bold shrink-0 ${st.className}`}
                       >
                         {st.label}
                       </span>
                     </div>
                     <div className="flex items-center justify-between text-[10px] text-muted-foreground">
                       <span>
-                        Modo: <strong className="text-foreground">{job.mode}</strong>
+                        Modo:{" "}
+                        <strong className="text-foreground">
+                          {job.mode === "dry_run" ? "Simulação" : "Aplicação"}
+                        </strong>
                       </span>
                       <span className="tabular-nums">
                         {job.processedCount}/{job.totalCandidates} ({pct}%)
@@ -654,7 +728,7 @@ export function BackfillSubtab({ pipelines, canManage, onRefreshOverview }: Back
                     <div className="flex items-center justify-between text-[10px] text-muted-foreground">
                       <span>{formatDateTimeBr(job.createdAt)}</span>
                       <span className="tabular-nums font-semibold">
-                        Est.: {formatUsd(job.estimatedCostUsd)}
+                        Est.: {formatBrlFromUsd(job.estimatedCostUsd)}
                       </span>
                     </div>
                   </button>
@@ -667,8 +741,9 @@ export function BackfillSubtab({ pipelines, canManage, onRefreshOverview }: Back
         {/* Detalhe do Job Selecionado */}
         <div className="lg:col-span-8 rounded-2xl border border-border bg-card p-4 space-y-4">
           {!activeJob ? (
-            <div className="py-12 text-center text-xs text-muted-foreground">
-              Selecione um job à esquerda ou lance um novo Dry-Run acima.
+            <div className="py-12 text-center space-y-1 text-xs text-muted-foreground">
+              <p className="font-bold text-foreground">Nenhuma execução selecionada</p>
+              <p>Selecione um lote à esquerda ou rode uma nova simulação acima.</p>
             </div>
           ) : (
             <>
@@ -677,38 +752,37 @@ export function BackfillSubtab({ pipelines, canManage, onRefreshOverview }: Back
                   <div className="flex flex-wrap items-center gap-2">
                     <h4 className="text-sm font-extrabold text-foreground">
                       {activeJob.jobType === "cwr_classification"
-                        ? "Backfill de Classificação CWR"
-                        : "Backfill de Atribuição Retroativa (De-Para)"}
+                        ? "Preenchimento Retroativo — Semi × Personnalité"
+                        : "Preenchimento Retroativo — Campanhas (De-Para)"}
                     </h4>
                     <span
-                      className={`px-2 py-0.5 rounded-md border text-[10px] font-extrabold ${
+                      className={`px-2 py-0.5 rounded-md border text-[10px] font-bold ${
                         formatJobStatusMeta(activeJob.status).className
                       }`}
                     >
                       {formatJobStatusMeta(activeJob.status).label}
                     </span>
-                    <span className="px-2 py-0.5 rounded-md bg-muted border border-border text-[10px] font-bold uppercase">
-                      {activeJob.mode === "dry_run" ? "Prévia (Dry-Run)" : "Aplicação (Apply)"}
+                    <span className="px-2 py-0.5 rounded-md bg-muted border border-border text-[10px] font-bold">
+                      {activeJob.mode === "dry_run" ? "Simulação" : "Aplicando no CRM"}
                     </span>
                     {isPolling && (
                       <span className="inline-flex items-center gap-1 text-[10px] font-bold text-primary">
                         <Loader2 className="h-3 w-3 animate-spin" />
-                        Atualizando ao vivo...
+                        Atualizando...
                       </span>
                     )}
                   </div>
                   <p className="text-[11px] text-muted-foreground mt-0.5 font-mono">
-                    Job {activeJob.id} · Criado em {formatDateTimeBr(activeJob.createdAt)}
+                    Lote {activeJob.id} · Criado em {formatDateTimeBr(activeJob.createdAt)}
                   </p>
                 </div>
 
-                {/* Action buttons */}
                 <div className="flex flex-wrap items-center gap-1.5">
                   {activeJob.status === "ready_to_apply" && (
                     <SystemTooltip
                       content={
                         canManage
-                          ? "Aplica as alterações seguras do lote no CRM (itens com aviso de aprovação vão para fila de revisão)"
+                          ? "Grava no CRM as alterações seguras da prévia (casos com baixa confiança vão para a fila de revisão)"
                           : "Somente gestores autorizados podem aplicar lotes"
                       }
                     >
@@ -716,7 +790,7 @@ export function BackfillSubtab({ pipelines, canManage, onRefreshOverview }: Back
                         type="button"
                         disabled={!canManage || actionBusy !== null}
                         onClick={() => void handleJobAction("apply")}
-                        className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold transition cursor-pointer disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold transition cursor-pointer disabled:opacity-50"
                       >
                         {actionBusy === "apply" ? (
                           <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -726,51 +800,57 @@ export function BackfillSubtab({ pipelines, canManage, onRefreshOverview }: Back
                         <span>
                           {selectedItemIds.size > 0
                             ? `Aplicar Selecionados (${selectedItemIds.size})`
-                            : "Aplicar Lote"}
+                            : "Aplicar no CRM"}
                         </span>
                       </button>
                     </SystemTooltip>
                   )}
 
                   {(activeJob.status === "pending" || activeJob.status === "running") && (
-                    <button
-                      type="button"
-                      disabled={!canManage || actionBusy !== null}
-                      onClick={() => void handleJobAction("pause")}
-                      className="inline-flex items-center gap-1 h-8 px-3 rounded-xl border border-border bg-card hover:bg-muted text-foreground text-xs font-bold cursor-pointer disabled:opacity-50"
-                    >
-                      <Pause className="h-3.5 w-3.5" />
-                      <span>Pausar</span>
-                    </button>
+                    <SystemTooltip content="Pausar processamento (pode ser retomado depois do ponto onde parou)">
+                      <button
+                        type="button"
+                        disabled={!canManage || actionBusy !== null}
+                        onClick={() => void handleJobAction("pause")}
+                        className="inline-flex items-center gap-1 h-8 px-3 rounded-xl border border-border bg-card hover:bg-muted text-foreground text-xs font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        <Pause className="h-3.5 w-3.5" />
+                        <span>Pausar</span>
+                      </button>
+                    </SystemTooltip>
                   )}
 
                   {(activeJob.status === "paused" || activeJob.status === "failed") && (
-                    <button
-                      type="button"
-                      disabled={!canManage || actionBusy !== null}
-                      onClick={() => void handleJobAction("resume")}
-                      className="inline-flex items-center gap-1 h-8 px-3 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold cursor-pointer disabled:opacity-50"
-                    >
-                      <Play className="h-3.5 w-3.5" />
-                      <span>Retomar</span>
-                    </button>
+                    <SystemTooltip content="Continuar processamento a partir do último card analisado">
+                      <button
+                        type="button"
+                        disabled={!canManage || actionBusy !== null}
+                        onClick={() => void handleJobAction("resume")}
+                        className="inline-flex items-center gap-1 h-8 px-3 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        <Play className="h-3.5 w-3.5" />
+                        <span>Retomar</span>
+                      </button>
+                    </SystemTooltip>
                   )}
 
                   {activeJob.status !== "completed" && activeJob.status !== "cancelled" && (
-                    <button
-                      type="button"
-                      disabled={!canManage || actionBusy !== null}
-                      onClick={() => void handleJobAction("cancel")}
-                      className="inline-flex items-center gap-1 h-8 px-3 rounded-xl border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/15 text-rose-700 dark:text-rose-300 text-xs font-bold cursor-pointer disabled:opacity-50"
-                    >
-                      <Ban className="h-3.5 w-3.5" />
-                      <span>Cancelar</span>
-                    </button>
+                    <SystemTooltip content="Cancelar esta execução">
+                      <button
+                        type="button"
+                        disabled={!canManage || actionBusy !== null}
+                        onClick={() => void handleJobAction("cancel")}
+                        className="inline-flex items-center gap-1 h-8 px-3 rounded-xl border border-border bg-card hover:border-destructive/40 hover:bg-destructive/10 text-muted-foreground hover:text-destructive text-xs font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        <Ban className="h-3.5 w-3.5" />
+                        <span>Cancelar</span>
+                      </button>
+                    </SystemTooltip>
                   )}
                 </div>
               </div>
 
-              {/* Progress Bar */}
+              {/* Progresso */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-bold text-foreground">
@@ -779,33 +859,31 @@ export function BackfillSubtab({ pipelines, canManage, onRefreshOverview }: Back
                   </span>
                   <span className="font-extrabold text-primary tabular-nums">{progressPct}%</span>
                 </div>
-                <div className="h-2.5 w-full rounded-full bg-muted overflow-hidden">
+                <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
                   <div
                     className={`h-full rounded-full transition-all duration-300 ${
-                      activeJob.status === "completed"
-                        ? "bg-emerald-500"
-                        : activeJob.status === "failed"
-                          ? "bg-rose-500"
-                          : "bg-primary"
+                      activeJob.status === "failed" ? "bg-destructive" : "bg-primary"
                     }`}
                     style={{ width: `${progressPct}%` }}
                   />
                 </div>
               </div>
 
-              {/* Metrics + Vertex AI Cost Summary */}
+              {/* Resumo numérico */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 <div className="rounded-xl border border-border bg-muted/20 p-2.5">
                   <p className="text-[10px] font-bold text-muted-foreground uppercase">
-                    Determinístico ($0)
+                    Catálogo (R$ 0)
                   </p>
-                  <p className="text-base font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                  <p className="text-base font-extrabold text-foreground tabular-nums">
                     {activeJob.deterministicCount.toLocaleString("pt-BR")}
                   </p>
                 </div>
                 <div className="rounded-xl border border-border bg-muted/20 p-2.5">
-                  <p className="text-[10px] font-bold text-muted-foreground uppercase">Vertex AI</p>
-                  <p className="text-base font-extrabold text-violet-600 dark:text-violet-400 tabular-nums">
+                  <p className="text-[10px] font-bold text-muted-foreground uppercase">
+                    Análise IA
+                  </p>
+                  <p className="text-base font-extrabold text-foreground tabular-nums">
                     {activeJob.aiCount.toLocaleString("pt-BR")}
                   </p>
                 </div>
@@ -815,32 +893,29 @@ export function BackfillSubtab({ pipelines, canManage, onRefreshOverview }: Back
                   </p>
                   <p className="text-base font-extrabold text-foreground tabular-nums">
                     {activeJob.autoAppliedCount} /{" "}
-                    <span className="text-amber-600 dark:text-amber-400">
+                    <span className={activeJob.reviewQueuedCount > 0 ? "text-warning" : ""}>
                       {activeJob.reviewQueuedCount}
                     </span>
                   </p>
                 </div>
-                <div className="rounded-xl border border-primary/25 bg-primary/5 p-2.5">
+                <div className="rounded-xl border border-primary/25 bg-primary/8 p-2.5">
                   <p className="text-[10px] font-bold text-primary uppercase flex items-center gap-1">
                     <Coins className="h-3 w-3" />
-                    Custo Vertex AI
+                    Custo IA
                   </p>
                   <p className="text-sm font-extrabold text-foreground tabular-nums">
-                    Est. {formatUsd(activeJob.estimatedCostUsd)}
-                    <span className="text-[10px] font-semibold text-muted-foreground ml-1">
-                      (~{formatBrlFromUsd(activeJob.estimatedCostUsd)})
-                    </span>
+                    Est. {formatBrlFromUsd(activeJob.estimatedCostUsd)}
                   </p>
                   <p className="text-[10px] text-muted-foreground tabular-nums">
-                    Real: {formatUsd(activeJob.actualCostUsd)} (
-                    {formatBrlFromUsd(activeJob.actualCostUsd)})
+                    Real: {formatBrlFromUsd(activeJob.actualCostUsd)} (
+                    {formatUsd(activeJob.actualCostUsd)})
                   </p>
                 </div>
               </div>
 
               {activeJob.lastError && (
-                <div className="rounded-xl border border-rose-500/35 bg-rose-500/10 p-2.5 text-xs text-rose-700 dark:text-rose-300">
-                  <strong>Último erro:</strong> {activeJob.lastError}
+                <div className="rounded-xl border border-destructive/35 bg-destructive/10 p-2.5 text-xs text-destructive">
+                  <strong>Erro registrado:</strong> {activeJob.lastError}
                 </div>
               )}
             </>
@@ -848,20 +923,20 @@ export function BackfillSubtab({ pipelines, canManage, onRefreshOverview }: Back
         </div>
       </div>
 
-      {/* 3. Tabela de Itens do Job (Prévia / Aplicados / Revisão) */}
+      {/* 3. Tabela de Itens do Lote */}
       {activeJob && (
         <div className="rounded-2xl border border-border bg-card overflow-hidden">
           <div className="px-4 py-3 border-b border-line bg-muted/20 flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-xs font-extrabold text-foreground mr-1">
-                Itens do Lote ({(detail?.totalItems ?? 0).toLocaleString("pt-BR")}):
+                Cards do Lote ({(detail?.totalItems ?? 0).toLocaleString("pt-BR")}):
               </span>
               {(
                 [
                   { id: "all", label: "Todos" },
                   { id: "preview", label: "Prévia" },
                   { id: "applied", label: "Aplicados" },
-                  { id: "pending_review", label: "Fila Revisão" },
+                  { id: "pending_review", label: "Revisão" },
                   { id: "skipped", label: "Ignorados" },
                   { id: "error", label: "Erros" },
                 ] as const
@@ -917,29 +992,29 @@ export function BackfillSubtab({ pipelines, canManage, onRefreshOverview }: Back
               )}
           </div>
 
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto scrollbar-none">
             {loadingDetail && !detail ? (
               <div className="py-10 flex items-center justify-center gap-2 text-xs text-muted-foreground">
                 <Loader2 className="h-4 w-4 animate-spin text-primary" />
-                <span>Carregando prévia de itens...</span>
+                <span>Carregando prévia de cards...</span>
               </div>
             ) : !detail || detail.items.length === 0 ? (
               <div className="py-10 text-center text-xs text-muted-foreground">
-                Nenhum item neste status.
+                Nenhum card neste status.
               </div>
             ) : (
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-line bg-muted/30 text-[10px] font-extrabold uppercase tracking-wide text-muted-foreground">
                     {activeJob.status === "ready_to_apply" && canManage && (
-                      <th className="px-3 py-2.5 w-8" />
+                      <th className="px-3.5 py-2.5 w-8" />
                     )}
-                    <th className="px-3 py-2.5">Negociação</th>
-                    <th className="px-3 py-2.5">Status</th>
-                    <th className="px-3 py-2.5">Método</th>
-                    <th className="px-3 py-2.5">Antes → Proposto</th>
-                    <th className="px-3 py-2.5">Conf.</th>
-                    <th className="px-3 py-2.5">Justificativa / Alertas</th>
+                    <th className="px-3.5 py-2.5">Negociação</th>
+                    <th className="px-3.5 py-2.5">Status</th>
+                    <th className="px-3.5 py-2.5">Método</th>
+                    <th className="px-3.5 py-2.5">Antes → Proposto</th>
+                    <th className="px-3.5 py-2.5">Conf.</th>
+                    <th className="px-3.5 py-2.5">Justificativa</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line text-xs">
@@ -952,7 +1027,7 @@ export function BackfillSubtab({ pipelines, canManage, onRefreshOverview }: Back
                     return (
                       <tr key={item.id} className="hover:bg-muted/20 transition-colors">
                         {activeJob.status === "ready_to_apply" && canManage && (
-                          <td className="px-3 py-2.5">
+                          <td className="px-3.5 py-2.5">
                             {item.status === "preview" && (
                               <Checkbox
                                 checked={selectedItemIds.has(item.id)}
@@ -961,7 +1036,7 @@ export function BackfillSubtab({ pipelines, canManage, onRefreshOverview }: Back
                             )}
                           </td>
                         )}
-                        <td className="px-3 py-2.5 max-w-[210px]">
+                        <td className="px-3.5 py-2.5 max-w-[210px]">
                           <p className="font-bold text-foreground truncate">
                             {item.dealTitle || item.dealId}
                           </p>
@@ -969,26 +1044,22 @@ export function BackfillSubtab({ pipelines, canManage, onRefreshOverview }: Back
                             {item.dealId}
                           </p>
                         </td>
-                        <td className="px-3 py-2.5 whitespace-nowrap">
+                        <td className="px-3.5 py-2.5 whitespace-nowrap">
                           <span
                             className={`inline-flex px-2 py-0.5 rounded-md border text-[10px] font-bold ${st.className}`}
                           >
                             {st.label}
                           </span>
                         </td>
-                        <td className="px-3 py-2.5 whitespace-nowrap">
-                          <span
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-bold ${
-                              isAi
-                                ? "bg-violet-500/15 text-violet-700 dark:text-violet-300 border-violet-500/30"
-                                : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30"
-                            }`}
-                          >
-                            <Cpu className="h-2.5 w-2.5" />
-                            {isAi ? "Vertex AI" : item.method || "Determinístico"}
+                        <td className="px-3.5 py-2.5 whitespace-nowrap">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-border bg-muted/40 text-foreground text-[10px] font-semibold">
+                            <Cpu
+                              className={`h-2.5 w-2.5 ${isAi ? "text-primary" : "text-muted-foreground"}`}
+                            />
+                            {isAi ? "IA" : "Catálogo (R$ 0)"}
                           </span>
                         </td>
-                        <td className="px-3 py-2.5 max-w-[280px]">
+                        <td className="px-3.5 py-2.5 max-w-[280px]">
                           <div className="flex flex-wrap items-center gap-1">
                             <span
                               className={`px-1.5 py-0.5 rounded border text-[10px] font-bold ${
@@ -1004,7 +1075,7 @@ export function BackfillSubtab({ pipelines, canManage, onRefreshOverview }: Back
                               className={`px-1.5 py-0.5 rounded border text-[10px] font-bold ${
                                 activeJob.jobType === "cwr_classification"
                                   ? formatCwrLineBadgeClass(propSum.primary)
-                                  : "bg-primary/10 text-primary border-primary/25"
+                                  : "bg-primary/12 text-primary border-primary/25"
                               }`}
                             >
                               {propSum.primary}
@@ -1019,22 +1090,20 @@ export function BackfillSubtab({ pipelines, canManage, onRefreshOverview }: Back
                             </p>
                           )}
                         </td>
-                        <td className="px-3 py-2.5 whitespace-nowrap font-bold text-[11px] tabular-nums">
+                        <td className="px-3.5 py-2.5 whitespace-nowrap font-bold text-[11px] tabular-nums">
                           {formatConfidencePct(item.confidence)}
                         </td>
-                        <td className="px-3 py-2.5 max-w-[280px] space-y-1">
+                        <td className="px-3.5 py-2.5 max-w-[280px] space-y-1">
                           {item.requiresApproval && (
-                            <SystemTooltip content="Este item não será mesclado/aplicado automaticamente; ao aplicar o lote ele será encaminhado para a fila humana de revisão">
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/35 text-[10px] font-extrabold">
+                            <SystemTooltip content="Este card não será alterado automaticamente; ao aplicar o lote ele vai para sua fila de revisão">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-warning/15 text-warning border border-warning/35 text-[10px] font-bold">
                                 <AlertTriangle className="h-3 w-3" />
-                                Requer Aprovação
+                                Vai p/ Revisão
                               </span>
                             </SystemTooltip>
                           )}
                           {item.errorMessage ? (
-                            <p className="text-[11px] text-rose-600 dark:text-rose-400">
-                              {item.errorMessage}
-                            </p>
+                            <p className="text-[11px] text-destructive">{item.errorMessage}</p>
                           ) : item.rationale ? (
                             <p className="text-[11px] text-muted-foreground line-clamp-2">
                               {item.rationale}

@@ -8,7 +8,13 @@ export const CWR_LINE_OPTIONS = [
 export type CwrMachineLineLabel = (typeof CWR_LINE_OPTIONS)[number];
 
 export type MarketingAuditSubtabId =
-  "overview" | "attribution" | "classification" | "backfill" | "bi";
+  "overview" | "attribution" | "classification" | "backfill" | "settings";
+
+export type MarketingAuditSettingsSectionId =
+  "general" | "attribution_depara" | "cwr_triggers" | "integrations";
+
+export const NO_SPIN_NUMBER_CLASS =
+  "[appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none";
 
 export interface MarketingAuditSettingsDto {
   tenantId: string;
@@ -484,21 +490,21 @@ export function isVertexMethod(
 export function formatCwrTriggerLabel(trigger: string): string {
   switch (trigger) {
     case "hitl_auto":
-      return "HITL (Automático)";
+      return "Triagem (Automático)";
     case "sdr_edit":
-      return "Edição SDR (HITL)";
+      return "Ajuste na Aprovação";
     case "value_changed":
-      return "Alteração de Valor";
+      return "Valor Alterado";
     case "products_changed":
-      return "Alteração de Produtos";
+      return "Produtos Alterados";
     case "owner_changed":
-      return "Troca de Responsável";
+      return "Responsável Alterado";
     case "deal_won":
       return "Negociação Vendida";
     case "backfill":
-      return "Backfill Histórico";
+      return "Preenchimento do Passado";
     case "manual_override":
-      return "Override Manual";
+      return "Ajuste Manual";
     case "manual_reeval":
       return "Reavaliação Manual";
     default:
@@ -513,43 +519,43 @@ export function formatAttributionStatusMeta(status: string): {
   switch (status) {
     case "auto_merged":
       return {
-        label: "Auto-Merge",
-        className: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30",
+        label: "Unificado (Auto)",
+        className: "bg-primary/12 text-primary border-primary/25",
       };
     case "fixed_source_applied":
       return {
         label: "Fonte Fixa",
-        className: "bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30",
+        className: "bg-foreground/8 text-foreground border-border",
       };
     case "phrase_only_applied":
       return {
-        label: "Só Frase",
-        className: "bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border-indigo-500/30",
+        label: "Campanha da Frase",
+        className: "bg-muted text-foreground border-border",
       };
     case "pending_review":
       return {
-        label: "Pendente Revisão",
-        className: "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/35",
+        label: "Aguardando Revisão",
+        className: "bg-warning/15 text-warning border-warning/35",
       };
     case "approved":
       return {
         label: "Aprovado",
-        className: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30",
+        className: "bg-primary/12 text-primary border-primary/25",
       };
     case "rejected":
       return {
-        label: "Rejeitado",
-        className: "bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30",
+        label: "Descartado",
+        className: "bg-destructive/12 text-destructive border-destructive/30",
       };
     case "no_rd_match":
       return {
         label: "Sem Match RD",
-        className: "bg-muted text-muted-foreground border-border",
+        className: "bg-muted/60 text-muted-foreground border-border",
       };
     default:
       return {
         label: status || "—",
-        className: "bg-muted text-muted-foreground border-border",
+        className: "bg-muted/60 text-muted-foreground border-border",
       };
   }
 }
@@ -557,13 +563,13 @@ export function formatAttributionStatusMeta(status: string): {
 export function formatAttributionDirectionLabel(direction: string): string {
   switch (direction) {
     case "wa_to_rd":
-      return "WA → RD";
+      return "WhatsApp → RD";
     case "rd_to_wa":
-      return "RD Atrasado → WA";
+      return "RD Atrasado → WhatsApp";
     case "fixed_rule":
       return "Regra Fixa";
     case "backfill":
-      return "Backfill";
+      return "Retroativo";
     default:
       return direction || "—";
   }
@@ -577,37 +583,37 @@ export function formatCwrStatusMeta(status: string): {
     case "applied":
       return {
         label: "Aplicado",
-        className: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30",
+        className: "bg-primary/12 text-primary border-primary/25",
       };
     case "approved":
       return {
         label: "Aprovado",
-        className: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30",
+        className: "bg-primary/12 text-primary border-primary/25",
       };
     case "pending_review":
       return {
-        label: "Pendente Revisão",
-        className: "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/35",
+        label: "Aguardando Revisão",
+        className: "bg-warning/15 text-warning border-warning/35",
       };
     case "rejected":
       return {
         label: "Rejeitado",
-        className: "bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30",
+        className: "bg-destructive/12 text-destructive border-destructive/30",
       };
     case "skipped_locked":
       return {
-        label: "Travado (Ignorado)",
-        className: "bg-slate-500/15 text-slate-700 dark:text-slate-300 border-slate-500/30",
+        label: "Travado (Mantido)",
+        className: "bg-muted text-muted-foreground border-border",
       };
     case "unchanged":
       return {
         label: "Sem Alteração",
-        className: "bg-muted text-muted-foreground border-border",
+        className: "bg-muted/60 text-muted-foreground border-border",
       };
     default:
       return {
         label: status || "—",
-        className: "bg-muted text-muted-foreground border-border",
+        className: "bg-muted/60 text-muted-foreground border-border",
       };
   }
 }
@@ -618,16 +624,16 @@ export function formatCwrLineBadgeClass(line: string | null | undefined): string
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase();
   if (norm === "personnalite" || norm === "personalite") {
-    return "bg-violet-500/15 text-violet-700 dark:text-violet-300 border-violet-500/30";
+    return "bg-primary/12 text-primary border-primary/25";
   }
   if (norm === "semi") {
-    return "bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30";
+    return "bg-foreground/8 text-foreground border-border";
   }
   if (norm === "ambos") {
-    return "bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border-indigo-500/30";
+    return "bg-primary/8 text-foreground border-primary/35";
   }
   if (norm.includes("nao se aplica") || norm.includes("indefinido")) {
-    return "bg-slate-500/15 text-slate-700 dark:text-slate-300 border-slate-500/30";
+    return "bg-muted/70 text-muted-foreground border-border";
   }
-  return "bg-muted text-muted-foreground border-border";
+  return "bg-muted/60 text-muted-foreground border-border";
 }
