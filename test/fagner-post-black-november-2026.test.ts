@@ -139,7 +139,11 @@ describe("Fagner — Diretrizes Comerciais Dinâmicas via Base de Conhecimento (
         hasPreviousAudio: false,
       });
 
-      expect(prompt).toContain("VIGÊNCIA DE CAMPANHAS E PROMOÇÕES");
+      expect(prompt).toContain("VIGÊNCIA DE CAMPANHAS, PROMOÇÕES E DESCONTOS");
+      expect(prompt).toContain(
+        "NUNCA AFIRME/PROMETA E NUNCA NEGUE CATEGORICAMENTE QUALQUER DESCONTO",
+      );
+      expect(prompt).toContain("verificar se consegue alguma condição melhor");
       expect(prompt).toContain("DIRETRIZES COMERCIAIS");
       expect(prompt).toContain("Black Friday 2026 encerrou em 30/11.");
       expect(prompt).not.toContain("30/11/2026");
