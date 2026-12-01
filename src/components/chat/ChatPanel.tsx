@@ -250,8 +250,14 @@ function AudioBubble({
       });
       if (res.ok) {
         const data = await res.json();
-        if (data?.mediaInterpretation) {
-          setLocalTranscript(data.mediaInterpretation);
+        const resolvedTranscript =
+          typeof data?.mediaInterpretation === "string" && data.mediaInterpretation.trim()
+            ? data.mediaInterpretation.trim()
+            : typeof data?.transcription === "string" && data.transcription.trim()
+              ? data.transcription.trim()
+              : null;
+        if (resolvedTranscript) {
+          setLocalTranscript(resolvedTranscript);
         }
       }
     } catch (err) {

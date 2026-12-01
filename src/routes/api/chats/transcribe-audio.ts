@@ -53,11 +53,13 @@ export const Route = createFileRoute("/api/chats/transcribe-audio")({
           if (denied) return denied;
 
           if (msg.mediaInterpretation && msg.mediaInterpretation.trim().length > 0) {
+            const cachedTranscript = msg.mediaInterpretation.trim();
             return Response.json({
               success: true,
               messageId: msg.id,
               conversationId: msg.conversationId,
-              transcription: msg.mediaInterpretation.trim(),
+              transcription: cachedTranscript,
+              mediaInterpretation: cachedTranscript,
             });
           }
 
@@ -116,6 +118,7 @@ export const Route = createFileRoute("/api/chats/transcribe-audio")({
             messageId: msg.id,
             conversationId: msg.conversationId,
             transcription,
+            mediaInterpretation: transcription,
           });
         } catch (err: any) {
           console.error("[transcribe-audio] Erro:", err);

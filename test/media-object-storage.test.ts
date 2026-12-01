@@ -193,4 +193,22 @@ describe("Object Storage Híbrido para Mídias (SigV4 + Redirect 302 + Fallback 
     expect(src).toContain('"Cache-Control": "private, no-store"');
     expect(src).not.toMatch(/["'](valem|tecfag)["']/i);
   });
+
+  it("transcribe-audio devolve tanto transcription quanto mediaInterpretation e a UI lê ambos", () => {
+    const apiSrc = readFileSync(
+      path.join(root, "src/routes/api/chats/transcribe-audio.ts"),
+      "utf8",
+    );
+    const chatPanelSrc = readFileSync(path.join(root, "src/components/chat/ChatPanel.tsx"), "utf8");
+    const miniChatSrc = readFileSync(
+      path.join(root, "src/components/crm/CrmChatWidget.tsx"),
+      "utf8",
+    );
+
+    expect(apiSrc).toContain("resolveMediaFileBuffer");
+    expect(apiSrc).toContain("mediaInterpretation: cachedTranscript");
+    expect(apiSrc).toContain("mediaInterpretation: transcription");
+    expect(chatPanelSrc).toContain("data?.transcription");
+    expect(miniChatSrc).toContain("data?.transcription");
+  });
 });
