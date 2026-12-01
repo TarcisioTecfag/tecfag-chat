@@ -1381,11 +1381,15 @@ export const crmDealFiles = pgTable("crm_deal_files", {
   fileSize: integer("file_size").notNull(),
   mimeType: text("mime_type").notNull(),
   storagePath: text("storage_path").notNull(),
+  storageProvider: text("storage_provider").default("postgres_chunks").notNull(), // 'postgres_chunks' | 's3_bucket'
+  storageKey: text("storage_key"),
+  sha256: text("sha256"),
   metadata: jsonb("metadata").default({}).notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => ({
   tenantDealIdx: index("idx_crm_deal_files_tenant_deal").on(table.tenantId, table.dealId),
   tenantConvIdx: index("idx_crm_deal_files_tenant_conv").on(table.tenantId, table.conversationId),
+  tenantStorageKeyIdx: index("idx_crm_deal_files_tenant_storage_key").on(table.tenantId, table.storageKey),
 }));
 
 export const crmDealFileChunks = pgTable("crm_deal_file_chunks", {
@@ -1718,11 +1722,17 @@ export const knowledgeFiles = pgTable("knowledge_files", {
   type: text("type").notNull(), // 'pdf' | 'word' | 'image' | 'txt' | 'md'
   format: text("format").notNull(), // 'embeddings' | 'real'
   content: text("content"), // Conteúdo textual extraído para aprendizado da IA
+  storageProvider: text("storage_provider").default("inline_content").notNull(), // 'inline_content' | 's3_bucket'
+  storageKey: text("storage_key"),
+  sha256: text("sha256"),
+  mimeType: text("mime_type"),
+  fileSize: integer("file_size"),
   uploadedAt: timestamp("uploaded_at").defaultNow().notNull(),
 }, (table) => [
   index("idx_knowledge_files_tenant_folder").on(table.tenantId, table.folderId),
   index("idx_knowledge_files_tenant_name").on(table.tenantId, table.name),
   index("idx_knowledge_files_tenant_format").on(table.tenantId, table.format),
+  index("idx_knowledge_files_tenant_storage_key").on(table.tenantId, table.storageKey),
 ]);
 
 // ─── 20. TELEMETRIA E CUSTOS DE I.A. (Vertex AI / Gemini) ─────────────────────

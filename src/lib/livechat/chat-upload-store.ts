@@ -1,6 +1,11 @@
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
+import {
+  buildSignedLivechatMediaUrl,
+  isMediaObjectStorageConfigured,
+  prepareMediaFileStorage,
+} from "../object-storage";
 
 export interface StoredChatUpload {
   fileId: string;
@@ -10,12 +15,14 @@ export interface StoredChatUpload {
   mediaType: "image" | "document";
   size: number;
   base64: string;
+  storageKey?: string | null;
   createdAt: number;
 }
 
 const MAX_CACHE_ITEMS = 120;
 const UPLOAD_TTL_MS = 24 * 60 * 60 * 1000;
 const uploadCache = new Map<string, StoredChatUpload>();
+const uploadCacheByStorageKey = new Map<string, StoredChatUpload>();
 
 const MIME_TO_EXT: Record<string, string> = {
   "image/jpeg": ".jpg",
@@ -51,12 +58,15 @@ function pruneCache() {
   for (const [key, item] of uploadCache.entries()) {
     if (now - item.createdAt > UPLOAD_TTL_MS) {
       uploadCache.delete(key);
+      if (item.storageKey) uploadCacheByStorageKey.delete(item.storageKey);
     }
   }
   while (uploadCache.size > MAX_CACHE_ITEMS) {
     const oldestKey = uploadCache.keys().next().value;
     if (!oldestKey) break;
+    const removed = uploadCache.get(oldestKey);
     uploadCache.delete(oldestKey);
+    if (removed?.storageKey) uploadCacheByStorageKey.delete(removed.storageKey);
   }
 }
 
@@ -102,6 +112,67 @@ export function saveChatUpload(params: {
   }
 
   return record;
+}
+
+/**
+ * Versão durável de `saveChatUpload`: quando o Object Storage (`MEDIA_BUCKET_*`)
+ * está configurado, persiste no bucket (`<tenant>/livechat/objects/...`) e devolve
+ * uma URL assinada permanente `/api/livechat/media?key=...&sig=...` sem gravar
+ * em disco efêmero. Mantém cache em memória para leitura imediata pela IA.
+ */
+export async function saveChatUploadDurable(params: {
+  buffer: Buffer;
+  mimeType: string;
+  originalName?: string;
+  tenantId?: string | null;
+}): Promise<StoredChatUpload> {
+  const ext = MIME_TO_EXT[params.mimeType];
+  if (!ext) {
+    throw new Error("Tipo de arquivo não permitido. Use JPG, PNG, GIF, WEBP ou PDF.");
+  }
+
+  if (!isMediaObjectStorageConfigured()) {
+    return saveChatUpload(params);
+  }
+
+  const rawTenant = (params.tenantId || "").trim();
+  const safeTenant = /^[a-zA-Z0-9_-]{2,40}$/.test(rawTenant) ? rawTenant : "site-livechat";
+  const randomSuffix = crypto.randomBytes(6).toString("hex");
+  const fileId = `chat_${Date.now()}_${randomSuffix}${ext}`;
+  const safeName = (params.originalName || fileId).replace(/[^\w.\- ()]/g, "_").slice(0, 160) || fileId;
+  const mediaType: "image" | "document" = params.mimeType.startsWith("image/") ? "image" : "document";
+
+  const prepared = await prepareMediaFileStorage({
+    tenantId: safeTenant,
+    buffer: params.buffer,
+    mimeType: params.mimeType,
+    fileName: safeName,
+    namespace: "livechat",
+  });
+
+  if (prepared.storageProvider === "s3_bucket" && prepared.storageKey) {
+    const url = buildSignedLivechatMediaUrl(prepared.storageKey, {
+      contentType: params.mimeType,
+      fileName: safeName,
+    });
+    const record: StoredChatUpload = {
+      fileId,
+      url,
+      fileName: safeName,
+      mimeType: params.mimeType,
+      mediaType,
+      size: params.buffer.length,
+      base64: params.buffer.toString("base64"),
+      storageKey: prepared.storageKey,
+      createdAt: Date.now(),
+    };
+    pruneCache();
+    uploadCache.set(fileId, record);
+    uploadCacheByStorageKey.set(prepared.storageKey, record);
+    return record;
+  }
+
+  return saveChatUpload(params);
 }
 
 export function getChatUpload(fileId: string): { buffer: Buffer; mimeType: string; fileName: string; base64: string; mediaType: "image" | "document" } | null {
@@ -184,6 +255,25 @@ export function extractLegacyAttachmentFromText(rawText: string): {
           base64: found.base64,
         };
         break;
+      }
+    }
+    if (rawUrl.includes("/api/livechat/media")) {
+      try {
+        const parsedUrl = new URL(rawUrl, "http://localhost");
+        const storageKey = (parsedUrl.searchParams.get("key") || "").trim();
+        const cached = storageKey ? uploadCacheByStorageKey.get(storageKey) : undefined;
+        if (cached) {
+          resolvedAttachment = {
+            fileId: cached.fileId,
+            fileName: cached.fileName,
+            mimeType: cached.mimeType,
+            mediaType: cached.mediaType,
+            base64: cached.base64,
+          };
+          break;
+        }
+      } catch {
+        // Ignora URL malformada
       }
     }
   }

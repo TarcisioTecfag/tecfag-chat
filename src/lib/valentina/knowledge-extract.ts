@@ -115,6 +115,48 @@ export function resolveKnowledgeFileType(fileName: string, requestedType?: strin
   return "txt";
 }
 
+const KNOWLEDGE_MIME_BY_EXT: Record<string, string> = {
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  gif: "image/gif",
+  pdf: "application/pdf",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  doc: "application/msword",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  xls: "application/vnd.ms-excel",
+  csv: "text/csv",
+  json: "application/json",
+  md: "text/markdown",
+  markdown: "text/markdown",
+  txt: "text/plain",
+};
+
+/**
+ * Infere o MIME type canônico para persistência de arquivos do Knowledge no Object Storage.
+ */
+export function resolveKnowledgeMimeType(fileName: string, fileType?: string | null): string {
+  const ext = (fileName || "").split(".").pop()?.toLowerCase() ?? "";
+  if (ext && KNOWLEDGE_MIME_BY_EXT[ext]) {
+    return KNOWLEDGE_MIME_BY_EXT[ext];
+  }
+  const normalizedType = (fileType || "").trim().toLowerCase();
+  if (normalizedType === "image") return "image/jpeg";
+  if (normalizedType === "pdf") return "application/pdf";
+  if (normalizedType === "word") {
+    return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+  }
+  if (normalizedType === "xlsx") {
+    return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  }
+  if (normalizedType === "csv") return "text/csv";
+  if (normalizedType === "json") return "application/json";
+  if (normalizedType === "md") return "text/markdown";
+  if (normalizedType === "txt") return "text/plain";
+  return "application/octet-stream";
+}
+
 /**
  * Extrai texto pesquisável de documentos (PDF, DOCX, XLSX/CSV, TXT/MD/JSON) a partir de
  * `rawContent` textual ou `base64` binário, mantendo compatibilidade integral com `/api/valentina/knowledge`.

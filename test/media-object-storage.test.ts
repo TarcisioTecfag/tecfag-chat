@@ -4,17 +4,33 @@ import { readFileSync } from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import {
+  buildAuthenticatedMediaObjectUrl,
   buildContentAddressedMediaKey,
   buildContentDispositionAttachment,
+  buildSignedLivechatMediaUrl,
   createMediaPresignedUrl,
   encodeRfc3986,
+  headMediaObject,
+  isTenantOwnedStorageKey,
+  parseDataUrlToBuffer,
+  persistDataUrlToObjectStorage,
   prepareMediaFileStorage,
   putMediaObjectBuffer,
   resolveMediaFileBuffer,
   shouldServeMediaFromObjectStorage,
+  signPublicStorageKey,
   signS3PutHeaders,
+  verifySignedPublicStorageKey,
   type MediaObjectStorageConfig,
 } from "../src/lib/object-storage";
+import { buildDealFileHttpResponse, resolveDealFileSource } from "../src/lib/crm/deal-file-storage";
+import {
+  extractKnowledgeInlineBase64,
+  isMemoryAboveGuard,
+  StorageMigrationWorker,
+  stripKnowledgeInlineBase64,
+  verifyUploadedObjectIntegrity,
+} from "../src/lib/storage-migration-service";
 import { buildInternalMediaDownloadUrl } from "../src/lib/chat/message-context-menu";
 import {
   MAX_META_INBOUND_MEDIA_BYTES,
@@ -458,5 +474,311 @@ describe("Object Storage Híbrido para Mídias (SigV4 + Redirect 302 + Fallback 
     );
     expect(metaAdapterSrc).toContain("MAX_META_INBOUND_MEDIA_BYTES");
     expect(metaAdapterSrc).not.toContain("const maxBytes = 20 * 1024 * 1024");
+  });
+
+  it("namespaces isolam objetos por tenant e isTenantOwnedStorageKey bloqueia cross-tenant e path traversal", () => {
+    const hash = crypto.createHash("sha256").update("payload-ns").digest("hex");
+    const crmKey = buildContentAddressedMediaKey({
+      tenantId: "tenant-alpha",
+      sha256: hash,
+      mimeType: "application/pdf",
+      namespace: "crm-files",
+    });
+    const kbKey = buildContentAddressedMediaKey({
+      tenantId: "tenant-alpha",
+      sha256: hash,
+      mimeType: "image/png",
+      namespace: "knowledge",
+    });
+    const avKey = buildContentAddressedMediaKey({
+      tenantId: "tenant-alpha",
+      sha256: hash,
+      mimeType: "image/jpeg",
+      namespace: "avatars",
+    });
+
+    expect(crmKey).toContain("tenant-alpha/crm-files/objects/");
+    expect(kbKey).toContain("tenant-alpha/knowledge/objects/");
+    expect(avKey).toContain("tenant-alpha/avatars/objects/");
+
+    expect(isTenantOwnedStorageKey("tenant-alpha", crmKey)).toBe(true);
+    expect(isTenantOwnedStorageKey("tenant-beta", crmKey)).toBe(false);
+    expect(isTenantOwnedStorageKey("tenant-alpha", "tenant-alpha/../tenant-beta/file.pdf")).toBe(false);
+    expect(isTenantOwnedStorageKey("tenant-alpha", "tenant-alpha\\secret.pdf")).toBe(false);
+    expect(isTenantOwnedStorageKey("tenant-alpha", "")).toBe(false);
+  });
+
+  it("signPublicStorageKey / verifySignedPublicStorageKey protege URLs públicas do LiveChat com HMAC", () => {
+    const hash = crypto.createHash("sha256").update("livechat-file").digest("hex");
+    const key = buildContentAddressedMediaKey({
+      tenantId: "tenant-site",
+      sha256: hash,
+      mimeType: "image/webp",
+      namespace: "livechat",
+    });
+    const sig = signPublicStorageKey(key);
+    expect(sig).toMatch(/^[a-f0-9]{32}$/);
+    expect(verifySignedPublicStorageKey(key, sig)).toBe(true);
+    expect(verifySignedPublicStorageKey(`${key}.tampered`, sig)).toBe(false);
+    expect(verifySignedPublicStorageKey(key, "0".repeat(32))).toBe(false);
+    expect(verifySignedPublicStorageKey(key, "short")).toBe(false);
+
+    const signedUrl = buildSignedLivechatMediaUrl(key, {
+      contentType: "image/webp",
+      fileName: "foto.webp",
+    });
+    expect(signedUrl).toContain("/api/livechat/media?");
+    expect(signedUrl).toContain(`sig=${sig}`);
+
+    const authUrl = buildAuthenticatedMediaObjectUrl(key, {
+      kind: "avatar",
+      contentType: "image/webp",
+    });
+    expect(authUrl).toContain("/api/media/object?");
+    expect(authUrl).toContain("kind=avatar");
+  });
+
+  it("parseDataUrlToBuffer, persistDataUrlToObjectStorage e headMediaObject operam em round-trip com S3 mock", async () => {
+    const rawBytes = Buffer.from("fake-avatar-jpeg-bytes-123456");
+    const dataUrl = `data:image/jpeg;base64,${rawBytes.toString("base64")}`;
+    const parsed = parseDataUrlToBuffer(dataUrl);
+    expect(parsed?.mimeType).toBe("image/jpeg");
+    expect(parsed?.buffer.equals(rawBytes)).toBe(true);
+    expect(parseDataUrlToBuffer("https://example.com/avatar.jpg")).toBeNull();
+
+    const store = new Map<string, { body: Buffer; contentType: string }>();
+    const server = http.createServer((req, res) => {
+      const reqUrl = new URL(req.url || "/", "http://127.0.0.1");
+      if (req.method === "PUT") {
+        const chunks: Buffer[] = [];
+        req.on("data", (c) => chunks.push(Buffer.from(c)));
+        req.on("end", () => {
+          const body = Buffer.concat(chunks);
+          store.set(reqUrl.pathname, {
+            body,
+            contentType: String(req.headers["content-type"] || "application/octet-stream"),
+          });
+          res.writeHead(200, { ETag: '"ok-etag"' });
+          res.end();
+        });
+        return;
+      }
+      if (req.method === "HEAD") {
+        const entry = store.get(reqUrl.pathname);
+        if (!entry) {
+          res.writeHead(404);
+          res.end();
+          return;
+        }
+        res.writeHead(200, {
+          "Content-Type": entry.contentType,
+          "Content-Length": String(entry.body.length),
+          ETag: '"ok-etag"',
+        });
+        res.end();
+        return;
+      }
+      res.writeHead(405);
+      res.end();
+    });
+
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+    const address = server.address();
+    const port = typeof address === "object" && address ? address.port : 0;
+    const config: MediaObjectStorageConfig = {
+      endpoint: `http://127.0.0.1:${port}`,
+      bucket: "test-bucket",
+      region: "auto",
+      accessKeyId: "k",
+      secretAccessKey: "s",
+      forcePathStyle: true,
+    };
+
+    try {
+      const persistedAvatar = await persistDataUrlToObjectStorage({
+        tenantId: "tenant-x",
+        rawValue: dataUrl,
+        namespace: "avatars",
+        fileName: "op.jpg",
+        config,
+      });
+      expect(persistedAvatar.migrated).toBe(true);
+      expect(persistedAvatar.storageKey).toContain("tenant-x/avatars/objects/");
+      expect(persistedAvatar.value).toContain("/api/media/object?");
+
+      const headOk = await headMediaObject(persistedAvatar.storageKey!, { config });
+      expect(headOk.exists).toBe(true);
+      expect(headOk.contentLength).toBe(rawBytes.length);
+
+      const headMissing = await headMediaObject("tenant-x/avatars/objects/00/00/missing.jpg", {
+        config,
+      });
+      expect(headMissing.exists).toBe(false);
+
+      const verifiedOk = await verifyUploadedObjectIntegrity(
+        persistedAvatar.storageKey!,
+        rawBytes.length,
+        { config },
+      );
+      expect(verifiedOk.ok).toBe(true);
+
+      const verifiedMismatch = await verifyUploadedObjectIntegrity(
+        persistedAvatar.storageKey!,
+        rawBytes.length + 1,
+        { config },
+      );
+      expect(verifiedMismatch.ok).toBe(false);
+      expect(verifiedMismatch.reason).toContain("Content-Length divergente");
+
+      const persistedLivechat = await persistDataUrlToObjectStorage({
+        tenantId: "tenant-x",
+        rawValue: dataUrl,
+        namespace: "livechat",
+        fileName: "foto.jpg",
+        config,
+      });
+      expect(persistedLivechat.migrated).toBe(true);
+      expect(persistedLivechat.value).toContain("/api/livechat/media?");
+
+      // URL que já não é data: permanece intacta
+      const passthrough = await persistDataUrlToObjectStorage({
+        tenantId: "tenant-x",
+        rawValue: "/api/media/object?key=already",
+        namespace: "avatars",
+        config,
+      });
+      expect(passthrough.migrated).toBe(false);
+      expect(passthrough.value).toBe("/api/media/object?key=already");
+    } finally {
+      server.close();
+    }
+  });
+
+  it("crm_deal_files redireciona 302 para S3 quando storageProvider === 's3_bucket'", async () => {
+    const prevEndpoint = process.env.MEDIA_BUCKET_ENDPOINT;
+    const prevBucket = process.env.MEDIA_BUCKET_NAME;
+    const prevAccess = process.env.MEDIA_BUCKET_ACCESS_KEY_ID;
+    const prevSecret = process.env.MEDIA_BUCKET_SECRET_ACCESS_KEY;
+
+    process.env.MEDIA_BUCKET_ENDPOINT = "https://t3.storageapi.dev";
+    process.env.MEDIA_BUCKET_NAME = "demo-media-bucket";
+    process.env.MEDIA_BUCKET_ACCESS_KEY_ID = "tid_key";
+    process.env.MEDIA_BUCKET_SECRET_ACCESS_KEY = "tsec_secret";
+
+    try {
+      const sampleFile = {
+        id: "df-1",
+        dealId: "deal-1",
+        fileName: "proposta.pdf",
+        fileSize: 1024,
+        mimeType: "application/pdf",
+        storagePath: "uploads/crm/df-1.pdf",
+        storageProvider: "s3_bucket",
+        storageKey: "tenant-crm/crm-files/objects/aa/bb/0123456789abcdef.pdf",
+        metadata: {},
+      };
+      const resolved = await resolveDealFileSource("tenant-crm", sampleFile);
+      expect(resolved?.kind).toBe("s3_redirect");
+
+      const resp = await buildDealFileHttpResponse({
+        request: new Request("https://app.example.com/api/crm/deals/deal-1/files?fileId=df-1&download=1"),
+        tenantId: "tenant-crm",
+        file: sampleFile,
+        isDownload: true,
+        corsHeaders: {},
+        headOnly: false,
+      });
+      expect(resp.status).toBe(302);
+      const location = resp.headers.get("location") || "";
+      expect(location).toContain("demo-media-bucket.t3.storageapi.dev");
+      expect(location).toContain("tenant-crm/crm-files/objects/aa/bb/0123456789abcdef.pdf");
+      expect(location).toContain("X-Amz-Signature=");
+    } finally {
+      if (prevEndpoint === undefined) delete process.env.MEDIA_BUCKET_ENDPOINT;
+      else process.env.MEDIA_BUCKET_ENDPOINT = prevEndpoint;
+      if (prevBucket === undefined) delete process.env.MEDIA_BUCKET_NAME;
+      else process.env.MEDIA_BUCKET_NAME = prevBucket;
+      if (prevAccess === undefined) delete process.env.MEDIA_BUCKET_ACCESS_KEY_ID;
+      else process.env.MEDIA_BUCKET_ACCESS_KEY_ID = prevAccess;
+      if (prevSecret === undefined) delete process.env.MEDIA_BUCKET_SECRET_ACCESS_KEY;
+      else process.env.MEDIA_BUCKET_SECRET_ACCESS_KEY = prevSecret;
+    }
+  });
+
+  it("helpers de limpeza de knowledge_files preservam [FORMATO_REAL:...] e texto; Etapa 2 bloqueia purge sem confirmPurge", async () => {
+    const raw = "[FORMATO_REAL:/knowledge-media/kf-1.png] Seladora FR900[BASE64:QUJDRA==]";
+    expect(extractKnowledgeInlineBase64(raw)).toBe("QUJDRA==");
+    expect(stripKnowledgeInlineBase64(raw)).toBe(
+      "[FORMATO_REAL:/knowledge-media/kf-1.png] Seladora FR900",
+    );
+    expect(isMemoryAboveGuard(2000 * 1024 * 1024, 1800)).toBe(true);
+    expect(isMemoryAboveGuard(900 * 1024 * 1024, 1800)).toBe(false);
+
+    // Verifica que verifyUploadedObjectIntegrity rejeita 404 com headFn mockado
+    const missingCheck = await verifyUploadedObjectIntegrity("tenant/media/objects/a/b/c.jpg", 10, {
+      headFn: async () => ({ exists: false, contentLength: null, contentType: null, etag: null }),
+    });
+    expect(missingCheck.ok).toBe(false);
+
+    // Verifica que StorageMigrationWorker exige confirmPurge === true para Etapa 2
+    const prevEndpoint = process.env.MEDIA_BUCKET_ENDPOINT;
+    const prevBucket = process.env.MEDIA_BUCKET_NAME;
+    const prevAccess = process.env.MEDIA_BUCKET_ACCESS_KEY_ID;
+    const prevSecret = process.env.MEDIA_BUCKET_SECRET_ACCESS_KEY;
+    process.env.MEDIA_BUCKET_ENDPOINT = "https://t3.storageapi.dev";
+    process.env.MEDIA_BUCKET_NAME = "demo";
+    process.env.MEDIA_BUCKET_ACCESS_KEY_ID = "k";
+    process.env.MEDIA_BUCKET_SECRET_ACCESS_KEY = "s";
+    try {
+      const worker = new StorageMigrationWorker();
+      const denied = worker.start({
+        mode: "purge_verified_db_blobs",
+        confirmPurge: false,
+      });
+      expect(denied.started).toBe(false);
+      expect(denied.reason).toContain("confirmPurge: true");
+    } finally {
+      if (prevEndpoint === undefined) delete process.env.MEDIA_BUCKET_ENDPOINT;
+      else process.env.MEDIA_BUCKET_ENDPOINT = prevEndpoint;
+      if (prevBucket === undefined) delete process.env.MEDIA_BUCKET_NAME;
+      else process.env.MEDIA_BUCKET_NAME = prevBucket;
+      if (prevAccess === undefined) delete process.env.MEDIA_BUCKET_ACCESS_KEY_ID;
+      else process.env.MEDIA_BUCKET_ACCESS_KEY_ID = prevAccess;
+      if (prevSecret === undefined) delete process.env.MEDIA_BUCKET_SECRET_ACCESS_KEY;
+      else process.env.MEDIA_BUCKET_SECRET_ACCESS_KEY = prevSecret;
+    }
+  });
+
+  it("rotas novas de mídia (/api/media/object, /api/livechat/media e /api/admin/storage-migration) seguem isolamento e segurança", () => {
+    const mediaObjSrc = readFileSync(path.join(root, "src/routes/api/media/object.ts"), "utf8");
+    expect(mediaObjSrc).toContain("requireSession(request)");
+    expect(mediaObjSrc).toContain("const tenantId = session.tenantId;");
+    expect(mediaObjSrc).toContain("isTenantOwnedStorageKey(tenantId, storageKey)");
+    expect(mediaObjSrc).not.toMatch(/["'](valem|tecfag)["']/i);
+
+    const livechatMediaSrc = readFileSync(
+      path.join(root, "src/routes/api/livechat/media.ts"),
+      "utf8",
+    );
+    expect(livechatMediaSrc).toContain("verifySignedPublicStorageKey");
+    expect(livechatMediaSrc).toContain("/livechat/objects/");
+
+    const adminMigSrc = readFileSync(
+      path.join(root, "src/routes/api/admin/storage-migration.ts"),
+      "utf8",
+    );
+    expect(adminMigSrc).toContain("requireSession(request)");
+    expect(adminMigSrc).toContain('session.operator.role !== "admin"');
+    expect(adminMigSrc).toContain("confirmPurge");
+    expect(adminMigSrc).not.toMatch(/["'](valem|tecfag)["']/i);
+
+    const migServiceSrc = readFileSync(
+      path.join(root, "src/lib/storage-migration-service.ts"),
+      "utf8",
+    );
+    const migServiceCodeOnly = migServiceSrc
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/\/\/.*$/gm, "");
+    expect(migServiceCodeOnly).not.toMatch(/VACUUM\s+FULL/i);
   });
 });

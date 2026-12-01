@@ -7,6 +7,11 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { requireSession } from "../../../lib/auth-session";
 import { registerKnowledgeCacheInvalidationListener } from "../../../lib/valentina/knowledge-service";
+import {
+  createMediaPresignedUrl,
+  fetchMediaObjectBuffer,
+  isMediaObjectStorageConfigured,
+} from "../../../lib/object-storage";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -97,12 +102,20 @@ export function extractSkuOrModel(fileName: string): { displayName: string; sku:
   return { displayName, sku: "" };
 }
 
+interface CachedCatalogFileMeta {
+  id: string;
+  name: string;
+  storageProvider?: string | null;
+  storageKey?: string | null;
+  mimeType?: string | null;
+}
+
 interface CachedTenantCatalog {
   timestamp: number;
   items: CatalogImageItem[];
   categories: Array<{ name: string; count: number }>;
-  byId: Map<string, { id: string; name: string }>;
-  byNormalizedName: Map<string, { id: string; name: string }>;
+  byId: Map<string, CachedCatalogFileMeta>;
+  byNormalizedName: Map<string, CachedCatalogFileMeta>;
 }
 
 const catalogCacheByTenant = new Map<string, CachedTenantCatalog>();
@@ -143,10 +156,10 @@ export const Route = createFileRoute("/api/valentina/catalog-images")({
         const fileNameParam = url.searchParams.get("fileName");
         const search = normalizeForSearch(url.searchParams.get("search") || "");
 
-        // ─── ENDPOINT 1: STREAMING DIRETO DE IMAGEM (RAW IMAGE — ZERO TOAST SE EM DISCO) ───
+        // ─── ENDPOINT 1: STREAMING DIRETO DE IMAGEM (S3 PRESIGNED / DISCO / FALLBACK TOAST) ───
         if (action === "rawImage" && (fileId || fileNameParam)) {
           try {
-            let meta: { id: string; name: string } | undefined;
+            let meta: CachedCatalogFileMeta | undefined;
             const cachedTenant = catalogCacheByTenant.get(tenantId);
 
             if (fileId && cachedTenant?.byId.has(fileId)) {
@@ -155,24 +168,31 @@ export const Route = createFileRoute("/api/valentina/catalog-images")({
               meta = cachedTenant.byNormalizedName.get(normalizeForSearch(fileNameParam));
             }
 
-            // 1.1 Se não estava no cache em memória, busca APENAS { id, name } (SEM a coluna 'content' de 230KB!)
+            // 1.1 Se não estava no cache em memória, busca APENAS metadados leves (SEM a coluna 'content'!)
             if (!meta) {
+              const metaSelect = {
+                id: knowledgeFiles.id,
+                name: knowledgeFiles.name,
+                storageProvider: knowledgeFiles.storageProvider,
+                storageKey: knowledgeFiles.storageKey,
+                mimeType: knowledgeFiles.mimeType,
+              };
               if (fileId) {
                 const [row] = await db
-                  .select({ id: knowledgeFiles.id, name: knowledgeFiles.name })
+                  .select(metaSelect)
                   .from(knowledgeFiles)
                   .where(and(eq(knowledgeFiles.id, fileId), eq(knowledgeFiles.tenantId, tenantId)));
                 if (row) meta = row;
               } else if (fileNameParam) {
                 const [exactRow] = await db
-                  .select({ id: knowledgeFiles.id, name: knowledgeFiles.name })
+                  .select(metaSelect)
                   .from(knowledgeFiles)
                   .where(and(eq(knowledgeFiles.name, fileNameParam), eq(knowledgeFiles.tenantId, tenantId)));
                 if (exactRow) {
                   meta = exactRow;
                 } else {
                   const allRows = await db
-                    .select({ id: knowledgeFiles.id, name: knowledgeFiles.name })
+                    .select(metaSelect)
                     .from(knowledgeFiles)
                     .where(eq(knowledgeFiles.tenantId, tenantId));
                   const targetNorm = normalizeForSearch(fileNameParam.replace(/\.(jpg|jpeg|png|webp|gif)$/i, ""));
@@ -188,6 +208,34 @@ export const Route = createFileRoute("/api/valentina/catalog-images")({
               return new Response("Imagem não encontrada", { status: 404, headers: corsHeaders });
             }
 
+            const ext = (meta.name.split(".").pop() || "jpg").toLowerCase();
+            const mimeType = meta.mimeType || MIME_MAP[ext] || "image/jpeg";
+
+            // 1.1b Caminho preferencial: redireciona direto para URL pré-assinada no Object Storage S3
+            if (
+              meta.storageProvider === "s3_bucket" &&
+              meta.storageKey &&
+              isMediaObjectStorageConfigured()
+            ) {
+              const presignedUrl = createMediaPresignedUrl({
+                storageKey: meta.storageKey,
+                method: "GET",
+                expiresInSeconds: 900,
+                contentType: mimeType,
+              });
+              if (presignedUrl) {
+                return new Response(null, {
+                  status: 302,
+                  headers: {
+                    ...corsHeaders,
+                    Location: presignedUrl,
+                    "Cache-Control": "private, max-age=300",
+                    Vary: "Cookie",
+                  },
+                });
+              }
+            }
+
             const etag = `"kf-${meta.id}"`;
             if (request.headers.get("if-none-match") === etag) {
               return new Response(null, {
@@ -200,8 +248,6 @@ export const Route = createFileRoute("/api/valentina/catalog-images")({
               });
             }
 
-            const ext = (meta.name.split(".").pop() || "jpg").toLowerCase();
-            const mimeType = MIME_MAP[ext] || "image/jpeg";
             const safeFileName = `${meta.id}.${ext}`;
             const diskPath = path.join(MEDIA_DIR, safeFileName);
 
@@ -255,7 +301,13 @@ export const Route = createFileRoute("/api/valentina/catalog-images")({
         if (action === "getFileData" && fileId) {
           try {
             const [meta] = await db
-              .select({ id: knowledgeFiles.id, name: knowledgeFiles.name })
+              .select({
+                id: knowledgeFiles.id,
+                name: knowledgeFiles.name,
+                storageProvider: knowledgeFiles.storageProvider,
+                storageKey: knowledgeFiles.storageKey,
+                mimeType: knowledgeFiles.mimeType,
+              })
               .from(knowledgeFiles)
               .where(and(eq(knowledgeFiles.id, fileId), eq(knowledgeFiles.tenantId, tenantId)));
 
@@ -267,15 +319,26 @@ export const Route = createFileRoute("/api/valentina/catalog-images")({
             }
 
             const ext = (meta.name.split(".").pop() || "jpg").toLowerCase();
-            const mimeType = MIME_MAP[ext] || "image/jpeg";
+            let mimeType = meta.mimeType || MIME_MAP[ext] || "image/jpeg";
             const safeFileName = `${meta.id}.${ext}`;
             const diskPath = path.join(MEDIA_DIR, safeFileName);
 
             let base64 = "";
-            if (fs.existsSync(diskPath)) {
+            if (
+              meta.storageProvider === "s3_bucket" &&
+              meta.storageKey &&
+              isMediaObjectStorageConfigured()
+            ) {
+              const downloaded = await fetchMediaObjectBuffer(meta.storageKey);
+              if (downloaded && downloaded.length > 0) {
+                base64 = downloaded.toString("base64");
+              }
+            }
+            if (!base64 && fs.existsSync(diskPath)) {
               const buf = await fs.promises.readFile(diskPath);
               base64 = buf.toString("base64");
-            } else {
+            }
+            if (!base64) {
               const [fileWithContent] = await db
                 .select({ content: knowledgeFiles.content })
                 .from(knowledgeFiles)
@@ -333,6 +396,9 @@ export const Route = createFileRoute("/api/valentina/catalog-images")({
                 size: knowledgeFiles.size,
                 type: knowledgeFiles.type,
                 format: knowledgeFiles.format,
+                storageProvider: knowledgeFiles.storageProvider,
+                storageKey: knowledgeFiles.storageKey,
+                mimeType: knowledgeFiles.mimeType,
                 uploadedAt: knowledgeFiles.uploadedAt,
               })
               .from(knowledgeFiles)
@@ -340,8 +406,8 @@ export const Route = createFileRoute("/api/valentina/catalog-images")({
 
             const allItems: CatalogImageItem[] = [];
             const categoryCounts = new Map<string, number>();
-            const byId = new Map<string, { id: string; name: string }>();
-            const byNormalizedName = new Map<string, { id: string; name: string }>();
+            const byId = new Map<string, CachedCatalogFileMeta>();
+            const byNormalizedName = new Map<string, CachedCatalogFileMeta>();
 
             for (const f of files) {
               const ext = (f.name.split(".").pop() || "").toLowerCase();
@@ -350,11 +416,18 @@ export const Route = createFileRoute("/api/valentina/catalog-images")({
 
               if (!isImage) continue;
 
-              byId.set(f.id, { id: f.id, name: f.name });
-              byNormalizedName.set(normalizeForSearch(f.name), { id: f.id, name: f.name });
+              const cachedMeta: CachedCatalogFileMeta = {
+                id: f.id,
+                name: f.name,
+                storageProvider: f.storageProvider,
+                storageKey: f.storageKey,
+                mimeType: f.mimeType,
+              };
+              byId.set(f.id, cachedMeta);
+              byNormalizedName.set(normalizeForSearch(f.name), cachedMeta);
 
               const { displayName, sku } = extractSkuOrModel(f.name);
-              byNormalizedName.set(normalizeForSearch(displayName), { id: f.id, name: f.name });
+              byNormalizedName.set(normalizeForSearch(displayName), cachedMeta);
 
               const rawFolderName = f.folderId ? folderMap.get(f.folderId) || "" : "";
               const category =

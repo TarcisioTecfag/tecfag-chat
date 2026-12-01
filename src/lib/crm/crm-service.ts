@@ -40,6 +40,7 @@ import {
 } from "../../db/schema";
 import { getDealContext } from "./conversation-deal-context";
 import { recordCrmAction } from "./action-history";
+import { prepareMediaFileStorage, type PreparedMediaFileStorage } from "../object-storage";
 import {
   extractAuditOriginFromStoredRecord,
   formatAuditTimestampBrt,
@@ -10247,6 +10248,31 @@ export class CrmService {
       base64Data?: string | null;
     }
   ): Promise<CrmDealFile> {
+    const normalizedMimeType = resolveDealFileMimeType(data.fileName, data.mimeType);
+    const MAX_SIZE = 100 * 1024 * 1024;
+    if (data.fileSize <= 0 || data.fileSize > MAX_SIZE) {
+      throw new Error(`Tamanho de arquivo inválido (${data.fileSize} bytes). Limite máximo é de 100MB.`);
+    }
+
+    const binaryBuffer =
+      data.contentBuffer && data.contentBuffer.length > 0
+        ? data.contentBuffer
+        : typeof data.base64Data === "string" && data.base64Data.trim().length > 0
+          ? Buffer.from(data.base64Data.trim(), "base64")
+          : null;
+
+    // Upload para Object Storage FORA da transação PostgreSQL para evitar segurar conexão/lock
+    let preparedBucketStorage: PreparedMediaFileStorage | null = null;
+    if (binaryBuffer && binaryBuffer.length > 0) {
+      preparedBucketStorage = await prepareMediaFileStorage({
+        tenantId,
+        buffer: binaryBuffer,
+        mimeType: normalizedMimeType,
+        fileName: data.fileName,
+        namespace: "crm-files",
+      });
+    }
+
     return await db.transaction(async (tx) => {
       // 1. Valida que o Deal pertence ao tenant
       const [deal] = await tx
@@ -10260,12 +10286,6 @@ export class CrmService {
       }
 
       await assertDealHasLinkedContact(tx, tenantId, dealId);
-
-      // 2. Validação de tamanho (máximo 100MB = 104857600 bytes)
-      const MAX_SIZE = 100 * 1024 * 1024;
-      if (data.fileSize <= 0 || data.fileSize > MAX_SIZE) {
-        throw new Error(`Tamanho de arquivo inválido (${data.fileSize} bytes). Limite máximo é de 100MB.`);
-      }
 
       // 3. Se houver conversationId, valida que pertence ao tenant
       if (data.conversationId) {
@@ -10285,7 +10305,7 @@ export class CrmService {
           ? data.id.trim()
           : `dfile-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`;
       const now = new Date();
-      const normalizedMimeType = resolveDealFileMimeType(data.fileName, data.mimeType);
+      const storedInS3 = preparedBucketStorage?.storageProvider === "s3_bucket" && Boolean(preparedBucketStorage.storageKey);
 
       const [newFile] = await tx
         .insert(crmDealFiles)
@@ -10299,19 +10319,15 @@ export class CrmService {
           fileSize: data.fileSize,
           mimeType: normalizedMimeType,
           storagePath: data.storagePath,
+          storageProvider: storedInS3 ? "s3_bucket" : "postgres_chunks",
+          storageKey: storedInS3 ? preparedBucketStorage!.storageKey : null,
+          sha256: preparedBucketStorage?.sha256 ?? null,
           metadata: data.metadata || {},
           createdAt: now,
         })
         .returning();
 
-      const binaryBuffer =
-        data.contentBuffer && data.contentBuffer.length > 0
-          ? data.contentBuffer
-          : typeof data.base64Data === "string" && data.base64Data.trim().length > 0
-            ? Buffer.from(data.base64Data.trim(), "base64")
-            : null;
-
-      if (binaryBuffer && binaryBuffer.length > 0) {
+      if (!storedInS3 && binaryBuffer && binaryBuffer.length > 0) {
         await persistDealFileBinaryChunks(tx, tenantId, id, binaryBuffer);
       }
 

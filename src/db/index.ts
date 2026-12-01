@@ -637,6 +637,20 @@ export async function verifyDatabaseCompatibility(): Promise<void> {
       CREATE INDEX IF NOT EXISTS idx_media_files_tenant_storage_key
         ON media_files (tenant_id, storage_key)
         WHERE storage_key IS NOT NULL;
+      ALTER TABLE crm_deal_files ADD COLUMN IF NOT EXISTS storage_provider TEXT NOT NULL DEFAULT 'postgres_chunks';
+      ALTER TABLE crm_deal_files ADD COLUMN IF NOT EXISTS storage_key TEXT;
+      ALTER TABLE crm_deal_files ADD COLUMN IF NOT EXISTS sha256 TEXT;
+      CREATE INDEX IF NOT EXISTS idx_crm_deal_files_tenant_storage_key
+        ON crm_deal_files (tenant_id, storage_key)
+        WHERE storage_key IS NOT NULL;
+      ALTER TABLE knowledge_files ADD COLUMN IF NOT EXISTS storage_provider TEXT NOT NULL DEFAULT 'inline_content';
+      ALTER TABLE knowledge_files ADD COLUMN IF NOT EXISTS storage_key TEXT;
+      ALTER TABLE knowledge_files ADD COLUMN IF NOT EXISTS sha256 TEXT;
+      ALTER TABLE knowledge_files ADD COLUMN IF NOT EXISTS mime_type TEXT;
+      ALTER TABLE knowledge_files ADD COLUMN IF NOT EXISTS file_size INTEGER;
+      CREATE INDEX IF NOT EXISTS idx_knowledge_files_tenant_storage_key
+        ON knowledge_files (tenant_id, storage_key)
+        WHERE storage_key IS NOT NULL;
       ALTER TABLE operators ADD COLUMN IF NOT EXISTS seen_feature_announcements JSONB NOT NULL DEFAULT '{}'::jsonb;
     `);
     console.log("[db] ✓ Compatibilidade do schema verificada com sucesso.");

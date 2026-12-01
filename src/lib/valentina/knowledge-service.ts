@@ -6,6 +6,7 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { getAiPersona } from "../ai-persona";
+import { fetchMediaObjectBuffer, isMediaObjectStorageConfigured } from "../object-storage";
 import defaultTecfagCatalog from "../triage/tecfag-default-catalog.json";
 import {
   enrichCatalogEntriesWithCrmProducts,
@@ -408,6 +409,9 @@ export async function getRealMediaFiles(tenantId: string, targetUrls?: string[])
         id: knowledgeFiles.id,
         name: knowledgeFiles.name,
         format: knowledgeFiles.format,
+        storageProvider: knowledgeFiles.storageProvider,
+        storageKey: knowledgeFiles.storageKey,
+        mimeType: knowledgeFiles.mimeType,
         content:
           targetFileIds.length > 0
             ? knowledgeFiles.content
@@ -416,36 +420,49 @@ export async function getRealMediaFiles(tenantId: string, targetUrls?: string[])
       .from(knowledgeFiles)
       .where(and(...conditions));
 
-    return files
-      .filter((f) => f.content)
-      .map((f) => {
-        const contentFull = f.content || "";
-        const b64SplitIdx = contentFull.indexOf("[BASE64:");
-        const contentPrefix = b64SplitIdx >= 0 ? contentFull.substring(0, b64SplitIdx) : contentFull;
+    const results: RealMediaFile[] = [];
+    for (const f of files) {
+      if (!f.content && !f.storageKey) continue;
+      const contentFull = f.content || "";
+      const b64SplitIdx = contentFull.indexOf("[BASE64:");
+      const contentPrefix = b64SplitIdx >= 0 ? contentFull.substring(0, b64SplitIdx) : contentFull;
 
-        const urlMatch = contentPrefix.match(REAL_MEDIA_PATTERN);
-        const extFromName = (f.name.split(".").pop() || "jpg").toLowerCase();
-        const mediaUrl = urlMatch ? urlMatch[1] : `/knowledge-media/${f.id}.${extFromName}`;
+      const urlMatch = contentPrefix.match(REAL_MEDIA_PATTERN);
+      const extFromName = (f.name.split(".").pop() || "jpg").toLowerCase();
+      const mediaUrl = urlMatch ? urlMatch[1] : `/knowledge-media/${f.id}.${extFromName}`;
 
-        let base64Data: string | undefined;
-        if (b64SplitIdx >= 0) {
-          const b64Start = b64SplitIdx + 8;
-          const b64End = contentFull.indexOf("]", b64Start);
-          base64Data = b64End >= 0 ? contentFull.slice(b64Start, b64End) : contentFull.slice(b64Start);
+      let base64Data: string | undefined;
+      let resolvedMimeType: string | undefined = f.mimeType || undefined;
+      if (b64SplitIdx >= 0) {
+        const b64Start = b64SplitIdx + 8;
+        const b64End = contentFull.indexOf("]", b64Start);
+        base64Data = b64End >= 0 ? contentFull.slice(b64Start, b64End) : contentFull.slice(b64Start);
+      } else if (
+        targetFileIds.length > 0 &&
+        f.storageProvider === "s3_bucket" &&
+        f.storageKey &&
+        isMediaObjectStorageConfigured()
+      ) {
+        const downloaded = await fetchMediaObjectBuffer(f.storageKey);
+        if (downloaded && downloaded.length > 0) {
+          base64Data = downloaded.toString("base64");
         }
+      }
 
-        const ext = mediaUrl.split(".").pop()?.toLowerCase() || "jpg";
-        const mimeType =
-          ext === "png"
-            ? "image/png"
-            : ext === "gif"
-              ? "image/gif"
-              : ext === "webp"
-                ? "image/webp"
-                : "image/jpeg";
+      const ext = mediaUrl.split(".").pop()?.toLowerCase() || "jpg";
+      const mimeType =
+        resolvedMimeType ||
+        (ext === "png"
+          ? "image/png"
+          : ext === "gif"
+            ? "image/gif"
+            : ext === "webp"
+              ? "image/webp"
+              : "image/jpeg");
 
-        return { name: f.name, mediaUrl, fileId: f.id, base64Data, mimeType };
-      });
+      results.push({ name: f.name, mediaUrl, fileId: f.id, base64Data, mimeType });
+    }
+    return results;
   } catch {
     return [];
   }

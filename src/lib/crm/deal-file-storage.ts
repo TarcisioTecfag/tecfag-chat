@@ -2,8 +2,14 @@ import fs from "fs";
 import path from "path";
 import { and, asc, eq } from "drizzle-orm";
 import { db } from "../../db";
-import { crmDealFileChunks, mediaFiles } from "../../db/schema";
-import { resolveMediaFileBuffer } from "../object-storage";
+import { crmDealFileChunks, crmDealFiles, mediaFiles } from "../../db/schema";
+import {
+  buildContentDispositionAttachment,
+  createMediaPresignedUrl,
+  isMediaObjectStorageConfigured,
+  prepareMediaFileStorage,
+  resolveMediaFileBuffer,
+} from "../object-storage";
 
 export const CRM_FILE_CHUNK_SIZE_BYTES = 2 * 1024 * 1024; // 2 MB por bloco no PostgreSQL
 
@@ -232,11 +238,13 @@ export async function writeDealFileLocalCache(
 }
 
 type ResolvedDealFileSource =
+  | { kind: "s3_redirect"; storageKey: string; totalSize: number }
   | { kind: "disk"; diskPath: string; totalSize: number }
   | { kind: "buffer"; buffer: Buffer; totalSize: number };
 
 /**
  * Localiza o binário do arquivo:
+ * 0) Object Storage S3 (`storageProvider === "s3_bucket"` + `storageKey`) -> Redirect 302 zero-egress;
  * 1) Cache rápido em disco local (uploads/crm/...);
  * 2) Autocura a partir dos blocos persistidos no PostgreSQL (crm_deal_file_chunks);
  * 3) Fallback cruzado em media_files (caso o mesmo arquivo tenha vindo do chat do mesmo tenant).
@@ -250,9 +258,15 @@ export async function resolveDealFileSource(
     fileSize: number;
     mimeType: string;
     storagePath: string;
+    storageProvider?: string | null;
+    storageKey?: string | null;
     metadata?: any;
   }
 ): Promise<ResolvedDealFileSource | null> {
+  if (file.storageProvider === "s3_bucket" && file.storageKey && isMediaObjectStorageConfigured()) {
+    return { kind: "s3_redirect", storageKey: file.storageKey, totalSize: file.fileSize };
+  }
+
   const candidates: string[] = [];
   if (file.storagePath) {
     candidates.push(
@@ -344,9 +358,27 @@ export async function resolveDealFileSource(
     const buffer = resolvedMatchedMedia.buffer;
     if (buffer.length > 0) {
       try {
+        const prepared = await prepareMediaFileStorage({
+          tenantId,
+          buffer,
+          mimeType: file.mimeType,
+          fileName: file.fileName,
+          namespace: "crm-files",
+        });
+        if (prepared.storageProvider === "s3_bucket" && prepared.storageKey) {
+          await db
+            .update(crmDealFiles)
+            .set({
+              storageProvider: "s3_bucket",
+              storageKey: prepared.storageKey,
+              sha256: prepared.sha256,
+            })
+            .where(and(eq(crmDealFiles.tenantId, tenantId), eq(crmDealFiles.id, file.id)));
+          return { kind: "s3_redirect", storageKey: prepared.storageKey, totalSize: buffer.length };
+        }
         await persistDealFileBinaryChunks(db, tenantId, file.id, buffer);
       } catch (backfillErr) {
-        console.warn(`[CRM Files] Aviso ao retropreencher crm_deal_file_chunks (${file.id}):`, backfillErr);
+        console.warn(`[CRM Files] Aviso ao retropreencher arquivo (${file.id}):`, backfillErr);
       }
       const warmedPath = await writeDealFileLocalCache(
         tenantId,
@@ -366,7 +398,11 @@ export async function resolveDealFileSource(
   return null;
 }
 
-function readSourceSlice(source: ResolvedDealFileSource, start: number, end: number): Uint8Array {
+function readSourceSlice(
+  source: Exclude<ResolvedDealFileSource, { kind: "s3_redirect" }>,
+  start: number,
+  end: number,
+): Uint8Array {
   const length = end - start + 1;
   if (source.kind === "buffer") {
     return new Uint8Array(source.buffer.subarray(start, end + 1));
@@ -395,6 +431,8 @@ export async function buildDealFileHttpResponse(params: {
     fileSize: number;
     mimeType: string;
     storagePath: string;
+    storageProvider?: string | null;
+    storageKey?: string | null;
     metadata?: any;
   };
   isDownload: boolean;
@@ -423,6 +461,27 @@ export async function buildDealFileHttpResponse(params: {
   }
 
   const contentType = resolveDealFileMimeType(file.fileName, file.mimeType);
+
+  if (source.kind === "s3_redirect") {
+    const contentDisposition = isDownload
+      ? buildContentDispositionAttachment(file.fileName)
+      : null;
+    const presignedUrl = createMediaPresignedUrl({
+      storageKey: source.storageKey,
+      method: headOnly ? "HEAD" : "GET",
+      expiresInSeconds: 900,
+      contentType,
+      contentDisposition,
+    });
+    return new Response(null, {
+      status: 302,
+      headers: {
+        ...corsHeaders,
+        Location: presignedUrl,
+        "Cache-Control": "private, no-store",
+      },
+    });
+  }
   const disposition = isDownload ? "attachment" : "inline";
   const safeAsciiName = (file.fileName || "arquivo").replace(/[^\x20-\x7E]/g, "_").replace(/"/g, "_");
   const encodedUtf8Name = encodeURIComponent(file.fileName || "arquivo");

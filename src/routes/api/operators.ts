@@ -31,6 +31,7 @@ import {
   forceCompleteOperatorOnboarding,
 } from "../../lib/onboarding/service.js";
 import { SessionManager } from "../../lib/baileys/session-manager.js";
+import { persistDataUrlToObjectStorage } from "../../lib/object-storage";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -493,12 +494,26 @@ export const Route = createFileRoute("/api/operators")({
                 ? "admin"
                 : role || (existing.groupId === "group-admin" && finalGroupId !== "group-admin" ? "agent" : existing.role || "agent");
 
+            const resolvedAvatar =
+              avatar !== undefined && typeof avatar === "string" && avatar.trim().startsWith("data:")
+                ? (
+                    await persistDataUrlToObjectStorage({
+                      tenantId,
+                      rawValue: avatar,
+                      namespace: "avatars",
+                      fileName: `operator-${id}.jpg`,
+                    })
+                  ).value ?? avatar
+                : avatar !== undefined
+                  ? avatar
+                  : existing.avatar;
+
             // Atualizar operador existente preservando tenantId
             const updatePayload: any = {
               name: finalName,
               email: finalEmail,
               role: resolvedRole,
-              avatar: avatar !== undefined ? avatar : existing.avatar,
+              avatar: resolvedAvatar,
               status: status || existing.status,
               groupId: finalGroupId,
             };
@@ -570,6 +585,18 @@ export const Route = createFileRoute("/api/operators")({
             const resolvedRole =
               finalGroupId === "group-admin" ? "admin" : (role || "agent");
 
+            const resolvedNewAvatar =
+              typeof avatar === "string" && avatar.trim().startsWith("data:")
+                ? (
+                    await persistDataUrlToObjectStorage({
+                      tenantId,
+                      rawValue: avatar,
+                      namespace: "avatars",
+                      fileName: `operator-${id}.jpg`,
+                    })
+                  ).value ?? avatar
+                : avatar || null;
+
             // Criar novo operador vinculado incondicionalmente ao tenant da sessão
             await db.insert(operators).values({
               id,
@@ -578,7 +605,7 @@ export const Route = createFileRoute("/api/operators")({
               email: finalEmail,
               passwordHash: safePasswordHash,
               role: resolvedRole,
-              avatar: avatar || null,
+              avatar: resolvedNewAvatar,
               status: status || "disponivel",
               groupId: finalGroupId,
               isOnline: true,

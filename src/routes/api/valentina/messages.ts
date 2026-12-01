@@ -32,6 +32,7 @@ import { eq, and, desc, asc, sql, gte, isNull, ne, count, or, inArray, ilike } f
 import crypto from "crypto";
 import { getAiPersona } from "../../../lib/ai-persona";
 import { requireSession } from "../../../lib/auth-session";
+import { persistDataUrlToObjectStorage } from "../../../lib/object-storage";
 import { getCommercialHome } from "../../../lib/commercial/home-service";
 import {
   getKnowledgeBaseContext,
@@ -4775,6 +4776,23 @@ export const Route = createFileRoute("/api/valentina/messages")({
             createdAt: Date;
           }[] = [];
 
+          let persistedAttachedImageInfo:
+            | { name: string; dataUrl: string; storageKey?: string }
+            | undefined;
+          if (effectiveImageBase64) {
+            const persistedImg = await persistDataUrlToObjectStorage({
+              tenantId,
+              rawValue: effectiveImageBase64,
+              namespace: "internal-chat",
+              fileName: effectiveImageFileName || "Imagem.jpg",
+            });
+            persistedAttachedImageInfo = {
+              name: effectiveImageFileName || "Imagem.jpg",
+              dataUrl: persistedImg.value || effectiveImageBase64,
+              ...(persistedImg.storageKey ? { storageKey: persistedImg.storageKey } : {}),
+            };
+          }
+
           for (let bIdx = 0; bIdx < normalizedBatch.length; bIdx++) {
             const batchItem = normalizedBatch[bIdx];
             const msgText = batchItem.content;
@@ -4817,10 +4835,7 @@ export const Route = createFileRoute("/api/valentina/messages")({
                   isLastInBatch && effectiveAttachment
                     ? { name: effectiveAttachment.name, mimeType: effectiveAttachment.mimeType }
                     : undefined,
-                attachedImageInfo:
-                  isLastInBatch && effectiveImageBase64
-                    ? { name: effectiveImageFileName || "Imagem.jpg", dataUrl: effectiveImageBase64 }
-                    : undefined,
+                attachedImageInfo: isLastInBatch ? persistedAttachedImageInfo : undefined,
               },
               read: 1,
               createdAt: msgCreatedAt,

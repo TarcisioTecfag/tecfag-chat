@@ -3,6 +3,7 @@ import { and, asc, eq, gte, isNull, like, lt, lte, ne, or, sql, inArray } from "
 import { db } from "../../db";
 import { channelConfigs, conversations, mediaFiles, messages, pendingInbounds } from "../../db/schema";
 import { isMediaObjectStorageConfigured, prepareMediaFileStorage } from "../object-storage";
+import { storageMigrationWorker } from "../storage-migration-service";
 import { runtimeSingleton } from "../runtime-singleton";
 import { runRdMarketingRecovery } from "../rd-marketing/inbox";
 import { dispatchStored } from "./dispatch";
@@ -455,6 +456,32 @@ export class WhatsAppRecoveryService {
       );
     }, 15_000);
     legacyTimer.unref();
+
+    // Etapa 1 (copy_to_s3 — ZERO exclusão): copia gradualmente mídias legadas para o Bucket S3
+    // com concorrência=1, delay de 450ms por item e guardião de RAM. Desativável via DISABLE_STORAGE_BACKFILL=true.
+    if (
+      isMediaObjectStorageConfigured() &&
+      process.env.DISABLE_STORAGE_BACKFILL !== "true" &&
+      process.env.NODE_ENV !== "test"
+    ) {
+      const storageBackfillTimer = setTimeout(() => {
+        try {
+          const result = storageMigrationWorker.start({
+            mode: "copy_to_s3",
+            itemDelayMs: 450,
+          });
+          if (result.started) {
+            console.log(
+              "[StorageMigration] Backfill Etapa 1 (copy_to_s3, zero exclusão) iniciado em segundo plano.",
+            );
+          }
+        } catch (err) {
+          console.warn("[StorageMigration] Aviso ao agendar backfill Etapa 1:", err);
+        }
+      }, 45_000);
+      storageBackfillTimer.unref();
+    }
+
     this.intervalTimer = setInterval(run, intervalMs);
     this.intervalTimer.unref();
   }

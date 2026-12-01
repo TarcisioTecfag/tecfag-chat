@@ -33,6 +33,7 @@ import { LiveChatDebouncer } from "./livechatDebouncer";
 import { extractMediaContent } from "./livechatDocumentReader";
 import { getAuthSessionByToken } from "../auth-session";
 import { canMonitorAllSiteVisitors } from "../access-control/channel-permissions";
+import { persistDataUrlToObjectStorage } from "../object-storage";
 import { isSdrTenant } from "../ai-persona";
 import { siteGateway } from "./site-gateway";
 import { buildSiteCatalogMediaUrl, clampSiteText, isSiteOriginAllowed } from "./site-channel-policy";
@@ -721,10 +722,18 @@ async function handleVisitorMessage(
       ? audioBase64
       : `data:${mimeType};base64,${audioBase64}`;
 
+    const persistedAudio = await persistDataUrlToObjectStorage({
+      tenantId,
+      rawValue: mediaDataUrl,
+      namespace: "livechat",
+      fileName: "audio-visitante.webm",
+    });
+    const storedAudioUrl = persistedAudio.value || mediaDataUrl;
+
     const savedAudio = await saveMessage(tenantId, chat.id, "visitor", "[Áudio do visitante]", {
       ...(stableId ? { id: stableId } : {}),
       contentType: "audio",
-      mediaUrl: mediaDataUrl,
+      mediaUrl: storedAudioUrl,
       mediaType: mimeType,
     });
     if (conn.industrial) {
@@ -749,7 +758,7 @@ async function handleVisitorMessage(
       sender: "visitor",
       content: "[Áudio do visitante]",
       contentType: "audio",
-      mediaUrl: mediaDataUrl,
+      mediaUrl: storedAudioUrl,
       durationSec,
     });
 
@@ -795,7 +804,7 @@ async function handleVisitorMessage(
       {
         type: "audio",
         content: promptToProcess,
-        mediaUrl: mediaDataUrl,
+        mediaUrl: storedAudioUrl,
         durationSec,
         receivedAt: new Date(),
       },
@@ -819,6 +828,17 @@ async function handleVisitorMessage(
     const isVid = fileType.startsWith("video/");
     const contentType = isImg ? "image" : isVid ? "video" : "document";
 
+    const rawMediaDataUrl = fileBase64.startsWith("data:")
+      ? fileBase64
+      : `data:${fileType || "application/octet-stream"};base64,${fileBase64}`;
+    const persistedMedia = await persistDataUrlToObjectStorage({
+      tenantId,
+      rawValue: rawMediaDataUrl,
+      namespace: "livechat",
+      fileName: String(fileName || "arquivo").slice(0, 200),
+    });
+    const storedMediaUrl = persistedMedia.value || fileBase64;
+
     const savedFile = await saveMessage(
       tenantId,
       chat.id,
@@ -827,7 +847,7 @@ async function handleVisitorMessage(
       {
         ...(stableId ? { id: stableId } : {}),
         contentType,
-        mediaUrl: fileBase64,
+        mediaUrl: storedMediaUrl,
         fileName,
         mediaType: fileType,
       },
@@ -856,7 +876,7 @@ async function handleVisitorMessage(
       sender: "visitor",
       content: payload.text || `[Arquivo: ${fileName}]`,
       contentType,
-      mediaUrl: fileBase64,
+      mediaUrl: storedMediaUrl,
       fileName,
       fileSize,
     });
@@ -874,7 +894,7 @@ async function handleVisitorMessage(
       {
         type: "media",
         content: mediaPrompt,
-        mediaUrl: fileBase64,
+        mediaUrl: storedMediaUrl,
         fileName,
         fileSize,
         inlineAttachment: mediaContent.inlineData,

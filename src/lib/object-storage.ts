@@ -59,6 +59,16 @@ export interface PutMediaObjectResult {
   etag: string | null;
 }
 
+export type MediaStorageNamespace =
+  "media" | "crm-files" | "knowledge" | "livechat" | "internal-chat" | "avatars";
+
+export interface HeadMediaObjectResult {
+  exists: boolean;
+  contentLength: number | null;
+  contentType: string | null;
+  etag: string | null;
+}
+
 const DEFAULT_PRESIGN_EXPIRY_SECONDS = 900; // 15 min
 const MAX_PRESIGN_EXPIRY_SECONDS = 604_800; // 7 dias (limite AWS SigV4)
 const DEFAULT_FETCH_TIMEOUT_MS = 25_000;
@@ -246,6 +256,7 @@ export function buildContentAddressedMediaKey(params: {
   sha256: string;
   mimeType?: string | null;
   fileName?: string | null;
+  namespace?: MediaStorageNamespace;
 }): string {
   const safeTenant = String(params.tenantId || "")
     .trim()
@@ -259,8 +270,147 @@ export function buildContentAddressedMediaKey(params: {
   if (!/^[a-f0-9]{64}$/.test(cleanHash)) {
     throw new Error("SHA-256 inválido para chave de Object Storage.");
   }
+  const ns = params.namespace ?? "media";
   const ext = resolveMediaExtension(params.mimeType, params.fileName);
-  return `${safeTenant}/media/objects/${cleanHash.slice(0, 2)}/${cleanHash.slice(2, 4)}/${cleanHash}${ext}`;
+  return `${safeTenant}/${ns}/objects/${cleanHash.slice(0, 2)}/${cleanHash.slice(2, 4)}/${cleanHash}${ext}`;
+}
+
+/**
+ * Valida estritamente se `storageKey` pertence ao `tenantId` informado e não contém
+ * path traversal ou caracteres inválidos.
+ */
+export function isTenantOwnedStorageKey(tenantId: string, storageKey: string): boolean {
+  const safeTenant = String(tenantId || "")
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, "_");
+  const cleanKey = String(storageKey || "").trim();
+  if (!safeTenant || !cleanKey) return false;
+  if (cleanKey.includes("..") || cleanKey.includes("\\") || /[\r\n\0]/.test(cleanKey)) {
+    return false;
+  }
+  if (!cleanKey.startsWith(`${safeTenant}/`)) return false;
+  return /^[a-zA-Z0-9._/-]+$/.test(cleanKey);
+}
+
+/**
+ * Converte uma string `data:<mime>;base64,<payload>` em Buffer e MIME normalizado.
+ * Retorna `null` para URLs comuns ou strings inválidas.
+ */
+export function parseDataUrlToBuffer(
+  raw: string | null | undefined,
+): { buffer: Buffer; mimeType: string } | null {
+  if (!raw || typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  const match = trimmed.match(/^data:([^;,]+)(?:;[^,]*)?;base64,([\s\S]+)$/i);
+  if (!match) return null;
+  const mimeType = (match[1] || "application/octet-stream").trim().toLowerCase();
+  const payload = match[2].replace(/\s+/g, "");
+  if (!payload) return null;
+  const buffer = Buffer.from(payload, "base64");
+  if (buffer.length === 0) return null;
+  return { buffer, mimeType };
+}
+
+function getPublicMediaSigningSecret(): string {
+  const explicit =
+    (process.env.MEDIA_PUBLIC_SIGNING_SECRET || "").trim() ||
+    (process.env.MEDIA_BUCKET_SECRET_ACCESS_KEY || "").trim() ||
+    (process.env.WHATSAPP_CONNECTION_ENCRYPTION_KEY || "").trim() ||
+    (process.env.DATABASE_URL || "").trim();
+  if (explicit) return explicit;
+  return "local-dev-livechat-media-signing-secret";
+}
+
+export function signPublicStorageKey(storageKey: string): string {
+  return crypto
+    .createHmac("sha256", getPublicMediaSigningSecret())
+    .update(String(storageKey || "").trim(), "utf8")
+    .digest("hex")
+    .slice(0, 32);
+}
+
+export function verifySignedPublicStorageKey(storageKey: string, sig: string): boolean {
+  const cleanKey = String(storageKey || "").trim();
+  const cleanSig = String(sig || "")
+    .trim()
+    .toLowerCase();
+  if (!cleanKey || !/^[a-f0-9]{32}$/.test(cleanSig)) return false;
+  const expected = signPublicStorageKey(cleanKey);
+  try {
+    return crypto.timingSafeEqual(Buffer.from(expected, "utf8"), Buffer.from(cleanSig, "utf8"));
+  } catch {
+    return false;
+  }
+}
+
+export function buildAuthenticatedMediaObjectUrl(
+  storageKey: string,
+  options?: { kind?: "avatar" | "attachment"; contentType?: string | null },
+): string {
+  const params = new URLSearchParams({ key: storageKey });
+  if (options?.kind) params.set("kind", options.kind);
+  if (options?.contentType) params.set("ct", options.contentType);
+  return `/api/media/object?${params.toString()}`;
+}
+
+export function buildSignedLivechatMediaUrl(
+  storageKey: string,
+  options?: { contentType?: string | null; fileName?: string | null },
+): string {
+  const params = new URLSearchParams({
+    key: storageKey,
+    sig: signPublicStorageKey(storageKey),
+  });
+  if (options?.contentType) params.set("ct", options.contentType);
+  if (options?.fileName) params.set("fn", options.fileName);
+  return `/api/livechat/media?${params.toString()}`;
+}
+
+/**
+ * Executa HEAD assinado no Object Storage para confirmar existência e tamanho exato (Content-Length)
+ * de um objeto antes de concluir migrações/backfills.
+ */
+export async function headMediaObject(
+  storageKey: string,
+  options?: { timeoutMs?: number; config?: MediaObjectStorageConfig },
+): Promise<HeadMediaObjectResult> {
+  const cleanKey = String(storageKey || "").trim();
+  if (!cleanKey) {
+    return { exists: false, contentLength: null, contentType: null, etag: null };
+  }
+  const config = options?.config ?? getMediaObjectStorageConfig();
+  if (!config) {
+    return { exists: false, contentLength: null, contentType: null, etag: null };
+  }
+
+  const signedUrl = createMediaPresignedUrl({
+    storageKey: cleanKey,
+    method: "HEAD",
+    expiresInSeconds: 120,
+    config,
+  });
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), options?.timeoutMs ?? 15_000);
+  try {
+    const res = await fetch(signedUrl, { method: "HEAD", signal: controller.signal });
+    if (res.status === 404) {
+      return { exists: false, contentLength: null, contentType: null, etag: null };
+    }
+    if (!res.ok) {
+      throw new Error(`HEAD Object Storage falhou: HTTP ${res.status}`);
+    }
+    const rawLen = res.headers.get("content-length");
+    const parsedLen = rawLen !== null && rawLen !== "" ? Number(rawLen) : NaN;
+    return {
+      exists: true,
+      contentLength: Number.isFinite(parsedLen) ? parsedLen : null,
+      contentType: res.headers.get("content-type"),
+      etag: res.headers.get("etag"),
+    };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**
@@ -439,6 +589,7 @@ export async function prepareMediaFileStorage(params: {
   buffer: Buffer;
   mimeType?: string | null;
   fileName?: string | null;
+  namespace?: MediaStorageNamespace;
   config?: MediaObjectStorageConfig | null;
   maxPostgresFallbackBytes?: number;
   timeoutMs?: number;
@@ -463,6 +614,7 @@ export async function prepareMediaFileStorage(params: {
     sha256: hash,
     mimeType: params.mimeType,
     fileName: params.fileName,
+    namespace: params.namespace ?? "media",
   });
 
   try {
@@ -500,6 +652,84 @@ export async function prepareMediaFileStorage(params: {
       };
     }
     throw err;
+  }
+}
+
+/**
+ * Converte um Data URL Base64 (`data:image/...;base64,...`) para objeto no Bucket S3
+ * e devolve a URL curta autenticada (ou assinada para livechat). Em caso de URL já pronta,
+ * ambiente sem Bucket ou falha transitória, devolve o valor original sem interromper o fluxo.
+ */
+export async function persistDataUrlToObjectStorage(params: {
+  tenantId: string;
+  rawValue: string | null | undefined;
+  namespace: Extract<MediaStorageNamespace, "avatars" | "internal-chat" | "livechat">;
+  fileName?: string | null;
+  config?: MediaObjectStorageConfig | null;
+}): Promise<{
+  value: string | null;
+  storageKey: string | null;
+  migrated: boolean;
+  byteSize: number;
+}> {
+  const raw = params.rawValue;
+  if (!raw || typeof raw !== "string") {
+    return { value: raw ?? null, storageKey: null, migrated: false, byteSize: 0 };
+  }
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("data:")) {
+    return { value: trimmed, storageKey: null, migrated: false, byteSize: 0 };
+  }
+  const config = params.config === undefined ? getMediaObjectStorageConfig() : params.config;
+  if (!config) {
+    return { value: trimmed, storageKey: null, migrated: false, byteSize: 0 };
+  }
+  const parsed = parseDataUrlToBuffer(trimmed);
+  if (!parsed) {
+    return { value: trimmed, storageKey: null, migrated: false, byteSize: 0 };
+  }
+
+  try {
+    const hash = sha256Hex(parsed.buffer);
+    const storageKey = buildContentAddressedMediaKey({
+      tenantId: params.tenantId,
+      sha256: hash,
+      mimeType: parsed.mimeType,
+      fileName: params.fileName,
+      namespace: params.namespace,
+    });
+    await putMediaObjectBuffer({
+      storageKey,
+      buffer: parsed.buffer,
+      contentType: parsed.mimeType,
+      sha256Hex: hash,
+      config,
+    });
+
+    const url =
+      params.namespace === "livechat"
+        ? buildSignedLivechatMediaUrl(storageKey, {
+            contentType: parsed.mimeType,
+            fileName: params.fileName,
+          })
+        : buildAuthenticatedMediaObjectUrl(storageKey, {
+            kind: params.namespace === "avatars" ? "avatar" : "attachment",
+            contentType: parsed.mimeType,
+          });
+
+    return {
+      value: url,
+      storageKey,
+      migrated: true,
+      byteSize: parsed.buffer.length,
+    };
+  } catch (err: unknown) {
+    const errMsg = err instanceof Error ? err.message : String(err);
+    console.warn(
+      `[MediaObjectStorage] Aviso ao migrar dataUrl (${params.namespace}, tenant=${params.tenantId}); preservando valor original:`,
+      errMsg,
+    );
+    return { value: trimmed, storageKey: null, migrated: false, byteSize: parsed.buffer.length };
   }
 }
 

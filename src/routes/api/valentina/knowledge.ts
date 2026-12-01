@@ -12,6 +12,12 @@ import {
   ensureTecfagManualsKnowledgePopulated,
   findPreExtractedManualContent,
 } from "../../../lib/valentina/knowledge-service";
+import { resolveKnowledgeMimeType } from "../../../lib/valentina/knowledge-extract";
+import {
+  fetchMediaObjectBuffer,
+  isMediaObjectStorageConfigured,
+  prepareMediaFileStorage,
+} from "../../../lib/object-storage";
 import { invalidateCatalogImagesCache } from "./catalog-images";
 
 // Diretório de mídia estático para arquivos de Formato Real
@@ -168,7 +174,14 @@ export const Route = createFileRoute("/api/valentina/knowledge")({
         if (action === "getContent" && fileId) {
           try {
             const [file] = await db
-              .select({ id: knowledgeFiles.id, content: knowledgeFiles.content, format: knowledgeFiles.format, name: knowledgeFiles.name })
+              .select({
+                id: knowledgeFiles.id,
+                content: knowledgeFiles.content,
+                format: knowledgeFiles.format,
+                name: knowledgeFiles.name,
+                storageProvider: knowledgeFiles.storageProvider,
+                storageKey: knowledgeFiles.storageKey,
+              })
               .from(knowledgeFiles)
               .where(and(eq(knowledgeFiles.id, fileId), eq(knowledgeFiles.tenantId, tenantId)));
 
@@ -181,6 +194,24 @@ export const Route = createFileRoute("/api/valentina/knowledge")({
             const raw = file.content || "";
             const textBeforeBase64 = raw.includes("[BASE64:") ? raw.split("[BASE64:")[0] : raw;
             let safeContent = includeBase64 ? raw : textBeforeBase64;
+
+            if (
+              includeBase64 &&
+              !raw.includes("[BASE64:") &&
+              file.storageProvider === "s3_bucket" &&
+              file.storageKey &&
+              isMediaObjectStorageConfigured()
+            ) {
+              try {
+                const downloaded = await fetchMediaObjectBuffer(file.storageKey);
+                if (downloaded && downloaded.length > 0) {
+                  const b64 = downloaded.toString("base64");
+                  safeContent = raw ? `${raw}[BASE64:${b64}]` : `[BASE64:${b64}]`;
+                }
+              } catch (s3Err: any) {
+                console.warn(`[knowledge.ts] Aviso ao hidratar base64 do S3 (${file.id}):`, s3Err?.message);
+              }
+            }
 
             // Se o PDF estiver com texto vazio (upload antigo antes da correção do worker), restaura automaticamente
             if (safeContent.trim().length < 50 && tenantId === "tecfag") {
@@ -427,6 +458,11 @@ export const Route = createFileRoute("/api/valentina/knowledge")({
 
             let mediaUrl: string | null = null;
             let realBase64: string | null = null;
+            let storageProvider = "inline_content";
+            let storageKey: string | null = null;
+            let storageSha256: string | null = null;
+            let storageMimeType: string | null = null;
+            let storageFileSize: number | null = null;
 
             if (
               effectiveFormat === "real" &&
@@ -438,21 +474,44 @@ export const Route = createFileRoute("/api/valentina/knowledge")({
               const safeExt = ext || (effectiveType === "image" ? "jpg" : "txt");
               const safeFileName = `${fileId}.${safeExt}`;
               mediaUrl = `/knowledge-media/${safeFileName}`;
-              try {
-                const filePath = path.join(MEDIA_DIR, safeFileName);
-                const buf = item.base64
-                  ? Buffer.from(item.base64, "base64")
-                  : Buffer.from(item.content || "", "utf-8");
-                await fs.promises.writeFile(filePath, buf);
-              } catch (saveErr: any) {
-                console.warn(`[knowledge.ts] Aviso ao gravar arquivo em disco (${safeFileName}):`, saveErr?.message);
+              const buf = item.base64
+                ? Buffer.from(item.base64, "base64")
+                : Buffer.from(item.content || "", "utf-8");
+              const resolvedMime = resolveKnowledgeMimeType(rawName, effectiveType);
+              storageMimeType = resolvedMime;
+              storageFileSize = buf.length;
+
+              const preparedStorage = await prepareMediaFileStorage({
+                tenantId,
+                buffer: buf,
+                mimeType: resolvedMime,
+                fileName: rawName,
+                namespace: "knowledge",
+              });
+              storageProvider =
+                preparedStorage.storageProvider === "s3_bucket" ? "s3_bucket" : "inline_content";
+              storageKey = preparedStorage.storageKey;
+              storageSha256 = preparedStorage.sha256;
+              storageMimeType = resolvedMime;
+              storageFileSize = preparedStorage.fileSize;
+
+              if (storageProvider !== "s3_bucket") {
+                try {
+                  const filePath = path.join(MEDIA_DIR, safeFileName);
+                  await fs.promises.writeFile(filePath, buf);
+                } catch (saveErr: any) {
+                  console.warn(`[knowledge.ts] Aviso ao gravar arquivo em disco (${safeFileName}):`, saveErr?.message);
+                }
               }
             }
 
             let extractedContent: string;
             if (effectiveFormat === "real" && mediaUrl) {
               if (effectiveType === "image" && realBase64) {
-                extractedContent = `[FORMATO_REAL:${mediaUrl}][BASE64:${realBase64}]`;
+                extractedContent =
+                  storageProvider === "s3_bucket" && storageKey
+                    ? `[FORMATO_REAL:${mediaUrl}]`
+                    : `[FORMATO_REAL:${mediaUrl}][BASE64:${realBase64}]`;
               } else {
                 const textContent = await extractKnowledgeText(
                   rawName,
@@ -482,6 +541,11 @@ export const Route = createFileRoute("/api/valentina/knowledge")({
                   type: effectiveType,
                   format: effectiveFormat,
                   content: extractedContent,
+                  storageProvider,
+                  storageKey,
+                  sha256: storageSha256,
+                  mimeType: storageMimeType,
+                  fileSize: storageFileSize,
                   uploadedAt: now,
                 })
                 .where(and(eq(knowledgeFiles.id, fileId), eq(knowledgeFiles.tenantId, tenantId)));
@@ -495,6 +559,11 @@ export const Route = createFileRoute("/api/valentina/knowledge")({
                 type: effectiveType,
                 format: effectiveFormat,
                 content: extractedContent,
+                storageProvider,
+                storageKey,
+                sha256: storageSha256,
+                mimeType: storageMimeType,
+                fileSize: storageFileSize,
                 uploadedAt: now,
               });
             }

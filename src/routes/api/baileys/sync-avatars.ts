@@ -5,6 +5,7 @@ import { contacts } from "../../../db/schema";
 import { eq, isNull, and, or, like } from "drizzle-orm";
 import { urlToBase64 } from "../../../lib/utils";
 import { requireSession } from "../../../lib/auth-session";
+import { persistDataUrlToObjectStorage } from "../../../lib/object-storage";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -73,7 +74,7 @@ export const Route = createFileRoute("/api/baileys/sync-avatars")({
                   await db
                     .update(contacts)
                     .set({ whatsappJid: resolvedJid })
-                    .where(eq(contacts.id, contact.id));
+                    .where(and(eq(contacts.id, contact.id), eq(contacts.tenantId, tenantId)));
                 }
               }
 
@@ -105,14 +106,22 @@ export const Route = createFileRoute("/api/baileys/sync-avatars")({
               }
 
               if (picUrl) {
-                // Converte a URL da Meta em Base64 para persistência total no banco de dados
+                // Converte a URL temporária do WhatsApp em objeto persistente no Bucket S3 (com fallback Base64)
                 const base64Avatar = await urlToBase64(picUrl);
-                const avatarToSave = base64Avatar || picUrl;
+                const persistedAvatar = base64Avatar
+                  ? await persistDataUrlToObjectStorage({
+                      tenantId,
+                      rawValue: base64Avatar,
+                      namespace: "avatars",
+                      fileName: `contact-${contact.id}.jpg`,
+                    })
+                  : null;
+                const avatarToSave = persistedAvatar?.value || base64Avatar || picUrl;
 
                 await db
                   .update(contacts)
                   .set({ avatar: avatarToSave })
-                  .where(eq(contacts.id, contact.id));
+                  .where(and(eq(contacts.id, contact.id), eq(contacts.tenantId, tenantId)));
 
                 // Notifica o front via SSE
                 sessionManager.notifyPublic(tenantId, {

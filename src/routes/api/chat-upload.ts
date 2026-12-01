@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import {
   getChatUpload,
   isAllowedChatUploadMime,
-  saveChatUpload,
+  saveChatUploadDurable,
 } from "../../lib/livechat/chat-upload-store";
 
 const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
@@ -76,10 +76,17 @@ export const Route = createFileRoute("/api/chat-upload")({
           }
 
           const buffer = Buffer.from(await file.arrayBuffer());
-          const saved = saveChatUpload({
+          const reqUrl = new URL(request.url);
+          const formTenant = formData.get("tenantId");
+          const tenantId =
+            (typeof formTenant === "string" ? formTenant.trim() : "") ||
+            (reqUrl.searchParams.get("tenantId") || "").trim() ||
+            undefined;
+          const saved = await saveChatUploadDurable({
             buffer,
             mimeType,
             originalName: file.name,
+            tenantId,
           });
 
           return new Response(

@@ -77,10 +77,12 @@ import { Route as ApiSettingsIntelipostRouteImport } from './routes/api/settings
 import { Route as ApiPlatformAccessRouteImport } from './routes/api/platform/access'
 import { Route as ApiOperatorsProfileRouteImport } from './routes/api/operators/profile'
 import { Route as ApiOperatorsOnboardingRouteImport } from './routes/api/operators/onboarding'
+import { Route as ApiMediaObjectRouteImport } from './routes/api/media/object'
 import { Route as ApiLivechatVtexConfigRouteImport } from './routes/api/livechat/vtex-config'
 import { Route as ApiLivechatVisitorsRouteImport } from './routes/api/livechat/visitors'
 import { Route as ApiLivechatTrayConfigRouteImport } from './routes/api/livechat/tray-config'
 import { Route as ApiLivechatMetricsRouteImport } from './routes/api/livechat/metrics'
+import { Route as ApiLivechatMediaRouteImport } from './routes/api/livechat/media'
 import { Route as ApiLivechatJourneyRouteImport } from './routes/api/livechat/journey'
 import { Route as ApiLivechatCatalogMediaRouteImport } from './routes/api/livechat/catalog-media'
 import { Route as ApiGroupsWhatsappConnectionsRouteImport } from './routes/api/groups/whatsapp-connections'
@@ -148,6 +150,7 @@ import { Route as ApiAuthSessionRouteImport } from './routes/api/auth/session'
 import { Route as ApiAuthLogoutRouteImport } from './routes/api/auth/logout'
 import { Route as ApiAuthLoginRouteImport } from './routes/api/auth/login'
 import { Route as ApiAuthAnnouncementsRouteImport } from './routes/api/auth/announcements'
+import { Route as ApiAdminStorageMigrationRouteImport } from './routes/api/admin/storage-migration'
 import { Route as ApiAdminResetRouteImport } from './routes/api/admin/reset'
 import { Route as ApiV1MarketingIndexRouteImport } from './routes/api/v1/marketing/index'
 import { Route as ApiSettingsWebhooksIndexRouteImport } from './routes/api/settings/webhooks/index'
@@ -572,6 +575,11 @@ const ApiOperatorsOnboardingRoute = ApiOperatorsOnboardingRouteImport.update({
   path: '/onboarding',
   getParentRoute: () => ApiOperatorsRoute,
 } as any)
+const ApiMediaObjectRoute = ApiMediaObjectRouteImport.update({
+  id: '/api/media/object',
+  path: '/api/media/object',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiLivechatVtexConfigRoute = ApiLivechatVtexConfigRouteImport.update({
   id: '/api/livechat/vtex-config',
   path: '/api/livechat/vtex-config',
@@ -590,6 +598,11 @@ const ApiLivechatTrayConfigRoute = ApiLivechatTrayConfigRouteImport.update({
 const ApiLivechatMetricsRoute = ApiLivechatMetricsRouteImport.update({
   id: '/api/livechat/metrics',
   path: '/api/livechat/metrics',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiLivechatMediaRoute = ApiLivechatMediaRouteImport.update({
+  id: '/api/livechat/media',
+  path: '/api/livechat/media',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiLivechatJourneyRoute = ApiLivechatJourneyRouteImport.update({
@@ -935,6 +948,12 @@ const ApiAuthAnnouncementsRoute = ApiAuthAnnouncementsRouteImport.update({
   path: '/api/auth/announcements',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiAdminStorageMigrationRoute =
+  ApiAdminStorageMigrationRouteImport.update({
+    id: '/api/admin/storage-migration',
+    path: '/api/admin/storage-migration',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiAdminResetRoute = ApiAdminResetRouteImport.update({
   id: '/api/admin/reset',
   path: '/api/admin/reset',
@@ -1402,6 +1421,7 @@ export interface FileRoutesByFullPath {
   '/call/$roomId': typeof CallRoomIdRoute
   '/chat/$chatKey': typeof ChatChatKeyRoute
   '/api/admin/reset': typeof ApiAdminResetRoute
+  '/api/admin/storage-migration': typeof ApiAdminStorageMigrationRoute
   '/api/auth/announcements': typeof ApiAuthAnnouncementsRoute
   '/api/auth/login': typeof ApiAuthLoginRoute
   '/api/auth/logout': typeof ApiAuthLogoutRoute
@@ -1469,10 +1489,12 @@ export interface FileRoutesByFullPath {
   '/api/groups/whatsapp-connections': typeof ApiGroupsWhatsappConnectionsRoute
   '/api/livechat/catalog-media': typeof ApiLivechatCatalogMediaRoute
   '/api/livechat/journey': typeof ApiLivechatJourneyRoute
+  '/api/livechat/media': typeof ApiLivechatMediaRoute
   '/api/livechat/metrics': typeof ApiLivechatMetricsRoute
   '/api/livechat/tray-config': typeof ApiLivechatTrayConfigRoute
   '/api/livechat/visitors': typeof ApiLivechatVisitorsRoute
   '/api/livechat/vtex-config': typeof ApiLivechatVtexConfigRoute
+  '/api/media/object': typeof ApiMediaObjectRoute
   '/api/operators/onboarding': typeof ApiOperatorsOnboardingRoute
   '/api/operators/profile': typeof ApiOperatorsProfileRoute
   '/api/platform/access': typeof ApiPlatformAccessRoute
@@ -1618,6 +1640,7 @@ export interface FileRoutesByTo {
   '/call/$roomId': typeof CallRoomIdRoute
   '/chat/$chatKey': typeof ChatChatKeyRoute
   '/api/admin/reset': typeof ApiAdminResetRoute
+  '/api/admin/storage-migration': typeof ApiAdminStorageMigrationRoute
   '/api/auth/announcements': typeof ApiAuthAnnouncementsRoute
   '/api/auth/login': typeof ApiAuthLoginRoute
   '/api/auth/logout': typeof ApiAuthLogoutRoute
@@ -1685,10 +1708,12 @@ export interface FileRoutesByTo {
   '/api/groups/whatsapp-connections': typeof ApiGroupsWhatsappConnectionsRoute
   '/api/livechat/catalog-media': typeof ApiLivechatCatalogMediaRoute
   '/api/livechat/journey': typeof ApiLivechatJourneyRoute
+  '/api/livechat/media': typeof ApiLivechatMediaRoute
   '/api/livechat/metrics': typeof ApiLivechatMetricsRoute
   '/api/livechat/tray-config': typeof ApiLivechatTrayConfigRoute
   '/api/livechat/visitors': typeof ApiLivechatVisitorsRoute
   '/api/livechat/vtex-config': typeof ApiLivechatVtexConfigRoute
+  '/api/media/object': typeof ApiMediaObjectRoute
   '/api/operators/onboarding': typeof ApiOperatorsOnboardingRoute
   '/api/operators/profile': typeof ApiOperatorsProfileRoute
   '/api/platform/access': typeof ApiPlatformAccessRoute
@@ -1835,6 +1860,7 @@ export interface FileRoutesById {
   '/call/$roomId': typeof CallRoomIdRoute
   '/chat/$chatKey': typeof ChatChatKeyRoute
   '/api/admin/reset': typeof ApiAdminResetRoute
+  '/api/admin/storage-migration': typeof ApiAdminStorageMigrationRoute
   '/api/auth/announcements': typeof ApiAuthAnnouncementsRoute
   '/api/auth/login': typeof ApiAuthLoginRoute
   '/api/auth/logout': typeof ApiAuthLogoutRoute
@@ -1902,10 +1928,12 @@ export interface FileRoutesById {
   '/api/groups/whatsapp-connections': typeof ApiGroupsWhatsappConnectionsRoute
   '/api/livechat/catalog-media': typeof ApiLivechatCatalogMediaRoute
   '/api/livechat/journey': typeof ApiLivechatJourneyRoute
+  '/api/livechat/media': typeof ApiLivechatMediaRoute
   '/api/livechat/metrics': typeof ApiLivechatMetricsRoute
   '/api/livechat/tray-config': typeof ApiLivechatTrayConfigRoute
   '/api/livechat/visitors': typeof ApiLivechatVisitorsRoute
   '/api/livechat/vtex-config': typeof ApiLivechatVtexConfigRoute
+  '/api/media/object': typeof ApiMediaObjectRoute
   '/api/operators/onboarding': typeof ApiOperatorsOnboardingRoute
   '/api/operators/profile': typeof ApiOperatorsProfileRoute
   '/api/platform/access': typeof ApiPlatformAccessRoute
@@ -2053,6 +2081,7 @@ export interface FileRouteTypes {
     | '/call/$roomId'
     | '/chat/$chatKey'
     | '/api/admin/reset'
+    | '/api/admin/storage-migration'
     | '/api/auth/announcements'
     | '/api/auth/login'
     | '/api/auth/logout'
@@ -2120,10 +2149,12 @@ export interface FileRouteTypes {
     | '/api/groups/whatsapp-connections'
     | '/api/livechat/catalog-media'
     | '/api/livechat/journey'
+    | '/api/livechat/media'
     | '/api/livechat/metrics'
     | '/api/livechat/tray-config'
     | '/api/livechat/visitors'
     | '/api/livechat/vtex-config'
+    | '/api/media/object'
     | '/api/operators/onboarding'
     | '/api/operators/profile'
     | '/api/platform/access'
@@ -2269,6 +2300,7 @@ export interface FileRouteTypes {
     | '/call/$roomId'
     | '/chat/$chatKey'
     | '/api/admin/reset'
+    | '/api/admin/storage-migration'
     | '/api/auth/announcements'
     | '/api/auth/login'
     | '/api/auth/logout'
@@ -2336,10 +2368,12 @@ export interface FileRouteTypes {
     | '/api/groups/whatsapp-connections'
     | '/api/livechat/catalog-media'
     | '/api/livechat/journey'
+    | '/api/livechat/media'
     | '/api/livechat/metrics'
     | '/api/livechat/tray-config'
     | '/api/livechat/visitors'
     | '/api/livechat/vtex-config'
+    | '/api/media/object'
     | '/api/operators/onboarding'
     | '/api/operators/profile'
     | '/api/platform/access'
@@ -2485,6 +2519,7 @@ export interface FileRouteTypes {
     | '/call/$roomId'
     | '/chat/$chatKey'
     | '/api/admin/reset'
+    | '/api/admin/storage-migration'
     | '/api/auth/announcements'
     | '/api/auth/login'
     | '/api/auth/logout'
@@ -2552,10 +2587,12 @@ export interface FileRouteTypes {
     | '/api/groups/whatsapp-connections'
     | '/api/livechat/catalog-media'
     | '/api/livechat/journey'
+    | '/api/livechat/media'
     | '/api/livechat/metrics'
     | '/api/livechat/tray-config'
     | '/api/livechat/visitors'
     | '/api/livechat/vtex-config'
+    | '/api/media/object'
     | '/api/operators/onboarding'
     | '/api/operators/profile'
     | '/api/platform/access'
@@ -2702,6 +2739,7 @@ export interface RootRouteChildren {
   CallRoomIdRoute: typeof CallRoomIdRoute
   ChatChatKeyRoute: typeof ChatChatKeyRoute
   ApiAdminResetRoute: typeof ApiAdminResetRoute
+  ApiAdminStorageMigrationRoute: typeof ApiAdminStorageMigrationRoute
   ApiAuthAnnouncementsRoute: typeof ApiAuthAnnouncementsRoute
   ApiAuthLoginRoute: typeof ApiAuthLoginRoute
   ApiAuthLogoutRoute: typeof ApiAuthLogoutRoute
@@ -2759,10 +2797,12 @@ export interface RootRouteChildren {
   ApiGestaoWhispersRoute: typeof ApiGestaoWhispersRoute
   ApiLivechatCatalogMediaRoute: typeof ApiLivechatCatalogMediaRoute
   ApiLivechatJourneyRoute: typeof ApiLivechatJourneyRoute
+  ApiLivechatMediaRoute: typeof ApiLivechatMediaRoute
   ApiLivechatMetricsRoute: typeof ApiLivechatMetricsRoute
   ApiLivechatTrayConfigRoute: typeof ApiLivechatTrayConfigRoute
   ApiLivechatVisitorsRoute: typeof ApiLivechatVisitorsRoute
   ApiLivechatVtexConfigRoute: typeof ApiLivechatVtexConfigRoute
+  ApiMediaObjectRoute: typeof ApiMediaObjectRoute
   ApiPlatformAccessRoute: typeof ApiPlatformAccessRoute
   ApiSettingsIntelipostRoute: typeof ApiSettingsIntelipostRoute
   ApiSettingsMcpRoute: typeof ApiSettingsMcpRoute
@@ -3302,6 +3342,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiOperatorsOnboardingRouteImport
       parentRoute: typeof ApiOperatorsRoute
     }
+    '/api/media/object': {
+      id: '/api/media/object'
+      path: '/api/media/object'
+      fullPath: '/api/media/object'
+      preLoaderRoute: typeof ApiMediaObjectRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/livechat/vtex-config': {
       id: '/api/livechat/vtex-config'
       path: '/api/livechat/vtex-config'
@@ -3328,6 +3375,13 @@ declare module '@tanstack/react-router' {
       path: '/api/livechat/metrics'
       fullPath: '/api/livechat/metrics'
       preLoaderRoute: typeof ApiLivechatMetricsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/livechat/media': {
+      id: '/api/livechat/media'
+      path: '/api/livechat/media'
+      fullPath: '/api/livechat/media'
+      preLoaderRoute: typeof ApiLivechatMediaRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/livechat/journey': {
@@ -3797,6 +3851,13 @@ declare module '@tanstack/react-router' {
       path: '/api/auth/announcements'
       fullPath: '/api/auth/announcements'
       preLoaderRoute: typeof ApiAuthAnnouncementsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/admin/storage-migration': {
+      id: '/api/admin/storage-migration'
+      path: '/api/admin/storage-migration'
+      fullPath: '/api/admin/storage-migration'
+      preLoaderRoute: typeof ApiAdminStorageMigrationRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/admin/reset': {
@@ -4720,6 +4781,7 @@ const rootRouteChildren: RootRouteChildren = {
   CallRoomIdRoute: CallRoomIdRoute,
   ChatChatKeyRoute: ChatChatKeyRoute,
   ApiAdminResetRoute: ApiAdminResetRoute,
+  ApiAdminStorageMigrationRoute: ApiAdminStorageMigrationRoute,
   ApiAuthAnnouncementsRoute: ApiAuthAnnouncementsRoute,
   ApiAuthLoginRoute: ApiAuthLoginRoute,
   ApiAuthLogoutRoute: ApiAuthLogoutRoute,
@@ -4777,10 +4839,12 @@ const rootRouteChildren: RootRouteChildren = {
   ApiGestaoWhispersRoute: ApiGestaoWhispersRoute,
   ApiLivechatCatalogMediaRoute: ApiLivechatCatalogMediaRoute,
   ApiLivechatJourneyRoute: ApiLivechatJourneyRoute,
+  ApiLivechatMediaRoute: ApiLivechatMediaRoute,
   ApiLivechatMetricsRoute: ApiLivechatMetricsRoute,
   ApiLivechatTrayConfigRoute: ApiLivechatTrayConfigRoute,
   ApiLivechatVisitorsRoute: ApiLivechatVisitorsRoute,
   ApiLivechatVtexConfigRoute: ApiLivechatVtexConfigRoute,
+  ApiMediaObjectRoute: ApiMediaObjectRoute,
   ApiPlatformAccessRoute: ApiPlatformAccessRoute,
   ApiSettingsIntelipostRoute: ApiSettingsIntelipostRoute,
   ApiSettingsMcpRoute: ApiSettingsMcpRoute,

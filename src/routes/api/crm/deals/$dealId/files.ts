@@ -10,6 +10,7 @@ import {
   resolveDealFileMimeType,
   writeDealFileLocalCache,
 } from "../../../../../lib/crm/deal-file-storage";
+import { isMediaObjectStorageConfigured } from "../../../../../lib/object-storage";
 import { db } from "../../../../../db";
 import { crmDeals } from "../../../../../db/schema";
 import { eq, and } from "drizzle-orm";
@@ -218,14 +219,17 @@ export const Route = createFileRoute("/api/crm/deals/$dealId/files")({
               const buffer = Buffer.from(await f.arrayBuffer());
               const resolvedMime = resolveDealFileMimeType(f.name, f.type);
               const preferredCachePath = buildDefaultDealFileCachePath(tenantId, dealId, fileId, f.name);
-              const diskPath = await writeDealFileLocalCache(
-                tenantId,
-                dealId,
-                fileId,
-                f.name,
-                buffer,
-                preferredCachePath
-              );
+              const useBucket = isMediaObjectStorageConfigured();
+              const diskPath = useBucket
+                ? preferredCachePath
+                : await writeDealFileLocalCache(
+                    tenantId,
+                    dealId,
+                    fileId,
+                    f.name,
+                    buffer,
+                    preferredCachePath,
+                  );
 
               const saved = await crmService.uploadDealFile(tenantId, dealId, session.operator.id, {
                 id: fileId,
@@ -238,7 +242,8 @@ export const Route = createFileRoute("/api/crm/deals/$dealId/files")({
                 metadata: {
                   originalName: f.name,
                   diskPath,
-                  persistedInDb: true,
+                  persistedInDb: !useBucket,
+                  persistedInBucket: useBucket,
                   uploadedFrom: "desktop_upload",
                 },
               });

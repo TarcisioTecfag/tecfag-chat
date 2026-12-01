@@ -22,8 +22,10 @@ import {
   parseKnowledgeStoredContent,
   removeKnowledgeMediaFileSafe,
   resolveKnowledgeFileType,
+  resolveKnowledgeMimeType,
   writeKnowledgeMediaFileSafe,
 } from "../valentina/knowledge-extract";
+import { prepareMediaFileStorage } from "../object-storage";
 import type { McpToolDefinition, McpWriteActorContext } from "./valem-tecfag-mcp-write-tools";
 
 const TENANT_ID_PROP = {
@@ -1329,15 +1331,50 @@ export async function executeKnowledgeMcpTool(
         existingFile?.id || `kf-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`;
 
       let mediaUrl: string | null = null;
+      let storageProvider = "inline_content";
+      let storageKey: string | null = null;
+      let storageSha256: string | null = null;
+      let storageMimeType: string | null = null;
+      let storageFileSize: number | null = null;
+
       if (effectiveFormat === "real" && (cleanBase64 || rawContent)) {
         try {
-          mediaUrl = await writeKnowledgeMediaFileSafe({
-            fileId,
+          const buf = cleanBase64
+            ? Buffer.from(cleanBase64, "base64")
+            : Buffer.from(rawContent || "", "utf-8");
+          const resolvedMime = resolveKnowledgeMimeType(rawName, effectiveType);
+          const preparedStorage = await prepareMediaFileStorage({
+            tenantId,
+            buffer: buf,
+            mimeType: resolvedMime,
             fileName: rawName,
-            fileType: effectiveType,
-            base64: cleanBase64,
-            content: rawContent,
+            namespace: "knowledge",
           });
+          storageProvider =
+            preparedStorage.storageProvider === "s3_bucket" ? "s3_bucket" : "inline_content";
+          storageKey = preparedStorage.storageKey;
+          storageSha256 = preparedStorage.sha256;
+          storageMimeType = resolvedMime;
+          storageFileSize = preparedStorage.fileSize;
+
+          if (storageProvider === "s3_bucket" && storageKey) {
+            const extRaw = rawName.split(".").pop()?.toLowerCase() ?? "";
+            const safeExt = /^[a-z0-9]{1,8}$/.test(extRaw)
+              ? extRaw
+              : effectiveType === "image"
+                ? "jpg"
+                : "txt";
+            const safeId = fileId.replace(/[^a-zA-Z0-9_-]/g, "");
+            mediaUrl = safeId ? `/knowledge-media/${safeId}.${safeExt}` : null;
+          } else {
+            mediaUrl = await writeKnowledgeMediaFileSafe({
+              fileId,
+              fileName: rawName,
+              fileType: effectiveType,
+              base64: cleanBase64,
+              content: rawContent,
+            });
+          }
         } catch (err: any) {
           console.warn(`[mcp-knowledge] Aviso ao gravar mídia real (${fileId}):`, err?.message);
         }
@@ -1356,7 +1393,10 @@ export async function executeKnowledgeMcpTool(
       const storedContent = composeKnowledgeStoredContent({
         mediaUrl,
         textContent: extractedText,
-        base64: effectiveFormat === "real" && isImageFile ? cleanBase64 : null,
+        base64:
+          effectiveFormat === "real" && isImageFile && storageProvider !== "s3_bucket"
+            ? cleanBase64
+            : null,
       });
 
       const computedBytes =
@@ -1376,6 +1416,11 @@ export async function executeKnowledgeMcpTool(
             type: effectiveType,
             format: effectiveFormat,
             content: storedContent,
+            storageProvider,
+            storageKey,
+            sha256: storageSha256,
+            mimeType: storageMimeType,
+            fileSize: storageFileSize,
             uploadedAt: now,
           })
           .where(and(eq(knowledgeFiles.id, fileId), eq(knowledgeFiles.tenantId, tenantId)));
@@ -1389,6 +1434,11 @@ export async function executeKnowledgeMcpTool(
           type: effectiveType,
           format: effectiveFormat,
           content: storedContent,
+          storageProvider,
+          storageKey,
+          sha256: storageSha256,
+          mimeType: storageMimeType,
+          fileSize: storageFileSize,
           uploadedAt: now,
         });
       }
@@ -1520,6 +1570,22 @@ export async function executeKnowledgeMcpTool(
       let nextBase64 = parsed.base64;
       let nextText = parsed.textContent;
       let decodedByteLength = 0;
+      let nextStorageProvider = existing.storageProvider || "inline_content";
+      let nextStorageKey = existing.storageKey || null;
+      let nextStorageSha256 = existing.sha256 || null;
+      let nextStorageMimeType = existing.mimeType || null;
+      let nextStorageFileSize = existing.fileSize ?? null;
+
+      const buildRealMediaUrl = (targetFileName: string, targetType: string): string | null => {
+        const extRaw = targetFileName.split(".").pop()?.toLowerCase() ?? "";
+        const safeExt = /^[a-z0-9]{1,8}$/.test(extRaw)
+          ? extRaw
+          : targetType === "image"
+            ? "jpg"
+            : "txt";
+        const safeId = fileId.replace(/[^a-zA-Z0-9_-]/g, "");
+        return safeId ? `/knowledge-media/${safeId}.${safeExt}` : null;
+      };
 
       if (typeof args.base64 === "string" && args.base64.trim()) {
         const parsedB64 = normalizeBase64Payload(args.base64);
@@ -1531,14 +1597,35 @@ export async function executeKnowledgeMcpTool(
           typeof args.content === "string" ? args.content : undefined,
         );
         if (nextFormat === "real" || nextType === "image") {
-          nextMediaUrl = await writeKnowledgeMediaFileSafe({
-            fileId,
+          const buf = Buffer.from(parsedB64.cleanBase64, "base64");
+          const resolvedMime = resolveKnowledgeMimeType(nextName, nextType);
+          const preparedStorage = await prepareMediaFileStorage({
+            tenantId,
+            buffer: buf,
+            mimeType: resolvedMime,
             fileName: nextName,
-            fileType: nextType,
-            base64: parsedB64.cleanBase64,
-            content: extractedFromBin,
+            namespace: "knowledge",
           });
-          nextBase64 = nextType === "image" ? parsedB64.cleanBase64 : null;
+          nextStorageProvider =
+            preparedStorage.storageProvider === "s3_bucket" ? "s3_bucket" : "inline_content";
+          nextStorageKey = preparedStorage.storageKey;
+          nextStorageSha256 = preparedStorage.sha256;
+          nextStorageMimeType = resolvedMime;
+          nextStorageFileSize = preparedStorage.fileSize;
+
+          if (nextStorageProvider === "s3_bucket" && nextStorageKey) {
+            nextMediaUrl = buildRealMediaUrl(nextName, nextType);
+            nextBase64 = null;
+          } else {
+            nextMediaUrl = await writeKnowledgeMediaFileSafe({
+              fileId,
+              fileName: nextName,
+              fileType: nextType,
+              base64: parsedB64.cleanBase64,
+              content: extractedFromBin,
+            });
+            nextBase64 = nextType === "image" ? parsedB64.cleanBase64 : null;
+          }
         }
         nextText = extractedFromBin;
       } else if (args.content !== undefined) {
@@ -1571,19 +1658,43 @@ export async function executeKnowledgeMcpTool(
       if (nextFormat === "embeddings") {
         nextMediaUrl = null;
         nextBase64 = null;
+        nextStorageProvider = "inline_content";
+        nextStorageKey = null;
+        nextStorageSha256 = null;
+        nextStorageMimeType = null;
+        nextStorageFileSize = null;
       } else if (nextFormat === "real" && !nextMediaUrl && nextText) {
-        nextMediaUrl = await writeKnowledgeMediaFileSafe({
-          fileId,
+        const textBuf = Buffer.from(nextText, "utf-8");
+        const resolvedMime = resolveKnowledgeMimeType(nextName, nextType);
+        const preparedStorage = await prepareMediaFileStorage({
+          tenantId,
+          buffer: textBuf,
+          mimeType: resolvedMime,
           fileName: nextName,
-          fileType: nextType,
-          content: nextText,
+          namespace: "knowledge",
         });
+        nextStorageProvider =
+          preparedStorage.storageProvider === "s3_bucket" ? "s3_bucket" : "inline_content";
+        nextStorageKey = preparedStorage.storageKey;
+        nextStorageSha256 = preparedStorage.sha256;
+        nextStorageMimeType = resolvedMime;
+        nextStorageFileSize = preparedStorage.fileSize;
+        if (nextStorageProvider === "s3_bucket" && nextStorageKey) {
+          nextMediaUrl = buildRealMediaUrl(nextName, nextType);
+        } else {
+          nextMediaUrl = await writeKnowledgeMediaFileSafe({
+            fileId,
+            fileName: nextName,
+            fileType: nextType,
+            content: nextText,
+          });
+        }
       }
 
       const nextStoredContent = composeKnowledgeStoredContent({
         mediaUrl: nextMediaUrl,
         textContent: nextText,
-        base64: nextBase64,
+        base64: nextStorageProvider === "s3_bucket" ? null : nextBase64,
       });
 
       const nextSize =
@@ -1606,6 +1717,11 @@ export async function executeKnowledgeMcpTool(
           format: nextFormat,
           size: nextSize,
           content: nextStoredContent,
+          storageProvider: nextStorageProvider,
+          storageKey: nextStorageKey,
+          sha256: nextStorageSha256,
+          mimeType: nextStorageMimeType,
+          fileSize: nextStorageFileSize,
           uploadedAt: now,
         })
         .where(and(eq(knowledgeFiles.id, fileId), eq(knowledgeFiles.tenantId, tenantId)));

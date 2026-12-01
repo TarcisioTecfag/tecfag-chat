@@ -12,6 +12,10 @@ import {
   parseCatalogMediaFileParam,
   SITE_CATALOG_IMAGE_MIME_MAP,
 } from "../../../lib/livechat/site-media-url";
+import {
+  createMediaPresignedUrl,
+  isMediaObjectStorageConfigured,
+} from "../../../lib/object-storage";
 
 /**
  * Rota pública read-only para servir imagens de catálogo (`format = "real"`,
@@ -92,6 +96,9 @@ export const Route = createFileRoute("/api/livechat/catalog-media")({
               name: knowledgeFiles.name,
               format: knowledgeFiles.format,
               type: knowledgeFiles.type,
+              storageProvider: knowledgeFiles.storageProvider,
+              storageKey: knowledgeFiles.storageKey,
+              mimeType: knowledgeFiles.mimeType,
             })
             .from(knowledgeFiles)
             .where(
@@ -111,6 +118,30 @@ export const Route = createFileRoute("/api/livechat/catalog-media")({
           const mimeType = SITE_CATALOG_IMAGE_MIME_MAP[extFromName];
           if (!mimeType) {
             return new Response("Tipo de arquivo não permitido", { status: 403, headers: corsHeaders });
+          }
+
+          // Caminho preferencial: redireciona direto para URL pré-assinada no Object Storage S3
+          if (
+            meta.storageProvider === "s3_bucket" &&
+            meta.storageKey &&
+            isMediaObjectStorageConfigured()
+          ) {
+            const presignedUrl = createMediaPresignedUrl({
+              storageKey: meta.storageKey,
+              method: "GET",
+              expiresInSeconds: 900,
+              contentType: meta.mimeType || mimeType,
+            });
+            if (presignedUrl) {
+              return new Response(null, {
+                status: 302,
+                headers: {
+                  ...corsHeaders,
+                  Location: presignedUrl,
+                  "Cache-Control": "public, max-age=300",
+                },
+              });
+            }
           }
 
           const etag = `"kf-${tenantId}-${meta.id}"`;

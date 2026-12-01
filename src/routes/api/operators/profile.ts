@@ -11,6 +11,7 @@ import {
 import { hashPassword, needsPasswordMigration } from "../../../lib/auth-crypto.js";
 import { revokeAccountSessions } from "../../../lib/platform-access.js";
 import { SessionManager } from "../../../lib/baileys/session-manager.js";
+import { persistDataUrlToObjectStorage } from "../../../lib/object-storage";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -75,7 +76,19 @@ export const Route = createFileRoute("/api/operators/profile")({
           const updateFields: Record<string, any> = {};
           if (name !== undefined) updateFields.name = name.trim();
           if (email !== undefined) updateFields.email = email.trim().toLowerCase();
-          if (avatar !== undefined) updateFields.avatar = avatar;
+          if (avatar !== undefined) {
+            if (typeof avatar === "string" && avatar.trim().startsWith("data:")) {
+              const persistedAvatar = await persistDataUrlToObjectStorage({
+                tenantId,
+                rawValue: avatar,
+                namespace: "avatars",
+                fileName: `operator-${operatorId}.jpg`,
+              });
+              updateFields.avatar = persistedAvatar.value ?? avatar;
+            } else {
+              updateFields.avatar = avatar;
+            }
+          }
           if (status !== undefined) updateFields.status = status;
 
           if (cleanPassword) {

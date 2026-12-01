@@ -376,6 +376,13 @@ const migrations = [
       import.meta.url,
     ),
   },
+  {
+    name: "0077_unified_object_storage_columns",
+    url: new URL(
+      "../src/db/migrations/0077_unified_object_storage_columns.sql",
+      import.meta.url,
+    ),
+  },
 ];
 const databaseUrl = process.env.DATABASE_URL;
 

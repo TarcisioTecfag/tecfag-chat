@@ -30,6 +30,7 @@ import path from "path";
 import { useDrizzleAuthState } from "./drizzle-auth";
 import { multiConnectionEnabled, connectionScope, baileysEventId, personalAttendanceState } from "../whatsapp/connection-policy";
 import { readBaileysConfig, updateBaileysConfig, acquireConnectionLease, renewConnectionLease, releaseConnectionLease, conversationConnectionCondition, storeConnectionQr } from "../whatsapp/connections";
+import { persistDataUrlToObjectStorage } from "../object-storage";
 import {
   captureConnectionPeer,
   findConnectionContact,
@@ -2137,7 +2138,15 @@ export class SessionManager {
           tryGetPic().then(async (picUrl) => {
             if (picUrl) {
               const base64Avatar = await urlToBase64(picUrl);
-              const avatarToSave = base64Avatar || picUrl;
+              const persistedAvatar = base64Avatar
+                ? await persistDataUrlToObjectStorage({
+                    tenantId,
+                    rawValue: base64Avatar,
+                    namespace: "avatars",
+                    fileName: `contact-${contactId}.jpg`,
+                  })
+                : null;
+              const avatarToSave = persistedAvatar?.value || base64Avatar || picUrl;
               db.update(contacts)
                 .set({ avatar: avatarToSave })
                 .where(and(eq(contacts.id, contactId), eq(contacts.tenantId, tenantId)))
