@@ -158,6 +158,8 @@ export const INDUSTRIAL_CATALOG_SYNONYM_GROUPS: readonly (readonly string[])[] =
   ["batedeira", "masseira", "misturador", "misturadora"],
   ["cobridora", "cobrideira"],
   ["drageador", "drageadora", "drageadeira", "revestidora"],
+  ["bisnaga", "bisnagas", "bisnagueira", "bisnagueiras", "tubo", "tubos"],
+  ["peneira", "peneiras", "peneiradora", "peneirador", "vibratoria", "classificadora"],
 ];
 
 const SYNONYM_LOOKUP = (() => {

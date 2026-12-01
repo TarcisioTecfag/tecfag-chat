@@ -751,31 +751,43 @@ export async function dispatchSiteTriageToWhatsApp(
       updatedAt: now,
     }));
 
-    // Espelha também a mensagem de finalização enviada ao cliente no site para evitar impressão de vácuo na conversa do WhatsApp
-    const closingMirrorId = `lcx-close-${sha256Hex(`${waConversationId}:${siteConversationId}:${cycle}`).slice(0, 34)}`;
-    mirroredRows.push({
-      id: closingMirrorId,
-      tenantId,
-      conversationId: waConversationId,
-      senderType: "bot",
-      senderName: `${persona.name} (SDR)`,
-      content: closingMessageForSite,
-      isInternalNote: false,
-      mediaInterpretation: null,
-      provider: SITE_CHANNEL,
-      direction: "outbound",
-      status: "accepted",
-      metaDetails: {
-        copiedFrom: {
-          channel: SITE_CHANNEL,
-          conversationId: siteConversationId,
-          messageId: `site-closing:${siteConversationId}:${cycle}`,
+    // Espelha também a mensagem de finalização enviada ao cliente no site para evitar impressão de vácuo na conversa do WhatsApp,
+    // mas somente se o histórico do site ainda não contiver essa mesma despedida (evita duplicação pós-handoff como no caso Jessica Miguel Leal).
+    const normalizedClosing = closingMessageForSite.replace(/\s+/g, " ").trim().toLowerCase();
+    const closingAlreadyInSiteMsgs = siteMsgs.some(
+      (m) =>
+        m.senderType === "bot" &&
+        String(m.content || "")
+          .replace(/\s+/g, " ")
+          .trim()
+          .toLowerCase() === normalizedClosing,
+    );
+    if (!closingAlreadyInSiteMsgs && normalizedClosing) {
+      const closingMirrorId = `lcx-close-${sha256Hex(`${waConversationId}:${siteConversationId}:${cycle}`).slice(0, 34)}`;
+      mirroredRows.push({
+        id: closingMirrorId,
+        tenantId,
+        conversationId: waConversationId,
+        senderType: "bot",
+        senderName: `${persona.name} (SDR)`,
+        content: closingMessageForSite,
+        isInternalNote: false,
+        mediaInterpretation: null,
+        provider: SITE_CHANNEL,
+        direction: "outbound",
+        status: "accepted",
+        metaDetails: {
+          copiedFrom: {
+            channel: SITE_CHANNEL,
+            conversationId: siteConversationId,
+            messageId: `site-closing:${siteConversationId}:${cycle}`,
+          },
+          siteClosingMessage: true,
         },
-        siteClosingMessage: true,
-      },
-      sentAt: closingSentAt,
-      updatedAt: now,
-    });
+        sentAt: closingSentAt,
+        updatedAt: now,
+      });
+    }
 
     if (mirroredRows.length > 0) {
       await tx.insert(messages).values(mirroredRows).onConflictDoNothing();

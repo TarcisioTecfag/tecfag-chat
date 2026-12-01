@@ -68,8 +68,12 @@ export function resolveEffectiveCatalogLine(machine: IndustrialMachine): {
     return { line: machine.line, corrected: false };
   }
   const normName = normalizeTriageText(machine.name || "");
+  const normCode = normalizeTriageText(`${machine.code || ""} ${machine.sku || ""} ${machine.name || ""}`);
+  const isKnownBenchtopManualModel =
+    /\b(?:a\s*-?\s*0?3|dgyf\s*-?\s*500\w*|hp\s*-?\s*351\w*)\b/.test(normCode);
   const isManualOrSemiName =
-    /\b(?:manual|semi\s*automatic[ao]|semiautomatic[ao]|de\s+pedal)\b/.test(normName) &&
+    (isKnownBenchtopManualModel ||
+      /\b(?:manual|semi\s*automatic[ao]|semiautomatic[ao]|de\s+pedal)\b/.test(normName)) &&
     !/\b(?:termoformadora|blister|encapsuladora|prensa|comprimidos|goma|gummy|dragear|drageador\w*|supositorio\w*|biscoito\w*|bolacha\w*|alfajor\w*|extrusor\w*|laminador\w*|cobrideir\w*|forno\s+rotativo|linha\s+semi\s*automatica|envasadora\s+semi\s*automatica\s+(?:para\s+pos|de\s+liquidos\s+para\s+bags|de\s+tintas))\b/.test(
       normName,
     );
@@ -110,6 +114,7 @@ const categories = [
   "cobrideira",
   "drageadora",
   "prensa",
+  "peneira",
 ];
 const STOPWORDS = new Set([
   "para",
@@ -175,7 +180,7 @@ export function machineCategories(text: string) {
     !explicit.includes("misturador");
   const synonyms: Record<string, string[]> = {
     seladora: ["selar", "selagem"],
-    envasadora: ["envase", "envasar", "envasamento", "envazamento", "envaz"],
+    envasadora: ["envase", "envasar", "envasamento", "envazamento", "envaz", "bisnagueira", "bisnagueiras"],
     empacotadora: isVacuumSealerPhrase
       ? ["empacotar", "empacotamento", "flowpack"]
       : ["empacotar", "empacotamento", "embaladora", "flowpack"],
@@ -199,6 +204,7 @@ export function machineCategories(text: string) {
     cobrideira: ["cobridora", "cobrideiras", "cobridoras"],
     drageadora: ["dragear", "drageador", "drageadeira", "revestidora"],
     prensa: ["prensas", "compressora"],
+    peneira: ["peneiras", "peneiradora", "peneirador", "peneirar"],
   };
   return Array.from(
     new Set([

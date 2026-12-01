@@ -61,11 +61,17 @@ import {
   isClientUnableOrRefusingProduction,
   isClientRefusingAdditionalQualification,
   botAlreadyAskedMissingField,
+  botAlreadyAskedExplicitDocumentNumber,
+  isNonDemandInterestPlaceholder,
+  isThirdPartyWrongNumberOrDebtCollection,
+  isResaleOrTenderCommercialRequest,
+  resolvePendingDirectOperatorOfferReply,
   isTerseProductionFrustrationTurn,
   hasClientFactualQuestionInDecline,
   isAutomatedBotOrUraMessage,
   isTollFree0800Phone,
   isValidTriageDocument,
+  type PendingDirectOperatorOffer,
   type SystemOperatorCandidate,
   type DirectOperatorAiDecision,
   type ResolvedDirectOperator,
@@ -1693,7 +1699,8 @@ INSTRUÇÕES OBRIGATÓRIAS:
       const rawClientDeclinedTurn =
         industrialTriage &&
         !hasMediaInBatch &&
-        isClientDecliningTriage(combinedBatchText);
+        (isClientDecliningTriage(combinedBatchText) ||
+          isThirdPartyWrongNumberOrDebtCollection(combinedBatchText));
       const recentCycleBotMessagesForDeclineGuard = rawClientDeclinedTurn
         ? historyMsgs
             .filter((m: any) => m.senderType === "bot" && !m.isInternalNote)
@@ -2179,6 +2186,22 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
         : null;
       const siteMigrationOfferPendingBeforeTurn =
         isSiteChannelTurn && metaState.siteWhatsappMigrationOfferPending === true;
+      const rawPendingDirectOffer =
+        industrialTriage &&
+        metaState.pendingDirectOperatorOffer &&
+        typeof metaState.pendingDirectOperatorOffer === "object"
+          ? (metaState.pendingDirectOperatorOffer as PendingDirectOperatorOffer)
+          : null;
+      const pendingDirectOperatorOfferBeforeTurn: PendingDirectOperatorOffer | null = (() => {
+        if (!rawPendingDirectOffer?.operatorId) return null;
+        if (rawPendingDirectOffer.offeredAt) {
+          const offeredMs = new Date(rawPendingDirectOffer.offeredAt).getTime();
+          if (Number.isFinite(offeredMs) && promptNow.getTime() - offeredMs > 24 * 60 * 60 * 1000) {
+            return null;
+          }
+        }
+        return rawPendingDirectOffer;
+      })();
 
       const promptText =
         industrialTriage
@@ -2203,6 +2226,7 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
               subflow: metaState.subflow || null,
               hasPendingCompanyConfirmation,
               businessHours: industrialBusinessHours,
+              pendingDirectOperatorOffer: pendingDirectOperatorOfferBeforeTurn,
               siteMigrationContext: isSiteChannelTurn
                 ? {
                     isSiteChannel: true,
@@ -2308,9 +2332,27 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
         aiResult.isCompleted = true;
       }
 
-      const resolvedDirectOperator: ResolvedDirectOperator | undefined = industrialTriage
+      let resolvedDirectOperator: ResolvedDirectOperator | undefined = industrialTriage
         ? resolveDirectOperatorRequest(aiResult.directOperatorRequest || null, systemOperators)
         : undefined;
+      if (
+        industrialTriage &&
+        (!resolvedDirectOperator || resolvedDirectOperator.status === "none") &&
+        pendingDirectOperatorOfferBeforeTurn
+      ) {
+        const confirmedFromOffer = resolvePendingDirectOperatorOfferReply({
+          pendingOffer: pendingDirectOperatorOfferBeforeTurn,
+          clientText: combinedBatchText,
+          aiDecision: aiResult.directOperatorRequest || null,
+          systemOperators,
+        });
+        if (confirmedFromOffer) {
+          resolvedDirectOperator = confirmedFromOffer;
+          console.log(
+            `[SdrEngine] 🎯 Confirmação curta de oferta nominal resolvida deterministicamente (${conversationId}): ${pendingDirectOperatorOfferBeforeTurn.operatorName} -> ${confirmedFromOffer.status}`,
+          );
+        }
+      }
 
       if (industrialTriage && resolvedDirectOperator) {
         if (resolvedDirectOperator.status === "matched" && resolvedDirectOperator.operator) {
@@ -2655,6 +2697,16 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
           }
           if (
             industrialTriage &&
+            (k === "MÁQUINA / PEÇA / INTERESSE" ||
+              k === "SOLICITAÇÃO" ||
+              k === "PRODUTO DE INTERESSE") &&
+            isNonDemandInterestPlaceholder(v)
+          ) {
+            console.log(`[SdrEngine] 🛡️ Ignorado meta-rótulo de recusa/engano em ${k}: "${v}"`);
+            continue;
+          }
+          if (
+            industrialTriage &&
             k === "VOLUME / PRODUÇÃO" &&
             isVagueIndustrialProductionValue(v)
           ) {
@@ -2690,6 +2742,27 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
           .map((m) => String(m.content || "")),
         combinedBatchText,
       ];
+
+      // 8.0.0.1 Revenda / Licitação: revendedor não produz nem embala produto próprio — não travar em questionário de aplicação/volume
+      if (
+        industrialTriage &&
+        !isClientDeclinedTurn &&
+        (isResaleOrTenderCommercialRequest(combinedBatchText) ||
+          allCycleClientMessages.some((m) => isResaleOrTenderCommercialRequest(m)))
+      ) {
+        if (!collectedValue(updatedCollectedData, "RAMO / O QUE EMBALA")) {
+          updatedCollectedData["RAMO / O QUE EMBALA"] = {
+            value: "Revenda / Licitação",
+            status: "filled",
+          };
+        }
+        if (!collectedValue(updatedCollectedData, "VOLUME / PRODUÇÃO")) {
+          updatedCollectedData["VOLUME / PRODUÇÃO"] = {
+            value: "A definir com especialista (Revenda)",
+            status: "filled",
+          };
+        }
+      }
 
       // 8.0.0 Captura imediata de "não tenho / não sei" em VOLUME / PRODUÇÃO para nunca insistir em loop
       if (
@@ -2820,7 +2893,12 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
         cnpjVal.trim().toUpperCase() !== "CPF" &&
         (tenantId === "tecfag" ? cnpjClean.length === 11 || cnpjClean.length === 14 : cnpjClean.length !== 11)
       );
-      const hasProduct = Boolean(productVal && productVal.trim() !== "" && !productVal.toLowerCase().includes("aguardando"));
+      const hasProduct = Boolean(
+        productVal &&
+        productVal.trim() !== "" &&
+        !productVal.toLowerCase().includes("aguardando") &&
+        (!industrialTriage || !isNonDemandInterestPlaceholder(productVal)),
+      );
 
       // Todos os dados essenciais para o CRM foram efetivamente fornecidos pelo cliente?
       const hasVitalInformation = hasName && (hasCompany || hasCnpj) && hasProduct;
@@ -3060,7 +3138,8 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
                 industrialReadiness.missing[0] === "production") ||
               (industrialReadiness.missing.length === 1 &&
                 industrialReadiness.missing[0] === "document" &&
-                hasCompany)),
+                hasCompany &&
+                botAlreadyAskedExplicitDocumentNumber(allCycleBotMessages))),
         );
 
         if (
@@ -4053,6 +4132,18 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
             turnRecoveryNextAttemptAt: null,
             ...(machineDecision ? { machineDecision } : {}),
             ...(finalSubflowValidation ? { finalSubflowValidation } : {}),
+            pendingDirectOperatorOffer:
+              (resolvedDirectOperator?.status === "offer_transfer" ||
+                resolvedDirectOperator?.status === "operator_absent") &&
+              resolvedDirectOperator.operator
+                ? {
+                    operatorId: resolvedDirectOperator.operator.id,
+                    operatorName: resolvedDirectOperator.operator.name,
+                    citedName: resolvedDirectOperator.citedName || resolvedDirectOperator.operator.name,
+                    kind: resolvedDirectOperator.status,
+                    offeredAt: now.toISOString(),
+                  }
+                : null,
           } : {}),
           ...(localCrmResult
             ? {

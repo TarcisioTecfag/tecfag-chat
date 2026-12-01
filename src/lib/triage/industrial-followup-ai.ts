@@ -58,8 +58,8 @@ export interface IndustrialFollowUpAiResult {
 const MISSING_FIELD_LABELS: Record<string, string> = {
   "NOME COMPLETO": "nome completo da pessoa (NÃO peça o nome da empresa)",
   name: "nome completo da pessoa (NÃO peça o nome da empresa)",
-  "CNPJ OU CPF": "CNPJ ou CPF (se não tiver fácil agora, nome da empresa/cidade já ajuda)",
-  document: "CNPJ ou CPF (se não tiver fácil agora, nome da empresa/cidade já ajuda)",
+  "CNPJ OU CPF": "número do CNPJ ou CPF (peça diretamente o CNPJ ou CPF — NÃO ofereça 'nome da empresa ou cidade' como substituto)",
+  document: "número do CNPJ ou CPF (peça diretamente o CNPJ ou CPF — NÃO ofereça 'nome da empresa ou cidade' como substituto)",
   EMPRESA: "nome da empresa",
   "MÁQUINA / PEÇA / INTERESSE": "máquina, peça ou interesse específico",
   request: "qual máquina, peça ou demanda específica o cliente precisa",
@@ -217,7 +217,7 @@ export function buildIndustrialFollowUpJudgePrompt(input: IndustrialFollowUpAiIn
       ? `ESTÁGIO 1 (Retomada consultiva após ${Math.round(input.silenceMinutes)} min de silêncio):
 - Objetivo: destravar a conversa de forma leve, humana e específica ao assunto real que o cliente trouxe.
 - Cite o equipamento, peça, produto ou necessidade concreta mencionada na conversa.
-- Retome APENAS o próximo ponto pendente (ex.: se parou no CNPJ, diga que se estiver sem o CNPJ fácil agora pode passar só o nome da empresa/cidade; se parou em produção/volume, peça uma estimativa aproximada).
+- Retome APENAS o próximo ponto pendente (ex.: se parou no CNPJ/CPF, peça de forma leve e direta o número do CNPJ ou CPF para o cadastro — NUNCA diga 'pode passar só o nome da empresa ou a cidade'; se parou em produção/volume, peça uma estimativa aproximada).
 - NUNCA use frase genérica como "Conseguiu ver minha última mensagem?".`
       : `ESTÁGIO 2 (Encerramento elegante sem pressão após ${Math.round(input.silenceMinutes)} min do 1º toque):
 - Objetivo: despedida respeitosa deixando o atendimento em aberto para não incomodar, mas referenciando o assunto específico do cliente (ex.: "vou deixar o atendimento sobre a seladora em aberto por aqui...").

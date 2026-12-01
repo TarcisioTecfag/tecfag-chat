@@ -243,7 +243,20 @@ export async function lookupKnownClientByPhoneOrContact(
             Boolean(params.conversationId) &&
             flow.conversationId === params.conversationId &&
             flow.outcome === "in_progress";
-          if (!isCurrentInProgressFlow && isValidKnownCompanyName(flowCompany)) {
+          const currentCompanyNorm = params.currentInProgressCompany
+            ? params.currentInProgressCompany.trim().toLowerCase()
+            : "";
+          const isUnverifiedSameCompanyWithoutDocument =
+            !flowDoc &&
+            !validContacts[0]?.accountId &&
+            Boolean(currentCompanyNorm) &&
+            Boolean(flowCompany) &&
+            flowCompany.trim().toLowerCase() === currentCompanyNorm;
+          if (
+            !isCurrentInProgressFlow &&
+            !isUnverifiedSameCompanyWithoutDocument &&
+            isValidKnownCompanyName(flowCompany)
+          ) {
             return {
               companyName: flowCompany.trim(),
               document: flowDoc || null,

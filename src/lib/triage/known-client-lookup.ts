@@ -35,10 +35,15 @@ export function sanitizeKnownCompanyName(value?: string | null): string {
   if (typeof value !== "string") return "";
   let cleaned = value.trim();
   if (!cleaned) return "";
-  // Remove sufixos "+ CNPJ/CPF", "- CNPJ/CPF", "(CNPJ/CPF)" ou "| CNPJ/CPF"
+  // Remove sufixos "+ CNPJ/CPF", "- CNPJ/CPF", "(CNPJ/CPF)", "| CNPJ/CPF" ou CNPJ/CPF solto no final
+  // (ex.: "51.811.910 ELI GOMES DA SILVA 51.811.910/0001-95" -> "51.811.910 ELI GOMES DA SILVA")
   cleaned = cleaned
     .replace(
-      /\s*(?:\+|[-–—|]|[(])\s*(?:(?:cnpj|cpf)\s*[:.]?\s*)?(?:\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}|\d{3}\.?\d{3}\.?\d{3}-?\d{2})\s*[)]?\s*$/i,
+      /\s*(?:\+|[-–—|]|[(])?\s*(?:(?:cnpj|cpf)\s*[:.]?\s*)?(?:\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}|\d{3}\.\d{3}\.\d{3}-\d{2})\s*[)]?\s*$/i,
+      "",
+    )
+    .replace(
+      /\s*(?:\+|[-–—|]|[(])\s*(?:(?:cnpj|cpf)\s*[:.]?\s*)?(?:\d{14}|\d{11})\s*[)]?\s*$/i,
       "",
     )
     .replace(/\s*\+\s*$/, "")
@@ -90,7 +95,18 @@ export function looksLikePersonalNameUsedAsCompany(
   if (!normCompany || !normContact) return false;
   if (CORPORATE_NAME_MARKER_PATTERN.test(normCompany)) return false;
   if (/^\d{2}\.\d{3}\.\d{3}\b/.test(companyName.trim())) return false; // MEI com CNPJ no nome
-  return normCompany === normContact;
+  if (normCompany === normContact) return true;
+  // Detecta primeiro nome ou subconjunto estrito de tokens do nome pessoal do contato
+  // (ex.: companyName="Alvaro", contactName="Alvaro S Neto" -> true;
+  //  mas companyName="Danilo Geladinhos", contactName="Danilo" -> false pois "geladinhos" não está em contactName)
+  const companyTokens = normCompany.split(/\s+/).filter((t) => t.length >= 2);
+  const contactTokens = normContact.split(/\s+/).filter((t) => t.length >= 2);
+  if (companyTokens.length > 0 && contactTokens.length > 0 && companyTokens.length <= contactTokens.length) {
+    if (companyTokens.every((tok) => contactTokens.includes(tok))) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function isValidKnownContactName(value?: string | null): boolean {

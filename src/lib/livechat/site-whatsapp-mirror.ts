@@ -151,8 +151,41 @@ export async function mirrorSiteMessagesToWhatsappInTx(
       ? input.sourceMessages
       : await readSiteContinuationHistory(tx, tenantId, siteConversationId);
 
+  const existingMirroredClosingContents = new Set<string>();
+  const existingWaBotMsgs = await tx
+    .select({
+      content: messages.content,
+      metaDetails: messages.metaDetails,
+    })
+    .from(messages)
+    .where(
+      and(
+        eq(messages.tenantId, tenantId),
+        eq(messages.conversationId, waConversationId),
+        eq(messages.senderType, "bot"),
+        eq(messages.isInternalNote, false),
+      ),
+    );
+  for (const row of existingWaBotMsgs) {
+    const meta = (row.metaDetails as Record<string, unknown> | null) || null;
+    if (meta?.siteClosingMessage === true) {
+      const norm = String(row.content || "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .toLowerCase();
+      if (norm) existingMirroredClosingContents.add(norm);
+    }
+  }
+
   const rowsToInsert = sourceMsgs
-    .filter((m) => Boolean(m?.id) && typeof m.content === "string" && m.content.trim().length > 0)
+    .filter((m) => {
+      if (!m?.id || typeof m.content !== "string" || !m.content.trim()) return false;
+      if (m.senderType === "bot" && existingMirroredClosingContents.size > 0) {
+        const norm = m.content.replace(/\s+/g, " ").trim().toLowerCase();
+        if (existingMirroredClosingContents.has(norm)) return false;
+      }
+      return true;
+    })
     .map((m) =>
       buildMirroredSiteMessageRow({
         tenantId,

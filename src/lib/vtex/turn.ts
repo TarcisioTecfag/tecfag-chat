@@ -698,14 +698,27 @@ export function guardVtexMessages(
   const shippingOrLeadTime =
     /\bfrete\s+gr[aá]tis|\b(?:entrega|chega|prazo)\b.{0,30}(?:\d+\s*(?:dias?|horas?|h\b|bd\b)|amanh[aã]|hoje|semana)/i;
   const nonPromisedFreeShipping =
-    /\b(?:n[aã]o\s+(?:consigo|conseguimos|posso|podemos|tenho|temos|oferecemos|liberamos|h[aá])\b.{0,45}\bfrete\s+gr[aá]tis|(?:especialista|consultor|equipe|vendedor|time\s+comercial|setor)\b.{0,55}\b(?:verifica|confirma|confere|analisa|avalia|informa|passa|valida|v[eê]|checa|trata)\b.{0,55}\bfrete\s+gr[aá]tis|\bfrete\s+gr[aá]tis\b.{0,45}\b(?:especialista|consultor|equipe|vendedor|time\s+comercial|setor)\b)/i;
+    /\b(?:n[aã]o\s+(?:consigo|conseguimos|posso|podemos|tenho|temos|oferecemos|liberamos|h[aá])\b.{0,45}\bfrete\s+gr[aá]tis|(?:especialista|consultor|equipe|vendedor|time\s+comercial|setor)\b.{0,55}\b(?:verifica|confirma|confere|analisa|avalia|informa|passa|valida|v[eê]|checa|trata)\b.{0,55}\bfrete\s+gr[aá]tis|\bfrete\s+gr[aá]tis\b.{0,45}\b(?:especialista|consultor|equipe|vendedor|time\s+comercial|setor)\b|prazo\s+d[aoe]\s+(?:oferta|promo[cç][aã]o|campanha|black\s*(?:friday|november)|condi[cç][aã]o)\b|(?:frete|prazo(?:\s+de\s+entrega)?)\s+(?:[eé]\s+calculad[oa]|depende\s+do\s+cep|ser[aá]\s+(?:calculad[oa]|confirmad[oa])))\b/i;
   const currencyOrCostClaim =
     /R\$|\breais\b|\b(?:custa|custam)\b|\b(?:desconto\s+de\s+\d|\d+\s*%\s*(?:de\s+)?desconto|\bdesconto\b.{0,20}\d+\s*%)/i;
   const priceNumberAfterLabel = /\b(?:pre[cç]o|valor)\b.{0,40}(?:^|[^\w-])\d/i;
   const stockClaim =
     /\b(?:temos|tem|h[aá]|est[aá]|produto)\b.{0,25}\b(?:estoque|dispon[ií]vel|pronta entrega)\b/i;
   const nonStockAvailability =
-    /\b(?:n[aã]o\s+(?:tenho|temos|est[aá]|h[aá]|possuo|possu[ií]mos)\b.{0,35}\b(?:dispon[ií]vel|estoque|pronta entrega)|(?:foto|fotos|v[ií]deo|v[ií]deos|imagem|imagens|cat[aá]logo|manual|material|atendente|especialista|consultor|equipe)\b.{0,25}\bdispon[ií]vel|(?:equipe|especialista|consultor|setor)\b.{0,35}\b(?:confirma|verifica|confere|informa|passa|valida)\b.{0,35}\b(?:estoque|dispon[ií]vel|disponibilidade|pronta entrega|desconto|condi[cç][oõ]es)|(?:pe[cç]as?(?:\s+de\s+reposi[cç][aã]o)?|reposi[cç][aã]o|componentes?)\b.{0,30}\b(?:estoque|dispon[ií]ve(?:l|is))|(?:estoque\s+(?:nacional|no\s+brasil|pr[oó]prio)))\b/i;
+    /\b(?:n[aã]o\s+(?:tenho|temos|est[aá]|h[aá]|possuo|possu[ií]mos)\b.{0,35}\b(?:dispon[ií]vel|estoque|pronta entrega)|(?:foto|fotos|v[ií]deo|v[ií]deos|imagem|imagens|cat[aá]logo|manual|material|atendente|especialista|consultor|equipe|oferta|promo[cç][aã]o|condi[cç](?:[aã]o|[oõ]es)|campanha|desconto|black\s*(?:friday|november)|atendimento|op[cç](?:[aã]o|[oõ]es)|pagamento|parcelamento|voltagem|tens[aã]o)\b.{0,30}\bdispon[ií]vel|dispon[ií]vel\s+(?:na\s+(?:oferta|promo[cç][aã]o|campanha|black\s*(?:friday|november)|condi[cç][aã]o)|por\s+r\$|em\s+(?:110v|220v|380v|mono|trif)|at[eé]\s+(?:hoje|\d{1,2})|para\s+(?:cota[cç][aã]o|or[cç]amento|atendimento))|(?:equipe|especialista|consultor|setor)\b.{0,35}\b(?:confirma|verifica|confere|informa|passa|valida)\b.{0,35}\b(?:estoque|dispon[ií]vel|disponibilidade|pronta entrega|desconto|condi[cç][oõ]es)|(?:pe[cç]as?(?:\s+de\s+reposi[cç][aã]o)?|reposi[cç][aã]o|componentes?)\b.{0,30}\b(?:estoque|dispon[ií]ve(?:l|is))|(?:estoque\s+(?:nacional|no\s+brasil|pr[oó]prio)))\b/i;
+  // URLs de produto VTEX SEMPRE terminam com `/<slug>/p`, nunca `/p/<slug>`. Remove links inventados 404 (caso Bruno).
+  const fabricatedVtexPathRe =
+    /\s*(?:https?:\/\/)?(?:www\.)?(?:loja)?tecfag\.com\.br\/p\/[^\s<>"')\]]+/gi;
+  const sanitizeFabricatedStoreUrls = (text: string): string => {
+    if (!fabricatedVtexPathRe.test(text)) return text;
+    fabricatedVtexPathRe.lastIndex = 0;
+    return text
+      .replace(fabricatedVtexPathRe, "")
+      .replace(/\b(?:no\s+link|neste\s+link|pelo\s+link|link\s+da\s+loja)\s*:\s*(?=[.!?]|$)/gi, "")
+      .replace(/\s{2,}/g, " ")
+      .replace(/\s+([.,!?])/g, "$1")
+      .trim();
+  };
 
   const rawHistory = options?.trustedCommercialHistory || [];
   const activeHistory =
@@ -741,11 +754,17 @@ export function guardVtexMessages(
 
   return [
     ...new Set(
-      messages.map((message) =>
-        isUnauthorizedCommercial(message) && !allowed.includes(message)
-          ? "Preço, disponibilidade e prazo precisam ser confirmados na consulta da loja ou pela equipe responsável."
-          : message,
-      ),
+      messages
+        .map((rawMessage) => {
+          const message = allowed.includes(rawMessage)
+            ? rawMessage
+            : sanitizeFabricatedStoreUrls(rawMessage);
+          if (!message) return "";
+          return isUnauthorizedCommercial(message) && !allowed.includes(rawMessage)
+            ? "Preço, disponibilidade e prazo precisam ser confirmados na consulta da loja ou pela equipe responsável."
+            : message;
+        })
+        .filter(Boolean),
     ),
   ];
 }

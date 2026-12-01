@@ -562,7 +562,7 @@ function textSubflow(raw: string): IndustrialSubflow | null {
   if (isExplicitFinancialOtherIntent(text)) return "2C_OUTROS";
   if (isTechnicalDocument(text)) return "3_AT";
   const hasExplicitFailureOrSupport =
-    /\b(?:defeito|conserto|garantia|assistencia|suporte tecnico|nao (?:liga|funciona|sela|corta)|maquina parada|fita (?:arrebenta|rompendo|quebrando))\b/.test(
+    /\b(?:defeito|conserto|garantia|assistencia|suporte tecnico|nao (?:liga|funciona|sela|corta)|maquina parada|fita (?:arrebenta|rompendo|quebrando)|(?:embalagen?s?|solda|saco|pacote)\b.{0,28}\bestourando\b|\bfalar\s+com\s+(?:o\s+|a\s+|um\s+|uma\s+)?tecnic[oa]\b|\bpreciso\s+de\s+(?:um\s+|uma\s+)?tecnic[oa]\b)\b/.test(
       text,
     );
   const mentionsMaintenanceOnlyAsRecipient =
@@ -753,7 +753,7 @@ export function requestsHuman(raw: string): boolean {
     /\b(?:quero|prefiro|preciso|posso|gostaria de|pode me|me) (?:falar|conversar|passar|transferir|transfere|passa|conecte|conectar)\b.*\b(?:pessoa)\b/.test(
       text,
     ) ||
-    /\b(?:falar|conversar|transfere|transferir|passa) (?:diretamente )?(?:com|para|pra) (?:o |a |um |uma )?(?!(?:vendedor|consultor|especialista|suporte|financeiro|pos|fagner|valentina|setor|departamento|area|compras|comprador|rh|recursos|administrativo|adm)\b)[a-z]{3,}(?:\b|$)/.test(
+    /\b(?:falar|conversar|transfere|transferir|passa) (?:diretamente )?(?:com|para|pra) (?:o |a |um |uma )?(?!(?:vendedor|consultor|especialista|suporte|assistencia|tecnico|tecnica|tecnicos|manutencao|garantia|peca|pecas|maquina|maquinas|comercial|vendas|venda|engenharia|projetos|projeto|orcamento|cotacao|financeiro|pos|fagner|valentina|setor|departamento|area|compras|comprador|rh|recursos|administrativo|adm|logistica|entrega|sac|ouvidoria|atendimento|diretoria|gerencia|gerente|supervisor|supervisora)\b)[a-z]{3,}(?:\b|$)/.test(
       text,
     )
   );
@@ -983,6 +983,52 @@ export function resolveDirectOperatorRequest(
     citedName: rawCited || chosen.name,
     operator: target,
   };
+}
+
+export interface PendingDirectOperatorOffer {
+  operatorId: string;
+  operatorName: string;
+  citedName: string;
+  kind: "offer_transfer" | "operator_absent";
+  offeredAt?: string;
+}
+
+const DIRECT_OPERATOR_OFFER_AFFIRMATIVE_RE =
+  /^(?:(?:ola|oi|bom dia|boa tarde|boa noite)[\s,!.]*)?(?:sim|pode(?:\s+sim)?|pode\s+transferir|pode\s+passar|pode\s+me\s+transferir|pode\s+me\s+passar|pode\s+encaminhar|pode\s+ser|por\s+favor|pfv|pf|quero\s+sim|claro|com\s+certeza|isso(?:\s+mesmo)?|ok|okay|beleza|blz|perfeito|combinado|aguardo(?:\s+sim)?|prefiro\s+aguardar|vou\s+aguardar|espero(?:\s+sim)?|manda\s+pra\s+el[ea]|passa\s+pra\s+el[ea]|transfere(?:\s+pra\s+el[ea])?)(?:[\s,!.]*(?:por\s+favor|pfv|pf|obrigad[oa]|valeu|sim|muito\s+obrigad[oa]|pode\s+transferir|pode\s+passar|pra\s+el[ea]|para\s+el[ea]|por\s+gentileza|aguardo|espero)){0,3}[!.?]*$/;
+
+const DIRECT_OPERATOR_OFFER_REJECTION_RE =
+  /\b(?:nao|outro\s+(?:consultor|vendedor|atendente)|outra\s+pessoa|qualquer\s+(?:um|outro|consultor|vendedor)|pode\s+ser\s+outro|prefiro\s+outro|nao\s+precisa|deixa|cancel|outro\s+assunto)\b/;
+
+/**
+ * Resolve deterministicamente a confirmação curta do cliente ("Pode sim por favor", "Sim", "Aguardo")
+ * no turno imediatamente seguinte a uma oferta explícita de transferência nominal (`offer_transfer` /
+ * `operator_absent`), evitando que a omissão de `directOperatorRequest` pelo LLM jogue o cliente de
+ * volta ao questionário de triagem (caso Weslley / Jhordan Rueda).
+ */
+export function resolvePendingDirectOperatorOfferReply(params: {
+  pendingOffer: PendingDirectOperatorOffer | null | undefined;
+  clientText: string;
+  aiDecision: DirectOperatorAiDecision | null | undefined;
+  systemOperators: readonly SystemOperatorCandidate[];
+}): ResolvedDirectOperator | null {
+  const { pendingOffer, clientText, aiDecision, systemOperators } = params;
+  if (!pendingOffer?.operatorId) return null;
+  // Se o LLM já devolveu uma decisão nominal explícita, deixa a resolução principal prevalecer.
+  if (aiDecision?.intent) return null;
+  const text = normalizeTriageText(clientText || "");
+  if (!text || text.length > 90) return null;
+  if (DIRECT_OPERATOR_OFFER_REJECTION_RE.test(text)) return null;
+  if (!DIRECT_OPERATOR_OFFER_AFFIRMATIVE_RE.test(text)) return null;
+
+  return resolveDirectOperatorRequest(
+    {
+      intent: pendingOffer.kind === "operator_absent" ? "confirm_absent_transfer" : "direct_transfer",
+      citedName: pendingOffer.citedName || pendingOffer.operatorName,
+      matchedOperatorId: pendingOffer.operatorId,
+      matchedOperatorName: pendingOffer.operatorName,
+    },
+    systemOperators,
+  );
 }
 
 /** Autorização por destino unificado, incluindo os nomes industriais anteriores. */
@@ -1803,6 +1849,63 @@ export function botAlreadyAskedMissingField(
   });
 }
 
+/** Verifica se o próprio Fagner já pediu literalmente o número de CNPJ ou CPF (não apenas nome da empresa). */
+export function botAlreadyAskedExplicitDocumentNumber(botMessages: readonly string[]): boolean {
+  return botMessages.some((msg) => {
+    const text = normalizeTriageText(String(msg || ""));
+    return Boolean(text && /\b(?:cnpj|cpf)\b/.test(text));
+  });
+}
+
+/**
+ * Rejeita meta-rótulos de recusa/engano que o LLM ocasionalmente grava em `MÁQUINA / PEÇA / INTERESSE`
+ * (ex.: "Recusa de oferta Black Friday", "Contato equivocado (cobrança)") para que nunca sejam
+ * confundidos com um lead comercial ativo em `hasProduct` / `hasActiveCommercialLead`.
+ */
+export function isNonDemandInterestPlaceholder(raw?: string | null): boolean {
+  const text = normalizeTriageText(String(raw || ""));
+  if (!text) return true;
+  return (
+    /^(?:aguardando\b|nao informado\b|n\/a$|nenhum[a]?$|-+$)/.test(text) ||
+    /\b(?:recusa\s+de\s+oferta|recusou\s+(?:a\s+)?oferta|sem\s+interesse|nao\s+tem\s+interesse|desistenci[ao]|contato\s+equivocado|numero\s+errado|engano\b|cobranca\s+(?:indevida|de\s+terceiros)|\(cobranca\)|spam\b|encerramento\s+de\s+operacao|encerrou\s+(?:a\s+)?operacao|ja\s+comprou(?:\s+fora|\s+com\s+outro)?)\b/.test(
+      text,
+    )
+  );
+}
+
+/**
+ * Detecta mensagens de número errado / cobrança de terceiros (ex.: assessorias de cobrança
+ * procurando outro titular de contrato/financiamento/veículo) para encerramento limpo sem
+ * poluir a fila de aprovação SDR.
+ */
+export function isThirdPartyWrongNumberOrDebtCollection(raw: string): boolean {
+  const text = normalizeTriageText(raw);
+  if (!text) return false;
+  const hasDebtCollectorCue =
+    /\b(?:paschoalotto|stellantis|assessoria\s+de\s+cobranca|central\s+de\s+negociacao|financiamento\s+de\s+veiculo|contrato\s+(?:em\s+atraso|vencido|bancario)|acordo\s+de\s+divida|quitacao\s+de\s+parcelas?|regularizacao\s+do\s+seu\s+contrato|banco\s+(?:pan|bv|santander|bradesco|itau|safra|daycoval))\b/.test(
+      text,
+    );
+  const hasWrongRecipientCue =
+    /\b(?:caso\s+nao\s+conheca|se\s+nao\s+for\s+voce|falo\s+com\s+[a-z]{3,}(?:\s+[a-z]{2,}){1,4}\s*\?|voce\s+conhece\s+[a-z]{3,}|desconsidere\s+esta\s+mensagem|contato\s+equivocado|numero\s+errado)\b/.test(
+      text,
+    );
+  const hasTecfagDemand = ACTIVE_DEMAND_CUE_PATTERN.test(text);
+  if (hasTecfagDemand) return false;
+  return hasDebtCollectorCue || (hasWrongRecipientCue && /\b(?:cobranca|divida|parcela|contrato|financeiro|acordo|boleto)\b/.test(text));
+}
+
+/**
+ * Detecta pedido comercial de revenda ou licitação citando explicitamente o contexto de revenda/edital,
+ * onde perguntar "o que você vai embalar e qual a sua produção diária?" cria atrito indevido.
+ */
+export function isResaleOrTenderCommercialRequest(raw: string): boolean {
+  const text = normalizeTriageText(raw);
+  if (!text) return false;
+  return /\b(?:para\s+revenda|pra\s+revenda|desconto\s+para\s+revenda|preco\s+de\s+revenda|somos\s+revend\w*|revendedor\w*|licitacao|licitacoes|edital|pregao\s+(?:eletronico|presencial)?)\b/.test(
+    text,
+  );
+}
+
 const ACTIVE_DEMAND_CUE_PATTERN =
   /\b(?:maquina|maquinas|seladora|seladoras|envasadora|envasadoras|dosadora|dosadoras|empacotadora|empacotadoras|rotuladora|rotuladoras|datador|peca|pecas|teflon|resistencia|correia|borracha|pistao|vedacao|boleto|nota fiscal|nf|rastreio|entrega|nao recebi|ainda nao recebi|nao chegou|defeito|manutencao|assistencia|orcamento|cotacao|preco|valor|quero comprar|preciso de|manda (?:a )?foto|envia (?:a )?foto|mande foto|consegue verificar|voces vendem|vcs vendem|segmento de|linha de)\b/;
 
@@ -1845,9 +1948,15 @@ export function isClientDecliningTriage(raw: string): boolean {
   // Desistência/recusa inequívoca (inclusive quando acompanhada de frustração mencionando "máquina"/"vendedor")
   const hasExplicitWalkAway =
     !isRefusingDataSharingNotBuying &&
-    /\b(?:vamos\s+deixar\s+quieto|deix[ae]r?\s+quieto|deix[ae]r?\s+pra\s+la|pode\s+encerrar|desisti|nao\s+quero\s+mais|nao\s+preciso\s+mais|nao\s+tenho\s+interesse|pode\s+esquecer|esquece\s+isso)\b/.test(
+    (/\b(?:vamos\s+deixar\s+quieto|deix[ae]r?\s+quieto|deix[ae]r?\s+pra\s+la|pode\s+encerrar|desisti|nao\s+quero\s+mais|nao\s+preciso\s+mais|nao\s+tenho\s+interesse|pode\s+esquecer|esquece\s+isso)\b/.test(
       text,
-    );
+    ) ||
+      /\b(?:encerramos|fechamos|encerraram)\s+(?:a\s+|as\s+|nossa\s+|nossas\s+)?(?:operacao|operacoes|empresa|fabrica|loja|producao|atividades?)\b/.test(
+        text,
+      ) ||
+      /\b(?:nao\s+estamos\s+mais\s+operando|parei\s+de\s+(?:produzir|trabalhar|vender|fabricar)|(?:maquinaria|maquina)\s+nao\s+(?:daria|me\s+atende|serviria|compensaria))\b/.test(
+        text,
+      ));
   const hasActiveBuyingAsk =
     /\b(?:quero\s+comprar|preciso\s+de\s+uma?|me\s+passa\s+o?\s*(?:valor|preco|orcamento)|quanto\s+custa|faz\s+um?\s*orcamento|quero\s+cotacao|voces\s+vendem|vcs\s+vendem|para\s+ter\s+um?\s*orcamento|preciso\s+(?:so|somente|apenas)\s+(?:do|de\s+um)\s+(?:orcamento|valor|preco))\b/.test(
       text,

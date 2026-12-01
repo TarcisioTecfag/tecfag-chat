@@ -212,7 +212,8 @@ describe("Fagner Site × WhatsApp — Unificação Real-Time, Gemini Cross-Chann
       contactPhone: "5514998364338",
       alreadyAskedChannelChoice: false,
     });
-    expect(fallback.messagesToSend[0]).toContain("Teria algum problema em continuarmos por lá");
+    expect(fallback.messagesToSend[0]).toContain("Podemos continuar por lá");
+    expect(fallback.messagesToSend[0]).not.toContain("Teria algum problema");
     expect(fallback.messagesToSend[0]).not.toContain("para não duplicar informações");
   });
 

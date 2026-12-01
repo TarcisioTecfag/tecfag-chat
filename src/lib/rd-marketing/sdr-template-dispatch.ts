@@ -246,6 +246,52 @@ export async function resolveApprovedRdTemplate(
 }
 
 export const HUMAN_ACTIVE_CONVERSATION_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+export const ACTIVE_SDR_TRIAGE_SUPPRESSION_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Avalia (função pura) se um disparo automático de template RD Marketing deve ser suprimido
+ * porque a conversa já possui uma triagem SDR ativa recente ou já concluída aguardando
+ * aprovação humana SDR (`awaiting_approval`), evitando injetar "Recebi o seu cadastro em nosso site,
+ * podemos conversar?" por cima de uma triagem pronta (caso Polônia de Jesus).
+ */
+export function shouldSuppressRdTemplateForExistingSdrFlow(params: {
+  flow:
+    | {
+        outcome?: string | null;
+        lastInteractionAt?: Date | string | null;
+        metadata?: Record<string, unknown> | null;
+      }
+    | null
+    | undefined;
+  manualTrigger?: boolean;
+  nowMs?: number;
+}): { suppress: boolean; reason?: "awaiting_sdr_approval" | "active_sdr_triage" } {
+  if (params.manualTrigger) return { suppress: false };
+  const flow = params.flow;
+  if (!flow) return { suppress: false };
+  const meta = (flow.metadata as Record<string, unknown>) || {};
+  const handoffStatus = typeof meta.handoffStatus === "string" ? meta.handoffStatus : null;
+  const hasPendingApproval = Boolean(meta.pendingApproval && typeof meta.pendingApproval === "object");
+
+  if (handoffStatus === "awaiting_approval" || hasPendingApproval) {
+    return { suppress: true, reason: "awaiting_sdr_approval" };
+  }
+
+  if (flow.outcome === "in_progress") {
+    const nowMs = params.nowMs ?? Date.now();
+    const lastMs =
+      flow.lastInteractionAt instanceof Date
+        ? flow.lastInteractionAt.getTime()
+        : flow.lastInteractionAt
+          ? new Date(flow.lastInteractionAt).getTime()
+          : 0;
+    if (Number.isFinite(lastMs) && lastMs > 0 && nowMs - lastMs < ACTIVE_SDR_TRIAGE_SUPPRESSION_WINDOW_MS) {
+      return { suppress: true, reason: "active_sdr_triage" };
+    }
+  }
+
+  return { suppress: false };
+}
 
 /**
  * Executa o disparo PÓS-COMMIT do template WhatsApp configurado no fluxo RD Marketing:
@@ -410,6 +456,40 @@ export async function dispatchRdSdrTemplatePostCommit(
           }
         }
 
+        // Protege triagens SDR já ativas (últimas 24h) ou concluídas aguardando aprovação SDR
+        // (ex.: Polônia de Jesus: lead concluiu triagem à noite e RD disparou boas-vindas às 8h39)
+        if (!job.dispatchContext?.manualTrigger) {
+          const [existingSdrFlow] = await tx
+            .select({
+              id: agentFlowStates.id,
+              outcome: agentFlowStates.outcome,
+              lastInteractionAt: agentFlowStates.lastInteractionAt,
+              metadata: agentFlowStates.metadata,
+            })
+            .from(agentFlowStates)
+            .where(
+              and(
+                eq(agentFlowStates.tenantId, tenantId),
+                eq(agentFlowStates.conversationId, conv.id),
+                eq(agentFlowStates.agentType, "sdr"),
+              ),
+            )
+            .limit(1);
+
+          const suppression = shouldSuppressRdTemplateForExistingSdrFlow({
+            flow: existingSdrFlow,
+            manualTrigger: false,
+          });
+          if (suppression.suppress && suppression.reason) {
+            return {
+              blocked: true as const,
+              reason: suppression.reason,
+              conversationId: conv.id,
+              operatorName: null,
+            };
+          }
+        }
+
         // Se estava em fila (sem operador), finalizada ou inativa > 7 dias, direciona para automacao do SDR
         const now = new Date();
         await setAttendanceActor(tx, tenantId, `${persona.name} (RD Marketing Template)`, null);
@@ -476,7 +556,11 @@ export async function dispatchRdSdrTemplatePostCommit(
         message:
           prep.reason === "wallet_protected"
             ? `Template '${templateRow.name}' não enviado: contato pertence à carteira ativa${ownerLabel} com conversa recente em Meus (últimos 7 dias).`
-            : `Template '${templateRow.name}' não enviado: conversa humana ativa recente em Meus${ownerLabel} (últimos 7 dias).`,
+            : prep.reason === "awaiting_sdr_approval"
+              ? `Template '${templateRow.name}' suprimido: conversa já possui triagem concluída pelo ${persona.name} aguardando aprovação SDR.`
+              : prep.reason === "active_sdr_triage"
+                ? `Template '${templateRow.name}' suprimido: conversa já possui triagem ativa recente do ${persona.name} (últimas 24h).`
+                : `Template '${templateRow.name}' não enviado: conversa humana ativa recente em Meus${ownerLabel} (últimos 7 dias).`,
       });
       return { dispatched: false, reason: prep.reason, conversationId: prep.conversationId };
     }
