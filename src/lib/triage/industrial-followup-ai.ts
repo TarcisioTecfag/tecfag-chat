@@ -6,11 +6,7 @@ import {
   getZonedDateParts,
   DEFAULT_INDUSTRIAL_SCHEDULE,
 } from "./industrial-silence-policy";
-import {
-  isBlackNovember2026Ended,
-  isExpiredBlackPromoHistoryMessage,
-  isUnauthorizedPostBlackPromise,
-} from "../vtex/turn";
+import { isExpiredPromotionalHistoryMessage } from "../vtex/turn";
 
 export const INDUSTRIAL_FOLLOWUP_AI_MODEL = "gemini-2.5-flash";
 
@@ -268,7 +264,8 @@ ${stageGuidance}
 - Se usar o nome do cliente, escreva em Title Case (ex.: "${firstNameClean || "Maria"}"), NUNCA em CAIXA ALTA.
 - Sem aspas, sem markdown (sem **negrito** ou listas), no máximo 1 emoji sutil ou nenhum.
 - PROIBIDO inventar preço/valor (R$), desconto, prazo de entrega ou modelos de máquinas que NÃO apareceram na conversa.
-${isBlackNovember2026Ended(input.now) ? "- CAMPANHA ENCERRADA: A Black Friday / Black November 2026 JÁ ENCERROU em 30/11. PROIBIDO mencionar a Black como ativa, repetir preço/desconto da Black ou oferecer cupons de desconto.\n" : ""}- PROIBIDO prometer ligação ou retorno humano imediato.
+- PROIBIDO prometer, reservar ou repetir preço/desconto/cupom de campanhas promocionais com data-limite já vencida em relação ao horário atual.
+- PROIBIDO prometer ligação ou retorno humano imediato.
 - PROIBIDO afirmar que a solicitação já foi registrada/encaminhada ou que um especialista entrará em contato (a triagem ainda está em coleta).
 - PROIBIDO pedir qualquer dado que já conste em DADOS JÁ COLETADOS (ex.: se EMPRESA já estiver preenchida, NUNCA peça o nome da empresa novamente; se faltar apenas o nome da pessoa, pergunte como ela se chama e nunca o nome da empresa).
 
@@ -315,16 +312,13 @@ export function sanitizeIndustrialFollowUpMessage(
     }
   }
 
-  // Rejeita preço inventado ou preço expirado da Black November 2026
+  // Rejeita preço inventado ou preço promocional com vigência já expirada
   const referenceNow = ctx.now ?? new Date();
-  if (isUnauthorizedPostBlackPromise(text, referenceNow)) {
-    return { valid: false, text: null, rejectReason: "expired_black_promo_blocked" };
-  }
   if (INVENTED_PRICE_PATTERN.test(text)) {
     const historyHasActivePrice = ctx.recentMessages.some((m) => {
       const content = String(m.content || "");
       if (!INVENTED_PRICE_PATTERN.test(content)) return false;
-      if (isExpiredBlackPromoHistoryMessage(content, m.sentAt, referenceNow)) return false;
+      if (isExpiredPromotionalHistoryMessage(content, m.sentAt, referenceNow)) return false;
       return true;
     });
     if (!historyHasActivePrice) {

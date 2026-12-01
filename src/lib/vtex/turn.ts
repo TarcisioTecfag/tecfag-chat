@@ -544,42 +544,128 @@ function stripNonPriceNumberTokens(text: string): string {
     .replace(/\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b/g, " ");
 }
 
-/** Fim oficial da campanha Black Friday / Black November 2026 (30/11/2026 23:59:59 BRT). */
-export const BLACK_NOVEMBER_2026_END_MS = Date.parse("2026-11-30T23:59:59-03:00");
+const BRT_OFFSET_MS = -3 * 60 * 60 * 1000;
 
-export const EXPIRED_BLACK_PROMO_FALLBACK =
-  "As condições promocionais da Black Friday/Black November encerraram em 30/11. Nosso especialista comercial vai verificar e passar as condições atuais vigentes para você.";
+const PT_MONTH_INDEX: Record<string, number> = {
+  janeiro: 0,
+  fevereiro: 1,
+  marco: 2,
+  março: 2,
+  abril: 3,
+  maio: 4,
+  junho: 5,
+  julho: 6,
+  agosto: 7,
+  setembro: 8,
+  outubro: 9,
+  novembro: 10,
+  dezembro: 11,
+};
 
-export function isBlackNovember2026Ended(
-  referenceDate: Date | string | number = new Date(),
-): boolean {
-  const ms =
-    referenceDate instanceof Date ? referenceDate.getTime() : new Date(referenceDate).getTime();
-  return Number.isFinite(ms) && ms > BLACK_NOVEMBER_2026_END_MS;
+function toBrtDateParts(date: Date): { year: number; month: number; day: number } {
+  const shifted = new Date(date.getTime() + BRT_OFFSET_MS);
+  return {
+    year: shifted.getUTCFullYear(),
+    month: shifted.getUTCMonth(),
+    day: shifted.getUTCDate(),
+  };
 }
 
-const EXPIRED_BLACK_HISTORY_RE =
-  /\bblack(?:\s*(?:friday|november|monday|week))?\b|\b(?:at[eé]\s+(?:30(?:\s+de\s+novembro|\/11)|o\s+fim\s+do\s+m[eê]s)|70%\s*(?:de\s+)?desconto|cupo(?:m|ns)\s+de\s+desconto)\b/i;
+function endOfDayBrtMs(year: number, monthIndex: number, day: number): number {
+  return Date.UTC(year, monthIndex, day, 23, 59, 59, 999) - BRT_OFFSET_MS;
+}
 
-export function isExpiredBlackPromoHistoryMessage(
+/**
+ * Extrai a data-limite explícita de vigência em textos promocionais históricos
+ * (ex.: "até 30 de novembro", "até 30/11", "até 15/12/2026", "até o fim do mês").
+ * Puramente genérico por calendário — zero campanha/data hardcoded.
+ */
+function extractPromoDeadlineEndMs(
+  text: string,
+  sentAt: Date | null,
+  referenceDate: Date,
+): number | null {
+  const anchor = sentAt ?? referenceDate;
+  const anchorParts = toBrtDateParts(anchor);
+
+  const monthNameMatch = text.match(
+    /\bat[eé]\s+(?:o\s+dia\s+)?(\d{1,2})\s+de\s+(janeiro|fevereiro|mar[cç]o|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)(?:\s+de\s+(\d{4}))?/i,
+  );
+  if (monthNameMatch) {
+    const day = Number(monthNameMatch[1]);
+    const monthIdx = PT_MONTH_INDEX[monthNameMatch[2].toLowerCase()];
+    const year = monthNameMatch[3] ? Number(monthNameMatch[3]) : anchorParts.year;
+    if (day >= 1 && day <= 31 && monthIdx !== undefined && Number.isFinite(year)) {
+      return endOfDayBrtMs(year, monthIdx, day);
+    }
+  }
+
+  const slashMatch = text.match(/\bat[eé]\s+(?:o\s+dia\s+)?(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/i);
+  if (slashMatch) {
+    const day = Number(slashMatch[1]);
+    const monthIdx = Number(slashMatch[2]) - 1;
+    let year = anchorParts.year;
+    if (slashMatch[3]) {
+      const parsedYear = Number(slashMatch[3]);
+      year = parsedYear < 100 ? 2000 + parsedYear : parsedYear;
+    }
+    if (day >= 1 && day <= 31 && monthIdx >= 0 && monthIdx <= 11 && Number.isFinite(year)) {
+      return endOfDayBrtMs(year, monthIdx, day);
+    }
+  }
+
+  if (/\bat[eé]\s+o\s+fim\s+do\s+m[eê]s\b/i.test(text) && sentAt) {
+    // Último dia do mês em que a mensagem foi enviada (BRT)
+    const lastDayOfSentMonth = new Date(
+      Date.UTC(anchorParts.year, anchorParts.month + 1, 0),
+    ).getUTCDate();
+    return endOfDayBrtMs(anchorParts.year, anchorParts.month, lastDayOfSentMonth);
+  }
+
+  return null;
+}
+
+/**
+ * Verifica de forma genérica (sem hardcode de campanha) se uma mensagem comercial do histórico
+ * possui vigência promocional já vencida em relação à data de referência.
+ */
+export function isExpiredPromotionalHistoryMessage(
   text: string,
   sentAt?: Date | string | number | null,
   referenceDate: Date | string | number = new Date(),
 ): boolean {
-  if (!isBlackNovember2026Ended(referenceDate)) return false;
   const content = String(text || "");
   if (!content.trim()) return false;
-  if (EXPIRED_BLACK_HISTORY_RE.test(content)) return true;
-  if (sentAt != null) {
-    const sentMs = sentAt instanceof Date ? sentAt.getTime() : new Date(sentAt).getTime();
+  const refDate = referenceDate instanceof Date ? referenceDate : new Date(referenceDate);
+  const refMs = refDate.getTime();
+  if (!Number.isFinite(refMs)) return false;
+
+  const sentDate =
+    sentAt != null ? (sentAt instanceof Date ? sentAt : new Date(sentAt)) : null;
+  const validSentDate = sentDate && Number.isFinite(sentDate.getTime()) ? sentDate : null;
+
+  const explicitDeadlineMs = extractPromoDeadlineEndMs(content, validSentDate, refDate);
+  if (explicitDeadlineMs !== null && refMs > explicitDeadlineMs) {
+    return true;
+  }
+
+  // Ofertas promocionais enviadas em mês anterior não devem ser reaproveitadas como preço vigente
+  if (
+    validSentDate &&
+    /\b(?:promo[cç][aã]o|promocional|black(?:\s*(?:friday|november))?|cupo(?:m|ns)|desconto)\b/i.test(
+      content,
+    )
+  ) {
+    const sentParts = toBrtDateParts(validSentDate);
+    const refParts = toBrtDateParts(refDate);
     if (
-      Number.isFinite(sentMs) &&
-      sentMs <= BLACK_NOVEMBER_2026_END_MS &&
-      /(?:R\$|\breais\b|\bdesconto\b|\bpromo[cç][aã]o\b|\bcupo(?:m|ns)\b)/i.test(content)
+      refParts.year > sentParts.year ||
+      (refParts.year === sentParts.year && refParts.month > sentParts.month)
     ) {
       return true;
     }
   }
+
   return false;
 }
 
@@ -594,60 +680,10 @@ export function filterActiveTrustedCommercialHistory(
     const content = typeof entry === "string" ? entry : String(entry?.content || "");
     const sentAt = typeof entry === "string" ? undefined : entry?.sentAt;
     if (!content.trim()) continue;
-    if (isExpiredBlackPromoHistoryMessage(content, sentAt, referenceDate)) continue;
+    if (isExpiredPromotionalHistoryMessage(content, sentAt, referenceDate)) continue;
     active.push(content);
   }
   return active;
-}
-
-const BLACK_OR_PROMO_REF_RE =
-  /\bblack(?:\s*(?:friday|november|monday|week))?\b|\b(?:promo[cç][aã]o|condi[cç][aã]o\s+(?:especial|promocional)|cupo(?:m|ns)\s+de\s+desconto)\b/i;
-
-const CLAUSE_NEGATED_PROMISE_RE =
-  /\b(?:n[aã]o\s+(?:consigo|conseguimos|posso|podemos|d[aá]|h[aá]|temos|tenho|[eé]\s+poss[ií]vel|garanto|garantimos|consegue|conseguem|est[aá]\s+mais|vale\s+mais|tem\s+mais)|sem\s+garantia|j[aá]\s+(?:encerrou|encerraram|terminou|terminaram|acabou|acabaram|expirou|expiraram)|foi\s+(?:at[eé]|encerrad[ao]|finalizad[ao])|encerrou\s+(?:em|no\s+dia|ontem)|encerraram\s+(?:em|no\s+dia|ontem))\b/i;
-
-const ACTIVE_BLACK_PROMISE_CLAUSE_RE =
-  /\b(?:garantir(?:mos)?|garanto|garantid[ao]|reservar(?:mos)?|reservo|manter(?:mos)?|mantenho|segurar(?:mos)?|adiantad[ao]|aproveitar(?:mos)?|aproveite)\b.{0,60}\b(?:black(?:\s*(?:friday|november|monday|week))?|condi[cç][aã]o\s+(?:especial|promocional|da\s+black)|pre[cç]o\s+(?:da\s+black|promocional)|desconto\s+(?:da\s+black|promocional)|promo[cç][aã]o)\b/i;
-
-const ACTIVE_BLACK_VALIDITY_CLAUSE_RE =
-  /\b(?:black(?:\s*(?:friday|november|monday|week))?|promo[cç][aã]o(?:\s+da\s+black)?)\b.{0,45}\b(?:est[aá]\s+(?:ativa|valendo|em\s+vigor|dispon[ií]vel|no\s+ar)|segue\s+(?:ativa|valendo|v[aá]lida)|continua\s+(?:ativa|valendo|v[aá]lida)|vai\s+at[eé]\s+hoje|se\s+encerra\s+hoje|encerra\s+hoje|termina\s+hoje|[eé]\s+at[eé]\s+hoje|ainda\s+(?:est[aá]|vale))\b/i;
-
-const ACTIVE_BLACK_STILL_VALID_PREFIX_RE =
-  /\b(?:ainda\s+(?:consegue|conseguimos|d[aá]|est[aá]\s+valendo|temos|vale|pega|conseguiria)|est[aá]\s+(?:em|na))\b.{0,45}\b(?:black(?:\s*(?:friday|november|monday|week))?|pre[cç]o\s+da\s+black|promo[cç][aã]o(?:\s+da\s+black)?|desconto\s+da\s+black|condi[cç][aã]o\s+da\s+black)\b/i;
-
-const ACTIVE_BLACK_PRICE_OR_COUPON_RE =
-  /\b(?:(?:est[aá]|t[aá]|sai|fica)\s+por\b.{0,35}\b(?:na|da)\s+black\b|(?:na|da)\s+black(?:\s*(?:friday|november))?\b.{0,35}\b(?:est[aá]|t[aá]|sai|fica)\s+por\b|(?:tenho|temos|oferecemos|h[aá])\b.{0,30}\bcupo(?:m|ns)\s+de\s+desconto\b|com\s+(?:a\s+condi[cç][aã]o|o\s+pre[cç]o|o\s+desconto)\s+da\s+black\b)/i;
-
-export function isUnauthorizedPostBlackPromise(
-  message: string,
-  referenceDate: Date | string | number = new Date(),
-): boolean {
-  if (!isBlackNovember2026Ended(referenceDate)) return false;
-  const text = String(message || "").trim();
-  if (!text || !BLACK_OR_PROMO_REF_RE.test(text)) return false;
-
-  const clauses = text
-    .split(/[.!?;:\n]+/)
-    .map((c) => c.trim())
-    .filter(Boolean);
-
-  for (const clause of clauses) {
-    if (ACTIVE_BLACK_VALIDITY_CLAUSE_RE.test(clause)) return true;
-    if (
-      ACTIVE_BLACK_STILL_VALID_PREFIX_RE.test(clause) &&
-      !CLAUSE_NEGATED_PROMISE_RE.test(clause)
-    ) {
-      return true;
-    }
-    if (ACTIVE_BLACK_PROMISE_CLAUSE_RE.test(clause) && !CLAUSE_NEGATED_PROMISE_RE.test(clause)) {
-      return true;
-    }
-    if (ACTIVE_BLACK_PRICE_OR_COUPON_RE.test(clause) && !CLAUSE_NEGATED_PROMISE_RE.test(clause)) {
-      return true;
-    }
-  }
-
-  return false;
 }
 
 /** Valores comerciais só podem vir de um balão composto pelo servidor com consulta atual ou de oferta ativa já enviada no histórico oficial da conversa. */
@@ -671,12 +707,11 @@ export function guardVtexMessages(
   const nonStockAvailability =
     /\b(?:n[aã]o\s+(?:tenho|temos|est[aá]|h[aá]|possuo|possu[ií]mos)\b.{0,35}\b(?:dispon[ií]vel|estoque|pronta entrega)|(?:foto|fotos|v[ií]deo|v[ií]deos|imagem|imagens|cat[aá]logo|manual|material|atendente|especialista|consultor|equipe)\b.{0,25}\bdispon[ií]vel|(?:equipe|especialista|consultor|setor)\b.{0,35}\b(?:confirma|verifica|confere|informa|passa|valida)\b.{0,35}\b(?:estoque|dispon[ií]vel|disponibilidade|pronta entrega|desconto|condi[cç][oõ]es)|(?:pe[cç]as?(?:\s+de\s+reposi[cç][aã]o)?|reposi[cç][aã]o|componentes?)\b.{0,30}\b(?:estoque|dispon[ií]ve(?:l|is))|(?:estoque\s+(?:nacional|no\s+brasil|pr[oó]prio)))\b/i;
 
-  const enforcePostBlack =
-    options?.referenceDate !== undefined && isBlackNovember2026Ended(options.referenceDate);
   const rawHistory = options?.trustedCommercialHistory || [];
-  const activeHistory = enforcePostBlack
-    ? filterActiveTrustedCommercialHistory(rawHistory, options?.referenceDate)
-    : rawHistory;
+  const activeHistory =
+    options?.referenceDate !== undefined
+      ? filterActiveTrustedCommercialHistory(rawHistory, options.referenceDate)
+      : rawHistory;
   const trustedText = activeHistory.join("\n");
   const trustedAmounts = new Set(extractNormalizedCurrencyAmounts(trustedText));
   const trustedPcts = new Set(extractNormalizedDiscountPcts(trustedText));
@@ -706,19 +741,11 @@ export function guardVtexMessages(
 
   return [
     ...new Set(
-      messages.map((message) => {
-        if (allowed.includes(message)) return message;
-        if (enforcePostBlack && isUnauthorizedPostBlackPromise(message, options?.referenceDate)) {
-          return EXPIRED_BLACK_PROMO_FALLBACK;
-        }
-        if (isUnauthorizedCommercial(message)) {
-          if (enforcePostBlack && /\bblack(?:\s*(?:friday|november|monday|week))?\b/i.test(message)) {
-            return EXPIRED_BLACK_PROMO_FALLBACK;
-          }
-          return "Preço, disponibilidade e prazo precisam ser confirmados na consulta da loja ou pela equipe responsável.";
-        }
-        return message;
-      }),
+      messages.map((message) =>
+        isUnauthorizedCommercial(message) && !allowed.includes(message)
+          ? "Preço, disponibilidade e prazo precisam ser confirmados na consulta da loja ou pela equipe responsável."
+          : message,
+      ),
     ),
   ];
 }

@@ -1184,6 +1184,34 @@ async function getOrLoadTenantKnowledgeCache(tenantId: string): Promise<CachedKn
   return cached;
 }
 
+const DIRECTIVE_FOLDER_PATTERN =
+  /\b(?:diretriz(?:es)?|pol[ií]tica(?:s)?|campanha(?:s)?|comunicado(?:s)?)\b/i;
+
+export function isTenantDirectiveKnowledgeDoc(doc: { folderName?: string | null }): boolean {
+  return DIRECTIVE_FOLDER_PATTERN.test(String(doc.folderName || "").trim());
+}
+
+export function buildTenantDirectivesSection(
+  docs: ReadonlyArray<{ name: string; folderName: string; content: string }>,
+  maxChars = 8_000,
+): string {
+  const directiveDocs = docs.filter((d) => isTenantDirectiveKnowledgeDoc(d) && d.content.trim());
+  if (directiveDocs.length === 0) return "";
+  const blocks: string[] = [];
+  let remaining = maxChars;
+  for (const doc of directiveDocs) {
+    if (remaining < 200) break;
+    const body = doc.content.trim().slice(0, remaining);
+    blocks.push(
+      `--- DIRETRIZ ATIVA: ${doc.name} (Pasta: ${doc.folderName}) ---\n${body}\n--- FIM DA DIRETRIZ ${doc.name} ---`,
+    );
+    remaining -= body.length;
+  }
+  return blocks.length > 0
+    ? `📌 DIRETRIZES COMERCIAIS & CAMPANHAS ATIVAS NA BASE DO TENANT (fonte dinâmica gerenciada na Base de Conhecimento):\n${blocks.join("\n\n")}`
+    : "";
+}
+
 /**
  * Busca o contexto consolidado e ranqueado (RAG) da base de conhecimento
  * para alimentar o prompt do Gemini (SDR, Copiloto do Vendedor e Diretoria) e ligações.
@@ -1217,14 +1245,19 @@ export async function getKnowledgeBaseContext(
   try {
     const cached = await getOrLoadTenantKnowledgeCache(tenantId);
 
+    // ── 0. Diretrizes Comerciais & Campanhas do Tenant (SEMPRE injetadas, inclusive antes da coleta completa) ──
+    const tenantDirectivesSection = buildTenantDirectivesSection(cached.indexedDocs);
+    const nonDirectiveDocs = cached.indexedDocs.filter((doc) => !isTenantDirectiveKnowledgeDoc(doc));
+    const nonDirectiveTotalChars = nonDirectiveDocs.reduce((acc, doc) => acc + doc.content.length, 0);
+
     // ── 1. Seleção Inteligente de Documentos / Manuais (RAG) ───────────────────
     const MAX_FULL_INJECTION_CHARS = 45_000;
     let activeDocsText = "";
 
-    if (cached.indexedDocs.length > 0 && !suppressIndustrialModels) {
-      if (cached.totalActiveChars <= MAX_FULL_INJECTION_CHARS) {
+    if (nonDirectiveDocs.length > 0 && !suppressIndustrialModels) {
+      if (nonDirectiveTotalChars <= MAX_FULL_INJECTION_CHARS) {
         // Base enxuta (ex: Valem com 3 PDFs = 12 KB): injeta integralmente
-        activeDocsText = cached.indexedDocs
+        activeDocsText = nonDirectiveDocs
           .map(
             (doc) =>
               `--- DOCUMENTO: ${doc.name} (Pasta: ${doc.folderName}) ---\n${doc.content}\n--- FIM DO DOCUMENTO ---`
@@ -1248,7 +1281,7 @@ export async function getKnowledgeBaseContext(
           .map((t) => t.trim())
           .filter((t) => t.length >= 2 && !RAG_STOPWORDS.has(t));
 
-        const scoredDocs = cached.indexedDocs.map((doc) => {
+        const scoredDocs = nonDirectiveDocs.map((doc) => {
           let score = 0;
 
           // Match prioritário pelo modelo real do cabeçalho do manual (ex: "[PAMQGPAU079] VSF - MANUAL.pdf" -> "vsf")
@@ -1368,15 +1401,15 @@ export async function getKnowledgeBaseContext(
 
         if (selectedBlocks.length > 0) {
           activeDocsText =
-            `📖 MANUAIS TÉCNICOS E DOCUMENTOS LOCALIZADOS NA BASE DE CONHECIMENTO (${cached.indexedDocs.length} manuais indexados no cérebro da IA — exibindo os ${selectedBlocks.length} mais relevantes para a consulta):\n\n` +
+            `📖 MANUAIS TÉCNICOS E DOCUMENTOS LOCALIZADOS NA BASE DE CONHECIMENTO (${nonDirectiveDocs.length} manuais indexados no cérebro da IA — exibindo os ${selectedBlocks.length} mais relevantes para a consulta):\n\n` +
             selectedBlocks.join("\n\n");
         } else {
           // Resumo compacto do índice de manuais disponíveis quando a pergunta for genérica
-          const sampleModels = cached.indexedDocs
+          const sampleModels = nonDirectiveDocs
             .slice(0, 35)
             .map((d) => d.bracketModelRaw || d.name.replace(/\.pdf$/i, ""))
             .join(", ");
-          activeDocsText = `📖 ÍNDICE DE MANUAIS TÉCNICOS ATIVOS NA BASE (${cached.indexedDocs.length} manuais completos disponíveis para consulta por código ou equipamento): ${sampleModels}...`;
+          activeDocsText = `📖 ÍNDICE DE MANUAIS TÉCNICOS ATIVOS NA BASE (${nonDirectiveDocs.length} manuais completos disponíveis para consulta por código ou equipamento): ${sampleModels}...`;
         }
       }
     }
@@ -1430,7 +1463,7 @@ ${realMediaLines.join("\n")}`
         : "";
 
     return `\n\n📚 BASE DE CONHECIMENTO & DIRETRIZES (${persona.company}):
-${corePolicies}
+${corePolicies}${tenantDirectivesSection ? `\n${tenantDirectivesSection}\n` : ""}
 ${industrialCatalogSection ? `\n${industrialCatalogSection}\n` : ""}
 ${activeDocsText ? `\nDOCUMENTOS E MANUAIS TÉCNICOS DA BASE (RAG ATIVO):\n${activeDocsText}\n` : ""}
 ${realMediaSection}
