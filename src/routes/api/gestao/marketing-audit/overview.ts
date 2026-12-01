@@ -227,7 +227,7 @@ export const Route = createFileRoute("/api/gestao/marketing-audit/overview")({
                   ),
                 ),
               )
-              .groupBy(rawExpr);
+              .groupBy(sql`1`);
 
             for (const row of distRows) {
               const cnt = Number(row.cnt || 0);

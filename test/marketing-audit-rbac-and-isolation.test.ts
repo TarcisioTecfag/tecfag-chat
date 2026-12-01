@@ -558,4 +558,13 @@ describe("Auditoria MKT — Isolamento Multi-Tenant & Segurança HTTP", () => {
       }
     }
   });
+
+  test("overview usa GROUP BY 1 (posicional) na agregação JSONB para evitar erro PG 42803 de parâmetros distintos", () => {
+    const src = fs.readFileSync(
+      path.resolve(process.cwd(), "src/routes/api/gestao/marketing-audit/overview.ts"),
+      "utf8",
+    );
+    expect(src).toContain(".groupBy(sql`1`)");
+    expect(src).not.toContain(".groupBy(rawExpr)");
+  });
 });
