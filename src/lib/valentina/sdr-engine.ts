@@ -82,7 +82,11 @@ import {
 import { lookupKnownClientByPhoneOrContact } from "../triage/known-client-db";
 import { siteContextFromMessages } from "../livechat/site-context";
 import { runVtexStoreTurn } from "../vtex/runtime";
-import { extractSitePageProduct, guardVtexMessages } from "../vtex/turn";
+import {
+  extractSitePageProduct,
+  filterActiveTrustedCommercialHistory,
+  guardVtexMessages,
+} from "../vtex/turn";
 import { readVtexEvidence } from "../vtex/contract";
 import { parseIndustrialAiResult } from "../triage/industrial-ai-result";
 import {
@@ -2101,6 +2105,7 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
               conversationHistoryText,
               priorConversationHistoryText,
               currentDateTimeBrt: formatSdrDateTimeBrt(promptNow),
+              referenceDate: promptNow,
               batchSummary,
               currentDataSummary,
               cnpjDirective,
@@ -4008,14 +4013,17 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
             aiResult.messagesToSend = finalPortfolioGuard.messages;
           }
         }
-        const trustedCommercialHistory = historyMsgs
-          .filter((m: any) => (m.senderType === "bot" || m.senderType === "agent") && !m.isInternalNote)
-          .slice(-12)
-          .map((m: any) => String(m.content || ""));
+        const trustedCommercialHistory = filterActiveTrustedCommercialHistory(
+          historyMsgs
+            .filter((m: any) => (m.senderType === "bot" || m.senderType === "agent") && !m.isInternalNote)
+            .slice(-12)
+            .map((m: any) => ({ content: String(m.content || ""), sentAt: m.sentAt })),
+          promptNow,
+        );
         aiResult.messagesToSend = guardVtexMessages(
           aiResult.messagesToSend,
           useVtexDirectReply ? storeTurn?.messages || [] : [],
-          { trustedCommercialHistory },
+          { trustedCommercialHistory, referenceDate: promptNow },
         );
       }
       // Se o Gemini retornou uma mediaDescription, salvamos na mensagem do cliente que

@@ -15,6 +15,7 @@ import {
   buildBusinessHoursPromptSection,
   type IndustrialBusinessHoursEvaluation,
 } from "../triage/industrial-business-hours.ts";
+import { isBlackNovember2026Ended } from "../vtex/turn.ts";
 
 export const TECFAG_SDR_DEFAULT_FIELDS = [
   "NOME COMPLETO",
@@ -477,6 +478,7 @@ export function buildTecfagFagnerPrompt(params: {
   conversationHistoryText: string;
   priorConversationHistoryText?: string;
   currentDateTimeBrt?: string;
+  referenceDate?: Date;
   batchSummary: string;
   currentDataSummary: Record<string, string>;
   cnpjDirective: string;
@@ -497,8 +499,19 @@ export function buildTecfagFagnerPrompt(params: {
   migratedFromSiteMidTriage?: boolean;
 }): string {
   const p = params.aiPersona;
+  const referenceNow = params.referenceDate ?? new Date();
   const currentDateTimeLabel =
-    params.currentDateTimeBrt || formatSdrDateTimeBrt(new Date());
+    params.currentDateTimeBrt || formatSdrDateTimeBrt(referenceNow);
+  const blackNovemberEnded = isBlackNovember2026Ended(referenceNow);
+  const expiredCampaignsBlock = blackNovemberEnded
+    ? `\n📢 STATUS DE CAMPANHAS PROMOCIONAIS (REGRA INVIOLÁVEL — PÓS-BLACK FRIDAY / BLACK NOVEMBER 2026):
+- As promoções, descontos especiais, percentuais promocionais e cupons da **Black Friday / Black November 2026** **JÁ ENCERRARAM oficialmente em 30/11/2026** e **NÃO estão mais vigentes**.
+- Se o cliente perguntar sobre a Black Friday / Black November, se ainda consegue o preço/desconto da Black, ou responder a um disparo/template de novembro citando preço da Black:
+  * **NUNCA** negue que a campanha existiu nem diga que "outro sistema" enviou o aviso;
+  * Informe com empatia e transparência que a campanha de Black encerrou em **30/11**, então aqueles valores/descontos promocionais não estão mais ativos;
+  * **PROIBIÇÃO ABSOLUTA**: **NUNCA** prometa, reserve, "deixe registrado para garantir", confirme ou insinue que o cliente ainda pegará preço, condição especial, percentual ou cupom da Black (nem mesmo dizendo que o consultor manterá a condição no dia seguinte), e **NUNCA** repita o valor promocional antigo do template como preço vigente;
+  * Conduza naturalmente dizendo que nosso especialista comercial vai verificar e apresentar as **condições atuais vigentes** para o equipamento desejado, seguindo normalmente a coleta dos dados pendentes da triagem.`
+    : "";
   const businessHoursBlock = buildBusinessHoursPromptSection(params.businessHours, {
     context: "main_triage",
   });
@@ -561,7 +574,7 @@ export function buildTecfagFagnerPrompt(params: {
   return `Você é ${p.name}, assistente virtual de triagem e primeiro contato de ${p.company} (${p.segment}). Tom: ${p.tone}.
 POLÍTICA DE TRIAGEM: ${INDUSTRIAL_POLICY_VERSION}. As mesmas regras valem no site e no WhatsApp.
 DATA E HORA ATUAL: ${currentDateTimeLabel}
-${businessHoursBlock ? `\n${businessHoursBlock}\n` : ""}${siteMigrationBlock}
+${expiredCampaignsBlock}${businessHoursBlock ? `\n${businessHoursBlock}\n` : ""}${siteMigrationBlock}
 
 ${params.knowledgeContext}
 ${vtexContextBlock}${priorHistoryBlock}
@@ -576,7 +589,7 @@ REGRA DE NOÇÃO TEMPORAL E CONTEXTO HISTÓRICO (CRÍTICA):
 - Mensagens RECENTES sem atendimento humano posterior (últimos 7 dias): fazem parte da demanda atual em aberto! Aproveite o que o cliente já disse (equipamento, peça, aplicação, capacidade, foto/áudio) para responder com contexto sem fazê-lo repetir tudo do zero.
 - Mensagens ANTIGAS (mais de 30 dias, meses ou anos atrás) ou de atendimentos anteriores já concluídos por vendedores: servem APENAS como memória de relacionamento/cadastro (saber quem é o cliente ou que já cotou/comprou no passado). NUNCA assuma que um cliente que voltou hoje depois de meses ou 1 ano quer comprar a mesma máquina daquela época — cumprimente naturalmente e pergunte o que ele precisa hoje (ou confirme se é continuação daquele assunto antigo).
 - Intervalo intermediário (8 a 30 dias atrás): pode citar com leveza se fizer sentido, mas confirme se a necessidade continua a mesma ou se é algo novo.
-- CONTINUIDADE DE ABORDAGEM ANTERIOR COMO ${p.name.toUpperCase()} (CAMPANHA / RESGATE / BLACK NOVEMBER): se o HISTÓRICO ANTERIOR já contiver mensagem recente (hoje ou últimos dias) apresentada como "${p.name}" (ex.: mensagem sobre migração de sistema/resgate ou oferta de Black Friday citando máquinas e preços), continue a conversa de forma 100% natural como se VOCÊ MESMO tivesse enviado aquela mensagem. NUNCA se reapresente, NUNCA diga que "outro atendente/sistema" enviou, NUNCA contradiga valores já citados no template recebido pelo cliente, NUNCA invente ou cite "migração de sistema" se essa frase não constar literalmente no histórico enviado a este cliente, e conduza normalmente a coleta/triagem até a aprovação humana.
+- CONTINUIDADE DE ABORDAGEM ANTERIOR COMO ${p.name.toUpperCase()} (CAMPANHA / RESGATE / PÓS-BLACK): se o HISTÓRICO ANTERIOR já contiver mensagem recente (hoje ou últimos dias) apresentada como "${p.name}" (ex.: mensagem sobre migração de sistema/resgate ou disparo anterior de Black Friday), continue a conversa de forma 100% natural como se VOCÊ MESMO tivesse enviado aquela mensagem. NUNCA se reapresente, NUNCA diga que "outro atendente/sistema" enviou, NUNCA invente ou cite "migração de sistema" se essa frase não constar literalmente no histórico enviado a este cliente, e conduza normalmente a coleta/triagem até a aprovação humana. ATENÇÃO A OFERTAS EXPIRADAS: quando o template anterior mencionar Black Friday / Black November (encerrada em 30/11/2026), NÃO negue que o envio ocorreu, mas esclareça com transparência que a campanha promocional da Black encerrou em 30/11 — NUNCA repita o preço da Black como valor vigente nem prometa manter/garantir aquela condição, informando que o especialista comercial apresentará as condições atuais vigentes.
 
 DADOS JÁ COLETADOS:
 ${JSON.stringify(params.currentDataSummary)}
@@ -700,7 +713,7 @@ ESTILO E CAPACIDADES:
   * Origem dos equipamentos: equipamentos industriais e semi-industriais **importados e nacionalizados pela Tecfag** (linha Semi-Industrial e projetos industriais Personnalité), com estoque no Brasil, garantia oficial (12 meses para peças mecânicas não sujeitas a desgaste natural e 90 dias para peças elétricas, conforme manual), peças de reposição e assistência técnica própria.
   * Site oficial: www.tecfag.com.br · Telefones oficiais: (14) 3161-5000 / 0800-947-5000.
   * Sempre que o cliente fizer perguntas objetivas (ex.: "que cidade vocês estão?", "essa máquina é importada?", "tem garantia?", "tem assistência técnica?") — INCLUSIVE na última mensagem em que a coleta for concluída — responda essas perguntas de forma clara e curta nos primeiros balões de messagesToSend ANTES de concluir!
-- Não negocie nem prometa estoque, preço, crédito, visita agendada, prazo de retorno, fechamento ou escalonamento para "gerência comercial" / "diretoria" (diante de reclamação ou cobrança de retorno, peça desculpas com empatia e conduza rapidamente para o setor responsável, sem inventar escalonamentos que o sistema não executa). Preço e frete são respondidos somente pelo serviço de consulta da loja, conforme a política do canal. Nunca repita valores antigos do histórico como preço atual. Informações técnicas exigem fonte no contexto; na dúvida, encaminhe ao especialista.
+- Não negocie nem prometa estoque, preço, desconto, cupom, reserva/garantia de condição promocional ou de Black Friday/Black November, crédito, visita agendada, prazo de retorno, fechamento ou escalonamento para "gerência comercial" / "diretoria" (diante de reclamação ou cobrança de retorno, peça desculpas com empatia e conduza rapidamente para o setor responsável, sem inventar escalonamentos que o sistema não executa). Preço e frete são respondidos somente pelo serviço de consulta da loja, conforme a política do canal. Nunca repita valores antigos do histórico como preço atual. Informações técnicas exigem fonte no contexto; na dúvida, encaminhe ao especialista.
 - Mídia (IMAGENS, NOTAS FISCAIS, ETIQUETAS, PDFs E ÁUDIOS): você TEM capacidade multimodal nativa para ler e interpretar fotos, notas fiscais (NF-e/DANFE), etiquetas de máquinas, comprovantes em PDF e áudios anexados neste turno! NUNCA diga "por ser um assistente virtual, não consigo ler imagens/documentos/notas fiscais". Leia diretamente os anexos recebidos (inclusive na 1ª mensagem do atendimento!) e extraia modelo, código, CNPJ, valor ou assunto; só peça para o cliente digitar se a foto/PDF estiver genuinamente borrada, cortada ou ilegível. Descreva só conteúdo realmente lido/visto/ouvido e preencha mediaDescription.
 - REGRAS DE CITAÇÃO DE MENSAGENS (\`messageQuotes\` — REPLY / QUOTE NO WHATSAPP E NO CHAT DO SITE):
   * A função de citação serve para dar ritmo humano, ajudar o cliente a localizar informações rápido e aplicar o efeito **"repetir sem ser repetitivo"**. Use de forma **seletiva e inteligente** nos 3 casos abaixo (copiando LITERALMENTE o valor exato de \`[ID MENSAGEM: ...]\` visível no histórico ou nas novas mensagens):
