@@ -1,9 +1,11 @@
 import {
   assessIndustrialReadiness,
+  claimsSendingDocumentFile,
   hasPendingTriageQuestion,
   INDUSTRIAL_CURRICULUM_SOLIDES_URL,
   INDUSTRIAL_REVIEW_FUNNEL,
   INDUSTRIAL_SUPPLIERS_EMAIL,
+  isFakeDocumentAttachmentBubble,
   isPendingTriageQuestionBubble,
   normalizeIndustrialFunnel,
   type CollectedFields,
@@ -105,7 +107,7 @@ export function isPrematureIndustrialHandoffBubble(text: string): boolean {
 }
 
 const ORPHAN_ANAPHORIC_CONNECTOR_PATTERN =
-  /^(?:enquanto\s+isso|nesse\s+meio\s+tempo|al[eé]m\s+disso|al[eé]m\s+desse|al[eé]m\s+dessa|tamb[eé]m|e\s+tamb[eé]m|mas\s+antes|por\s+isso|com\s+isso|sendo\s+assim|para\s+isso|assim\s+que\s+ele|ele\s+(?:vai|ir[aá]|pode))\b/i;
+  /^(?:enquanto\s+isso|nesse\s+meio\s+tempo|al[eé]m\s+disso|al[eé]m\s+desse|al[eé]m\s+dessa|tamb[eé]m|e\s+tamb[eé]m|mas\s+antes|por\s+isso|com\s+isso|sendo\s+assim|para\s+isso|assim\s+que\s+ele|ele\s+(?:vai|ir[aá]|pode|dar[aá]))\b/i;
 
 export function startsWithOrphanAnaphoricConnector(text: string): boolean {
   const clean = String(text || "").trim();
@@ -254,7 +256,21 @@ export function evaluateIndustrialClientMessages(params: {
   const isHumanRequestOnly =
     params.route.reason === "human_requested" ||
     params.route.reason === "direct_operator_requested" ||
-    params.route.reason === "direct_operator_not_found";
+    params.route.reason === "direct_operator_not_found" ||
+    params.route.reason === "direct_operator_out_of_flow";
+
+  // Proteção anti-anexo falso em texto puro (ex.: "📄 Documento: AS323 - MANUAL.pdf"):
+  // remove SEMPRE balões que simulam arquivo anexado ou prometem envio de PDF sem anexo real.
+  const hadFakeDocumentAttachment = params.messages.some(
+    (m) => isFakeDocumentAttachmentBubble(String(m || "")) || claimsSendingDocumentFile(String(m || "")),
+  );
+  const sanitizedInputMessages = hadFakeDocumentAttachment
+    ? params.messages
+        .map((m) => String(m || "").trim())
+        .filter((m) => Boolean(m) && !isFakeDocumentAttachmentBubble(m) && !claimsSendingDocumentFile(m))
+    : params.messages;
+  const effectiveMessages = sanitizedInputMessages;
+
   const confirmation = industrialHandoffMessage(
     params.result.status,
     params.result.operator?.name,
@@ -271,7 +287,7 @@ export function evaluateIndustrialClientMessages(params: {
     const hasCurriculumLink = (text: string) => text.toLowerCase().includes(curriculumHost);
     const hasSuppliersEmail = (text: string) => text.toLowerCase().includes(suppliersEmail);
 
-    const cleaned = params.messages
+    const cleaned = effectiveMessages
       .map((m) => String(m || "").trim())
       .filter((m) => {
         if (!m) return false;
@@ -303,7 +319,8 @@ export function evaluateIndustrialClientMessages(params: {
       (isCurriculum && !hasCurriculumLink(joinedCleaned)) ||
       (isSuppliers && !hasSuppliersEmail(joinedCleaned));
 
-    const needsRewrite = cleaned.length === 0 || missingRequiredInformativeTarget;
+    const needsRewrite =
+      cleaned.length === 0 || missingRequiredInformativeTarget || hadFakeDocumentAttachment;
 
     return {
       messages: cleaned,
@@ -320,7 +337,7 @@ export function evaluateIndustrialClientMessages(params: {
     // SEM anexar nenhuma bolha genérica fixa.
     // Remove apenas perguntas pendentes (que deixariam o cliente no vácuo na pausa de aprovação)
     // e falsas alegações de efeitos internos/transferência nominal ou a antiga frase banida.
-    const cleanedReplies = params.messages
+    const cleanedReplies = effectiveMessages
       .map((m) => String(m || "").trim())
       .filter(
         (m) =>
@@ -333,7 +350,8 @@ export function evaluateIndustrialClientMessages(params: {
       cleanedReplies,
       params.businessHours,
     );
-    const needsRewrite = cleanedReplies.length === 0 || !coversBusinessHours;
+    const needsRewrite =
+      cleanedReplies.length === 0 || !coversBusinessHours || hadFakeDocumentAttachment;
     return {
       messages: cleanedReplies,
       needsGeminiRewrite: needsRewrite,
@@ -416,15 +434,16 @@ export function evaluateIndustrialClientMessages(params: {
     };
   }
 
-  const claimsSuccess = claimsIndustrialHandoffEffect(params.messages);
+  const claimsSuccess = claimsIndustrialHandoffEffect(effectiveMessages);
   if (!claimsSuccess) {
-    const cleanMessages = params.messages.map((m) => String(m || "").trim()).filter(Boolean);
+    const cleanMessages = effectiveMessages.map((m) => String(m || "").trim()).filter(Boolean);
     const missingFields = assessIndustrialReadiness(params.route, params.data).missing;
     const hasQuestion = hasPendingTriageQuestion(cleanMessages);
     if (
-      cleanMessages.length > 0 &&
-      (startsWithOrphanAnaphoricConnector(cleanMessages[0]) ||
-        (!hasQuestion && !params.clientRescheduled && missingFields.length > 0))
+      hadFakeDocumentAttachment ||
+      (cleanMessages.length > 0 &&
+        (startsWithOrphanAnaphoricConnector(cleanMessages[0]) ||
+          (!hasQuestion && !params.clientRescheduled && missingFields.length > 0)))
     ) {
       return {
         messages: cleanMessages,
@@ -435,11 +454,11 @@ export function evaluateIndustrialClientMessages(params: {
       };
     }
     return {
-      messages: params.messages,
+      messages: effectiveMessages,
       needsGeminiRewrite: false,
       rewriteMode: null,
       missingFields: [],
-      safeBubbles: params.messages,
+      safeBubbles: effectiveMessages,
     };
   }
 
@@ -448,14 +467,19 @@ export function evaluateIndustrialClientMessages(params: {
   // Filtragem cirúrgica por balão: remove APENAS o(s) balão(ões) com promessa prematura de
   // encaminhamento, preservando integralmente empatia, respostas técnicas e perguntas contextuais
   // já geradas pela IA. NUNCA cola pergunta pronta/robótica hardcoded!
-  const safeBubbles = params.messages
+  const safeBubbles = effectiveMessages
     .map((m) => String(m || "").trim())
     .filter((m) => Boolean(m) && !isPrematureIndustrialHandoffBubble(m));
 
   const alreadyAsksQuestion = hasPendingTriageQuestion(safeBubbles);
   const firstBubbleIsOrphan =
     safeBubbles.length > 0 && startsWithOrphanAnaphoricConnector(safeBubbles[0]);
-  if (safeBubbles.length > 0 && alreadyAsksQuestion && !firstBubbleIsOrphan) {
+  if (
+    !hadFakeDocumentAttachment &&
+    safeBubbles.length > 0 &&
+    alreadyAsksQuestion &&
+    !firstBubbleIsOrphan
+  ) {
     return {
       messages: safeBubbles,
       needsGeminiRewrite: false,

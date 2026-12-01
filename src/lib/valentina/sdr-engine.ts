@@ -77,6 +77,7 @@ import {
   buildKnownClientPromptDirective,
   doesExtractedCompanyMatchKnownClient,
   isValidKnownCompanyName,
+  sanitizeKnownCompanyName,
   type KnownClientProfile,
 } from "../triage/known-client-lookup";
 import { lookupKnownClientByPhoneOrContact } from "../triage/known-client-db";
@@ -238,7 +239,8 @@ export async function syncContactDataFromTriage(
     const updates: Record<string, any> = {};
 
     const nameVal = collectedData["NOME COMPLETO"]?.value;
-    const companyVal = collectedData["EMPRESA"]?.value;
+    const rawCompanyVal = collectedData["EMPRESA"]?.value;
+    const companyVal = typeof rawCompanyVal === "string" ? sanitizeKnownCompanyName(rawCompanyVal) : rawCompanyVal;
     const cnpjCpfVal = collectedData["CNPJ OU CPF"]?.value || collectedData["CNPJ"]?.value;
 
     if (
@@ -296,14 +298,92 @@ export async function syncContactDataFromTriage(
 
         if (existingAccount) {
           const accountPayload = buildAccountUpdatePayloadFromCnpjDetails(cnpjDetailsInput, existingAccount as any);
-          await db
-            .update(crmAccounts)
-            .set({
-              ...accountPayload,
-              updatedAt: new Date(),
-            })
-            .where(and(eq(crmAccounts.id, contact.accountId), eq(crmAccounts.tenantId, tenantId)));
-          console.log(`[SdrEngine] 🏢 Empresa vinculada ${contact.accountId} atualizada com dados da Receita Federal.`);
+          const candidateDoc = typeof accountPayload.document === "string" ? accountPayload.document.trim() : "";
+          const candidateDigits = candidateDoc.replace(/\D/g, "");
+          let conflictingAccountId: string | null = null;
+
+          if (candidateDoc) {
+            const docCandidates = [
+              ...new Set(
+                [candidateDoc, candidateDigits, cnpjDetailsInput.cnpjFormatted, cnpjDetailsInput.cnpj]
+                  .filter((d): d is string => typeof d === "string" && d.trim().length > 0)
+                  .map((d) => d.trim()),
+              ),
+            ];
+            const [conflictingAccount] = await db
+              .select({ id: crmAccounts.id })
+              .from(crmAccounts)
+              .where(
+                and(
+                  eq(crmAccounts.tenantId, tenantId),
+                  ne(crmAccounts.id, contact.accountId),
+                  or(
+                    inArray(crmAccounts.document, docCandidates),
+                    ...(candidateDigits.length >= 11
+                      ? [sql`regexp_replace(coalesce(${crmAccounts.document}, ''), '\\D', '', 'g') = ${candidateDigits}`]
+                      : []),
+                  ),
+                ),
+              )
+              .limit(1);
+            conflictingAccountId = conflictingAccount?.id || null;
+          }
+
+          if (conflictingAccountId) {
+            const { document: _omitDoc, ...payloadWithoutDoc } = accountPayload;
+            const existingHasDoc = Boolean(String(existingAccount.document || "").trim());
+            if (!existingHasDoc) {
+              updates.accountId = conflictingAccountId;
+              console.warn(
+                `[SdrEngine] ℹ️ CNPJ ${candidateDoc} já pertence à conta ${conflictingAccountId}; redirecionando vínculo do contato ${contactId} sem colidir unique index em ${contact.accountId}.`,
+              );
+            } else {
+              console.warn(
+                `[SdrEngine] ℹ️ CNPJ ${candidateDoc} já pertence à conta ${conflictingAccountId}; atualizando ${contact.accountId} sem sobrescrever document.`,
+              );
+              await db
+                .update(crmAccounts)
+                .set({
+                  ...payloadWithoutDoc,
+                  updatedAt: new Date(),
+                })
+                .where(and(eq(crmAccounts.id, contact.accountId), eq(crmAccounts.tenantId, tenantId)));
+            }
+          } else {
+            try {
+              await db
+                .update(crmAccounts)
+                .set({
+                  ...accountPayload,
+                  updatedAt: new Date(),
+                })
+                .where(and(eq(crmAccounts.id, contact.accountId), eq(crmAccounts.tenantId, tenantId)));
+              console.log(`[SdrEngine] 🏢 Empresa vinculada ${contact.accountId} atualizada com dados da Receita Federal.`);
+            } catch (accErr: any) {
+              const constraint = String(accErr?.constraint || accErr?.cause?.constraint || "");
+              const code = String(accErr?.code || accErr?.cause?.code || "");
+              const isDocUniqueConflict =
+                code === "23505" ||
+                constraint === "idx_crm_accounts_tenant_doc_uniq" ||
+                constraint === "crm_accounts_tenant_document_identity" ||
+                String(accErr?.message || "").includes("idx_crm_accounts_tenant_doc_uniq");
+              if (isDocUniqueConflict) {
+                const { document: _omitDoc, ...payloadWithoutDoc } = accountPayload;
+                await db
+                  .update(crmAccounts)
+                  .set({
+                    ...payloadWithoutDoc,
+                    updatedAt: new Date(),
+                  })
+                  .where(and(eq(crmAccounts.id, contact.accountId), eq(crmAccounts.tenantId, tenantId)));
+                console.warn(
+                  `[SdrEngine] ℹ️ Conflito de unique index de CNPJ tratado em ${contact.accountId}; demais dados da Receita Federal sincronizados sem erro.`,
+                );
+              } else {
+                throw accErr;
+              }
+            }
+          }
         }
       }
     }
@@ -2030,6 +2110,7 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
           const flowOps: any[] = Array.isArray((rodizioCfg?.config as any)?.flowOperators)
             ? (rodizioCfg?.config as any).flowOperators
             : [];
+          const hasConfiguredFlowScale = flowOps.length > 0;
           const flowById = new Map<string, any>();
           for (const fOp of flowOps) {
             if (fOp?.id) flowById.set(String(fOp.id), fOp);
@@ -2045,6 +2126,9 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
             const matchedSector = tenantSectors.find(
               (s) => Array.isArray(s.operatorIds) && s.operatorIds.includes(op.id),
             );
+            const isInActiveFlow = hasConfiguredFlowScale
+              ? Boolean(flowMeta && flowMeta.isParticipating !== false)
+              : true;
             return {
               id: op.id,
               name: op.name,
@@ -2052,6 +2136,7 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
               status: op.status,
               sectorName: matchedSector?.name || undefined,
               isOnLeave: Boolean(flowMeta && isOperatorOnLeaveToday(flowMeta, todayBrt)),
+              isInActiveFlow,
               funnels: normalizeIndustrialFunnels(rawFunnels),
             };
           });
@@ -2314,6 +2399,44 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
           console.log(
             `[SdrEngine] 🛑 Usuário nominal não localizado ("${cited}") — encerrando triagem em parada segura (revisão humana) sem forçar barra.`
           );
+        } else if (resolvedDirectOperator.status === "operator_out_of_flow") {
+          // Operador citado está fora da escala ativa (ex.: carteira limpa / removido do rodízio):
+          // nunca permite transferência nominal direta nem alegação de "está disponível"; envia para revisão humana SDR.
+          aiResult.isCompleted = true;
+          const cited = resolvedDirectOperator.operator?.name || resolvedDirectOperator.citedName || "esse consultor";
+          const hasInvalidClaimOrQuestion = aiResult.messagesToSend.some(
+            (m) =>
+              m.includes("?") ||
+              /\b(est[aá]\s+dispon[ií]vel|j[aá]\s+(?:estou\s+te\s+)?transferindo|transferi\s+para)\b/i.test(m),
+          );
+          const missingOffHoursNotice = !messagesCoverIndustrialBusinessHoursNotice(
+            aiResult.messagesToSend,
+            industrialBusinessHours,
+          );
+          if (hasInvalidClaimOrQuestion || missingOffHoursNotice || aiResult.messagesToSend.length === 0) {
+            const rewritten = await rewriteIndustrialReplyWithGemini({
+              tenantId,
+              conversationId,
+              aiPersona,
+              rewriteMode: "direct_operator_out_of_flow",
+              conversationHistoryText,
+              batchSummary,
+              collectedData: existingCollectedData,
+              businessHours: industrialBusinessHours,
+              directOperatorContext: {
+                operatorName: resolvedDirectOperator.operator?.name || cited,
+                citedName: cited,
+              },
+              signal,
+            });
+            if (rewritten?.messagesToSend.length) {
+              aiResult.messagesToSend = rewritten.messagesToSend;
+              industrialReplyWasRewritten = true;
+            }
+          }
+          console.log(
+            `[SdrEngine] 🛡️ Operador nominal fora da escala ativa ("${cited}") — bloqueada transferência direta e encaminhado para revisão humana SDR.`,
+          );
         } else if (resolvedDirectOperator.status === "ambiguous_homonym") {
           aiResult.isCompleted = false;
           const homonymNames = (resolvedDirectOperator.homonyms || []).map((h) => h.name);
@@ -2339,9 +2462,38 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
             }
           }
         } else if (resolvedDirectOperator.status === "past_reference_only") {
-          console.log(
-            `[SdrEngine] ℹ️ Menção histórica detectada ("${resolvedDirectOperator.citedName || ""}") — mantendo fluxo normal de triagem.`
-          );
+          const downgradedOffScaleOffer = aiResult.directOperatorRequest?.intent === "offer_transfer";
+          if (
+            downgradedOffScaleOffer &&
+            aiResult.messagesToSend.some((m) =>
+              /\b(est[aá]\s+dispon[ií]vel|gostaria\s+que\s+eu\s+transferisse|transferir(?:ia)?\s+o\s+atendimento\s+para)\b/i.test(
+                m,
+              ),
+            )
+          ) {
+            const rewritten = await rewriteIndustrialReplyWithGemini({
+              tenantId,
+              conversationId,
+              aiPersona,
+              rewriteMode: "collecting_missing_fields",
+              conversationHistoryText,
+              batchSummary,
+              collectedData: existingCollectedData,
+              businessHours: industrialBusinessHours,
+              signal,
+            });
+            if (rewritten?.messagesToSend.length) {
+              aiResult.messagesToSend = rewritten.messagesToSend;
+              industrialReplyWasRewritten = true;
+            }
+            console.log(
+              `[SdrEngine] 🛡️ Oferta bloqueada para operador fora da escala ("${resolvedDirectOperator.citedName || ""}") — resposta reescrita para triagem normal.`,
+            );
+          } else {
+            console.log(
+              `[SdrEngine] ℹ️ Menção histórica detectada ("${resolvedDirectOperator.citedName || ""}") — mantendo fluxo normal de triagem.`,
+            );
+          }
         }
       }
 
@@ -2470,8 +2622,14 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
             continue;
           }
           // Evitar que booleans ou respostas de confirmação ("sim"/"true") sobrescrevam o nome real da empresa ou CNPJ
-          if (k === "EMPRESA" && ["true", "false", "sim", "nao", "não"].includes(lowerV)) {
-            console.log(`[SdrEngine] 🛡️ Ignorada tentativa da IA de preencher EMPRESA com resposta booleana: "${v}"`);
+          if (k === "EMPRESA") {
+            if (["true", "false", "sim", "nao", "não"].includes(lowerV)) {
+              console.log(`[SdrEngine] 🛡️ Ignorada tentativa da IA de preencher EMPRESA com resposta booleana: "${v}"`);
+              continue;
+            }
+            const sanitizedCompany = sanitizeKnownCompanyName(v);
+            if (!sanitizedCompany) continue;
+            updatedCollectedData[k] = { value: sanitizedCompany, status: "filled" };
             continue;
           }
           if ((k === "CNPJ" || k === "CNPJ OU CPF") && ["true", "false", "sim", "nao", "não"].includes(lowerV)) {

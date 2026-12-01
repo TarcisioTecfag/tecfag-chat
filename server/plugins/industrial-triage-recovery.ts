@@ -1,12 +1,16 @@
+import { isProcessShuttingDown, registerShutdownTask } from "../../src/lib/graceful-shutdown";
+
 export default function industrialTriageRecoveryPlugin(nitroApp: {
   hooks: { hook: (name: string, handler: () => void) => void };
 }) {
   let stopped = false;
   let stopWorker: (() => void) | undefined;
-  nitroApp.hooks.hook("close", () => {
+  const stopAll = () => {
     stopped = true;
     stopWorker?.();
-  });
+  };
+  nitroApp.hooks.hook("close", stopAll);
+  registerShutdownTask("industrial-triage-recovery", "workers", stopAll);
   void (async () => {
     const { db } = await import("../../src/db/index");
     const { agentFlowStates, conversations, contacts } = await import("../../src/db/schema");
@@ -29,16 +33,17 @@ export default function industrialTriageRecoveryPlugin(nitroApp: {
     const { startPeriodicWorker } = await import("../../src/lib/periodic-worker");
     const { notifyOperatorLeadTransferred } =
       await import("../../src/lib/valentina/operator-notifications");
-    if (stopped) return;
+    if (stopped || isProcessShuttingDown()) return;
     const store = createIndustrialHandoffStore(db, ensureLocalCrmDealBeforeTransfer);
     const run = async () => {
-      if (stopped) return;
+      if (stopped || isProcessShuttingDown()) return;
       try {
         await recoverIndustrialHandoffs({
           database: db,
           store,
           isIndustrialTenant: (id) => getAiPersona(id).triagePolicy === "industrial",
           onCommitted: async (key, result) => {
+            if (stopped || isProcessShuttingDown()) return;
             const [flow] = await db
               .select({ metadata: agentFlowStates.metadata })
               .from(agentFlowStates)
@@ -72,6 +77,7 @@ export default function industrialTriageRecoveryPlugin(nitroApp: {
             });
           },
         });
+        if (stopped || isProcessShuttingDown()) return;
         await recoverIndustrialPostCommitOutbox({
           database: db,
           store,
@@ -98,10 +104,14 @@ export default function industrialTriageRecoveryPlugin(nitroApp: {
               },
             }),
         });
+        if (stopped || isProcessShuttingDown()) return;
         await recoverIndustrialBotOutbounds();
+        if (stopped || isProcessShuttingDown()) return;
         await recoverIndustrialInterruptedTurns();
+        if (stopped || isProcessShuttingDown()) return;
         await SdrFollowupEngine.getInstance().runIndustrialFollowupCycle();
       } catch {
+        if (stopped || isProcessShuttingDown()) return;
         console.error(
           "[IndustrialRecovery] Falha ao recuperar encaminhamentos; checkpoints preservados.",
         );
@@ -109,7 +119,9 @@ export default function industrialTriageRecoveryPlugin(nitroApp: {
       }
     };
     stopWorker = startPeriodicWorker("industrial-triage-recovery", run, 30_000);
-  })().catch(() =>
-    console.error("[IndustrialRecovery] Falha ao iniciar recuperação de encaminhamentos."),
-  );
+  })().catch(() => {
+    if (!stopped && !isProcessShuttingDown()) {
+      console.error("[IndustrialRecovery] Falha ao iniciar recuperação de encaminhamentos.");
+    }
+  });
 }

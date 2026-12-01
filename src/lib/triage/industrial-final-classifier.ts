@@ -82,6 +82,7 @@ export async function validateFinalIndustrialSubflow(params: {
     !currentRoute.subflow ||
     currentRoute.reason === "direct_operator_requested" ||
     currentRoute.reason === "direct_operator_not_found" ||
+    currentRoute.reason === "direct_operator_out_of_flow" ||
     currentRoute.reason === "human_requested" ||
     currentRoute.subflow === "5B_CURRICULO" ||
     currentRoute.subflow === "5C_COMPRAS"

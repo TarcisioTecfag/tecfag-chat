@@ -26,6 +26,27 @@ export interface KnownClientProfile {
 const INTERNAL_DEAL_TITLE_PREFIX_PATTERN =
   /^(?:fagner|valentina|sdr|lead|triagem|atendimento)\s*[|\-–—:]\s*/i;
 
+/**
+ * Remove concatenações técnicas indevidas ao final do nome da empresa antes de persistir ou falar
+ * com o cliente (ex.: "GROWTH SUPPLEMENTS - PRODUTOS ALIMENTICIOS LTDA + 10.832.644/0001-08"
+ * -> "GROWTH SUPPLEMENTS - PRODUTOS ALIMENTICIOS LTDA").
+ */
+export function sanitizeKnownCompanyName(value?: string | null): string {
+  if (typeof value !== "string") return "";
+  let cleaned = value.trim();
+  if (!cleaned) return "";
+  // Remove sufixos "+ CNPJ/CPF", "- CNPJ/CPF", "(CNPJ/CPF)" ou "| CNPJ/CPF"
+  cleaned = cleaned
+    .replace(
+      /\s*(?:\+|[-–—|]|[(])\s*(?:(?:cnpj|cpf)\s*[:.]?\s*)?(?:\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}|\d{3}\.?\d{3}\.?\d{3}-?\d{2})\s*[)]?\s*$/i,
+      "",
+    )
+    .replace(/\s*\+\s*$/, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  return cleaned;
+}
+
 const CORPORATE_NAME_MARKER_PATTERN =
   /\b(?:ltda|eireli|me|epp|s\/a|s\.a\.|sa|industria|comercio|distribuidora|alimentos|embalagens|produtos|servicos|solucoes|equipamentos|maquinas|metalurgica|plasticos|quimica|farmaceutica|cosmeticos|frigorifico|laticinios|supermercado|atacadista|atacado|importacao|exportacao|engenharia|tecnologia|automacao|grupo|holding|coop|cooperativa|fazenda|agro|agropecuaria|padaria|panificadora|confeitaria|sorveteria|acaiteria|lavanderia|hotel|restaurante|clinica|hospital|laboratorio|oficina|assistencia)\b/i;
 
@@ -224,9 +245,10 @@ export function applyKnownClientConfirmationToData(
   options?: { fillNameIfEmpty?: boolean },
 ): CollectedFields {
   const next: CollectedFields = { ...data };
-  if (isValidKnownCompanyName(knownClient.companyName)) {
+  const cleanCompany = sanitizeKnownCompanyName(knownClient.companyName);
+  if (isValidKnownCompanyName(cleanCompany)) {
     next.EMPRESA = {
-      value: knownClient.companyName.trim(),
+      value: cleanCompany,
       status: "filled",
     };
     next._KNOWN_COMPANY_CONFIRMED = {
@@ -334,7 +356,7 @@ export function buildKnownClientPromptDirective(params: {
     return "";
   }
 
-  const companyName = knownClient.companyName.trim();
+  const companyName = sanitizeKnownCompanyName(knownClient.companyName) || knownClient.companyName.trim();
   const docInfo = knownClient.document ? ` (CNPJ/CPF registrado: ${knownClient.document})` : "";
   const prevContext =
     knownClient.lastSector || knownClient.lastInterest
@@ -352,7 +374,7 @@ export function buildKnownClientPromptDirective(params: {
 
   if (alreadyConfirmed) {
     return `\n\n[SISTEMA - EMPRESA DO CLIENTE JÁ CONFIRMADA E VINCULADA]: Empresa confirmada: "${companyName}"${docInfo}.${prevContext}
-REGRA ABSOLUTA: NÃO pergunte o CNPJ/CPF nem o nome da empresa novamente! Considere os campos "EMPRESA" ("${companyName}") e "CNPJ OU CPF" ("${knownClient.document || "Vinculado ao cadastro"}") como 100% preenchidos e validados. Prossiga imediatamente apenas com as perguntas restantes do setor (ou conclua a triagem se os demais campos do setor já foram respondidos).`;
+REGRA ABSOLUTA: NÃO pergunte o CNPJ/CPF nem o nome da empresa novamente! Considere os campos "EMPRESA" ("${companyName}") e "CNPJ OU CPF" ("${knownClient.document || "Vinculado ao cadastro"}") como 100% preenchidos e validados. Ao citar a empresa na conversa ou em extractedData["EMPRESA"], use APENAS o nome limpo "${companyName}" (NUNCA concatene "+ CNPJ" ou códigos internos). Prossiga imediatamente apenas com as perguntas restantes do setor (ou conclua a triagem se os demais campos do setor já foram respondidos).`;
   }
 
   const effectiveSubflow = resolveEffectiveIndustrialSubflow({
@@ -369,12 +391,12 @@ REGRA ABSOLUTA: NÃO pergunte o CNPJ/CPF nem o nome da empresa novamente! Consid
   const requiresDocument = !policyFields || policyFields.has("document");
 
   if (!requiresDocument) {
-    return `\n\n[SISTEMA - CLIENTE JÁ CADASTRADO NA BASE]: Este número pertence a um cliente recorrente da empresa "${companyName}"${docInfo}.${prevContext} Como o setor atual não exige CNPJ, não peça CNPJ; mantenha a cordialidade e colete apenas nome e solicitação do setor.`;
+    return `\n\n[SISTEMA - CLIENTE JÁ CADASTRADO NA BASE]: Este número pertence a um cliente recorrente da empresa "${companyName}"${docInfo}.${prevContext} Como o setor atual não exige CNPJ, não peça CNPJ; mantenha a cordialidade e colete apenas nome e solicitação do setor. Ao citar a empresa, use APENAS o nome limpo "${companyName}" (nunca concatene "+ CNPJ").`;
   }
 
   return `\n\n[SISTEMA - CLIENTE JÁ CADASTRADO NA BASE (NÃO PEDIR CNPJ)]: Este número de telefone já existe em nosso banco de dados vinculado à empresa "${companyName}"${docInfo}.${prevContext}
 REGRA OBRIGATÓRIA DE CONFIRMAÇÃO RÁPIDA:
 1. Você NÃO precisa pedir o CNPJ para este cliente!
-2. Em vez de pedir o CNPJ, apenas confirme a empresa dizendo exatamente: "Sua empresa é a ${companyName}, certo?"
+2. Em vez de pedir o CNPJ, apenas confirme a empresa dizendo exatamente: "Sua empresa é a ${companyName}, certo?" (NUNCA acrescente "+ CNPJ" ou números ao nome da empresa nem na fala nem em extractedData["EMPRESA"]!).
 3. Assim que o cliente responder "sim" (ou confirmar), prossiga imediatamente com o atendimento sem pedir CNPJ!`;
 }

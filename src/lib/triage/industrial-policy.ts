@@ -156,6 +156,12 @@ export interface SystemOperatorCandidate {
   funnels?: string[];
   sectorName?: string;
   isOnLeave?: boolean;
+  /**
+   * Indica se o operador participa ativamente da escala de atendimento/rodízio do tenant.
+   * Quando explicitamente `false` (ex.: operador removido da escala ou com carteira limpa),
+   * NUNCA pode ser oferecido proativamente nem receber transferência nominal direta sem revisão SDR.
+   */
+  isInActiveFlow?: boolean;
   status?: string;
 }
 export type DirectOperatorIntent =
@@ -182,6 +188,7 @@ export interface ResolvedDirectOperator {
     | "matched"
     | "offer_transfer"
     | "operator_absent"
+    | "operator_out_of_flow"
     | "past_reference_only"
     | "ambiguous_homonym"
     | "not_found"
@@ -203,6 +210,7 @@ export interface IndustrialRoute {
     | "human_requested"
     | "direct_operator_requested"
     | "direct_operator_not_found"
+    | "direct_operator_out_of_flow"
     | "specialist_review"
     | "site_partial_abandonment"
     | "classification_pending";
@@ -932,6 +940,25 @@ export function resolveDirectOperatorRequest(
 
   const target = toDirectOperatorTarget(chosen);
 
+  // Operador explicitamente fora da escala ativa de atendimento (`isInActiveFlow === false`,
+  // ex.: carteira limpa / removido do rodízio):
+  // - NUNCA pode ser oferecido proativamente por histórico (`offer_transfer` -> segue triagem normal);
+  // - NUNCA pode receber transferência direta automática ignorando aprovação SDR (`direct_transfer` -> revisão humana).
+  if (chosen.isInActiveFlow === false) {
+    if (aiDecision.intent === "offer_transfer") {
+      return {
+        status: "past_reference_only",
+        citedName: rawCited || chosen.name,
+        operator: null,
+      };
+    }
+    return {
+      status: "operator_out_of_flow",
+      citedName: rawCited || chosen.name,
+      operator: target,
+    };
+  }
+
   // Operador ausente: pergunta primeiro se o cliente quer falar com outro consultor ou aguardar,
   // transferindo direto somente se o cliente já confirmou (`confirm_absent_transfer`).
   if (target.isAbsent && aiDecision.intent !== "confirm_absent_transfer") {
@@ -1023,6 +1050,10 @@ export function resolveIndustrialRoute(input: ResolveIndustrialRouteInput): Indu
     // Mesmo quando não localiza o usuário apontado, o Fagner para imediatamente a triagem
     // para não ficar forçando barra, acionando revisão humana (awaiting_approval).
     return routeFor("5A_CLIENTE", "direct_operator_not_found", true);
+  }
+  if (input.directOperator?.status === "operator_out_of_flow") {
+    // Operador citado está fora da escala ativa: nunca bypassa aprovação SDR nem joga em caixa inativa.
+    return routeFor("5A_CLIENTE", "direct_operator_out_of_flow", true);
   }
   const fromCurrentText = textSubflow(input.text || "");
   const suppressNominalHumanRegex =
@@ -1478,7 +1509,8 @@ export function assessIndustrialReadiness(
   if (
     route.reason === "human_requested" ||
     route.reason === "specialist_review" ||
-    route.reason === "direct_operator_not_found"
+    route.reason === "direct_operator_not_found" ||
+    route.reason === "direct_operator_out_of_flow"
   )
     return { ready: true, missing: [], action: "review", createsDeal: false };
   return {
@@ -1501,6 +1533,7 @@ export function canFinishIndustrialTriage(params: {
     params.route.reason === "human_requested" ||
     params.route.reason === "specialist_review" ||
     params.route.reason === "direct_operator_not_found" ||
+    params.route.reason === "direct_operator_out_of_flow" ||
     (params.route.reason === "direct_operator_requested" && Boolean(params.route.targetOperator?.id))
   )
     return true;
@@ -1680,7 +1713,7 @@ export function isClientRefusingAdditionalQualification(raw: string): boolean {
 
   // 1. Recusa explícita de continuar questionário / informar dados (CNPJ, CPF, volume, etc.)
   if (
-    /\b(?:nao\s+quero\s+(?:passar|informar|fornecer|dar|responder)|prefiro\s+nao\s+(?:passar|informar|fornecer|responder)|nao\s+vou\s+(?:passar|informar)|nao\s+estou\s+com\s+(?:o\s+)?(?:cnpj|cpf)|sem\s+(?:o\s+)?(?:cnpj|cpf)\s+(?:agora|aqui|facil)|muitas\s+perguntas|para\s+de\s+perguntar|chega\s+de\s+perguntas|sem\s+mais\s+perguntas|so\s+quero\s+(?:o\s+)?(?:preco|valor|orcamento|cotacao|falar\s+com\s+(?:um\s+)?(?:vendedor|consultor|humano|atendente)))\b/.test(
+    /\b(?:nao\s+(?:quero|vou|posso|desejo|tenho\s+interesse\s+em)\s+(?:passar|informar|fornecer|dar|compartilhar|enviar|responder)|prefiro\s+nao\s+(?:passar|informar|fornecer|dar|compartilhar|enviar|responder)|nao\s+estou\s+com\s+(?:o\s+)?(?:cnpj|cpf)|sem\s+(?:o\s+)?(?:cnpj|cpf)\s+(?:agora|aqui|facil)|muitas\s+perguntas|para\s+de\s+perguntar|chega\s+de\s+perguntas|sem\s+mais\s+perguntas|burocratic[oa]\s+assim|(?:so|somente|apenas)\s+(?:quero|preciso)\s+(?:d?[oa]\s+|de\s+um\s+)?(?:preco|valor|orcamento|cotacao|falar\s+com\s+(?:um\s+)?(?:vendedor|consultor|humano|atendente))|preciso\s+(?:so|somente|apenas)\s+(?:d?[oa]\s+|de\s+um\s+)?(?:preco|valor|orcamento|cotacao))\b/.test(
       text,
     )
   ) {
@@ -1798,13 +1831,25 @@ export function isClientDecliningTriage(raw: string): boolean {
   const text = normalizeTriageText(raw);
   if (!text || text.length > 320) return false;
 
+  // Recusa específica de compartilhar CPF/CNPJ/dados ("não tenho interesse em compartilhar o cpf")
+  // ou planejamento de compra futura mantendo interesse no orçamento NÃO é desistência da triagem.
+  const isRefusingDataSharingNotBuying =
+    /\bnao\s+tenho\s+interesse\s+em\s+(?:compartilhar|passar|informar|fornecer|dar|enviar)\s+(?:(?:o|os|a|as|meu|minha|nosso|nossa)\s+)?(?:cpf|cnpj|documento|dados)\b/.test(
+      text,
+    ) ||
+    (/\bnao\s+tenho\s+interesse\b/.test(text) &&
+      /\b(?:somente\s+(?:no\s+)?(?:ano|mes)\s+que\s+vem|comeco\s+do\s+mes\s+que\s+vem|para\s+(?:me\s+)?planejar|para\s+ter\s+um?\s*orcamento|preciso\s+(?:so|somente|apenas)\s+(?:do|de\s+um)\s+orcamento)\b/.test(
+        text,
+      ));
+
   // Desistência/recusa inequívoca (inclusive quando acompanhada de frustração mencionando "máquina"/"vendedor")
   const hasExplicitWalkAway =
+    !isRefusingDataSharingNotBuying &&
     /\b(?:vamos\s+deixar\s+quieto|deix[ae]r?\s+quieto|deix[ae]r?\s+pra\s+la|pode\s+encerrar|desisti|nao\s+quero\s+mais|nao\s+preciso\s+mais|nao\s+tenho\s+interesse|pode\s+esquecer|esquece\s+isso)\b/.test(
       text,
     );
   const hasActiveBuyingAsk =
-    /\b(?:quero\s+comprar|preciso\s+de\s+uma?|me\s+passa\s+o?\s*(?:valor|preco|orcamento)|quanto\s+custa|faz\s+um?\s*orcamento|quero\s+cotacao|voces\s+vendem|vcs\s+vendem)\b/.test(
+    /\b(?:quero\s+comprar|preciso\s+de\s+uma?|me\s+passa\s+o?\s*(?:valor|preco|orcamento)|quanto\s+custa|faz\s+um?\s*orcamento|quero\s+cotacao|voces\s+vendem|vcs\s+vendem|para\s+ter\s+um?\s*orcamento|preciso\s+(?:so|somente|apenas)\s+(?:do|de\s+um)\s+(?:orcamento|valor|preco))\b/.test(
       text,
     );
   if (hasExplicitWalkAway && !hasActiveBuyingAsk) {
@@ -1853,6 +1898,41 @@ export function isClientDecliningTriage(raw: string): boolean {
     /^(?:(?:muito\s+)?(?:obrigad[oa]|agradeco|valeu|oi|ola|bom dia|boa tarde|boa noite)[\s,!]*)?(?:mas\s+)?(?:eu\s+)?ja\s+(?:comprei|compramos|adquiri|adquirimos)\b/.test(
       text,
     )
+  );
+}
+
+/**
+ * Detecta balão de texto puro que simula um anexo de documento/PDF
+ * (ex.: "📄 Documento: AS323 - MANUAL.pdf" ou "[MEDIA:document]..."), nunca permitido
+ * em mensagens outbound de texto pois o cliente recebe apenas texto sem arquivo anexado.
+ */
+export function isFakeDocumentAttachmentBubble(raw: string): boolean {
+  const clean = String(raw || "").trim();
+  if (!clean) return false;
+  return (
+    /^(?:(?:📄|📎|📁|🗂️?)\s*)?(?:documento|arquivo|anexo|pdf)\s*:\s*\S+/iu.test(clean) ||
+    /^\[MEDIA:document\]/i.test(clean)
+  );
+}
+
+/**
+ * Detecta promessa falsa de que o assistente está anexando/enviando um arquivo PDF/manual
+ * neste turno de texto (sem ferramenta real de anexo), evitando loops de "não veio o manual".
+ */
+export function claimsSendingDocumentFile(raw: string): boolean {
+  const clean = String(raw || "").trim();
+  if (!clean) return false;
+  if (isFakeDocumentAttachmentBubble(clean)) return true;
+  const text = normalizeTriageText(clean);
+  if (/\b(?:nossa\s+equipe|o\s+especialista|o\s+suporte|setor\s+de)\s+(?:vai\s+|pode\s+|ira\s+)?(?:te\s+)?(?:enviar|mandar|disponibilizar)\b/.test(text)) {
+    return false;
+  }
+  return (
+    /\b(?:vou\s+(?:te\s+)?enviar|vou\s+envia\s*lo|estou\s+(?:te\s+)?enviando|enviei|segue\s+(?:em\s+anexo|o\s+manual|o\s+pdf|o\s+arquivo|o\s+documento))\b[^.!?]{0,80}\b(?:manual|pdf|arquivo|documento|catalogo)\b/.test(
+      text,
+    ) ||
+    /\b(?:manual|catalogo|documento)\b[^.!?]{0,60}\b(?:em\s+pdf|em\s+anexo)\b/.test(text) &&
+      /\b(?:vou\s+(?:te\s+)?enviar|estou\s+(?:te\s+)?enviando|enviei|enviando\s+novamente)\b/.test(text)
   );
 }
 

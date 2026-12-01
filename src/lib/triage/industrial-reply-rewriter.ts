@@ -7,8 +7,10 @@ import {
   stripLeadingOrphanAnaphoricConnector,
 } from "./industrial-handoff.ts";
 import {
+  claimsSendingDocumentFile,
   INDUSTRIAL_CURRICULUM_SOLIDES_URL,
   INDUSTRIAL_SUPPLIERS_EMAIL,
+  isFakeDocumentAttachmentBubble,
   isPendingTriageQuestionBubble,
   type CollectedFields,
   type RequiredField,
@@ -28,6 +30,7 @@ export type IndustrialReplyRewriteMode =
   | "direct_operator_absent"
   | "direct_operator_offer"
   | "direct_operator_not_found"
+  | "direct_operator_out_of_flow"
   | "direct_operator_homonym";
 
 export interface RewriteIndustrialReplyInput {
@@ -139,6 +142,7 @@ export function buildIndustrialReplyRewritePrompt(input: RewriteIndustrialReplyI
     input.rewriteMode === "awaiting_approval" ||
     input.rewriteMode === "direct_operator_transferred" ||
     input.rewriteMode === "direct_operator_not_found" ||
+    input.rewriteMode === "direct_operator_out_of_flow" ||
     input.rewriteMode === "collecting_missing_fields";
 
   const businessHoursSection = shouldIncludeBusinessHours
@@ -223,6 +227,12 @@ export function buildIndustrialReplyRewritePrompt(input: RewriteIndustrialReplyI
 - Escreva 1 balão curto, simpático e natural avisando que não localizou esse nome diretamente aqui, mas que já está acionando a equipe para localizar e encaminhar certinho (se o bloco **EXPEDIENTE HUMANO DA EQUIPE** abaixo indicar fora do horário ou transição, incorpore o aviso do próximo retorno humano).
 - PROIBIDO fazer perguntas (não use "?") e PROIBIDO dizer "já estou transferindo para ${input.directOperatorContext?.citedName || "essa pessoa"}".`;
       break;
+    case "direct_operator_out_of_flow":
+      objectiveBlock = `OBJETIVO DESTE TURNO (OPERADOR CITADO FORA DA ESCALA AUTOMÁTICA — REVISÃO HUMANA):
+- O cliente pediu para falar com "${input.directOperatorContext?.operatorName || input.directOperatorContext?.citedName || "esse consultor"}", mas essa pessoa não está na escala automática de recebimento no momento.
+- Escreva 1 a 2 balões curtos, educados e naturais informando que já está direcionando o atendimento para a nossa equipe dar continuidade (e verificar a melhor forma de atender com o setor responsável), respeitando o bloco **EXPEDIENTE HUMANO DA EQUIPE** abaixo se estiver fora do horário.
+- PROIBIDO dizer que "${input.directOperatorContext?.operatorName || "essa pessoa"}" está disponível agora, PROIBIDO prometer transferência direta para esse nome e PROIBIDO fazer novas perguntas (não use "?").`;
+      break;
     case "direct_operator_homonym":
       objectiveBlock = `OBJETIVO DESTE TURNO (DESAMBIGUAÇÃO DE HOMÔNIMOS):
 - Há mais de uma pessoa com o nome citado na equipe: ${(input.directOperatorContext?.homonymNames || []).join(", ") || "mais de um atendente"}.
@@ -232,6 +242,8 @@ export function buildIndustrialReplyRewritePrompt(input: RewriteIndustrialReplyI
 
   return `Você é ${input.aiPersona.name}, assistente virtual de ${input.aiPersona.company}. Tom: ${input.aiPersona.tone}.
 Escreva respostas 100% naturais, curtas e humanas em português (estilo WhatsApp profissional, sem clichês robóticos, sem repetir "Entendido, [Nome]." e sem se reapresentar).
+REGRA INVIOLÁVEL DE MÍDIA: Você NÃO consegue anexar/enviar arquivos PDF, manuais ou catálogos em anexo por texto. NUNCA escreva "📄 Documento: ...", "[MEDIA:document]..." nem diga "estou enviando o manual em PDF" / "segue o arquivo em anexo" — se o assunto envolver manual em PDF, informe com transparência que nossa equipe envia o arquivo PDF completo e ajude no texto com as informações disponíveis.
+REGRA DE CLAREZA: NUNCA inicie uma frase com pronome solto sem sujeito (ex.: "Ele dará andamento...") sem antes citar quem é ("nosso especialista comercial dará andamento...").
 
 ${objectiveBlock}
 ${businessHoursBlock}
@@ -259,7 +271,7 @@ export function sanitizeRewrittenIndustrialMessages(
 ): string[] {
   const cleaned = rawMessages
     .map((m) => String(m || "").trim())
-    .filter(Boolean);
+    .filter((m) => Boolean(m) && !isFakeDocumentAttachmentBubble(m) && !claimsSendingDocumentFile(m));
 
   const isCurriculum = subflow === "5B_CURRICULO";
   const isSuppliers = subflow === "5C_COMPRAS";
@@ -267,7 +279,9 @@ export function sanitizeRewrittenIndustrialMessages(
   const sanitized =
     rewriteMode === "collecting_missing_fields" && !shouldEscalateToReview
       ? cleaned.filter((m) => !isPrematureIndustrialHandoffBubble(m))
-      : rewriteMode === "awaiting_approval" || rewriteMode === "direct_operator_not_found"
+      : rewriteMode === "awaiting_approval" ||
+          rewriteMode === "direct_operator_not_found" ||
+          rewriteMode === "direct_operator_out_of_flow"
         ? cleaned.filter(
             (m) =>
               !isPendingTriageQuestionBubble(m) &&

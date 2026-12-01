@@ -1,4 +1,5 @@
 import { isSdrTenant, getAiPersona } from "../ai-persona";
+import { isProcessShuttingDown } from "../graceful-shutdown";
 import { db } from "../../db";
 import { agentConfigs, agentFlowStates, conversations, messages, contacts, tenants } from "../../db/schema";
 import { eq, and, gte, desc, isNull, ne, sql, or, inArray } from "drizzle-orm";
@@ -25,6 +26,7 @@ const RECOVERY_WINDOW_MS = 24 * 60 * 60 * 1000;
  * backoff exponencial e limite máximo de 3 tentativas por mensagem do cliente.
  */
 export async function recoverIndustrialInterruptedTurns(nowOverride?: Date): Promise<number> {
+  if (isProcessShuttingDown()) return 0;
   const now = nowOverride || new Date();
   const windowStart = new Date(now.getTime() - RECOVERY_WINDOW_MS);
   let recoveredCount = 0;
@@ -32,6 +34,7 @@ export async function recoverIndustrialInterruptedTurns(nowOverride?: Date): Pro
   try {
     const companies = await db.select({ id: tenants.id }).from(tenants);
     for (const { id: tenantId } of companies) {
+      if (isProcessShuttingDown()) break;
       if (!isSdrTenant(tenantId)) continue;
       if (getAiPersona(tenantId).triagePolicy !== "industrial") continue;
       const [enabled] = await db.select({ id: agentConfigs.id }).from(agentConfigs).where(and(
@@ -72,6 +75,7 @@ export async function recoverIndustrialInterruptedTurns(nowOverride?: Date): Pro
         );
 
       for (const conv of candidateConvs) {
+        if (isProcessShuttingDown()) break;
         try {
           const isBusy = SdrDebouncer.getInstance().isBusy(conv.id);
           if (isBusy) continue;
@@ -370,6 +374,7 @@ export async function recoverIndustrialInterruptedTurns(nowOverride?: Date): Pro
               ),
             );
         } catch (convErr: any) {
+          if (isProcessShuttingDown()) break;
           console.error(
             `[SdrRecovery][${tenantId}] Erro ao avaliar conversa ${conv.id}:`,
             convErr?.message || convErr,
@@ -378,7 +383,9 @@ export async function recoverIndustrialInterruptedTurns(nowOverride?: Date): Pro
       }
     }
   } catch (err: any) {
-    console.error("[SdrRecovery] Erro no ciclo recoverIndustrialInterruptedTurns:", err?.message || err);
+    if (!isProcessShuttingDown()) {
+      console.error("[SdrRecovery] Erro no ciclo recoverIndustrialInterruptedTurns:", err?.message || err);
+    }
   }
 
   return recoveredCount;
