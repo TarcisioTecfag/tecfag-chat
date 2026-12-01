@@ -785,10 +785,13 @@ function MiniMediaRenderer({
 
       // document
       const fileName = extra || "Documento";
+      const downloadUrl = mediaUrl.includes("/api/baileys/media")
+        ? `${mediaUrl}${mediaUrl.includes("?") ? "&" : "?"}download=1&fileName=${encodeURIComponent(fileName)}`
+        : mediaUrl;
       return (
         <div className="space-y-1.5">
           <a
-            href={mediaUrl}
+            href={downloadUrl}
             target="_blank"
             rel="noopener noreferrer"
             download={fileName}

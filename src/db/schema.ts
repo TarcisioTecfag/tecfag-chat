@@ -748,7 +748,7 @@ export const metaTemplateGroups = pgTable("meta_template_groups", {
   index("idx_meta_template_groups_tenant").on(table.tenantId),
 ]);
 
-// ─── 8. ARQUIVOS E MÍDIAS PERSISTIDOS (Salvos em definitivo no banco) ───────
+// ─── 8. ARQUIVOS E MÍDIAS PERSISTIDOS (Híbrido: PostgreSQL base64 + Object Storage Bucket) ───────
 export const mediaFiles = pgTable("media_files", {
   id: text("id").primaryKey(), // o messageId da mídia
   tenantId: text("tenant_id").references(() => tenants.id, { onDelete: "cascade" }), // Isolamento por tenant
@@ -756,11 +756,15 @@ export const mediaFiles = pgTable("media_files", {
   fileName: text("file_name"),
   mimeType: text("mime_type").notNull(),
   fileSize: integer("file_size"),
-  base64Data: text("base64_data").notNull(),
+  base64Data: text("base64_data"),
+  storageProvider: text("storage_provider").default("postgres_base64").notNull(), // 'postgres_base64' | 's3_bucket'
+  storageKey: text("storage_key"),
+  sha256: text("sha256"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("idx_media_files_tenant_conv").on(table.tenantId, table.conversationId),
   index("idx_media_files_tenant_name_size").on(table.tenantId, table.fileName, table.fileSize),
+  index("idx_media_files_tenant_storage_key").on(table.tenantId, table.storageKey),
 ]);
 
 // ─── 8.5. RECEBIMENTOS PENDENTES (Caixa de entrada durável para Webhooks / Eventos) ───────

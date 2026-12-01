@@ -2454,9 +2454,14 @@ export function SharedFiles() {
                             Visualizar
                           </button>
                           <a
-                            href={file.url}
+                            href={
+                              file.url.includes("/api/baileys/media")
+                                ? `${file.url}${file.url.includes("?") ? "&" : "?"}download=1&fileName=${encodeURIComponent(file.name)}`
+                                : file.url
+                            }
                             download={file.name}
                             target="_blank"
+                            rel="noopener noreferrer"
                             className="px-2.5 py-1 text-[10px] font-bold text-foreground bg-muted border border-border hover:bg-muted/80 rounded-lg transition cursor-pointer text-center"
                           >
                             Baixar

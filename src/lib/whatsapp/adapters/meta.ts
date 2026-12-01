@@ -14,6 +14,7 @@ import {
 import { getMetaTemplateBindings, getMetaTemplateLocalMetadataMap } from "../meta-templates";
 import { isSupportedMetaTemplate, type TemplateBindings } from "../meta-template-common";
 import { normalizeCanonicalPhone } from "../../utils";
+import { resolveMediaFileBuffer } from "../../object-storage";
 
 const META_GRAPH_VERSION = "v21.0";
 const META_BASE_URL = `https://graph.facebook.com/${META_GRAPH_VERSION}`;
@@ -388,17 +389,14 @@ export class MetaAdapter implements WhatsAppAdapter {
               if (record.mimeType) mimeType = record.mimeType;
               const localPath = path.join(process.cwd(), "media", messageId);
               const mimePath = path.join(process.cwd(), "media", `${messageId}.mime`);
-              if (fs.existsSync(localPath)) {
-                mediaBuffer = fs.readFileSync(localPath);
-                if (fs.existsSync(mimePath)) {
-                  const diskMime = fs.readFileSync(mimePath, "utf-8").trim();
-                  if (diskMime) mimeType = diskMime;
-                }
-              } else {
-                if (record?.base64Data) {
-                  mediaBuffer = Buffer.from(record.base64Data, "base64");
-                  mimeType = record.mimeType || mimeType;
-                }
+              const resolved = await resolveMediaFileBuffer(record, {
+                localDiskPath: localPath,
+                localMimePath: mimePath,
+                defaultMimeType: mimeType,
+              });
+              if (resolved) {
+                mediaBuffer = resolved.buffer;
+                mimeType = resolved.mimeType || mimeType;
               }
             }
           } catch (readErr) {

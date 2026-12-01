@@ -3,6 +3,7 @@ import path from "path";
 import { and, asc, eq } from "drizzle-orm";
 import { db } from "../../db";
 import { crmDealFileChunks, mediaFiles } from "../../db/schema";
+import { resolveMediaFileBuffer } from "../object-storage";
 
 export const CRM_FILE_CHUNK_SIZE_BYTES = 2 * 1024 * 1024; // 2 MB por bloco no PostgreSQL
 
@@ -309,12 +310,22 @@ export async function resolveDealFileSource(
 
   const [matchedMedia] = linkedMediaId
     ? await db
-        .select({ base64Data: mediaFiles.base64Data })
+        .select({
+          base64Data: mediaFiles.base64Data,
+          mimeType: mediaFiles.mimeType,
+          storageProvider: mediaFiles.storageProvider,
+          storageKey: mediaFiles.storageKey,
+        })
         .from(mediaFiles)
         .where(and(eq(mediaFiles.tenantId, tenantId), eq(mediaFiles.id, linkedMediaId)))
         .limit(1)
     : await db
-        .select({ base64Data: mediaFiles.base64Data })
+        .select({
+          base64Data: mediaFiles.base64Data,
+          mimeType: mediaFiles.mimeType,
+          storageProvider: mediaFiles.storageProvider,
+          storageKey: mediaFiles.storageKey,
+        })
         .from(mediaFiles)
         .where(
           and(
@@ -325,8 +336,12 @@ export async function resolveDealFileSource(
         )
         .limit(1);
 
-  if (matchedMedia?.base64Data) {
-    const buffer = Buffer.from(matchedMedia.base64Data, "base64");
+  const resolvedMatchedMedia = matchedMedia
+    ? await resolveMediaFileBuffer(matchedMedia)
+    : null;
+
+  if (resolvedMatchedMedia?.buffer && resolvedMatchedMedia.buffer.length > 0) {
+    const buffer = resolvedMatchedMedia.buffer;
     if (buffer.length > 0) {
       try {
         await persistDealFileBinaryChunks(db, tenantId, file.id, buffer);

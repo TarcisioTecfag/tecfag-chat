@@ -226,9 +226,30 @@ export function resolveDownloadFileName(
 }
 
 /**
- * Baixa uma mídia do chat diretamente para o computador do usuário via Blob +
- * link `download` com nome e extensão corretos, suportando fallback de catálogo
- * e credenciais de sessão.
+ * Anexa `download=1` e `fileName` em URLs internas de `/api/baileys/media`,
+ * garantindo `Content-Disposition: attachment` tanto para mídias em PostgreSQL
+ * quanto para redirecionamentos `302` ao Object Storage (Bucket privado), sem
+ * falhas de CORS em `fetch()`.
+ */
+export function buildInternalMediaDownloadUrl(url: string, fileName?: string | null): string {
+  if (!url || !url.includes("/api/baileys/media")) return url;
+  const separator = url.includes("?") ? "&" : "?";
+  const params = new URLSearchParams();
+  if (!/[?&]download=/.test(url)) {
+    params.set("download", "1");
+  }
+  const cleanName = sanitizeDownloadFileName(fileName);
+  if (cleanName && !/[?&]fileName=/.test(url)) {
+    params.set("fileName", cleanName);
+  }
+  const suffix = params.toString();
+  return suffix ? `${url}${separator}${suffix}` : url;
+}
+
+/**
+ * Baixa uma mídia do chat diretamente para o computador do usuário via Blob ou
+ * download direto com `Content-Disposition: attachment` (suportando Object
+ * Storage via `302` sem CORS e fallback de catálogo).
  */
 export async function downloadChatMedia(
   media: DownloadableMediaDescriptor,
@@ -260,6 +281,16 @@ export async function downloadChatMedia(
     return { ok: true, fileName: finalName };
   }
 
+  // Para rotas internas de mídia sem fallback de catálogo, acionar download direto
+  // com `download=1` evita erro de CORS em redirects 302 para o Bucket S3 e não
+  // carrega vídeos grandes inteiros na memória do navegador.
+  if (media.url.includes("/api/baileys/media") && !media.fallbackUrl) {
+    const finalName = resolveDownloadFileName(media, null);
+    const directDownloadUrl = buildInternalMediaDownloadUrl(media.url, finalName);
+    triggerAnchorDownload(directDownloadUrl, finalName);
+    return { ok: true, fileName: finalName };
+  }
+
   const candidateUrls = [media.url, ...(media.fallbackUrl ? [media.fallbackUrl] : [])];
   let lastError: string | undefined;
 
@@ -281,8 +312,21 @@ export async function downloadChatMedia(
       }
       return { ok: true, fileName: finalName };
     } catch (err) {
+      // Redirect 302 cross-origin de `/api/baileys/media` para o Bucket dispara TypeError (CORS) no fetch:
+      // acionar imediatamente o download nativo com `Content-Disposition: attachment`.
+      if (candidateUrl.includes("/api/baileys/media")) {
+        const finalName = resolveDownloadFileName(media, null);
+        triggerAnchorDownload(buildInternalMediaDownloadUrl(candidateUrl, finalName), finalName);
+        return { ok: true, fileName: finalName };
+      }
       lastError = err instanceof Error ? err.message : "Erro ao baixar mídia";
     }
+  }
+
+  if (media.url.includes("/api/baileys/media")) {
+    const finalName = resolveDownloadFileName(media, null);
+    triggerAnchorDownload(buildInternalMediaDownloadUrl(media.url, finalName), finalName);
+    return { ok: true, fileName: finalName };
   }
 
   if (/^https?:\/\//i.test(media.url)) {

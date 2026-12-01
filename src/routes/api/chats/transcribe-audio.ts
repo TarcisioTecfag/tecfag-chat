@@ -1,12 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { and, eq, like, or } from "drizzle-orm";
-import fs from "node:fs";
 import path from "node:path";
 import { db } from "../../../db";
 import { mediaFiles, messages } from "../../../db/schema";
 import { requireSession } from "../../../lib/auth-session";
 import { requireConversationAccess } from "../../../lib/access-control/conversation-access";
 import { transcribeAndPersistMessageAudio } from "../../../lib/call-transcriber";
+import { resolveMediaFileBuffer } from "../../../lib/object-storage";
 
 export const Route = createFileRoute("/api/chats/transcribe-audio")({
   server: {
@@ -78,14 +78,14 @@ export const Route = createFileRoute("/api/chats/transcribe-audio")({
           const localDiskPath = path.join(process.cwd(), "media", targetMediaId);
           const localMimePath = path.join(process.cwd(), "media", `${targetMediaId}.mime`);
 
-          if (mediaRecord?.base64Data) {
-            audioBuffer = Buffer.from(mediaRecord.base64Data, "base64");
-            mimeType = mediaRecord.mimeType || mimeType;
-          } else if (fs.existsSync(localDiskPath)) {
-            audioBuffer = fs.readFileSync(localDiskPath);
-            if (fs.existsSync(localMimePath)) {
-              mimeType = fs.readFileSync(localMimePath, "utf-8").trim() || mimeType;
-            }
+          const resolvedMedia = await resolveMediaFileBuffer(mediaRecord, {
+            localDiskPath,
+            localMimePath,
+            defaultMimeType: mimeType,
+          });
+          if (resolvedMedia) {
+            audioBuffer = resolvedMedia.buffer;
+            mimeType = resolvedMedia.mimeType || mimeType;
           }
 
           if (!audioBuffer || audioBuffer.length === 0) {

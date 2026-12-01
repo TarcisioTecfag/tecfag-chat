@@ -630,6 +630,13 @@ export async function verifyDatabaseCompatibility(): Promise<void> {
       ALTER TABLE lc_messages ADD COLUMN IF NOT EXISTS quoted_message_id TEXT;
       ALTER TABLE lc_messages ADD COLUMN IF NOT EXISTS quoted_message_sender TEXT;
       ALTER TABLE lc_messages ADD COLUMN IF NOT EXISTS quoted_message_content TEXT;
+      ALTER TABLE media_files ALTER COLUMN base64_data DROP NOT NULL;
+      ALTER TABLE media_files ADD COLUMN IF NOT EXISTS storage_provider TEXT NOT NULL DEFAULT 'postgres_base64';
+      ALTER TABLE media_files ADD COLUMN IF NOT EXISTS storage_key TEXT;
+      ALTER TABLE media_files ADD COLUMN IF NOT EXISTS sha256 TEXT;
+      CREATE INDEX IF NOT EXISTS idx_media_files_tenant_storage_key
+        ON media_files (tenant_id, storage_key)
+        WHERE storage_key IS NOT NULL;
       ALTER TABLE operators ADD COLUMN IF NOT EXISTS seen_feature_announcements JSONB NOT NULL DEFAULT '{}'::jsonb;
     `);
     console.log("[db] ✓ Compatibilidade do schema verificada com sucesso.");

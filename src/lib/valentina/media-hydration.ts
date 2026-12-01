@@ -1,5 +1,6 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { mediaFiles } from "../../db/schema";
+import { fetchMediaObjectBuffer } from "../object-storage";
 
 export type HydratableMediaType = "image" | "audio" | "document";
 
@@ -115,17 +116,31 @@ export async function hydrateMediaAttachmentsFromDb(params: {
       id: mediaFiles.id,
       mimeType: mediaFiles.mimeType,
       base64Data: mediaFiles.base64Data,
+      storageKey: mediaFiles.storageKey,
     })
     .from(mediaFiles)
     .where(and(eq(mediaFiles.tenantId, params.tenantId), inArray(mediaFiles.id, mediaIds)));
 
   const byId = new Map<string, { mimeType: string; base64Data: string }>();
+  const maxRawBytes = Math.floor(maxBase64Chars * 0.75);
   for (const row of rows || []) {
-    if (row?.id && row?.base64Data && String(row.base64Data).length <= maxBase64Chars) {
+    if (!row?.id) continue;
+    if (row.base64Data && String(row.base64Data).length <= maxBase64Chars) {
       byId.set(row.id, {
         mimeType: row.mimeType || "",
         base64Data: row.base64Data,
       });
+    } else if (row.storageKey) {
+      const buf = await fetchMediaObjectBuffer(row.storageKey, { maxBytes: maxRawBytes });
+      if (buf && buf.length > 0) {
+        const b64 = buf.toString("base64");
+        if (b64.length <= maxBase64Chars) {
+          byId.set(row.id, {
+            mimeType: row.mimeType || "",
+            base64Data: b64,
+          });
+        }
+      }
     }
   }
 

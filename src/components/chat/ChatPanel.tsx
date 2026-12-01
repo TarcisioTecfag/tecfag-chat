@@ -524,6 +524,10 @@ function DocumentCard({ src, fileName }: { src: string; fileName: string }) {
           ? "Apresentação"
           : "Documento";
 
+  const downloadHref = src.includes("/api/baileys/media")
+    ? `${src}${src.includes("?") ? "&" : "?"}download=1&fileName=${encodeURIComponent(fileName)}`
+    : src;
+
   return (
     <div data-tour="message.media" className="flex items-center gap-3 rounded-2xl bg-card border border-border shadow-soft px-4 py-3 min-w-[240px] max-w-xs">
       <div className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${iconBg}`}>
@@ -535,15 +539,17 @@ function DocumentCard({ src, fileName }: { src: string; fileName: string }) {
           {typeLabel}
         </p>
       </div>
-      <a
-        href={src}
-        download={fileName}
-        onClick={(e) => e.stopPropagation()}
-        title="Baixar"
-        className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary hover:bg-primary/20 transition border border-primary/20"
-      >
-        <Download className="h-4 w-4" />
-      </a>
+      <SystemTooltip content="Baixar documento">
+        <a
+          href={downloadHref}
+          download={fileName}
+          onClick={(e) => e.stopPropagation()}
+          aria-label={`Baixar ${fileName}`}
+          className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary hover:bg-primary/20 transition border border-primary/20"
+        >
+          <Download className="h-4 w-4" />
+        </a>
+      </SystemTooltip>
     </div>
   );
 }

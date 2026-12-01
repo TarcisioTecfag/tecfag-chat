@@ -362,6 +362,13 @@ const migrations = [
       import.meta.url,
     ),
   },
+  {
+    name: "0075_media_files_object_storage",
+    url: new URL(
+      "../src/db/migrations/0075_media_files_object_storage.sql",
+      import.meta.url,
+    ),
+  },
 ];
 const databaseUrl = process.env.DATABASE_URL;
 

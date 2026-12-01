@@ -20,6 +20,7 @@ import { ensureCwrDealOnContacting } from "../triage/industrial-cwr-crm";
 import { isSdrEnabledForTenant } from "../triage/sdr-disabled-routing";
 import { SdrDebouncer } from "../valentina/sdr-debouncer";
 import { parseMediaTagFromContent } from "../valentina/media-hydration";
+import { resolveMediaFileBuffer } from "../object-storage";
 import { metaAdapter } from "../whatsapp/adapters/meta";
 import { resolveConversationConnection } from "../whatsapp/connections";
 import {
@@ -1686,6 +1687,8 @@ export async function executeOperatorMessagesMcpTool(
                     .select({
                       mimeType: mediaFiles.mimeType,
                       base64Data: mediaFiles.base64Data,
+                      storageProvider: mediaFiles.storageProvider,
+                      storageKey: mediaFiles.storageKey,
                     })
                     .from(mediaFiles)
                     .where(
@@ -1699,6 +1702,16 @@ export async function executeOperatorMessagesMcpTool(
                     hydratedMediaType = parsedMedia.mediaType;
                     hydratedMimeType = mf.mimeType;
                     hydratedMediaBase64 = mf.base64Data;
+                  } else if (mf?.storageKey) {
+                    const resolved = await resolveMediaFileBuffer(mf, { maxBytes: 6_000_000 });
+                    if (resolved) {
+                      const b64 = resolved.buffer.toString("base64");
+                      if (b64.length <= 8_000_000) {
+                        hydratedMediaType = parsedMedia.mediaType;
+                        hydratedMimeType = resolved.mimeType;
+                        hydratedMediaBase64 = b64;
+                      }
+                    }
                   }
                 }
                 const effectiveText =

@@ -19,6 +19,7 @@ import {
 import { resolveConversationConnection } from "../connections";
 import { connectionPeerJid } from "../connection-contacts";
 import { baileysEventId, baileysStanzaId } from "../connection-policy";
+import { resolveMediaFileBuffer } from "../../object-storage";
 
 export class BaileysAdapter implements WhatsAppAdapter {
   readonly provider = "baileys" as const;
@@ -161,15 +162,14 @@ export class BaileysAdapter implements WhatsAppAdapter {
                 if (!record) return { externalId: "", status: "failed", error: "Mídia não pertence à empresa do envio." };
                 const localPath = path.join(process.cwd(), "media", messageId);
                 const mimePath = path.join(process.cwd(), "media", `${messageId}.mime`);
-                if (fs.existsSync(localPath)) {
-                  mediaBuffer = fs.readFileSync(localPath);
-                  if (fs.existsSync(mimePath)) mimeType = fs.readFileSync(mimePath, "utf-8").trim();
-                } else {
-                  // Fallback para o banco
-                  if (record?.base64Data) {
-                    mediaBuffer = Buffer.from(record.base64Data, "base64");
-                    mimeType = record.mimeType;
-                  }
+                const resolved = await resolveMediaFileBuffer(record, {
+                  localDiskPath: localPath,
+                  localMimePath: mimePath,
+                  defaultMimeType: mimeType,
+                });
+                if (resolved) {
+                  mediaBuffer = resolved.buffer;
+                  mimeType = resolved.mimeType || mimeType;
                 }
               }
             } catch (bufErr) {
