@@ -547,6 +547,7 @@ describe("Object Storage Híbrido para Mídias (SigV4 + Redirect 302 + Fallback 
     expect(parseDataUrlToBuffer("https://example.com/avatar.jpg")).toBeNull();
 
     const store = new Map<string, { body: Buffer; contentType: string }>();
+    let headAttempts = 0;
     const server = http.createServer((req, res) => {
       const reqUrl = new URL(req.url || "/", "http://127.0.0.1");
       if (req.method === "PUT") {
@@ -564,6 +565,12 @@ describe("Object Storage Híbrido para Mídias (SigV4 + Redirect 302 + Fallback 
         return;
       }
       if (req.method === "HEAD") {
+        headAttempts++;
+        if (headAttempts === 1) {
+          res.writeHead(408);
+          res.end();
+          return;
+        }
         const entry = store.get(reqUrl.pathname);
         if (!entry) {
           res.writeHead(404);

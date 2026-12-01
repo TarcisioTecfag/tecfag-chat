@@ -372,7 +372,7 @@ export function buildSignedLivechatMediaUrl(
  */
 export async function headMediaObject(
   storageKey: string,
-  options?: { timeoutMs?: number; config?: MediaObjectStorageConfig },
+  options?: { timeoutMs?: number; maxAttempts?: number; config?: MediaObjectStorageConfig },
 ): Promise<HeadMediaObjectResult> {
   const cleanKey = String(storageKey || "").trim();
   if (!cleanKey) {
@@ -383,34 +383,56 @@ export async function headMediaObject(
     return { exists: false, contentLength: null, contentType: null, etag: null };
   }
 
-  const signedUrl = createMediaPresignedUrl({
-    storageKey: cleanKey,
-    method: "HEAD",
-    expiresInSeconds: 120,
-    config,
-  });
+  const maxAttempts = Math.max(
+    1,
+    Math.min(5, Math.floor(options?.maxAttempts ?? DEFAULT_PUT_MAX_ATTEMPTS)),
+  );
+  let lastError: Error | null = null;
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), options?.timeoutMs ?? 15_000);
-  try {
-    const res = await fetch(signedUrl, { method: "HEAD", signal: controller.signal });
-    if (res.status === 404) {
-      return { exists: false, contentLength: null, contentType: null, etag: null };
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const signedUrl = createMediaPresignedUrl({
+      storageKey: cleanKey,
+      method: "HEAD",
+      expiresInSeconds: 120,
+      config,
+    });
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), options?.timeoutMs ?? 15_000);
+    try {
+      const res = await fetch(signedUrl, { method: "HEAD", signal: controller.signal });
+      if (res.status === 404) {
+        return { exists: false, contentLength: null, contentType: null, etag: null };
+      }
+      if (res.ok) {
+        const rawLen = res.headers.get("content-length");
+        const parsedLen = rawLen !== null && rawLen !== "" ? Number(rawLen) : NaN;
+        return {
+          exists: true,
+          contentLength: Number.isFinite(parsedLen) ? parsedLen : null,
+          contentType: res.headers.get("content-type"),
+          etag: res.headers.get("etag"),
+        };
+      }
+      const err = new Error(`HEAD Object Storage falhou: HTTP ${res.status}`);
+      lastError = err;
+      if (!isRetryableS3Status(res.status) || attempt >= maxAttempts) {
+        throw err;
+      }
+    } catch (err: unknown) {
+      lastError = err instanceof Error ? err : new Error(String(err || "Erro no HEAD S3"));
+      const nonRetryableHttp = /HTTP\s+4(?!08|25|29)\d\d/.test(lastError.message);
+      if (nonRetryableHttp || attempt >= maxAttempts) {
+        throw lastError;
+      }
+    } finally {
+      clearTimeout(timer);
     }
-    if (!res.ok) {
-      throw new Error(`HEAD Object Storage falhou: HTTP ${res.status}`);
-    }
-    const rawLen = res.headers.get("content-length");
-    const parsedLen = rawLen !== null && rawLen !== "" ? Number(rawLen) : NaN;
-    return {
-      exists: true,
-      contentLength: Number.isFinite(parsedLen) ? parsedLen : null,
-      contentType: res.headers.get("content-type"),
-      etag: res.headers.get("etag"),
-    };
-  } finally {
-    clearTimeout(timer);
+
+    await new Promise((resolve) => setTimeout(resolve, 400 * attempt));
   }
+
+  throw lastError || new Error("HEAD Object Storage falhou após retentativas.");
 }
 
 /**

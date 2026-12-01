@@ -749,6 +749,12 @@ export class StorageMigrationWorker {
           );
         }
 
+        if (this.status.totals.scanned % 50 === 0) {
+          console.log(
+            `[StorageMigration/Progress] modo=${this.status.mode} tenant=${tenantId} table=${table} scanned=${this.status.totals.scanned} migrated=${this.status.totals.migrated} purged=${this.status.totals.purged} errors=${this.status.totals.errors} bytes=${formatBytesPretty(this.status.totals.bytesProcessed)} rss=${getCurrentRssMb()}MB`,
+          );
+        }
+
         const guard = await this.throttleAndCheckMemory(itemDelayMs, maxRssMb);
         if (guard !== "continue") {
           return { consumed, stopReason: guard };
@@ -1301,6 +1307,12 @@ export class StorageMigrationWorker {
           console.warn(
             `[StorageMigration/Purge] Erro ao limpar ${table} id=${id} (tenant=${tenantId}):`,
             errMsg,
+          );
+        }
+
+        if (this.status.totals.scanned % 50 === 0) {
+          console.log(
+            `[StorageMigration/Progress] modo=${this.status.mode} tenant=${tenantId} table=${table} scanned=${this.status.totals.scanned} migrated=${this.status.totals.migrated} purged=${this.status.totals.purged} errors=${this.status.totals.errors} bytes=${formatBytesPretty(this.status.totals.bytesProcessed)} rss=${getCurrentRssMb()}MB`,
           );
         }
 
