@@ -578,6 +578,20 @@ export function summarizeMcpToolResult(toolName: string, data: any): string {
         return data.job
           ? `Job ${data.job.id} (${data.job.jobType} · ${data.job.mode}/${data.job.status}): ${Number(data.job.processedCount ?? 0)}/${Number(data.job.totalCandidates ?? 0)}`
           : `${Number(data.jobs?.length ?? 0)} job(s) de backfill listado(s)`;
+      case "get_marketing_audit_settings":
+        return `Auditoria MKT consultada (${data.settings?.enabled ? "ativa" : "desativada"} · pendências: ${Number(data.kpis?.totalPendingReviews ?? 0)})`;
+      case "update_marketing_audit_settings":
+        return `Configuração da Auditoria MKT atualizada (${data.settings?.enabled ? "ativa" : "desativada"}${data.seededDeparaRules ? ` · ${Number(data.seededDeparaRules.inserted ?? 0)} regra(s) De-Para adicionada(s)` : ""})`;
+      case "manage_marketing_depara_rule":
+        return `Regra De-Para (${data.action || "ação"}) executada${data.rule?.primaryCampaign ? ` · "${data.rule.primaryCampaign}"` : data.matched !== undefined ? ` · match=${Boolean(data.matched)}` : ""}`;
+      case "resolve_marketing_attribution_audit":
+        return `Auditoria de atribuição ${data.audit?.id || ""} resolvida (${data.action || ""})`;
+      case "resolve_marketing_classification_audit":
+        return `Auditoria de classificação CWR resolvida (${data.decision || ""})`;
+      case "manage_deal_cwr_classification":
+        return `Classificação CWR do card ${data.dealId || ""} (${data.action || ""}) concluída`;
+      case "run_marketing_backfill":
+        return `Backfill MKT (${data.action || ""}) · job ${data.job?.id || ""} (${data.job?.status || ""})`;
       case "get_site_channel_config":
         return `Configuração do canal Site consultada (${data.siteChannelEnabled ? "ativo" : "pausado"}${data.activeTemplate?.name ? ` · template "${data.activeTemplate.name}"` : ""})`;
       case "update_site_channel_config":

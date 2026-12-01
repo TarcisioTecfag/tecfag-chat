@@ -92,32 +92,80 @@ export function BiIntegrationsSubtab({ aiPersonaName }: BiIntegrationsSubtabProp
 
   const mcpTools = [
     {
+      name: "get_marketing_audit_settings",
+      access: "Leitura",
+      description:
+        "Consulta configuração opt-in, status dos campos CWR, fluxos RD e KPIs resumidos da Auditoria MKT.",
+    },
+    {
       name: "get_marketing_attribution_audit",
+      access: "Leitura",
       description:
         "Consulta logs de atribuição RD × WhatsApp, correspondências automáticas, fontes fixas e itens pendentes de revisão.",
     },
     {
       name: "get_marketing_classification_audit",
+      access: "Leitura",
       description:
         "Consulta a trilha de classificação CWR (SEMI/Personnalité e Máquina de Interesse), método usado, confiança e trava manual.",
     },
     {
       name: "list_marketing_depara_rules",
+      access: "Leitura",
       description:
         "Lista todas as regras De-Para de frases iniciais do WhatsApp, campanhas mapeadas, prioridades e fluxos RD vinculados.",
     },
     {
       name: "get_marketing_backfill_status",
+      access: "Leitura",
       description:
         "Retorna o andamento, contadores determinístico vs Vertex AI, custo USD estimado/real e prévia dos jobs de backfill.",
     },
     {
+      name: "update_marketing_audit_settings",
+      access: "Escrita",
+      description:
+        "Ativa/desativa a Auditoria MKT, ajusta janelas RD×WA, liga/desliga os 4 gatilhos CWR e provisiona campos/12 regras em 1 passo.",
+    },
+    {
+      name: "manage_marketing_depara_rule",
+      access: "Escrita",
+      description:
+        "Cria, edita, remove, carrega as 12 regras padrão (seed_defaults) ou simula frases reais (simulate) no De-Para.",
+    },
+    {
+      name: "resolve_marketing_attribution_audit",
+      access: "Escrita",
+      description:
+        "Aprova merge/atribuição, aplica só frase ou rejeita itens pendentes da fila RD × WhatsApp.",
+    },
+    {
+      name: "resolve_marketing_classification_audit",
+      access: "Escrita",
+      description:
+        "Aprova ou rejeita sugestões pendentes da fila CWR, com suporte a override de linha/máquina e trava posterior.",
+    },
+    {
+      name: "manage_deal_cwr_classification",
+      access: "Escrita",
+      description:
+        "Trava, destrava, reavalia sob demanda com a IA ou grava classificação manual auditada em um card específico.",
+    },
+    {
+      name: "run_marketing_backfill",
+      access: "Escrita",
+      description:
+        "Dispara Dry-Run, aplica lote revisado, pausa, retoma ou cancela jobs de backfill histórico CWR e atribuição.",
+    },
+    {
       name: "search_crm_deals",
+      access: "Leitura",
       description:
         "Estendido com filtros missingCampaign, missingSource e machineLine + retorno normalizado de machine_line e machine_of_interest.",
     },
     {
       name: "batch_upsert_crm_deals",
+      access: "Escrita",
       description:
         "Estendido com paridade completa de UTMs (utmSource..clickId/landingPage/entryChannel) e resolução automática de rótulos em campos customizados.",
     },
@@ -302,9 +350,20 @@ export function BiIntegrationsSubtab({ aiPersonaName }: BiIntegrationsSubtabProp
               className="rounded-xl border border-border bg-muted/20 p-3 space-y-1.5"
             >
               <div className="flex items-center justify-between gap-2">
-                <code className="text-xs font-mono font-extrabold text-violet-700 dark:text-violet-300 truncate">
-                  {tool.name}
-                </code>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <code className="text-xs font-mono font-extrabold text-violet-700 dark:text-violet-300 truncate">
+                    {tool.name}
+                  </code>
+                  <span
+                    className={`shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-bold border ${
+                      tool.access === "Escrita"
+                        ? "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30"
+                        : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30"
+                    }`}
+                  >
+                    {tool.access}
+                  </span>
+                </div>
                 <SystemTooltip content="Copiar nome da tool MCP">
                   <button
                     type="button"
