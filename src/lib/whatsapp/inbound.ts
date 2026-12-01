@@ -42,6 +42,7 @@ import { SlaEngine } from "../sla-engine";
 import { extractContinuityCode } from "../livechat/site-channel-policy";
 import { extractMetaReferralAttribution, isTestEntityTitle } from "../marketing/crm-attribution";
 import { analyzeMetaUnsupportedMessage, extractMetaUnsupportedDetails } from "./meta-message-text";
+import { prepareMediaFileStorage, type PreparedMediaFileStorage } from "../object-storage";
 import {
   deliverSdrDisabledRoutingEffects,
   isSdrEnabledForTenant,
@@ -105,11 +106,33 @@ export class InboundProcessor {
     let result;
     const endInboundTrack = trackEventLoopOperation(`inbound:${inbound.provider}:${tenantId}`);
     try {
+      let preparedMediaStorage: PreparedMediaFileStorage | null = null;
+      if (inbound.media?.dataBuffer) {
+        const [alreadyProcessed] = await db
+          .select({ status: pendingInbounds.status })
+          .from(pendingInbounds)
+          .where(
+            and(
+              eq(pendingInbounds.tenantId, tenantId),
+              eq(pendingInbounds.externalEventId, externalEventId),
+              eq(pendingInbounds.status, "processed"),
+            ),
+          )
+          .limit(1);
+        if (!alreadyProcessed) {
+          preparedMediaStorage = await prepareMediaFileStorage({
+            tenantId,
+            buffer: inbound.media.dataBuffer,
+            mimeType: inbound.media.mimeType,
+            fileName: inbound.media.fileName,
+          });
+        }
+      }
       result = await db.transaction(async (tx) => {
         await tx.execute(
           sql`SELECT pg_advisory_xact_lock(hashtext(${tenantId}), hashtext(${externalEventId}))`,
         );
-        return this.processInTransaction(inbound, tx);
+        return this.processInTransaction(inbound, tx, preparedMediaStorage);
       });
     } catch (error: any) {
       console.error(
@@ -609,23 +632,26 @@ export class InboundProcessor {
     } catch {}
 
     // 6. Preparar item multimodal (texto, foto, áudio ou PDF) para o SdrDebouncer
+    // Limite inline de 6 MB (~8M chars base64) alinhado à hidratação IA para não inflar RAM com arquivos grandes.
+    const MAX_SDR_INLINE_MEDIA_BYTES = 6 * 1024 * 1024;
     let mediaType: "text" | "image" | "audio" | "document" = "text";
     let mediaBase64: string | undefined;
     let mimeType: string | undefined;
 
     if (media && media.dataBuffer) {
+      const fitsInlineLimit = media.dataBuffer.length <= MAX_SDR_INLINE_MEDIA_BYTES;
       if (media.mediaType === "image" || media.mediaType === "sticker") {
         mediaType = "image";
         mimeType = media.mimeType || "image/jpeg";
-        mediaBase64 = media.dataBuffer.toString("base64");
+        if (fitsInlineLimit) mediaBase64 = media.dataBuffer.toString("base64");
       } else if (media.mediaType === "audio") {
         mediaType = "audio";
         mimeType = media.mimeType || "audio/ogg";
-        mediaBase64 = media.dataBuffer.toString("base64");
+        if (fitsInlineLimit) mediaBase64 = media.dataBuffer.toString("base64");
       } else if (media.mediaType === "document") {
         mediaType = "document";
         mimeType = media.mimeType || "application/pdf";
-        mediaBase64 = media.dataBuffer.toString("base64");
+        if (fitsInlineLimit) mediaBase64 = media.dataBuffer.toString("base64");
       }
     }
 
@@ -642,6 +668,7 @@ export class InboundProcessor {
   private async processInTransaction(
     inbound: UniversalInboundMessage,
     db: Transaction,
+    preparedMediaStorage?: PreparedMediaFileStorage | null,
   ): Promise<{
     success: boolean;
     duplicate?: boolean;
@@ -1229,6 +1256,14 @@ export class InboundProcessor {
       let mediaFileId: string | null = null;
       if (media?.dataBuffer) {
         mediaFileId = `med_${crypto.createHash("sha256").update(`${tenantId}:${externalEventId}`).digest("hex").slice(0, 32)}`;
+        const storage =
+          preparedMediaStorage ??
+          (await prepareMediaFileStorage({
+            tenantId,
+            buffer: media.dataBuffer,
+            mimeType: media.mimeType,
+            fileName: media.fileName,
+          }));
         await db
           .insert(mediaFiles)
           .values({
@@ -1237,8 +1272,11 @@ export class InboundProcessor {
             conversationId: activeConv.id,
             fileName: media.fileName || "arquivo",
             mimeType: media.mimeType,
-            fileSize: media.dataBuffer.length,
-            base64Data: media.dataBuffer.toString("base64"),
+            fileSize: storage.fileSize,
+            base64Data: storage.base64Data,
+            storageProvider: storage.storageProvider,
+            storageKey: storage.storageKey,
+            sha256: storage.sha256,
             createdAt: timestamp,
           })
           .onConflictDoNothing();

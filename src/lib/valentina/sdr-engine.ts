@@ -4953,16 +4953,30 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
     let botMessageId = `bot-ptt-${Date.now()}`;
 
     // Persistir buffer de áudio em mediaFiles antes para permitir envio via Meta Adapter e reprodução na web
+    const pttFileName = `${persona.name.toLowerCase()}_audio.ogg`;
+    let preparedPttStorage: Awaited<ReturnType<typeof import("../object-storage").prepareMediaFileStorage>> | null = null;
     try {
-      const { mediaFiles } = await import("../../db/schema");
+      const [{ mediaFiles }, { prepareMediaFileStorage }] = await Promise.all([
+        import("../../db/schema"),
+        import("../object-storage"),
+      ]);
+      preparedPttStorage = await prepareMediaFileStorage({
+        tenantId,
+        buffer: pttResult.buffer,
+        mimeType: pttResult.mimeType,
+        fileName: pttFileName,
+      });
       await db.insert(mediaFiles).values({
         id: botMessageId,
         tenantId,
         conversationId,
-        fileName: `${persona.name.toLowerCase()}_audio.ogg`,
+        fileName: pttFileName,
         mimeType: pttResult.mimeType,
-        fileSize: pttResult.buffer.length,
-        base64Data: pttResult.buffer.toString("base64"),
+        fileSize: preparedPttStorage.fileSize,
+        base64Data: preparedPttStorage.base64Data,
+        storageProvider: preparedPttStorage.storageProvider,
+        storageKey: preparedPttStorage.storageKey,
+        sha256: preparedPttStorage.sha256,
         createdAt: new Date(),
       }).onConflictDoNothing();
     } catch { /* não crítico */ }
@@ -5013,15 +5027,29 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
         if (sentMsg?.key?.id) {
           botMessageId = sentMsg.key.id;
           // Garantir que mediaFiles tenha o mesmo ID caso Baileys gere novo ID
-          const { mediaFiles } = await import("../../db/schema");
+          const [{ mediaFiles }, { prepareMediaFileStorage }] = await Promise.all([
+            import("../../db/schema"),
+            import("../object-storage"),
+          ]);
+          const pttStorage =
+            preparedPttStorage ??
+            (await prepareMediaFileStorage({
+              tenantId,
+              buffer: pttResult.buffer,
+              mimeType: pttResult.mimeType,
+              fileName: pttFileName,
+            }));
           await db.insert(mediaFiles).values({
             id: botMessageId,
             tenantId,
             conversationId,
-            fileName: `${persona.name.toLowerCase()}_audio.ogg`,
+            fileName: pttFileName,
             mimeType: pttResult.mimeType,
-            fileSize: pttResult.buffer.length,
-            base64Data: pttResult.buffer.toString("base64"),
+            fileSize: pttStorage.fileSize,
+            base64Data: pttStorage.base64Data,
+            storageProvider: pttStorage.storageProvider,
+            storageKey: pttStorage.storageKey,
+            sha256: pttStorage.sha256,
             createdAt: new Date(),
           }).onConflictDoNothing();
         }

@@ -561,7 +561,7 @@ export const Route = createFileRoute("/api/webhooks/meta")({
                       );
 
                       if (classified.permanent) {
-                        // Erro permanente (ex.: > 20 MB ou mídia expirada/404/410):
+                        // Erro permanente (ex.: > 100 MB ou mídia expirada/404/410):
                         // registra em pending_inbounds como 'failed' para auditoria, entrega aviso
                         // visível ao operador no chat e responde 200 OK (evita loop de 500 por horas).
                         await db.insert(pendingInbounds).values({

@@ -8,6 +8,8 @@ export interface ClassifiedMetaMediaError {
 }
 
 export const MAX_META_MEDIA_RECOVERY_ATTEMPTS = 6;
+export const MAX_META_INBOUND_MEDIA_MB = 100;
+export const MAX_META_INBOUND_MEDIA_BYTES = MAX_META_INBOUND_MEDIA_MB * 1024 * 1024;
 
 const MEDIA_LABELS_PT: Record<string, string> = {
   image: "Imagem",
@@ -35,7 +37,7 @@ function sanitizeErrorText(raw: unknown): string {
 }
 
 /**
- * Classifica falhas no download de mídia da Meta Cloud API entre permanentes (ex.: arquivo > 20 MB,
+ * Classifica falhas no download de mídia da Meta Cloud API entre permanentes (ex.: arquivo > 100 MB,
  * mídia expirada/404/410 ou número divergente) e transitórias (timeout, rede, 429, 5xx), evitando
  * loops infinitos de HTTP 500 no webhook e preservando o diagnóstico real.
  */
@@ -93,7 +95,7 @@ export function buildMetaMediaDownloadFailureNotice(input: {
 
   const notice =
     input.category === "too_large"
-      ? `[${mediaLabel}${fileSuffix} enviado pelo cliente excedeu o limite de 20 MB da API — peça para reenviar um arquivo menor ou por link]`
+      ? `[${mediaLabel}${fileSuffix} enviado pelo cliente excedeu o limite de ${MAX_META_INBOUND_MEDIA_MB} MB — peça para reenviar um arquivo menor ou por link]`
       : `[${mediaLabel}${fileSuffix} enviado pelo cliente não pôde ser baixado da API oficial da Meta — peça para reenviar]`;
 
   const caption = typeof input.caption === "string" ? input.caption.trim() : "";

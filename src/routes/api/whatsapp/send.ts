@@ -40,6 +40,7 @@ import fs from "fs";
 import path from "path";
 import { resolveConversationConnection } from "../../../lib/whatsapp/connections";
 import { connectionPeerJid } from "../../../lib/whatsapp/connection-contacts";
+import { prepareMediaFileStorage } from "../../../lib/object-storage";
 import { randomUUID } from "node:crypto";
 
 export const Route = createFileRoute("/api/whatsapp/send")({
@@ -284,21 +285,31 @@ export const Route = createFileRoute("/api/whatsapp/send")({
             }
           }
           if (pendingFile) {
+            let persistedStorage: Awaited<ReturnType<typeof prepareMediaFileStorage>>;
             try {
               // Nome e tamanho não identificam conteúdo. Cada upload autorizado
               // recebe identidade própria; retries de mensagem são tratados acima.
+              persistedStorage = await prepareMediaFileStorage({
+                tenantId: session.tenantId,
+                buffer: pendingFile.buffer,
+                mimeType: pendingFile.mime,
+                fileName: pendingFile.name,
+              });
               await db.insert(mediaFiles).values({
                 id: pendingFile.id,
                 tenantId: session.tenantId,
                 conversationId,
                 fileName: pendingFile.name,
                 mimeType: pendingFile.mime,
-                fileSize: pendingFile.buffer.length,
-                base64Data: pendingFile.buffer.toString("base64"),
+                fileSize: persistedStorage.fileSize,
+                base64Data: persistedStorage.base64Data,
+                storageProvider: persistedStorage.storageProvider,
+                storageKey: persistedStorage.storageKey,
+                sha256: persistedStorage.sha256,
                 createdAt: new Date(),
               });
             } catch (dbErr) {
-              console.error("[WhatsApp Send] Erro ao persistir mídia no banco:", dbErr);
+              console.error("[WhatsApp Send] Erro ao persistir mídia no armazenamento:", dbErr);
               return Response.json(
                 {
                   error: "Não foi possível preservar o anexo. Nenhuma mensagem foi enviada.",
@@ -307,16 +318,18 @@ export const Route = createFileRoute("/api/whatsapp/send")({
                 { status: 503 },
               );
             }
-            try {
-              const mediaDir = path.join(process.cwd(), "media");
-              if (!fs.existsSync(mediaDir)) fs.mkdirSync(mediaDir, { recursive: true });
-              const targetDiskPath = path.join(mediaDir, pendingFile.id);
-              if (!fs.existsSync(targetDiskPath)) {
-                await fs.promises.writeFile(targetDiskPath, pendingFile.buffer);
-                await fs.promises.writeFile(path.join(mediaDir, `${pendingFile.id}.mime`), pendingFile.mime);
+            if (persistedStorage.storageProvider !== "s3_bucket") {
+              try {
+                const mediaDir = path.join(process.cwd(), "media");
+                if (!fs.existsSync(mediaDir)) fs.mkdirSync(mediaDir, { recursive: true });
+                const targetDiskPath = path.join(mediaDir, pendingFile.id);
+                if (!fs.existsSync(targetDiskPath)) {
+                  await fs.promises.writeFile(targetDiskPath, pendingFile.buffer);
+                  await fs.promises.writeFile(path.join(mediaDir, `${pendingFile.id}.mime`), pendingFile.mime);
+                }
+              } catch (fsErr) {
+                console.error("[WhatsApp Send] Erro ao salvar arquivo em disco:", fsErr);
               }
-            } catch (fsErr) {
-              console.error("[WhatsApp Send] Erro ao salvar arquivo em disco:", fsErr);
             }
           }
 

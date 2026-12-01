@@ -1,6 +1,8 @@
-import { and, asc, eq, isNull, lt, lte, ne, or, sql, inArray } from "drizzle-orm";
+import crypto from "node:crypto";
+import { and, asc, eq, gte, isNull, like, lt, lte, ne, or, sql, inArray } from "drizzle-orm";
 import { db } from "../../db";
-import { channelConfigs, messages, pendingInbounds } from "../../db/schema";
+import { channelConfigs, conversations, mediaFiles, messages, pendingInbounds } from "../../db/schema";
+import { isMediaObjectStorageConfigured, prepareMediaFileStorage } from "../object-storage";
 import { runtimeSingleton } from "../runtime-singleton";
 import { runRdMarketingRecovery } from "../rd-marketing/inbox";
 import { dispatchStored } from "./dispatch";
@@ -26,6 +28,7 @@ export interface RecoveryStats {
 export class WhatsAppRecoveryService {
   private intervalTimer: ReturnType<typeof setInterval> | null = null;
   private isRunningCycle = false;
+  private legacy20MbRecoveryDone = false;
   static getInstance() {
     return runtimeSingleton("WhatsAppRecoveryService", () => new WhatsAppRecoveryService());
   }
@@ -226,7 +229,7 @@ export class WhatsAppRecoveryService {
               await db
                 .update(pendingInbounds)
                 .set({
-                  status: "failed",
+                  status: "error",
                   nextRetryAt: null,
                   attempts: sql`${pendingInbounds.attempts}+1`,
                   errorMessage: classified.safeReason,
@@ -255,6 +258,185 @@ export class WhatsAppRecoveryService {
     }
     return stats;
   }
+  /**
+   * Recupera uma única vez após boot (quando Object Storage está ativo) mídias Meta recentes
+   * (últimos 7 dias) que haviam sido barradas pelo teto legado de 20 MB, baixando agora com
+   * o limite de 100 MB direto para o Bucket e substituindo o aviso no chat pelo player real.
+   */
+  async recoverLegacy20MbMetaMedia(): Promise<{ checked: number; recovered: number; skipped: number }> {
+    const summary = { checked: 0, recovered: 0, skipped: 0 };
+    if (this.legacy20MbRecoveryDone || !isMediaObjectStorageConfigured()) return summary;
+    this.legacy20MbRecoveryDone = true;
+
+    const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+    const configs = await db
+      .select({
+        tenantId: channelConfigs.tenantId,
+        phoneNumberId: channelConfigs.metaPhoneNumberId,
+      })
+      .from(channelConfigs);
+
+    for (const cfg of configs) {
+      if (!cfg.phoneNumberId) continue;
+      const tenantId = cfg.tenantId;
+      const blockedEvents = await db
+        .select()
+        .from(pendingInbounds)
+        .where(
+          and(
+            eq(pendingInbounds.tenantId, tenantId),
+            eq(pendingInbounds.provider, "meta"),
+            like(pendingInbounds.errorMessage, "%limite operacional de 20 MB%"),
+            gte(pendingInbounds.createdAt, sevenDaysAgo),
+          ),
+        )
+        .orderBy(asc(pendingInbounds.createdAt))
+        .limit(25);
+
+      for (const event of blockedEvents) {
+        summary.checked++;
+        const identity = and(
+          eq(pendingInbounds.tenantId, tenantId),
+          eq(pendingInbounds.id, event.id),
+        );
+        const raw: any = event.payload || {};
+        const mediaType = typeof raw.type === "string" ? raw.type : "";
+        const source = mediaType && isMetaMediaType(mediaType) ? raw[mediaType] : null;
+        if (!source?.id || !event.externalEventId) {
+          summary.skipped++;
+          continue;
+        }
+
+        const [existingMsg] = await db
+          .select({
+            id: messages.id,
+            conversationId: messages.conversationId,
+            content: messages.content,
+            sentAt: messages.sentAt,
+          })
+          .from(messages)
+          .where(
+            and(
+              eq(messages.tenantId, tenantId),
+              eq(messages.externalId, event.externalEventId),
+            ),
+          )
+          .limit(1);
+
+        if (!existingMsg || !String(existingMsg.content || "").includes("excedeu o limite de 20 MB")) {
+          await db
+            .update(pendingInbounds)
+            .set({ errorMessage: "Mídia >20 MB já recuperada ou substituída" })
+            .where(identity);
+          summary.skipped++;
+          continue;
+        }
+
+        try {
+          const downloaded = await metaAdapter.downloadInboundMedia(
+            tenantId,
+            cfg.phoneNumberId,
+            String(source.id),
+          );
+          const rawFileName =
+            typeof source.filename === "string" && source.filename.trim()
+              ? source.filename.trim()
+              : `${mediaType}_${event.externalEventId.split(":").pop() || source.id}`;
+          const storage = await prepareMediaFileStorage({
+            tenantId,
+            buffer: downloaded.buffer,
+            mimeType: downloaded.mimeType,
+            fileName: rawFileName,
+          });
+          const mediaFileId = `med_${crypto
+            .createHash("sha256")
+            .update(`${tenantId}:${event.externalEventId}`)
+            .digest("hex")
+            .slice(0, 32)}`;
+
+          await db
+            .insert(mediaFiles)
+            .values({
+              id: mediaFileId,
+              tenantId,
+              conversationId: existingMsg.conversationId,
+              fileName: rawFileName,
+              mimeType: downloaded.mimeType,
+              fileSize: storage.fileSize,
+              base64Data: storage.base64Data,
+              storageProvider: storage.storageProvider,
+              storageKey: storage.storageKey,
+              sha256: storage.sha256,
+              createdAt: existingMsg.sentAt || event.createdAt,
+            })
+            .onConflictDoNothing();
+
+          const safeFileName = rawFileName.replace(/:/g, "_");
+          const caption = typeof source.caption === "string" ? source.caption.trim() : "";
+          const newContent = `[MEDIA:${mediaType}]${mediaFileId}${
+            mediaType === "document" ? `:${safeFileName}` : ""
+          }${caption ? `\n${caption}` : ""}`;
+
+          await db
+            .update(messages)
+            .set({ content: newContent, updatedAt: new Date() })
+            .where(and(eq(messages.tenantId, tenantId), eq(messages.id, existingMsg.id)));
+
+          const previewByType: Record<string, string> = {
+            video: "🎥 Vídeo",
+            document: `📄 ${safeFileName}`,
+            image: "📷 Imagem",
+            audio: "🎤 Áudio",
+            sticker: "🏷️ Figurinha",
+          };
+          const fallbackPreview = previewByType[mediaType] || "📎 Mídia";
+          await db
+            .update(conversations)
+            .set({ lastMessageText: caption || fallbackPreview, updatedAt: new Date() })
+            .where(
+              and(
+                eq(conversations.tenantId, tenantId),
+                eq(conversations.id, existingMsg.conversationId),
+                like(conversations.lastMessageText, "%excedeu o limite de 20 MB%"),
+              ),
+            );
+
+          await db
+            .update(pendingInbounds)
+            .set({
+              status: "processed",
+              errorMessage: `Recuperado automaticamente para ${storage.storageProvider} (${(storage.fileSize / (1024 * 1024)).toFixed(2)} MB)`,
+            })
+            .where(identity);
+
+          summary.recovered++;
+          console.log(
+            `[Recovery/20MB] Mídia recuperada com sucesso (tenant=${tenantId}, type=${mediaType}, conv=${existingMsg.conversationId}, msg=${existingMsg.id}, mediaId=${source.id}, sizeMB=${(storage.fileSize / (1024 * 1024)).toFixed(2)}, provider=${storage.storageProvider}, key=${storage.storageKey})`,
+          );
+        } catch (err: unknown) {
+          const classified = classifyMetaMediaDownloadError(err);
+          console.warn(
+            `[Recovery/20MB] Falha ao recuperar mídia >20 MB (tenant=${tenantId}, mediaId=${source.id}, category=${classified.category}, permanent=${classified.permanent}): ${classified.safeReason}`,
+          );
+          if (classified.permanent) {
+            await db
+              .update(pendingInbounds)
+              .set({ errorMessage: `Recuperação encerrada (${classified.category}): ${classified.safeReason}` })
+              .where(identity);
+          }
+          summary.skipped++;
+        }
+      }
+    }
+
+    if (summary.checked > 0) {
+      console.log(
+        `[Recovery/20MB] Ciclo único concluído: checked=${summary.checked}, recovered=${summary.recovered}, skipped=${summary.skipped}`,
+      );
+    }
+    return summary;
+  }
+
   startRecoveryWorker(intervalMs = 30000) {
     if (this.intervalTimer) return;
     console.log("[Recovery] Worker durável iniciado.");
@@ -267,6 +449,12 @@ export class WhatsAppRecoveryService {
       );
     };
     void run();
+    const legacyTimer = setTimeout(() => {
+      this.recoverLegacy20MbMetaMedia().catch((err) =>
+        console.warn("[Recovery/20MB] Falha no backfill de mídias >20 MB:", err),
+      );
+    }, 15_000);
+    legacyTimer.unref();
     this.intervalTimer = setInterval(run, intervalMs);
     this.intervalTimer.unref();
   }

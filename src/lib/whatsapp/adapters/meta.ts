@@ -14,7 +14,11 @@ import {
 import { getMetaTemplateBindings, getMetaTemplateLocalMetadataMap } from "../meta-templates";
 import { isSupportedMetaTemplate, type TemplateBindings } from "../meta-template-common";
 import { normalizeCanonicalPhone } from "../../utils";
-import { resolveMediaFileBuffer } from "../../object-storage";
+import { prepareMediaFileStorage, resolveMediaFileBuffer } from "../../object-storage";
+import {
+  MAX_META_INBOUND_MEDIA_BYTES,
+  MAX_META_INBOUND_MEDIA_MB,
+} from "../meta-media-error";
 
 const META_GRAPH_VERSION = "v21.0";
 const META_BASE_URL = `https://graph.facebook.com/${META_GRAPH_VERSION}`;
@@ -112,12 +116,15 @@ export class MetaAdapter implements WhatsAppAdapter {
 
     const mediaResponse = await fetch(metadata.url, {
       headers: { Authorization: `Bearer ${credentials.accessToken}` },
-      signal: AbortSignal.timeout(30000),
+      signal: AbortSignal.timeout(120000),
     });
     if (!mediaResponse.ok) throw new Error(`Download de mídia Meta falhou: HTTP ${mediaResponse.status}`);
-    const maxBytes = 20 * 1024 * 1024;
+    const maxBytes = MAX_META_INBOUND_MEDIA_BYTES;
     const declaredSize = Number(mediaResponse.headers.get("content-length") || 0);
-    if (declaredSize > maxBytes) throw new Error("Mídia Meta excede o limite operacional de 20 MB");
+    if (declaredSize > maxBytes) {
+      const mb = (declaredSize / (1024 * 1024)).toFixed(1);
+      throw new Error(`Mídia Meta excede o limite operacional de ${MAX_META_INBOUND_MEDIA_MB} MB (${mb} MB)`);
+    }
     const chunks: Uint8Array[] = [];
     let size = 0;
     if (!mediaResponse.body) throw new Error("Mídia Meta retornou corpo vazio");
@@ -129,7 +136,7 @@ export class MetaAdapter implements WhatsAppAdapter {
         size += value.length;
         if (size > maxBytes) {
           await reader.cancel().catch(() => {});
-          throw new Error("Mídia Meta excede o limite operacional de 20 MB");
+          throw new Error(`Mídia Meta excede o limite operacional de ${MAX_META_INBOUND_MEDIA_MB} MB`);
         }
         chunks.push(value);
       }
@@ -442,18 +449,32 @@ export class MetaAdapter implements WhatsAppAdapter {
             );
             if (resolvedMediaId) {
               try {
+                const storage = await prepareMediaFileStorage({
+                  tenantId,
+                  buffer: mediaBuffer,
+                  mimeType: META_VIDEO_OUTPUT_MIME,
+                  fileName: uploadFileName,
+                });
                 await db
                   .update(mediaFiles)
                   .set({
                     mimeType: META_VIDEO_OUTPUT_MIME,
-                    fileSize: mediaBuffer.length,
-                    base64Data: mediaBuffer.toString("base64"),
+                    fileSize: storage.fileSize,
+                    base64Data: storage.base64Data,
+                    storageProvider: storage.storageProvider,
+                    storageKey: storage.storageKey,
+                    sha256: storage.sha256,
                   })
                   .where(and(eq(mediaFiles.id, resolvedMediaId), eq(mediaFiles.tenantId, tenantId)));
                 const mediaDir = path.join(process.cwd(), "media");
-                if (!fs.existsSync(mediaDir)) fs.mkdirSync(mediaDir, { recursive: true });
-                await fs.promises.writeFile(path.join(mediaDir, resolvedMediaId), mediaBuffer);
-                await fs.promises.writeFile(path.join(mediaDir, `${resolvedMediaId}.mime`), META_VIDEO_OUTPUT_MIME);
+                if (storage.storageProvider === "s3_bucket") {
+                  await fs.promises.unlink(path.join(mediaDir, resolvedMediaId)).catch(() => {});
+                  await fs.promises.unlink(path.join(mediaDir, `${resolvedMediaId}.mime`)).catch(() => {});
+                } else {
+                  if (!fs.existsSync(mediaDir)) fs.mkdirSync(mediaDir, { recursive: true });
+                  await fs.promises.writeFile(path.join(mediaDir, resolvedMediaId), mediaBuffer);
+                  await fs.promises.writeFile(path.join(mediaDir, `${resolvedMediaId}.mime`), META_VIDEO_OUTPUT_MIME);
+                }
               } catch (persistErr) {
                 console.warn("[MetaAdapter] Não foi possível atualizar cache do vídeo comprimido:", persistErr);
               }

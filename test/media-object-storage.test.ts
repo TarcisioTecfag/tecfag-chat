@@ -1,16 +1,25 @@
 import { describe, expect, it } from "bun:test";
+import crypto from "node:crypto";
 import { readFileSync } from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import {
+  buildContentAddressedMediaKey,
   buildContentDispositionAttachment,
   createMediaPresignedUrl,
   encodeRfc3986,
+  prepareMediaFileStorage,
+  putMediaObjectBuffer,
   resolveMediaFileBuffer,
   shouldServeMediaFromObjectStorage,
+  signS3PutHeaders,
   type MediaObjectStorageConfig,
 } from "../src/lib/object-storage";
 import { buildInternalMediaDownloadUrl } from "../src/lib/chat/message-context-menu";
+import {
+  MAX_META_INBOUND_MEDIA_BYTES,
+  MAX_META_INBOUND_MEDIA_MB,
+} from "../src/lib/whatsapp/meta-media-error";
 
 const root = path.resolve(import.meta.dir, "..");
 
@@ -210,5 +219,244 @@ describe("Object Storage Híbrido para Mídias (SigV4 + Redirect 302 + Fallback 
     expect(apiSrc).toContain("mediaInterpretation: transcription");
     expect(chatPanelSrc).toContain("data?.transcription");
     expect(miniChatSrc).toContain("data?.transcription");
+  });
+
+  it("buildContentAddressedMediaKey isola chaves por tenant e infere extensão por MIME/nome", () => {
+    const hash = crypto.createHash("sha256").update("video-teste").digest("hex");
+    const keyA = buildContentAddressedMediaKey({
+      tenantId: "tenant-alpha",
+      sha256: hash,
+      mimeType: "video/mp4",
+      fileName: "maquina.mov",
+    });
+    const keyB = buildContentAddressedMediaKey({
+      tenantId: "tenant-beta",
+      sha256: hash,
+      mimeType: "application/octet-stream",
+      fileName: "proposta.PDF",
+    });
+
+    expect(keyA).toBe(
+      `tenant-alpha/media/objects/${hash.slice(0, 2)}/${hash.slice(2, 4)}/${hash}.mp4`,
+    );
+    expect(keyB).toBe(
+      `tenant-beta/media/objects/${hash.slice(0, 2)}/${hash.slice(2, 4)}/${hash}.pdf`,
+    );
+    expect(keyA.startsWith("tenant-alpha/")).toBe(true);
+    expect(keyB.startsWith("tenant-beta/")).toBe(true);
+    expect(() =>
+      buildContentAddressedMediaKey({ tenantId: "", sha256: hash, mimeType: "image/jpeg" }),
+    ).toThrow();
+  });
+
+  it("signS3PutHeaders gera Authorization AWS4-HMAC-SHA256 com headers ordenados e SHA-256 do payload", () => {
+    const config: MediaObjectStorageConfig = {
+      endpoint: "https://t3.storageapi.dev",
+      bucket: "demo-bucket",
+      region: "auto",
+      accessKeyId: "tid_key_1",
+      secretAccessKey: "tsec_secret_1",
+    };
+    const payloadHash = crypto.createHash("sha256").update("hello-s3").digest("hex");
+    const signed = signS3PutHeaders({
+      storageKey: "tenant-x/media/objects/aa/bb/file.mp4",
+      contentType: "video/mp4",
+      payloadSha256Hex: payloadHash,
+      now: new Date("2026-12-01T14:00:00Z"),
+      config,
+    });
+
+    expect(signed.url).toBe(
+      "https://demo-bucket.t3.storageapi.dev/tenant-x/media/objects/aa/bb/file.mp4",
+    );
+    expect(signed.headers["Content-Type"]).toBe("video/mp4");
+    expect(signed.headers["x-amz-content-sha256"]).toBe(payloadHash);
+    expect(signed.headers["x-amz-date"]).toBe("20261201T140000Z");
+    expect(signed.headers.Authorization).toMatch(
+      /^AWS4-HMAC-SHA256 Credential=tid_key_1\/20261201\/auto\/s3\/aws4_request, SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date, Signature=[a-f0-9]{64}$/,
+    );
+  });
+
+  it("putMediaObjectBuffer e prepareMediaFileStorage fazem PUT assinado, retry em 408/503 e round-trip com resolveMediaFileBuffer", async () => {
+    const store = new Map<string, { body: Buffer; contentType: string }>();
+    let putAttempts = 0;
+
+    const server = http.createServer((req, res) => {
+      const reqUrl = new URL(req.url || "/", "http://127.0.0.1");
+      if (req.method === "PUT") {
+        putAttempts++;
+        const chunks: Buffer[] = [];
+        req.on("data", (chunk) => chunks.push(Buffer.from(chunk)));
+        req.on("end", () => {
+          if (putAttempts === 1) {
+            res.writeHead(408, { "Content-Type": "application/xml" });
+            res.end("<Error><Code>RequestCanceled</Code></Error>");
+            return;
+          }
+          const body = Buffer.concat(chunks);
+          const expectedHash = crypto.createHash("sha256").update(body).digest("hex");
+          expect(req.headers["x-amz-content-sha256"]).toBe(expectedHash);
+          expect(String(req.headers.authorization || "")).toContain("AWS4-HMAC-SHA256");
+          store.set(reqUrl.pathname, {
+            body,
+            contentType: String(req.headers["content-type"] || "application/octet-stream"),
+          });
+          res.writeHead(200, { ETag: `"${expectedHash.slice(0, 16)}"` });
+          res.end();
+        });
+        return;
+      }
+
+      if (req.method === "GET") {
+        const entry = store.get(reqUrl.pathname);
+        if (!entry) {
+          res.writeHead(404);
+          res.end();
+          return;
+        }
+        res.writeHead(200, {
+          "Content-Type": entry.contentType,
+          "Content-Length": String(entry.body.length),
+        });
+        res.end(entry.body);
+        return;
+      }
+
+      res.writeHead(405);
+      res.end();
+    });
+
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+    const address = server.address();
+    const port = typeof address === "object" && address ? address.port : 0;
+
+    const config: MediaObjectStorageConfig = {
+      endpoint: `http://127.0.0.1:${port}`,
+      bucket: "test-bucket",
+      region: "auto",
+      accessKeyId: "key",
+      secretAccessKey: "secret",
+      forcePathStyle: true,
+    };
+
+    try {
+      const sampleVideo = Buffer.from("fake-mp4-video-binary-payload-25mb-equivalent");
+      const prepared = await prepareMediaFileStorage({
+        tenantId: "tenant-media-a",
+        buffer: sampleVideo,
+        mimeType: "video/mp4",
+        fileName: "video-cliente.mp4",
+        config,
+      });
+
+      expect(putAttempts).toBe(2);
+      expect(prepared.storageProvider).toBe("s3_bucket");
+      expect(prepared.base64Data).toBeNull();
+      expect(prepared.fileSize).toBe(sampleVideo.length);
+      expect(prepared.storageKey).toMatch(
+        /^tenant-media-a\/media\/objects\/[a-f0-9]{2}\/[a-f0-9]{2}\/[a-f0-9]{64}\.mp4$/,
+      );
+
+      const resolved = await resolveMediaFileBuffer(
+        {
+          base64Data: prepared.base64Data,
+          mimeType: "video/mp4",
+          storageProvider: prepared.storageProvider,
+          storageKey: prepared.storageKey,
+        },
+        { config },
+      );
+      expect(resolved?.source).toBe("s3_bucket");
+      expect(resolved?.buffer.equals(sampleVideo)).toBe(true);
+
+      // Sem config (ambiente local/dev): fallback transparente para postgres_base64
+      const localPrepared = await prepareMediaFileStorage({
+        tenantId: "tenant-media-a",
+        buffer: sampleVideo,
+        mimeType: "video/mp4",
+        fileName: "video-cliente.mp4",
+        config: null,
+      });
+      expect(localPrepared.storageProvider).toBe("postgres_base64");
+      expect(localPrepared.storageKey).toBeNull();
+      expect(localPrepared.base64Data).toBe(sampleVideo.toString("base64"));
+
+      // Quando o Bucket falha: arquivo pequeno faz fallback para postgres_base64; arquivo grande lança erro
+      const brokenConfig: MediaObjectStorageConfig = {
+        ...config,
+        endpoint: "http://127.0.0.1:1",
+      };
+      const smallFallback = await prepareMediaFileStorage({
+        tenantId: "tenant-media-a",
+        buffer: Buffer.from("pequeno"),
+        mimeType: "image/jpeg",
+        config: brokenConfig,
+        maxAttempts: 1,
+        timeoutMs: 1000,
+        maxPostgresFallbackBytes: 100,
+      });
+      expect(smallFallback.storageProvider).toBe("postgres_base64");
+      expect(smallFallback.base64Data).toBe(Buffer.from("pequeno").toString("base64"));
+
+      await expect(
+        prepareMediaFileStorage({
+          tenantId: "tenant-media-a",
+          buffer: Buffer.alloc(200, 1),
+          mimeType: "video/mp4",
+          config: brokenConfig,
+          maxAttempts: 1,
+          timeoutMs: 1000,
+          maxPostgresFallbackBytes: 100,
+        }),
+      ).rejects.toThrow();
+
+      // Garante também uso direto de putMediaObjectBuffer
+      const directKey = buildContentAddressedMediaKey({
+        tenantId: "tenant-media-b",
+        sha256: prepared.sha256,
+        mimeType: "video/mp4",
+      });
+      const direct = await putMediaObjectBuffer({
+        storageKey: directKey,
+        buffer: sampleVideo,
+        contentType: "video/mp4",
+        config,
+      });
+      expect(direct.storageKey).toBe(directKey);
+      expect(direct.size).toBe(sampleVideo.length);
+    } finally {
+      server.close();
+    }
+  });
+
+  it("todos os pontos de gravação de media_files usam prepareMediaFileStorage e Meta inbound suporta até 100 MB", () => {
+    expect(MAX_META_INBOUND_MEDIA_MB).toBe(100);
+    expect(MAX_META_INBOUND_MEDIA_BYTES).toBe(100 * 1024 * 1024);
+
+    const writerFiles = [
+      "src/lib/whatsapp/inbound.ts",
+      "src/lib/whatsapp/adapters/meta.ts",
+      "src/lib/baileys/session-manager.ts",
+      "src/routes/api/whatsapp/send.ts",
+      "src/routes/api/baileys/send-media.ts",
+      "src/routes/api/chats.ts",
+      "src/lib/valentina/industrial-outbound.ts",
+      "src/lib/valentina/sdr-channel-sender.ts",
+      "src/lib/valentina/sdr-engine.ts",
+      "src/lib/livechat/site-delivery.ts",
+      "src/lib/livechat/site-industrial-adapter.ts",
+    ];
+
+    for (const relPath of writerFiles) {
+      const content = readFileSync(path.join(root, relPath), "utf8");
+      expect(content).toContain("prepareMediaFileStorage");
+    }
+
+    const metaAdapterSrc = readFileSync(
+      path.join(root, "src/lib/whatsapp/adapters/meta.ts"),
+      "utf8",
+    );
+    expect(metaAdapterSrc).toContain("MAX_META_INBOUND_MEDIA_BYTES");
+    expect(metaAdapterSrc).not.toContain("const maxBytes = 20 * 1024 * 1024");
   });
 });

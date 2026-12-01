@@ -16,6 +16,7 @@ import { SessionManager } from "../baileys/session-manager";
 import { SdrDebouncer } from "../valentina/sdr-debouncer";
 import { reopenIndustrialSiteConversation } from "./site-conversation-store";
 import { readSiteContext, type SiteContext } from "./site-context";
+import { prepareMediaFileStorage } from "../object-storage";
 import {
   extractSiteContextAttribution,
   getDefaultSiteCampaignLabel,
@@ -456,16 +457,28 @@ export async function handleIndustrialSiteMessage(tenantId: string, visitor: LcV
   if (item.mediaBase64 && item.mediaType && item.mediaType !== "text") {
     const mediaFileId = `med_lc_${messageId.slice(4)}`;
     const base64 = item.mediaBase64.replace(/^data:[^;]+;base64,/, "");
+    const rawBuffer = Buffer.from(base64, "base64");
+    const mediaMime = item.mimeType || "application/octet-stream";
+    const mediaFileName = item.fileName || item.mediaType;
+    const storage = await prepareMediaFileStorage({
+      tenantId,
+      buffer: rawBuffer,
+      mimeType: mediaMime,
+      fileName: mediaFileName,
+    });
     await db
       .insert(mediaFiles)
       .values({
         id: mediaFileId,
         tenantId,
         conversationId: conv.id,
-        fileName: item.fileName || item.mediaType,
-        mimeType: item.mimeType || "application/octet-stream",
-        fileSize: Math.floor((base64.length * 3) / 4),
-        base64Data: base64,
+        fileName: mediaFileName,
+        mimeType: mediaMime,
+        fileSize: storage.fileSize,
+        base64Data: storage.base64Data,
+        storageProvider: storage.storageProvider,
+        storageKey: storage.storageKey,
+        sha256: storage.sha256,
         createdAt: new Date(),
       })
       .onConflictDoNothing();

@@ -20,6 +20,7 @@ import {
   listPersonalPendingQueueEntries,
   type PendingQueueEntry,
 } from "../../lib/chat-pending-queue-db";
+import { prepareMediaFileStorage } from "../../lib/object-storage";
 
 export const Route = createFileRoute("/api/chats")({
   server: {
@@ -281,6 +282,14 @@ export const Route = createFileRoute("/api/chats")({
           let reusedIdempotent = false;
           let selectedRdDealId: string | null = null;
           const now = new Date();
+          const preparedNoteFileStorage = pendingNoteFile
+            ? await prepareMediaFileStorage({
+                tenantId: session.tenantId,
+                buffer: pendingNoteFile.buffer,
+                mimeType: pendingNoteFile.mime,
+                fileName: pendingNoteFile.name,
+              })
+            : null;
 
           const stored = await db.transaction(async (tx) => {
             const [lockedConv] = await tx
@@ -334,15 +343,18 @@ export const Route = createFileRoute("/api/chats")({
             const selectedDealId = state?.context.currentDealId || graceDeal?.id || null;
             selectedRdDealId = state?.deals.find(d => d.id === selectedDealId)?.rdDealId || null;
 
-            if (pendingNoteFile) {
+            if (pendingNoteFile && preparedNoteFileStorage) {
               await tx.insert(mediaFiles).values({
                 id: pendingNoteFile.id,
                 tenantId: session.tenantId,
                 conversationId,
                 fileName: pendingNoteFile.name,
                 mimeType: pendingNoteFile.mime,
-                fileSize: pendingNoteFile.buffer.length,
-                base64Data: pendingNoteFile.buffer.toString("base64"),
+                fileSize: preparedNoteFileStorage.fileSize,
+                base64Data: preparedNoteFileStorage.base64Data,
+                storageProvider: preparedNoteFileStorage.storageProvider,
+                storageKey: preparedNoteFileStorage.storageKey,
+                sha256: preparedNoteFileStorage.sha256,
                 createdAt: now,
               });
             }

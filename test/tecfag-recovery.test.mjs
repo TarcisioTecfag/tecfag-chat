@@ -116,6 +116,15 @@ function deliveryHarness({ notificationFails = false, online = false } = {}) {
     "./livechatStorage": {}, "./site-gateway": { siteGateway: { push: (_, __, payload) => { pushed.push(payload); return online; } } },
     "./site-channel-policy": sitePolicy, "./site-message-store": { persistSiteOperatorMessage },
     "../ai-persona": { getAiPersona: () => ({}) },
+    "../object-storage": {
+      prepareMediaFileStorage: async ({ buffer }) => ({
+        fileSize: buffer.length,
+        base64Data: buffer.toString("base64"),
+        storageProvider: "postgres_base64",
+        storageKey: null,
+        sha256: "0".repeat(64),
+      }),
+    },
   });
   return { delivery, pushed };
 }
@@ -146,7 +155,17 @@ describe("site: publica somente depois do commit", () => {
       "../../../lib/livechat/site-channel-policy": sitePolicy, "../../../lib/livechat/site-delivery": h.delivery,
       "../../../lib/valentina/sdr-debouncer": { SdrDebouncer: { getInstance: () => ({ clearSession() {} }) } },
       "../../../lib/whatsapp/connections": { resolveConversationConnection: async () => ({ provider: "livechat", status: "connected" }) },
-      "../../../lib/whatsapp/connection-contacts": {}, fs: {}, path: {},
+      "../../../lib/whatsapp/connection-contacts": {},
+      "../../../lib/object-storage": {
+        prepareMediaFileStorage: async ({ buffer }) => ({
+          fileSize: buffer.length,
+          base64Data: buffer.toString("base64"),
+          storageProvider: "postgres_base64",
+          storageKey: null,
+          sha256: "0".repeat(64),
+        }),
+      },
+      fs: {}, path: {},
     }).Route.server.handlers.POST;
     const response = await route({ request: apiRequest({ conversationId, text: "Retry", clientMessageId: "route-key" }) });
     assert.equal(response.status, 200);

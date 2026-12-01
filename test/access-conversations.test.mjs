@@ -361,6 +361,13 @@ test("persisting a chat message rechecks capture inside the transaction, while i
     assertDealContextVersion: () => {},
     recordConversationAction: async () => {},
     DealContextError: class extends Error {},
+    prepareMediaFileStorage: async ({ buffer }) => ({
+      fileSize: buffer.length,
+      base64Data: buffer.toString("base64"),
+      storageProvider: "postgres_base64",
+      storageKey: null,
+      sha256: "0".repeat(64),
+    }),
   });
   const form = new FormData();
   form.append("conversationId", "conv-a");

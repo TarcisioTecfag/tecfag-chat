@@ -14,6 +14,7 @@ import { buildSiteCatalogMediaUrl, SITE_PROVIDER, visitorIdFromSiteConversation 
 import { persistSiteOperatorMessage } from "./site-message-store";
 import { getAiPersona } from "../ai-persona";
 import type { IndustrialDeliveryContext } from "../valentina/industrial-delivery-context";
+import { prepareMediaFileStorage } from "../object-storage";
 
 async function resolveSiteVisitor(tenantId: string, conversationId: string) {
   const visitorId = visitorIdFromSiteConversation(conversationId);
@@ -226,6 +227,12 @@ export async function deliverSiteCatalogImage(params: {
   const delivered = deliveredV2 || deliveredLegacy;
   const mediaFileId = `med_site_${crypto.randomUUID()}`;
   const now = new Date();
+  const storage = await prepareMediaFileStorage({
+    tenantId,
+    buffer: imgBuffer,
+    mimeType,
+    fileName,
+  });
   await db
     .insert(mediaFiles)
     .values({
@@ -234,8 +241,11 @@ export async function deliverSiteCatalogImage(params: {
       conversationId,
       fileName,
       mimeType,
-      fileSize: imgBuffer.length,
-      base64Data: imgBuffer.toString("base64"),
+      fileSize: storage.fileSize,
+      base64Data: storage.base64Data,
+      storageProvider: storage.storageProvider,
+      storageKey: storage.storageKey,
+      sha256: storage.sha256,
       createdAt: now,
     })
     .onConflictDoNothing();

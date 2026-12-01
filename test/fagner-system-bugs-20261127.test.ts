@@ -4,6 +4,7 @@ import path from "node:path";
 import {
   buildMetaMediaDownloadFailureNotice,
   classifyMetaMediaDownloadError,
+  MAX_META_INBOUND_MEDIA_MB,
   MAX_META_MEDIA_RECOVERY_ATTEMPTS,
 } from "../src/lib/whatsapp/meta-media-error";
 import { guardVtexMessages } from "../src/lib/vtex/turn";
@@ -15,12 +16,20 @@ import { projectIndustrialMonitoring } from "../src/lib/triage/industrial-monito
 
 describe("Correções de Bugs de Sistema — Auditoria 27/11/2026", () => {
   describe("1. Mídia Meta: classificação permanente vs transitória, aviso visível e fim do loop 500", () => {
-    it("classifica mídia > 20 MB, 404/410/#100/expirada e mismatch como permanentes (sem loop 500)", () => {
+    it("classifica mídia > 100 MB (e legado > 20 MB), 404/410/#100/expirada e mismatch como permanentes (sem loop 500)", () => {
       const tooLarge = classifyMetaMediaDownloadError(
-        new Error("Mídia Meta excede o limite operacional de 20 MB"),
+        new Error(
+          `Mídia Meta excede o limite operacional de ${MAX_META_INBOUND_MEDIA_MB} MB (112.4 MB)`,
+        ),
       );
       expect(tooLarge.permanent).toBe(true);
       expect(tooLarge.category).toBe("too_large");
+
+      const legacyTooLarge = classifyMetaMediaDownloadError(
+        new Error("Mídia Meta excede o limite operacional de 20 MB"),
+      );
+      expect(legacyTooLarge.permanent).toBe(true);
+      expect(legacyTooLarge.category).toBe("too_large");
 
       const expired404 = classifyMetaMediaDownloadError(
         new Error("Meta retornou HTTP 404 ao consultar mídia: (#100) Media ID does not exist"),
@@ -62,7 +71,10 @@ describe("Correções de Bugs de Sistema — Auditoria 27/11/2026", () => {
         category: "too_large",
         caption: "Vídeo da máquina dando choque",
       });
-      expect(videoNotice).toContain("Vídeo enviado pelo cliente excedeu o limite de 20 MB");
+      expect(videoNotice).toContain(
+        `Vídeo enviado pelo cliente excedeu o limite de ${MAX_META_INBOUND_MEDIA_MB} MB`,
+      );
+      expect(videoNotice).not.toContain("20 MB da API");
       expect(videoNotice).toContain("Vídeo da máquina dando choque");
 
       const docNotice = buildMetaMediaDownloadFailureNotice({

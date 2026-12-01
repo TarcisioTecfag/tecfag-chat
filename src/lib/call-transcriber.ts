@@ -55,6 +55,13 @@ export async function transcribeAudio(
 ): Promise<string | null> {
   try {
     if (!audioBuffer || audioBuffer.length === 0) return null;
+    const maxInlineTranscribeBytes = 18 * 1024 * 1024;
+    if (audioBuffer.length > maxInlineTranscribeBytes) {
+      console.warn(
+        `[Transcriber VertexAI] Áudio excede limite inline de transcrição (${(audioBuffer.length / (1024 * 1024)).toFixed(1)} MB > 18 MB); ignorando transcrição automática.`,
+      );
+      return null;
+    }
     console.log(`[Transcriber VertexAI] Iniciando transcrição — ${(audioBuffer.length / 1024).toFixed(1)} KB`);
 
     if (!vertexAi.isReady()) {

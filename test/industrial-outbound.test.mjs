@@ -95,6 +95,15 @@ function loadDelivery(database, manager = { SessionManager: { getInstance: () =>
     "../livechat/site-channel-policy": sitePolicy, "../baileys/session-manager": manager,
     "../triage/industrial-citations": industrialCitations,
     "../whatsapp/dispatch": dispatch, "../whatsapp/envelope": envelope, "./industrial-delivery-context": context,
+    "../object-storage": {
+      prepareMediaFileStorage: async ({ buffer }) => ({
+        fileSize: buffer.length,
+        base64Data: buffer.toString("base64"),
+        storageProvider: "postgres_base64",
+        storageKey: null,
+        sha256: "0".repeat(64),
+      }),
+    },
   });
 }
 beforeEach(async () => {

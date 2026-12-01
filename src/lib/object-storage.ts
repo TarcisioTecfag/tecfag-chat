@@ -33,9 +33,77 @@ export interface ResolvedMediaBuffer {
   source: "disk" | "postgres_base64" | "s3_bucket";
 }
 
+export interface PreparedMediaFileStorage {
+  fileSize: number;
+  base64Data: string | null;
+  storageProvider: "s3_bucket" | "postgres_base64";
+  storageKey: string | null;
+  sha256: string;
+}
+
+export interface PutMediaObjectParams {
+  storageKey: string;
+  buffer: Buffer;
+  contentType?: string | null;
+  sha256Hex?: string;
+  timeoutMs?: number;
+  maxAttempts?: number;
+  now?: Date;
+  config?: MediaObjectStorageConfig;
+}
+
+export interface PutMediaObjectResult {
+  storageKey: string;
+  sha256: string;
+  size: number;
+  etag: string | null;
+}
+
 const DEFAULT_PRESIGN_EXPIRY_SECONDS = 900; // 15 min
 const MAX_PRESIGN_EXPIRY_SECONDS = 604_800; // 7 dias (limite AWS SigV4)
 const DEFAULT_FETCH_TIMEOUT_MS = 25_000;
+const DEFAULT_MAX_POSTGRES_FALLBACK_BYTES = 15 * 1024 * 1024; // 15 MB
+const DEFAULT_PUT_MAX_ATTEMPTS = 3;
+
+const MIME_TO_EXTENSION: Record<string, string> = {
+  "image/jpeg": ".jpg",
+  "image/jpg": ".jpg",
+  "image/png": ".png",
+  "image/webp": ".webp",
+  "image/gif": ".gif",
+  "image/svg+xml": ".svg",
+  "image/bmp": ".bmp",
+  "video/mp4": ".mp4",
+  "video/3gpp": ".3gp",
+  "video/quicktime": ".mov",
+  "video/webm": ".webm",
+  "video/x-matroska": ".mkv",
+  "video/x-msvideo": ".avi",
+  "audio/ogg": ".ogg",
+  "audio/opus": ".ogg",
+  "audio/mpeg": ".mp3",
+  "audio/mp3": ".mp3",
+  "audio/mp4": ".m4a",
+  "audio/x-m4a": ".m4a",
+  "audio/aac": ".aac",
+  "audio/wav": ".wav",
+  "audio/x-wav": ".wav",
+  "audio/webm": ".webm",
+  "audio/amr": ".amr",
+  "application/pdf": ".pdf",
+  "application/zip": ".zip",
+  "application/x-rar-compressed": ".rar",
+  "application/vnd.rar": ".rar",
+  "application/msword": ".doc",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
+  "application/vnd.ms-excel": ".xls",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx",
+  "application/vnd.ms-powerpoint": ".ppt",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation": ".pptx",
+  "text/plain": ".txt",
+  "text/csv": ".csv",
+  "application/json": ".json",
+};
 
 export function getMediaObjectStorageConfig(): MediaObjectStorageConfig | null {
   const endpoint = (process.env.MEDIA_BUCKET_ENDPOINT || "").trim();
@@ -124,6 +192,317 @@ export function buildContentDispositionAttachment(rawFileName?: string | null): 
   return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encodeRfc3986(cleaned)}`;
 }
 
+function resolveS3Target(
+  config: MediaObjectStorageConfig,
+  storageKey: string,
+): { protocol: string; host: string; canonicalUri: string; urlBase: string } {
+  const parsedEndpoint = new URL(config.endpoint);
+  const encodedKey = encodeS3ObjectKeyPath(storageKey);
+
+  let host: string;
+  let canonicalUri: string;
+
+  if (config.forcePathStyle) {
+    host = parsedEndpoint.host;
+    canonicalUri = `/${encodeRfc3986(config.bucket)}/${encodedKey}`;
+  } else {
+    const alreadyPrefixed = parsedEndpoint.hostname
+      .toLowerCase()
+      .startsWith(`${config.bucket.toLowerCase()}.`);
+    host = alreadyPrefixed ? parsedEndpoint.host : `${config.bucket}.${parsedEndpoint.host}`;
+    canonicalUri = `/${encodedKey}`;
+  }
+
+  return {
+    protocol: parsedEndpoint.protocol,
+    host,
+    canonicalUri,
+    urlBase: `${parsedEndpoint.protocol}//${host}${canonicalUri}`,
+  };
+}
+
+function resolveMediaExtension(mimeType?: string | null, fileName?: string | null): string {
+  const baseMime = (mimeType || "").split(";")[0].trim().toLowerCase();
+  if (baseMime && MIME_TO_EXTENSION[baseMime]) {
+    return MIME_TO_EXTENSION[baseMime];
+  }
+  const trimmedName = (fileName || "").trim();
+  const dotIdx = trimmedName.lastIndexOf(".");
+  if (dotIdx > 0 && dotIdx < trimmedName.length - 1) {
+    const ext = trimmedName.slice(dotIdx).toLowerCase();
+    if (/^\.[a-z0-9]{1,8}$/.test(ext)) {
+      return ext;
+    }
+  }
+  return ".bin";
+}
+
+/**
+ * Monta chave S3 isolada por tenant e endereçada por conteúdo (SHA-256),
+ * garantindo idempotência em retentativas e deduplicação automática no Bucket.
+ */
+export function buildContentAddressedMediaKey(params: {
+  tenantId: string;
+  sha256: string;
+  mimeType?: string | null;
+  fileName?: string | null;
+}): string {
+  const safeTenant = String(params.tenantId || "")
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, "_");
+  if (!safeTenant) {
+    throw new Error("tenantId é obrigatório para construir chave de Object Storage.");
+  }
+  const cleanHash = String(params.sha256 || "")
+    .trim()
+    .toLowerCase();
+  if (!/^[a-f0-9]{64}$/.test(cleanHash)) {
+    throw new Error("SHA-256 inválido para chave de Object Storage.");
+  }
+  const ext = resolveMediaExtension(params.mimeType, params.fileName);
+  return `${safeTenant}/media/objects/${cleanHash.slice(0, 2)}/${cleanHash.slice(2, 4)}/${cleanHash}${ext}`;
+}
+
+/**
+ * Gera cabeçalhos assinados AWS Signature V4 (Authorization Header) para PUT de objeto S3.
+ */
+export function signS3PutHeaders(params: {
+  storageKey: string;
+  contentType: string;
+  payloadSha256Hex: string;
+  now?: Date;
+  config: MediaObjectStorageConfig;
+}): {
+  url: string;
+  headers: Record<string, string>;
+} {
+  const { host, canonicalUri, urlBase } = resolveS3Target(params.config, params.storageKey);
+  const cleanContentType =
+    (params.contentType || "application/octet-stream").replace(/[\r\n]+/g, " ").trim() ||
+    "application/octet-stream";
+  const { amzDate, dateStamp } = formatAmzDate(params.now ?? new Date());
+  const credentialScope = `${dateStamp}/${params.config.region}/s3/aws4_request`;
+
+  const canonicalHeaders =
+    `content-type:${cleanContentType}\n` +
+    `host:${host}\n` +
+    `x-amz-content-sha256:${params.payloadSha256Hex}\n` +
+    `x-amz-date:${amzDate}\n`;
+  const signedHeaders = "content-type;host;x-amz-content-sha256;x-amz-date";
+
+  const canonicalRequest = [
+    "PUT",
+    canonicalUri,
+    "",
+    canonicalHeaders,
+    signedHeaders,
+    params.payloadSha256Hex,
+  ].join("\n");
+
+  const stringToSign = [
+    "AWS4-HMAC-SHA256",
+    amzDate,
+    credentialScope,
+    sha256Hex(canonicalRequest),
+  ].join("\n");
+
+  const kDate = hmacSha256(`AWS4${params.config.secretAccessKey}`, dateStamp);
+  const kRegion = hmacSha256(kDate, params.config.region);
+  const kService = hmacSha256(kRegion, "s3");
+  const kSigning = hmacSha256(kService, "aws4_request");
+  const signature = crypto
+    .createHmac("sha256", kSigning)
+    .update(stringToSign, "utf8")
+    .digest("hex");
+
+  const authorization =
+    `AWS4-HMAC-SHA256 Credential=${params.config.accessKeyId}/${credentialScope}, ` +
+    `SignedHeaders=${signedHeaders}, Signature=${signature}`;
+
+  return {
+    url: urlBase,
+    headers: {
+      "Content-Type": cleanContentType,
+      "x-amz-content-sha256": params.payloadSha256Hex,
+      "x-amz-date": amzDate,
+      Authorization: authorization,
+    },
+  };
+}
+
+function isRetryableS3Status(status: number): boolean {
+  return status === 408 || status === 425 || status === 429 || status >= 500;
+}
+
+/**
+ * Envia um Buffer diretamente para o Object Storage privado (S3 / Railway Storage Bucket / Tigris)
+ * via PUT assinado com AWS Signature V4 (com verificação SHA-256 e retentativas em falhas transitórias).
+ */
+export async function putMediaObjectBuffer(
+  params: PutMediaObjectParams,
+): Promise<PutMediaObjectResult> {
+  const config = params.config ?? getMediaObjectStorageConfig();
+  if (!config) {
+    throw new Error("Object Storage (MEDIA_BUCKET_*) não configurado.");
+  }
+
+  const payloadHash = (params.sha256Hex || sha256Hex(params.buffer)).toLowerCase();
+  const cleanContentType =
+    (params.contentType || "application/octet-stream").replace(/[\r\n]+/g, " ").trim() ||
+    "application/octet-stream";
+  const maxAttempts = Math.max(
+    1,
+    Math.min(5, Math.floor(params.maxAttempts ?? DEFAULT_PUT_MAX_ATTEMPTS)),
+  );
+  const adaptiveTimeoutMs =
+    params.timeoutMs ??
+    Math.max(
+      30_000,
+      Math.min(180_000, 30_000 + Math.ceil(params.buffer.length / (512 * 1024)) * 1000),
+    );
+
+  let lastError: Error | null = null;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const signed = signS3PutHeaders({
+      storageKey: params.storageKey,
+      contentType: cleanContentType,
+      payloadSha256Hex: payloadHash,
+      now: params.now ?? new Date(),
+      config,
+    });
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), adaptiveTimeoutMs);
+
+    try {
+      const response = await fetch(signed.url, {
+        method: "PUT",
+        headers: {
+          ...signed.headers,
+          "Content-Length": String(params.buffer.length),
+        },
+        body: new Uint8Array(params.buffer),
+        signal: controller.signal,
+      });
+
+      if (response.ok) {
+        return {
+          storageKey: params.storageKey,
+          sha256: payloadHash,
+          size: params.buffer.length,
+          etag: response.headers.get("etag"),
+        };
+      }
+
+      const bodySnippet = (await response.text().catch(() => ""))
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 200);
+      const err = new Error(
+        `Falha ao enviar mídia para Object Storage: HTTP ${response.status}${bodySnippet ? ` (${bodySnippet})` : ""}`,
+      );
+      lastError = err;
+
+      if (!isRetryableS3Status(response.status) || attempt >= maxAttempts) {
+        throw err;
+      }
+    } catch (err: unknown) {
+      lastError = err instanceof Error ? err : new Error(String(err || "Erro no upload S3"));
+      const nonRetryableHttp = /HTTP\s+4(?!08|25|29)\d\d/.test(lastError.message);
+      if (nonRetryableHttp || attempt >= maxAttempts) {
+        throw lastError;
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+
+    const backoffMs = 500 * attempt;
+    await new Promise((resolve) => setTimeout(resolve, backoffMs));
+  }
+
+  throw lastError || new Error("Falha ao enviar mídia para Object Storage.");
+}
+
+/**
+ * Prepara os campos de persistência de `media_files` priorizando o Object Storage (Bucket S3)
+ * quando configurado (`MEDIA_BUCKET_*`).
+ *
+ * - Produção com Bucket configurado: grava no Bucket (`storageProvider: "s3_bucket"`, `base64Data: null`),
+ *   com retentativas automáticas. Em indisponibilidade extrema do Bucket, preserva continuidade operacional
+ *   fazendo fallback para `postgres_base64` apenas para arquivos pequenos (<= 15 MB) e lançando erro
+ *   transitório para arquivos maiores (evitando inflar o PostgreSQL).
+ * - Ambientes locais/testes sem `MEDIA_BUCKET_*`: mantém fallback transparente em `postgres_base64`.
+ */
+export async function prepareMediaFileStorage(params: {
+  tenantId: string;
+  buffer: Buffer;
+  mimeType?: string | null;
+  fileName?: string | null;
+  config?: MediaObjectStorageConfig | null;
+  maxPostgresFallbackBytes?: number;
+  timeoutMs?: number;
+  maxAttempts?: number;
+}): Promise<PreparedMediaFileStorage> {
+  const hash = sha256Hex(params.buffer);
+  const fileSize = params.buffer.length;
+  const config = params.config === undefined ? getMediaObjectStorageConfig() : params.config;
+
+  if (!config) {
+    return {
+      fileSize,
+      base64Data: params.buffer.toString("base64"),
+      storageProvider: "postgres_base64",
+      storageKey: null,
+      sha256: hash,
+    };
+  }
+
+  const storageKey = buildContentAddressedMediaKey({
+    tenantId: params.tenantId,
+    sha256: hash,
+    mimeType: params.mimeType,
+    fileName: params.fileName,
+  });
+
+  try {
+    await putMediaObjectBuffer({
+      storageKey,
+      buffer: params.buffer,
+      contentType: params.mimeType,
+      sha256Hex: hash,
+      timeoutMs: params.timeoutMs,
+      maxAttempts: params.maxAttempts,
+      config,
+    });
+
+    return {
+      fileSize,
+      base64Data: null,
+      storageProvider: "s3_bucket",
+      storageKey,
+      sha256: hash,
+    };
+  } catch (err: unknown) {
+    const maxFallbackBytes = params.maxPostgresFallbackBytes ?? DEFAULT_MAX_POSTGRES_FALLBACK_BYTES;
+    if (fileSize <= maxFallbackBytes) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      console.warn(
+        `[MediaObjectStorage] Upload S3 falhou após retentativas (tenant=${params.tenantId}, bytes=${fileSize}); usando fallback postgres_base64 para manter operação contínua:`,
+        errMsg,
+      );
+      return {
+        fileSize,
+        base64Data: params.buffer.toString("base64"),
+        storageProvider: "postgres_base64",
+        storageKey: null,
+        sha256: hash,
+      };
+    }
+    throw err;
+  }
+}
+
 /**
  * Gera uma URL pré-assinada AWS Signature V4 (Query String) para Object Storage
  * compatível com S3 (Railway Storage Bucket / Tigris / R2 / AWS S3), sem
@@ -144,22 +523,7 @@ export function createMediaPresignedUrl(params: PresignMediaUrlParams): string {
     ),
   );
 
-  const parsedEndpoint = new URL(config.endpoint);
-  const encodedKey = encodeS3ObjectKeyPath(params.storageKey);
-
-  let host: string;
-  let canonicalUri: string;
-
-  if (config.forcePathStyle) {
-    host = parsedEndpoint.host;
-    canonicalUri = `/${encodeRfc3986(config.bucket)}/${encodedKey}`;
-  } else {
-    const alreadyPrefixed = parsedEndpoint.hostname
-      .toLowerCase()
-      .startsWith(`${config.bucket.toLowerCase()}.`);
-    host = alreadyPrefixed ? parsedEndpoint.host : `${config.bucket}.${parsedEndpoint.host}`;
-    canonicalUri = `/${encodedKey}`;
-  }
+  const { host, canonicalUri, urlBase } = resolveS3Target(config, params.storageKey);
 
   const { amzDate, dateStamp } = formatAmzDate(params.now ?? new Date());
   const credentialScope = `${dateStamp}/${config.region}/s3/aws4_request`;
@@ -216,7 +580,7 @@ export function createMediaPresignedUrl(params: PresignMediaUrlParams): string {
     .update(stringToSign, "utf8")
     .digest("hex");
 
-  return `${parsedEndpoint.protocol}//${host}${canonicalUri}?${canonicalQueryString}&X-Amz-Signature=${signature}`;
+  return `${urlBase}?${canonicalQueryString}&X-Amz-Signature=${signature}`;
 }
 
 export function shouldServeMediaFromObjectStorage(

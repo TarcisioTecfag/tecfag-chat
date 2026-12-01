@@ -324,6 +324,15 @@ function uploadRoute() {
     "../../../lib/access-control/conversation-access": access,
     "../../../lib/whatsapp/connections": { resolveConversationConnection: async () => ({ provider: "meta", status: "connected" }) },
     "../../../lib/whatsapp/connection-contacts": {},
+    "../../../lib/object-storage": {
+      prepareMediaFileStorage: async ({ buffer }) => ({
+        fileSize: buffer.length,
+        base64Data: buffer.toString("base64"),
+        storageProvider: "postgres_base64",
+        storageKey: null,
+        sha256: "0".repeat(64),
+      }),
+    },
     fs: { default: { existsSync: () => true } }, path: { default: { join: (...parts) => parts.join("/") } },
   }).Route.server.handlers.POST;
   return {

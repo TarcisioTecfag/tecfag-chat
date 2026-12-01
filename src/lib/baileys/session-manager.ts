@@ -62,6 +62,7 @@ import { urlToBase64, buildPhoneSearchTerms, normalizeCanonicalPhone } from "../
 import { sendPushToOperator } from "../push-notifications";
 import { shouldIgnoreJid, ignoreReason } from "./jid-validator";
 import { getAiPersona, isSdrTenant } from "../ai-persona";
+import { prepareMediaFileStorage } from "../object-storage";
 
 type SessionTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -1880,23 +1881,34 @@ export class SessionManager {
               }
             }
 
-            // Persistir a mídia permanentemente no banco de dados (Base64)
-              const base64Data = buffer.toString("base64");
-              await db.insert(mediaFiles).values({
-                id: messageId,
-                tenantId,
-                fileName: fileName || null,
-                mimeType: mime,
-                base64Data,
-                createdAt: new Date(),
-              }).onConflictDoNothing();
-              console.log(`Mídia ${messageId} persistida no banco com sucesso!`);
-            try {
-              fs.mkdirSync(mediaDir, { recursive: true });
-              fs.writeFileSync(path.join(mediaDir, messageId), buffer);
-              fs.writeFileSync(path.join(mediaDir, `${messageId}.mime`), mime);
-            } catch {
-              console.warn(`[Baileys] Cache local indisponível; mídia ${messageId} preservada no banco.`);
+            // Persistir a mídia permanentemente no Object Storage (ou fallback PostgreSQL Base64)
+            const storage = await prepareMediaFileStorage({
+              tenantId,
+              buffer,
+              mimeType: mime,
+              fileName: fileName || null,
+            });
+            await db.insert(mediaFiles).values({
+              id: messageId,
+              tenantId,
+              fileName: fileName || null,
+              mimeType: mime,
+              fileSize: storage.fileSize,
+              base64Data: storage.base64Data,
+              storageProvider: storage.storageProvider,
+              storageKey: storage.storageKey,
+              sha256: storage.sha256,
+              createdAt: new Date(),
+            }).onConflictDoNothing();
+            console.log(`Mídia ${messageId} persistida (${storage.storageProvider}) com sucesso!`);
+            if (storage.storageProvider !== "s3_bucket") {
+              try {
+                fs.mkdirSync(mediaDir, { recursive: true });
+                fs.writeFileSync(path.join(mediaDir, messageId), buffer);
+                fs.writeFileSync(path.join(mediaDir, `${messageId}.mime`), mime);
+              } catch {
+                console.warn(`[Baileys] Cache local indisponível; mídia ${messageId} preservada no banco.`);
+              }
             }
           }
         }

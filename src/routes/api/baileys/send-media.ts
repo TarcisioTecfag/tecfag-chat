@@ -8,6 +8,7 @@ import { eq, and } from "drizzle-orm";
 import { requireSession } from "../../../lib/auth-session";
 import { convertAudioToOggOpus, metaAudioNeedsConversion } from "../../../lib/whatsapp/audio-convert";
 import { requireConversationWriteAccess } from "../../../lib/access-control/conversation-access";
+import { prepareMediaFileStorage } from "../../../lib/object-storage";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -209,35 +210,48 @@ export const Route = createFileRoute("/api/baileys/send-media")({
               )
               .catch(() => {});
 
-            // Persistir a mídia permanentemente no banco de dados (Base64)
+            // Persistir a mídia permanentemente no Object Storage (ou fallback PostgreSQL Base64)
+            let storageProvider: "s3_bucket" | "postgres_base64" = "postgres_base64";
             try {
-              const base64Data = buffer.toString("base64");
+              const storage = await prepareMediaFileStorage({
+                tenantId,
+                buffer,
+                mimeType: mime,
+                fileName: fileName || null,
+              });
+              storageProvider = storage.storageProvider;
               await db.insert(mediaFiles).values({
                 id: sentMsg.key.id,
                 tenantId,
                 conversationId: conversationId || null,
                 fileName: fileName || null,
                 mimeType: mime,
-                base64Data,
+                fileSize: storage.fileSize,
+                base64Data: storage.base64Data,
+                storageProvider: storage.storageProvider,
+                storageKey: storage.storageKey,
+                sha256: storage.sha256,
                 createdAt: new Date(),
               }).onConflictDoNothing();
-              console.log(`Mídia enviada ${sentMsg.key.id} persistida no banco com sucesso!`);
+              console.log(`Mídia enviada ${sentMsg.key.id} persistida (${storage.storageProvider}) com sucesso!`);
             } catch (dbErr) {
-              console.error(`Erro ao salvar mídia enviada no banco ${sentMsg.key.id}:`, dbErr);
+              console.error(`Erro ao salvar mídia enviada ${sentMsg.key.id}:`, dbErr);
             }
 
-            // Salvar no cache local em disco
-            try {
-              const fs = await import("fs");
-              const path = await import("path");
-              const mediaDir = path.join(process.cwd(), "media");
-              if (!fs.existsSync(mediaDir)) {
-                fs.mkdirSync(mediaDir, { recursive: true });
+            // Salvar no cache local em disco apenas quando não está no Object Storage
+            if (storageProvider !== "s3_bucket") {
+              try {
+                const fs = await import("fs");
+                const path = await import("path");
+                const mediaDir = path.join(process.cwd(), "media");
+                if (!fs.existsSync(mediaDir)) {
+                  fs.mkdirSync(mediaDir, { recursive: true });
+                }
+                fs.writeFileSync(path.join(mediaDir, sentMsg.key.id), buffer);
+                fs.writeFileSync(path.join(mediaDir, `${sentMsg.key.id}.mime`), mime);
+              } catch (fsErr) {
+                console.error("Erro ao salvar cache local de mídia enviada:", fsErr);
               }
-              fs.writeFileSync(path.join(mediaDir, sentMsg.key.id), buffer);
-              fs.writeFileSync(path.join(mediaDir, `${sentMsg.key.id}.mime`), mime);
-            } catch (fsErr) {
-              console.error("Erro ao salvar cache local de mídia enviada:", fsErr);
             }
           }
 

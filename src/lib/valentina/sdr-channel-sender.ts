@@ -17,6 +17,7 @@ import { getAiPersona } from "../ai-persona";
 import { isSiteConversationId } from "../livechat/site-channel-policy";
 import { deliverSiteBotFragment, pushSiteTyping } from "../livechat/site-delivery";
 import type { IndustrialDeliveryContext } from "./industrial-delivery-context";
+import { prepareMediaFileStorage } from "../object-storage";
 
 /**
  * Resolve o provedor WhatsApp explicitamente configurado no banco para o tenant (B19).
@@ -287,6 +288,12 @@ export async function sendBotCatalogImage(params: {
   // 1. Persistir a imagem em mediaFiles para que /api/baileys/media?messageId=... funcione no MetaAdapter e na UI (SdrTab + ChatPanel)
   const mediaFileId = `med_bot_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
   try {
+    const storage = await prepareMediaFileStorage({
+      tenantId,
+      buffer: imgBuffer,
+      mimeType: mimeType || "image/jpeg",
+      fileName: fileName || "catalogo.jpg",
+    });
     await db
       .insert(mediaFiles)
       .values({
@@ -295,8 +302,11 @@ export async function sendBotCatalogImage(params: {
         conversationId,
         fileName: fileName || "catalogo.jpg",
         mimeType: mimeType || "image/jpeg",
-        fileSize: imgBuffer.length,
-        base64Data: imgBuffer.toString("base64"),
+        fileSize: storage.fileSize,
+        base64Data: storage.base64Data,
+        storageProvider: storage.storageProvider,
+        storageKey: storage.storageKey,
+        sha256: storage.sha256,
         createdAt: now,
       })
       .onConflictDoNothing();

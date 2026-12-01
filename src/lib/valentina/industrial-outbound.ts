@@ -20,6 +20,7 @@ import { buildSiteCatalogMediaUrl, visitorIdFromSiteConversation } from "../live
 import { SessionManager } from "../baileys/session-manager";
 import { dispatchStored, storedResult } from "../whatsapp/dispatch";
 import { outboundEnvelope } from "../whatsapp/envelope";
+import { prepareMediaFileStorage, type PreparedMediaFileStorage } from "../object-storage";
 import {
   readIndustrialDeliveryContext,
   validateIndustrialDelivery,
@@ -61,6 +62,20 @@ function notify(
 
 /** Persist the entire fragment group (and image bytes) before any provider/socket call. */
 async function prepareBatch(input: BotBatch) {
+  const preparedImages = new Map<number, PreparedMediaFileStorage>();
+  for (const [sequence, item] of input.items.entries()) {
+    if (item.image) {
+      preparedImages.set(
+        sequence,
+        await prepareMediaFileStorage({
+          tenantId: input.tenantId,
+          buffer: item.image.buffer,
+          mimeType: item.image.mimeType,
+          fileName: item.image.fileName,
+        }),
+      );
+    }
+  }
   return db.transaction(async (tx) => {
     await tx.execute(
       sql`select pg_advisory_xact_lock(hashtext(${input.tenantId}), hashtext(${input.conversationId}))`,
@@ -131,17 +146,22 @@ async function prepareBatch(input: BotBatch) {
         throw Error("Imagem do site sem URL pública do catálogo.");
       const id = input.idempotencyMessageId || `bot-durable-${hash([batchId, sequence])}`;
       const mediaId = item.image ? `${id}-media` : null;
-      if (item.image)
+      if (item.image) {
+        const storage = preparedImages.get(sequence)!;
         await tx.insert(mediaFiles).values({
           id: mediaId!,
           tenantId: input.tenantId,
           conversationId: input.conversationId,
           fileName: item.image.fileName,
           mimeType: item.image.mimeType,
-          fileSize: item.image.buffer.length,
-          base64Data: item.image.buffer.toString("base64"),
+          fileSize: storage.fileSize,
+          base64Data: storage.base64Data,
+          storageProvider: storage.storageProvider,
+          storageKey: storage.storageKey,
+          sha256: storage.sha256,
           createdAt: now,
         });
+      }
       let quote: typeof messages.$inferSelect | undefined;
       if (item.quotedMessageId) {
         [quote] = await tx
