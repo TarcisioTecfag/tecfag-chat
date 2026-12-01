@@ -20,6 +20,7 @@ import { loadIndustrialBusinessHoursForTenant } from "../triage/industrial-busin
 import { decideIndustrialFollowUpWithAi } from "../triage/industrial-followup-ai";
 import { isSiteConversationId } from "../livechat/site-channel-policy";
 import { findActiveWhatsappSessionForSiteContact } from "../livechat/site-cross-channel-guard";
+import { resolveSitePartialRescueContext } from "../livechat/site-partial-rescue";
 
 /**
  * Motor Autônomo de Follow-up de Silêncio (Reengajamento Ativo)
@@ -428,11 +429,165 @@ export class SdrFollowupEngine {
           contactPhone = cnt?.phone || conv.contactId.replace(/^c-/, "");
         }
 
+        const isSitePartial = isSiteConversationId(flow.conversationId);
+        const isExpiredSiteSession =
+          decision.reason === "site_followup_stage_limit" ||
+          decision.reason === "site_session_expired_for_followup";
+        const sitePartialContext = isSitePartial
+          ? resolveSitePartialRescueContext(meta, collectedData)
+          : null;
+
+        // Resgate parcial de abandono no Site (dentro do expediente, após follow-up + silêncio):
+        // tenta primeiro migrar automaticamente para o WhatsApp Oficial (template fagner_site_continuacao_v1
+        // ou texto livre se janela 24h aberta), encerrando a aba morta do Site e levando o lead para a
+        // fila SDR/WhatsApp unificada. Só abre aprovação SDR no Site como fallback quando não for possível
+        // enviar no WhatsApp (ex.: sem telefone válido ou falha na Meta), preservando subfluxo e campos faltantes.
+        if (
+          decision.rescuePartialLead &&
+          decision.action === "none" &&
+          isSitePartial &&
+          isExpiredSiteSession &&
+          sitePartialContext?.hasRealInterest
+        ) {
+          const cycleIsoForRescue = flow.startedAt ? flow.startedAt.toISOString() : now.toISOString();
+          let whatsappFallbackReason: string | null = null;
+          try {
+            const { executeMidTriageSiteToWhatsApp } = await import(
+              "../livechat/site-mid-triage-whatsapp"
+            );
+            const midRes = await executeMidTriageSiteToWhatsApp(db, {
+              tenantId,
+              siteConversationId: flow.conversationId,
+              siteFlowId: flow.id,
+              cycle: cycleIsoForRescue,
+              route: sitePartialContext.routeForWhatsapp,
+              data: collectedData,
+              missingFields: sitePartialContext.missingFields,
+              clientName: String(collectedData["NOME COMPLETO"]?.value || "Visitante do Site"),
+              companyName: String(collectedData["EMPRESA"]?.value || ""),
+              contactId: conv?.contactId || null,
+              providedPhone: contactPhone || null,
+              siteContext: meta.siteContext,
+              vtexLookup: meta.vtexLookup,
+              triggerMode: "partial_abandonment",
+            });
+            if (midRes.migrated) {
+              console.log(
+                `[SdrFollowupEngine] 📲 Resgate parcial do Site migrado para WhatsApp (${flow.conversationId} -> ${midRes.whatsappConversationId}, modo=${midRes.deliveryMode})`,
+              );
+              continue;
+            }
+            whatsappFallbackReason = midRes.reason || "whatsapp_unavailable";
+          } catch (midErr: any) {
+            whatsappFallbackReason = midErr?.message || "whatsapp_migration_error";
+            console.warn(
+              `[SdrFollowupEngine] Aviso ao migrar resgate parcial do Site para WhatsApp (${flow.conversationId}):`,
+              whatsappFallbackReason,
+            );
+          }
+
+          let fallbackRescuedDeal: { dealId: string; dealTitle: string; action: string } | null = null;
+          try {
+            const { ensureCwrDealOnContacting } = await import("../triage/industrial-cwr-crm");
+            const { getDefaultSiteCampaignLabel } = await import("../marketing/crm-attribution");
+            const cwrRescue = await ensureCwrDealOnContacting(db, {
+              tenantId,
+              conversationId: flow.conversationId,
+              siteConversationId: flow.conversationId,
+              contactId: conv?.contactId || null,
+              clientName: String(collectedData["NOME COMPLETO"]?.value || "").trim() || null,
+              companyName: String(collectedData["EMPRESA"]?.value || "").trim() || null,
+              actorName: persona.name,
+              entryChannelOverride: "livechat",
+              campaignOverride: getDefaultSiteCampaignLabel(tenantId),
+              isSiteOriginated: true,
+            });
+            if (cwrRescue.ok && cwrRescue.dealId) {
+              fallbackRescuedDeal = {
+                dealId: cwrRescue.dealId,
+                dealTitle: cwrRescue.dealTitle || String(collectedData["NOME COMPLETO"]?.value || "Lead"),
+                action: cwrRescue.action,
+              };
+            }
+          } catch (rescueErr: any) {
+            console.warn(
+              `[SdrFollowupEngine] Aviso ao resgatar card CWR no fallback do Site (${flow.conversationId}):`,
+              rescueErr?.message,
+            );
+          }
+
+          const rescuedMetaPatch = {
+            ...meta,
+            partialLeadRescuedAt: now.toISOString(),
+            sitePartialWhatsappFallbackReason: whatsappFallbackReason,
+            ...(fallbackRescuedDeal
+              ? {
+                  localCrmDealId: fallbackRescuedDeal.dealId,
+                  localCrmDealTitle: fallbackRescuedDeal.dealTitle,
+                  localCrmDealAction: fallbackRescuedDeal.action,
+                }
+              : {}),
+          };
+          await db
+            .update(agentFlowStates)
+            .set({ metadata: rescuedMetaPatch })
+            .where(
+              and(
+                eq(agentFlowStates.id, flow.id),
+                eq(agentFlowStates.tenantId, tenantId),
+                eq(agentFlowStates.outcome, "in_progress"),
+                isNull(agentFlowStates.completedAt),
+              ),
+            );
+
+          try {
+            const { prepareIndustrialApproval, notifySdrTeamApprovalPending } = await import(
+              "../triage/industrial-approval-store"
+            );
+            const approvalPrep = await prepareIndustrialApproval(
+              db,
+              {
+                tenantId,
+                conversationId: flow.conversationId,
+                flowId: flow.id,
+                cycle: cycleIsoForRescue,
+              },
+              {
+                route: sitePartialContext.routeForFallbackApproval,
+                data: collectedData,
+                clientName: String(collectedData["NOME COMPLETO"]?.value || "Visitante do Site"),
+                companyName: String(collectedData["EMPRESA"]?.value || "Empresa não informada"),
+                contactId: conv?.contactId || null,
+                siteContext: meta.siteContext,
+                missingFields: sitePartialContext.missingFields,
+                partialAbandonment: { whatsappFallbackReason },
+              },
+            );
+            if (approvalPrep.prepared && approvalPrep.suggestion) {
+              void notifySdrTeamApprovalPending(db, {
+                tenantId,
+                conversationId: flow.conversationId,
+                suggestion: approvalPrep.suggestion,
+              }).catch((err: any) =>
+                console.warn(
+                  "[SdrFollowupEngine] Aviso ao notificar SDR sobre fallback parcial do Site:",
+                  err?.message,
+                ),
+              );
+            }
+          } catch (approvalErr: any) {
+            console.warn(
+              `[SdrFollowupEngine] Aviso ao abrir aprovação SDR fallback para lead parcial do Site (${flow.conversationId}):`,
+              approvalErr?.message,
+            );
+          }
+          continue;
+        }
+
         let partialLeadRescuedAt: string | undefined;
         let rescuedDeal: { dealId: string; dealTitle: string; action: string } | null = null;
         if (decision.rescuePartialLead) {
           try {
-            const isSitePartial = isSiteConversationId(flow.conversationId);
             const { ensureCwrDealOnContacting } = await import("../triage/industrial-cwr-crm");
             const { getDefaultSiteCampaignLabel } = await import("../marketing/crm-attribution");
             const cwrRescue = await ensureCwrDealOnContacting(db, {
@@ -487,68 +642,6 @@ export class SdrFollowupEngine {
                   isNull(agentFlowStates.completedAt),
                 ),
               );
-
-            const interestRaw = String(
-              collectedData["MÁQUINA / PEÇA / INTERESSE"]?.value ||
-                collectedData["SOLICITAÇÃO"]?.value ||
-                collectedData["PRODUTO DE INTERESSE"]?.value ||
-                "",
-            ).trim();
-            const hasRealInterest =
-              interestRaw.length >= 2 && !/^aguardando/i.test(interestRaw);
-            const isExpiredSiteSession =
-              decision.reason === "site_followup_stage_limit" ||
-              decision.reason === "site_session_expired_for_followup";
-
-            if (isSiteConversationId(flow.conversationId) && isExpiredSiteSession && hasRealInterest) {
-              try {
-                const { prepareIndustrialApproval, notifySdrTeamApprovalPending } = await import(
-                  "../triage/industrial-approval-store"
-                );
-                const { INDUSTRIAL_REVIEW_FUNNEL } = await import("../triage/industrial-policy");
-                const cycleIsoForApproval = flow.startedAt ? flow.startedAt.toISOString() : now.toISOString();
-                const approvalPrep = await prepareIndustrialApproval(
-                  db,
-                  {
-                    tenantId,
-                    conversationId: flow.conversationId,
-                    flowId: flow.id,
-                    cycle: cycleIsoForApproval,
-                  },
-                  {
-                    route: {
-                      subflow: "5A_CLIENTE",
-                      funnelStage: "outros",
-                      targetFunnel: INDUSTRIAL_REVIEW_FUNNEL,
-                      needsReview: true,
-                      reason: "specialist_review",
-                    },
-                    data: collectedData,
-                    clientName: String(collectedData["NOME COMPLETO"]?.value || "Visitante do Site"),
-                    companyName: String(collectedData["EMPRESA"]?.value || "Empresa não informada"),
-                    contactId: conv?.contactId || null,
-                    siteContext: meta.siteContext,
-                  },
-                );
-                if (approvalPrep.prepared && approvalPrep.suggestion) {
-                  void notifySdrTeamApprovalPending(db, {
-                    tenantId,
-                    conversationId: flow.conversationId,
-                    suggestion: approvalPrep.suggestion,
-                  }).catch((err: any) =>
-                    console.warn(
-                      "[SdrFollowupEngine] Aviso ao notificar SDR sobre resgate parcial do Site:",
-                      err?.message,
-                    ),
-                  );
-                }
-              } catch (approvalErr: any) {
-                console.warn(
-                  `[SdrFollowupEngine] Aviso ao abrir aprovação SDR para lead parcial do Site (${flow.conversationId}):`,
-                  approvalErr?.message,
-                );
-              }
-            }
           }
           continue;
         }

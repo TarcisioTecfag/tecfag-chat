@@ -156,24 +156,67 @@ export async function readAgentMonitoringSummary(
   channelScope?: SdrChannelScope,
 ) {
   const latest = latestFlows(database, tenantId, undefined, channelScope);
-  const rows = await database
-    .select({
-      agentType: latest.agentType,
-      currentCycles: sql<number>`count(*)::int`,
-      activeFlows: sql<number>`count(*) filter (where ${latest.outcome} = 'in_progress' and ${latest.completedAt} is null and (${latest.agentType} <> 'sdr' or (${conversations.queueState} = 'automacao' and ${conversations.operatorId} is null)))::int`,
-      startedToday: sql<number>`count(*) filter (where (${latest.startedAt} at time zone 'UTC' at time zone 'America/Sao_Paulo')::date = (${now.toISOString()}::timestamptz at time zone 'America/Sao_Paulo')::date)::int`,
-    })
-    .from(latest)
-    .innerJoin(
-      conversations,
-      and(eq(conversations.id, latest.conversationId), eq(conversations.tenantId, tenantId)),
-    )
-    .groupBy(latest.agentType);
+  const latestSdrAllChannels = latestFlows(database, tenantId, "sdr");
+  const [rows, pendingRows] = await Promise.all([
+    database
+      .select({
+        agentType: latest.agentType,
+        currentCycles: sql<number>`count(*)::int`,
+        activeFlows: sql<number>`count(*) filter (where ${latest.outcome} = 'in_progress' and ${latest.completedAt} is null and (${latest.agentType} <> 'sdr' or (${conversations.queueState} = 'automacao' and ${conversations.operatorId} is null)))::int`,
+        startedToday: sql<number>`count(*) filter (where (${latest.startedAt} at time zone 'UTC' at time zone 'America/Sao_Paulo')::date = (${now.toISOString()}::timestamptz at time zone 'America/Sao_Paulo')::date)::int`,
+      })
+      .from(latest)
+      .innerJoin(
+        conversations,
+        and(eq(conversations.id, latest.conversationId), eq(conversations.tenantId, tenantId)),
+      )
+      .groupBy(latest.agentType),
+    database
+      .select({
+        channel: sql<string>`CASE WHEN ${latestSdrAllChannels.conversationId} LIKE 'conv-lc-%' THEN 'site' ELSE 'whatsapp' END`,
+        count: sql<number>`count(*)::int`,
+      })
+      .from(latestSdrAllChannels)
+      .innerJoin(
+        conversations,
+        and(
+          eq(conversations.id, latestSdrAllChannels.conversationId),
+          eq(conversations.tenantId, tenantId),
+        ),
+      )
+      .where(
+        and(
+          eq(latestSdrAllChannels.outcome, "in_progress"),
+          isNull(latestSdrAllChannels.completedAt),
+          eq(conversations.queueState, "automacao"),
+          isNull(conversations.operatorId),
+          sql`COALESCE(${latestSdrAllChannels.metadata}->>'funnelStage', '') <> 'sem_resposta'`,
+          sql`(${latestSdrAllChannels.metadata}->'continuedTo' IS NULL OR ${latestSdrAllChannels.metadata}->'continuedTo' = 'null'::jsonb)`,
+          sql`(
+            ${latestSdrAllChannels.metadata}->>'handoffStatus' = 'awaiting_approval'
+            OR (
+              ${latestSdrAllChannels.metadata} ? 'pendingApproval'
+              AND ${latestSdrAllChannels.metadata}->'pendingApproval' IS NOT NULL
+              AND ${latestSdrAllChannels.metadata}->>'pendingApproval' <> 'null'
+            )
+          )`,
+        ),
+      )
+      .groupBy(
+        sql`CASE WHEN ${latestSdrAllChannels.conversationId} LIKE 'conv-lc-%' THEN 'site' ELSE 'whatsapp' END`,
+      ),
+  ]);
+  const pendingApprovalsByChannel = { whatsapp: 0, site: 0 };
+  for (const row of pendingRows) {
+    if (row.channel === "site") pendingApprovalsByChannel.site = Number(row.count || 0);
+    else if (row.channel === "whatsapp") pendingApprovalsByChannel.whatsapp = Number(row.count || 0);
+  }
   return {
     available: true as const,
     generatedAt: now.toISOString(),
     timeZone: "America/Sao_Paulo",
     scope: "current_cycles" as const,
+    pendingApprovalsByChannel,
     byAgent: Object.fromEntries(
       rows.map((row) => [
         row.agentType,

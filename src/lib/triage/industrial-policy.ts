@@ -204,6 +204,7 @@ export interface IndustrialRoute {
     | "direct_operator_requested"
     | "direct_operator_not_found"
     | "specialist_review"
+    | "site_partial_abandonment"
     | "classification_pending";
   targetOperator?: DirectOperatorTarget | null;
 }
@@ -1472,6 +1473,8 @@ export function assessIndustrialReadiness(
     production: Boolean(collectedValue(data, "VOLUME / PRODUÇÃO")),
   };
   const missing = (policy.fields as readonly RequiredField[]).filter((key) => !available[key]);
+  if (route.reason === "site_partial_abandonment")
+    return { ready: false, missing, action: "review", createsDeal: false };
   if (
     route.reason === "human_requested" ||
     route.reason === "specialist_review" ||

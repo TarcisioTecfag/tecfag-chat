@@ -14,6 +14,7 @@ const deliveryLabels: Record<string, string> = {
 const reasons: Record<string, string> = {
   human_requested: "Cliente pediu atendimento humano",
   specialist_review: "Solicitação requer especialista",
+  site_partial_abandonment: "Visitante abandonou o chat do Site no meio da triagem (resgate parcial)",
   classification_pending: "Classificação requer revisão",
   catalog_confirmed: "Referência confirmada no catálogo",
   premium_requires_review: "Linha Personnalité requer revisão",

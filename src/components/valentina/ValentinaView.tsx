@@ -136,6 +136,10 @@ export function ValentinaView() {
     conversationId?: string;
     contactName?: string;
   }>({});
+  const [pendingApprovalCounts, setPendingApprovalCounts] = useState<{
+    whatsapp: number;
+    site: number;
+  }>({ whatsapp: 0, site: 0 });
   const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || "";
 
   useEffect(() => {
@@ -144,7 +148,17 @@ export function ValentinaView() {
     setSiteChannelEnabled(null);
     setSiteChannelMeta(null);
     setSiteSelectedInfo({});
+    setPendingApprovalCounts({ whatsapp: 0, site: 0 });
   }, [tenant]);
+
+  const handlePendingApprovalCountsChange = useCallback(
+    (next: { whatsapp: number; site: number }) => {
+      setPendingApprovalCounts((prev) =>
+        prev.whatsapp === next.whatsapp && prev.site === next.site ? prev : next,
+      );
+    },
+    [],
+  );
 
   // Carrega metadados do canal do Site (origens e WhatsApp de continuidade) para permitir toggle seguro pelo admin
   useEffect(() => {
@@ -618,6 +632,13 @@ export function ValentinaView() {
         {allowedTabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = !showMobileFeed && activeTab === tab.id;
+          const tabPendingCount = isIndustrial
+            ? tab.id === "sdr"
+              ? pendingApprovalCounts.whatsapp
+              : tab.id === "site"
+                ? pendingApprovalCounts.site
+                : 0
+            : 0;
           return (
             <AppNavLink
               key={tab.id}
@@ -633,7 +654,26 @@ export function ValentinaView() {
               }`}
             >
               <Icon className="h-3.5 w-3.5 shrink-0" />
-              {tab.label}
+              <span>{tab.label}</span>
+              {tabPendingCount > 0 && (
+                <SystemTooltip
+                  content={
+                    tabPendingCount === 1
+                      ? `1 pendência aguardando aprovação SDR na aba ${tab.label}`
+                      : `${tabPendingCount} pendências aguardando aprovação SDR na aba ${tab.label}`
+                  }
+                >
+                  <span
+                    className={`ml-0.5 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-extrabold leading-none ${
+                      isActive
+                        ? "bg-amber-400 text-amber-950"
+                        : "bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/40"
+                    }`}
+                  >
+                    {tabPendingCount > 99 ? "99+" : tabPendingCount}
+                  </span>
+                </SystemTooltip>
+              )}
             </AppNavLink>
           );
         })}
@@ -689,6 +729,7 @@ export function ValentinaView() {
                     sdrEnabled={sdrEnabled ?? false}
                     onSdrConfigChange={setSdrEnabled}
                     onSiteChannelEnabledChange={setSiteChannelEnabled}
+                    onPendingApprovalCountsChange={handlePendingApprovalCountsChange}
                     filterState={sdrFilterState}
                     onFilterChange={setSdrFilterState}
                     viewMode={sdrViewMode}
@@ -707,6 +748,7 @@ export function ValentinaView() {
                     sdrEnabled={siteChannelEnabled ?? false}
                     onSdrConfigChange={setSdrEnabled}
                     onSiteChannelEnabledChange={setSiteChannelEnabled}
+                    onPendingApprovalCountsChange={handlePendingApprovalCountsChange}
                     filterState={siteFilterState}
                     onFilterChange={setSiteFilterState}
                     viewMode={siteViewMode}

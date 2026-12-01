@@ -1399,6 +1399,7 @@ export interface SdrTabProps {
   sdrEnabled?: boolean;
   onSdrConfigChange?: (enabled: boolean) => void;
   onSiteChannelEnabledChange?: (enabled: boolean) => void;
+  onPendingApprovalCountsChange?: (counts: { whatsapp: number; site: number }) => void;
   filterState?: SdrFilterState;
   onFilterChange?: React.Dispatch<React.SetStateAction<SdrFilterState>>;
   viewMode?: SdrViewMode;
@@ -1424,6 +1425,7 @@ export function SdrTab({
   sdrEnabled = false,
   onSdrConfigChange,
   onSiteChannelEnabledChange,
+  onPendingApprovalCountsChange,
   filterState,
   onFilterChange,
   viewMode = "live",
@@ -1532,13 +1534,22 @@ export function SdrTab({
     if (cached && typeof cached.siteChannelEnabled === "boolean") {
       onSiteChannelEnabledChange?.(cached.siteChannelEnabled);
     }
+    if (cached?.monitoringSummary?.pendingApprovalsByChannel) {
+      onPendingApprovalCountsChange?.(cached.monitoringSummary.pendingApprovalsByChannel);
+    }
     return () => {
       monitorFetchRef.current?.abort();
       monitorFetchRef.current = null;
       msgFetchRef.current?.abort();
       msgFetchRef.current = null;
     };
-  }, [tenant, channelScope, onSdrConfigChange, onSiteChannelEnabledChange]);
+  }, [
+    tenant,
+    channelScope,
+    onSdrConfigChange,
+    onSiteChannelEnabledChange,
+    onPendingApprovalCountsChange,
+  ]);
 
   const effectiveFilterState = filterState || DEFAULT_SDR_FILTER_STATE;
   const deferredFilterState = useDeferredValue(effectiveFilterState);
@@ -1922,6 +1933,9 @@ export function SdrTab({
           const nextSummary =
             data.monitoringSummary?.available === true ? data.monitoringSummary : null;
           setMonitoringSummary(nextSummary);
+          if (nextSummary?.pendingApprovalsByChannel) {
+            onPendingApprovalCountsChange?.(nextSummary.pendingApprovalsByChannel);
+          }
           setMonitoringError(
             nextSummary ? null : "Métricas temporariamente indisponíveis.",
           );
@@ -2030,7 +2044,14 @@ export function SdrTab({
         }
       }
     },
-    [tenant, channelScope, BACKEND_URL, onSdrConfigChange, onSiteChannelEnabledChange],
+    [
+      tenant,
+      channelScope,
+      BACKEND_URL,
+      onSdrConfigChange,
+      onSiteChannelEnabledChange,
+      onPendingApprovalCountsChange,
+    ],
   );
 
   // Atualização forçada vinda do botão Atualizar do header
@@ -2368,6 +2389,14 @@ export function SdrTab({
       ),
     [sessions],
   );
+  const partialAbandonmentCount = useMemo(
+    () =>
+      awaitingApprovalSessions.filter((s) => {
+        const p = s.pendingApproval || s.monitoring?.pendingApproval;
+        return Boolean(p?.partialAbandonment || p?.reason === "site_partial_abandonment");
+      }).length,
+    [awaitingApprovalSessions],
+  );
 
   const handleApprovalActionCompleted = useCallback(
     (
@@ -2469,9 +2498,13 @@ export function SdrTab({
           <div className="flex items-center gap-2 min-w-0 flex-1">
             <span className="h-2 w-2 rounded-full bg-amber-500 animate-pulse shrink-0" />
             <span className="text-[11px] font-extrabold text-amber-800 dark:text-amber-200 leading-tight sm:truncate">
-              {awaitingApprovalSessions.length === 1
-                ? `1 triagem concluída pelo ${persona.name} aguardando aprovação SDR`
-                : `${awaitingApprovalSessions.length} triagens concluídas pelo ${persona.name} aguardando aprovação SDR`}
+              {partialAbandonmentCount > 0 && partialAbandonmentCount === awaitingApprovalSessions.length
+                ? awaitingApprovalSessions.length === 1
+                  ? "1 resgate parcial do Site aguardando revisão SDR"
+                  : `${awaitingApprovalSessions.length} resgates parciais do Site aguardando revisão SDR`
+                : awaitingApprovalSessions.length === 1
+                  ? `1 triagem concluída pelo ${persona.name} aguardando aprovação SDR`
+                  : `${awaitingApprovalSessions.length} triagens concluídas pelo ${persona.name} aguardando aprovação SDR`}
             </span>
           </div>
           <div className="flex items-center gap-1.5 shrink-0 w-full sm:w-auto justify-end">

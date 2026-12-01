@@ -217,6 +217,10 @@ export function projectIndustrialMonitoring(
             suggestedStageName: text(pendingApproval.suggestedStageName),
             reason: text(pendingApproval.reason),
             needsReview: pendingApproval.needsReview === true,
+            partialAbandonment:
+              pendingApproval.partialAbandonment === true ||
+              text(pendingApproval.reason) === "site_partial_abandonment",
+            whatsappFallbackReason: text(pendingApproval.whatsappFallbackReason),
             highCapitalSocialAlert: pendingApproval.highCapitalSocialAlert === true,
             capitalSocial:
               typeof pendingApproval.capitalSocial === "number" &&

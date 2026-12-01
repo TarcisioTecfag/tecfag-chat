@@ -102,6 +102,8 @@ export interface PendingApprovalSuggestion {
   suggestedStageName: string | null;
   reason: string | null;
   needsReview: boolean;
+  partialAbandonment?: boolean;
+  whatsappFallbackReason?: string | null;
   highCapitalSocialAlert?: boolean;
   capitalSocial?: number | null;
   modelSelectionPending?: boolean;
@@ -528,6 +530,10 @@ export async function prepareIndustrialApproval(
     contactId: string | null;
     machineDecision?: MachineDecision;
     siteContext?: unknown;
+    missingFields?: string[];
+    partialAbandonment?: {
+      whatsappFallbackReason?: string | null;
+    } | null;
   },
 ): Promise<{ prepared: boolean; suggestion: PendingApprovalSuggestion | null }> {
   return database.transaction(async (tx) => {
@@ -570,7 +576,7 @@ export async function prepareIndustrialApproval(
           actorName: getAiPersona(key.tenantId).name,
         });
 
-    const suggestion = await computePendingApprovalSuggestion(tx, {
+    const rawSuggestion = await computePendingApprovalSuggestion(tx, {
       tenantId: key.tenantId,
       conversationId: key.conversationId,
       cycle: key.cycle,
@@ -581,6 +587,20 @@ export async function prepareIndustrialApproval(
       machineDecision: input.machineDecision,
       dealId: cwrResult.dealId || null,
     });
+    const isPartialAbandonment = Boolean(
+      input.partialAbandonment || input.route.reason === "site_partial_abandonment",
+    );
+    const suggestion: PendingApprovalSuggestion = isPartialAbandonment
+      ? {
+          ...rawSuggestion,
+          partialAbandonment: true,
+          whatsappFallbackReason: input.partialAbandonment?.whatsappFallbackReason || null,
+        }
+      : rawSuggestion;
+    const preservedMissingFields =
+      isPartialAbandonment && Array.isArray(input.missingFields)
+        ? input.missingFields.filter((f): f is string => typeof f === "string" && f.trim().length > 0)
+        : [];
 
     const now = new Date();
     const { handoffRequest: _dropHandoffRequest, ...cleanMeta } =
@@ -593,8 +613,8 @@ export async function prepareIndustrialApproval(
       targetFunnel: suggestion.targetFunnel,
       needsReview: suggestion.needsReview,
       routeReason: input.route.reason,
-      missingFields: [],
-      readyForHandoff: true,
+      missingFields: preservedMissingFields,
+      readyForHandoff: !isPartialAbandonment,
       handoffStatus: "awaiting_approval",
       pendingApproval: suggestion,
       ...(input.machineDecision ? { machineDecision: input.machineDecision } : {}),

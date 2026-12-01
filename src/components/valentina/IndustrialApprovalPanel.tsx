@@ -39,6 +39,7 @@ import {
   INDUSTRIAL_SETTINGS_UPDATED_EVENT,
   resolveLiveApprovalCrmDestination,
 } from "@/lib/triage/industrial-approval-selection";
+import { formatSitePartialWhatsappFallbackReason } from "@/lib/livechat/site-partial-rescue";
 
 export interface ApprovalOptionsPayload {
   sectors: Array<{ id: string; name: string; operatorIds: string[] }>;
@@ -133,6 +134,9 @@ export const IndustrialApprovalPanel = React.memo(function IndustrialApprovalPan
 
   const pending = session.pendingApproval || session.monitoring?.pendingApproval || null;
   const isDirectOperatorRequest = pending?.reason === "direct_operator_requested";
+  const isPartialSiteAbandonment = Boolean(
+    pending?.partialAbandonment || pending?.reason === "site_partial_abandonment",
+  );
 
   const [sectorId, setSectorId] = useState<string>(pending?.suggestedSectorId || "");
   const [operatorId, setOperatorId] = useState<string>(pending?.suggestedOperatorId || "");
@@ -631,7 +635,9 @@ export const IndustrialApprovalPanel = React.memo(function IndustrialApprovalPan
             </h4>
             <p className="text-[10px] text-muted-foreground truncate">
               {isAwaitingApproval
-                ? `${personaName} concluiu a triagem e aguarda seu OK`
+                ? isPartialSiteAbandonment
+                  ? "Visitante abandonou o Site — resgate parcial"
+                  : `${personaName} concluiu a triagem e aguarda seu OK`
                 : "Você pode aprovar, concluir ou assumir agora"}
             </p>
           </div>
@@ -661,14 +667,26 @@ export const IndustrialApprovalPanel = React.memo(function IndustrialApprovalPan
           className={isAwaitingApproval ? "overflow-visible" : "overflow-hidden"}
         >
         <div className="space-y-3 pt-1">
-          {pending?.needsReview && (
-            <div className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-2 text-[11px] text-amber-800 dark:text-amber-200">
-              <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+          {isPartialSiteAbandonment ? (
+            <div className="flex items-start gap-2 rounded-xl border border-amber-500/40 bg-amber-500/15 p-2 text-[11px] text-amber-900 dark:text-amber-200">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5 text-amber-600 dark:text-amber-300" />
               <span>
-                {personaName} sinalizou revisão humana para confirmar o setor/funil ideal antes do
-                envio.
+                <strong>Abandono parcial no Site:</strong> o visitante saiu sem responder ao
+                follow-up e{" "}
+                {formatSitePartialWhatsappFallbackReason(pending?.whatsappFallbackReason)}. Confira
+                os dados parciais antes de abordar ou direcionar.
               </span>
             </div>
+          ) : (
+            pending?.needsReview && (
+              <div className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-2 text-[11px] text-amber-800 dark:text-amber-200">
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                <span>
+                  {personaName} sinalizou revisão humana para confirmar o setor/funil ideal antes do
+                  envio.
+                </span>
+              </div>
+            )
           )}
 
           {pending?.highCapitalSocialAlert && (

@@ -86,6 +86,29 @@ import {
 const sha256Hex = (value: string) => crypto.createHash("sha256").update(value).digest("hex");
 
 export const DEFAULT_MID_TRIAGE_TEMPLATE_NAME = "fagner_site_continuacao_triagem_v1";
+export const DEFAULT_SITE_ABANDONMENT_FALLBACK_TEMPLATE_NAME = "fagner_site_continuacao_sn";
+
+export type SiteMidTriageTriggerMode = "client_requested" | "partial_abandonment";
+
+export function resolveSiteMidTriageTemplateCandidates(
+  siteSettings: { whatsappMidTriageTemplateId?: string; whatsappTemplateId?: string },
+  triggerMode: SiteMidTriageTriggerMode = "client_requested",
+): string[] {
+  const ordered =
+    triggerMode === "partial_abandonment"
+      ? [
+          siteSettings.whatsappTemplateId?.trim() || "",
+          DEFAULT_SITE_ABANDONMENT_FALLBACK_TEMPLATE_NAME,
+          siteSettings.whatsappMidTriageTemplateId?.trim() || "",
+          DEFAULT_MID_TRIAGE_TEMPLATE_NAME,
+        ]
+      : [
+          siteSettings.whatsappMidTriageTemplateId?.trim() || "",
+          DEFAULT_MID_TRIAGE_TEMPLATE_NAME,
+          siteSettings.whatsappTemplateId?.trim() || "",
+        ];
+  return Array.from(new Set(ordered.filter(Boolean)));
+}
 
 const MISSING_FIELD_DESCRIPTIONS: Record<RequiredField, string> = {
   name: "nome completo da pessoa",
@@ -258,8 +281,10 @@ export async function composeMidTriageWhatsappOpeningWithGemini(params: {
   collectedData: CollectedFields;
   missingFields: readonly RequiredField[];
   siteHistoryExcerpt: string;
+  triggerMode?: SiteMidTriageTriggerMode;
   signal?: AbortSignal;
 }): Promise<string[]> {
+  const triggerMode = params.triggerMode ?? "client_requested";
   const orderedMissing = prioritizeMissingFieldsForConversation(params.missingFields);
   const nextMissingLabel = orderedMissing[0]
     ? MISSING_FIELD_DESCRIPTIONS[orderedMissing[0]] || orderedMissing[0]
@@ -271,10 +296,16 @@ export async function composeMidTriageWhatsappOpeningWithGemini(params: {
       ? cleanName.split(/\s+/)[0]
       : "";
   const greetingPrefix = firstName ? `Oi, ${firstName}!` : "Oi!";
-  const fallback = [
-    `${greetingPrefix} Aqui é o ${params.aiPersona.name}, da ${params.aiPersona.company}. Conforme combinamos agora há pouco no site, estou te chamando aqui no WhatsApp para continuarmos de onde paramos.`,
-    `Para darmos sequência, pode me informar ${nextMissingLabel}?`,
-  ];
+  const fallback =
+    triggerMode === "partial_abandonment"
+      ? [
+          `${greetingPrefix} Aqui é o ${params.aiPersona.name}, da ${params.aiPersona.company}. Vi que estávamos conversando agora há pouco pelo nosso site e trouxe seu atendimento para o WhatsApp para não perdermos o contato.`,
+          `Para eu conseguir direcionar certinho para a nossa equipe, pode me informar ${nextMissingLabel}?`,
+        ]
+      : [
+          `${greetingPrefix} Aqui é o ${params.aiPersona.name}, da ${params.aiPersona.company}. Conforme combinamos agora há pouco no site, estou te chamando aqui no WhatsApp para continuarmos de onde paramos.`,
+          `Para darmos sequência, pode me informar ${nextMissingLabel}?`,
+        ];
 
   if (!vertexAi.isReady()) return fallback;
 
@@ -286,8 +317,13 @@ export async function composeMidTriageWhatsappOpeningWithGemini(params: {
     }
   }
 
+  const openingContext =
+    triggerMode === "partial_abandonment"
+      ? "O cliente iniciou uma conversa com você no CHAT DO SITE, deixou interesse e telefone, mas saiu da aba antes de concluir. Você está retomando por aqui no WHATSAPP de forma cordial para continuar de onde pararam (NÃO diga 'conforme combinamos')."
+      : "O cliente estava conversando com você no CHAT DO SITE e acabou de confirmar que quer continuar a triagem por aqui no WHATSAPP.";
+
   const prompt = `Você é ${params.aiPersona.name}, assistente virtual de ${params.aiPersona.company}. Tom: ${params.aiPersona.tone}.
-O cliente estava conversando com você no CHAT DO SITE e acabou de confirmar que quer continuar a triagem por aqui no WHATSAPP.
+${openingContext}
 
 DADOS JÁ COLETADOS NO SITE (NUNCA pergunte novamente nenhum destes dados):
 ${JSON.stringify(collectedSummary)}
@@ -345,14 +381,21 @@ export async function composeMidTriageSiteGoodbyeWithGemini(params: {
   phoneDisplay?: string | null;
   hasActiveHuman: boolean;
   deliveryMode: "free_text" | "meta_template" | "human_preserved";
+  triggerMode?: SiteMidTriageTriggerMode;
   signal?: AbortSignal;
 }): Promise<string> {
+  const triggerMode = params.triggerMode ?? "client_requested";
   const cleanName = (params.clientName || "").trim();
   const firstName =
     cleanName && !/^(cliente|visitante|lead|sem nome|\+?\d)/i.test(cleanName)
       ? cleanName.split(/\s+/)[0]
       : "";
   const phoneLabel = params.phoneDisplay ? ` no número ${params.phoneDisplay}` : "";
+  if (triggerMode === "partial_abandonment") {
+    return params.hasActiveHuman
+      ? `Como não tivemos retorno por aqui${firstName ? `, ${firstName}` : ""}, levei o histórico desta conversa para o seu atendimento que já está ativo no WhatsApp${phoneLabel}.`
+      : `Como não tivemos retorno por aqui${firstName ? `, ${firstName}` : ""}, enviei uma mensagem no seu WhatsApp${phoneLabel} para continuarmos o seu atendimento por lá quando puder!`;
+  }
   const fallback = params.hasActiveHuman
     ? `Perfeito${firstName ? `, ${firstName}` : ""}! Já levei todo o histórico aqui do site para o seu atendimento que já está aberto no WhatsApp${phoneLabel}. Pode continuar por lá!`
     : `Pronto${firstName ? `, ${firstName}` : ""}! Acabei de te mandar uma mensagem lá no WhatsApp${phoneLabel}. Pode responder por lá que continuamos exatamente de onde paramos!`;
@@ -418,12 +461,9 @@ export async function resolveMidTriageMetaTemplate(
   database: IndustrialDatabase,
   tenantId: string,
   siteSettings: { whatsappMidTriageTemplateId?: string; whatsappTemplateId?: string },
+  triggerMode: SiteMidTriageTriggerMode = "client_requested",
 ) {
-  const candidates = [
-    siteSettings.whatsappMidTriageTemplateId?.trim() || "",
-    DEFAULT_MID_TRIAGE_TEMPLATE_NAME,
-    siteSettings.whatsappTemplateId?.trim() || "",
-  ].filter(Boolean);
+  const candidates = resolveSiteMidTriageTemplateCandidates(siteSettings, triggerMode);
 
   const tried = new Set<string>();
   for (const ref of candidates) {
@@ -486,6 +526,7 @@ export interface SiteMidTriageWhatsappInput {
   providedPhone?: string | null;
   siteContext?: unknown;
   vtexLookup?: unknown;
+  triggerMode?: SiteMidTriageTriggerMode;
   signal?: AbortSignal;
 }
 
@@ -508,6 +549,7 @@ function summarizeMidTriageNote(params: {
   templateName?: string | null;
   subflow?: string | null;
   targetFunnel?: string | null;
+  triggerMode?: SiteMidTriageTriggerMode;
 }): string {
   const modeLabel =
     params.deliveryMode === "human_preserved"
@@ -516,8 +558,13 @@ function summarizeMidTriageNote(params: {
         ? "Texto livre enviado direto no WhatsApp (janela Meta 24h aberta) — triagem continua de onde parou"
         : `Template Meta enviado (${params.templateName || "site"}) — aguardando resposta do cliente no WhatsApp para continuar coleta`;
 
+  const headerLine =
+    params.triggerMode === "partial_abandonment"
+      ? "Visitante abandonou o chat do Site no meio da triagem — resgate automático enviado para o WhatsApp"
+      : "Cliente solicitou continuar a triagem do Site no WhatsApp";
+
   const lines = [
-    "Cliente solicitou continuar a triagem do Site no WhatsApp",
+    headerLine,
     `Modo de continuidade: ${modeLabel}`,
     ...(params.targetFunnel || params.subflow
       ? [`Fluxo parcial: ${params.targetFunnel || params.subflow}`]
@@ -548,6 +595,7 @@ export async function executeMidTriageSiteToWhatsApp(
   input: SiteMidTriageWhatsappInput,
 ): Promise<SiteMidTriageWhatsappResult> {
   const { tenantId, siteConversationId, siteFlowId, cycle } = input;
+  const triggerMode: SiteMidTriageTriggerMode = input.triggerMode ?? "client_requested";
   if (!isSiteConversationId(siteConversationId)) {
     return { migrated: false, reason: "not_site_conversation" };
   }
@@ -789,6 +837,7 @@ export async function executeMidTriageSiteToWhatsApp(
         collectedData: input.data,
         missingFields: input.missingFields,
         siteHistoryExcerpt,
+        triggerMode,
         signal: input.signal,
       });
 
@@ -821,7 +870,12 @@ export async function executeMidTriageSiteToWhatsApp(
       }
     } else {
       deliveryMode = "meta_template";
-      const templateRow = await resolveMidTriageMetaTemplate(database, tenantId, siteSettings);
+      const templateRow = await resolveMidTriageMetaTemplate(
+        database,
+        tenantId,
+        siteSettings,
+        triggerMode,
+      );
       if (!templateRow) {
         return {
           migrated: false,
@@ -911,6 +965,7 @@ export async function executeMidTriageSiteToWhatsApp(
     phoneDisplay: formatBrPhoneForDisplay(canonicalPhone),
     hasActiveHuman: waPrep.hasActiveHuman,
     deliveryMode,
+    triggerMode,
     signal: input.signal,
   });
 
@@ -993,6 +1048,7 @@ export async function executeMidTriageSiteToWhatsApp(
           templateName: usedTemplateName,
           subflow: input.route?.subflow || null,
           targetFunnel: input.route?.targetFunnel || null,
+          triggerMode,
         }),
         isInternalNote: true,
         provider: "internal",
@@ -1097,6 +1153,7 @@ export async function executeMidTriageSiteToWhatsApp(
         pendingApproval: null,
         originatedFromSiteConversationId: siteConversationId,
         migratedFromSiteMidTriage: true,
+        migratedFromSitePartialAbandonment: triggerMode === "partial_abandonment",
         migratedFromSiteMidTriageAt: now.toISOString(),
         siteMidTriageDeliveryMode: deliveryMode,
         siteWhatsappTemplateSent: deliveryMode === "meta_template",
@@ -1181,6 +1238,7 @@ export async function executeMidTriageSiteToWhatsApp(
         handoffStatus: "continued_to_whatsapp",
         whatsappConversationId: waConversationId,
         migratedMidTriage: true,
+        migratedFromSitePartialAbandonment: triggerMode === "partial_abandonment",
         siteMidTriageDeliveryMode: deliveryMode,
         siteWhatsappMigrationOfferPending: false,
         siteWhatsappTemplateSent: deliveryMode === "meta_template",
