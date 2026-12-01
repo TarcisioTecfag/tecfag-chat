@@ -827,10 +827,16 @@ export function ApiLibrarySettingsTab() {
             <div className="space-y-1">
               <div className="font-bold text-foreground flex items-center gap-1.5">
                 <Layers className="h-3.5 w-3.5 text-primary" />
-                2. Paginação Determinística & Incremental
+                2. Paginação Determinística, Auditoria MKT &amp; Incremental
               </div>
               <p className="text-muted-foreground leading-relaxed">
-                Todas as rotas em massa suportam até <code className="font-mono text-foreground">limit=1000</code> por página, ordenadas por <code className="font-mono text-foreground">(updated_at, id)</code>. Enquanto <code className="font-mono text-foreground">pagination.has_more</code> for <code className="font-mono text-foreground">true</code>, envie <code className="font-mono text-foreground">cursor=next_cursor</code>.
+                Todas as rotas em massa (incluindo <code className="font-mono text-foreground">/attribution-audit</code> e{" "}
+                <code className="font-mono text-foreground">/classification-audit</code>) suportam até{" "}
+                <code className="font-mono text-foreground">limit=1000</code> por página, filtro incremental{" "}
+                <code className="font-mono text-foreground">updated_since</code> e ordenação{" "}
+                <code className="font-mono text-foreground">(updated_at, id)</code>. Em <code className="font-mono text-foreground">/deals</code>,{" "}
+                <code className="font-mono text-foreground">machine_line</code> e{" "}
+                <code className="font-mono text-foreground">machine_of_interest</code> vêm normalizados no nível raiz.
               </p>
             </div>
             <div className="space-y-1">
@@ -926,7 +932,7 @@ export function ApiLibrarySettingsTab() {
                   ? "API REST · Dados & Relatórios"
                   : groupKind === "mcp"
                     ? "Conector MCP · Ferramentas IA"
-                    : "Webhooks · Entrada em Tempo Real";
+                    : "Webhooks · Entrada & Saída em Tempo Real";
 
               const GroupIcon =
                 groupKind === "rest" ? Globe : groupKind === "mcp" ? Sparkles : Webhook;

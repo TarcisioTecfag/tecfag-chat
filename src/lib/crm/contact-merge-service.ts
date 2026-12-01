@@ -27,24 +27,35 @@ import {
   rdMarketingCommercialOutbox,
   rdMarketingJourneyLinks,
   rdMarketingJourneyNotifications,
+  rdMarketingLogs,
+  rdMarketingScheduledTemplates,
   responseTimeLogs,
   tasks,
   voiceCalls,
   whatsappConnectionContacts,
 } from "../../db/schema";
+import { resolveAuditOrigin } from "../audit/audit-context";
+import { isOperationalChannelLabel } from "../marketing/crm-attribution";
+import { extractContactEmails, mergeContactEmails } from "./contact-emails";
+import { resolveOrEnsureContactPhoneRow } from "./contact-phones";
 import { CrmNotFoundError, CrmValidationError } from "./crm-service";
 
 export type ConversationConflictStrategy = "merge_messages" | "block";
+export type ContactMergeFieldStrategy = "standard" | "rd_wa_dedup";
 
 export interface MergeContactsParams {
   sourceContactId: string;
   targetContactId: string;
   reason?: string | null;
   preferSourceFields?: boolean;
+  fieldStrategy?: ContactMergeFieldStrategy;
+  auditSource?: string | null;
   conversationConflictStrategy?: ConversationConflictStrategy;
   operatorId?: string | null;
   actorName?: string;
 }
+
+export type MergeContactsOptions = MergeContactsParams;
 
 export interface MergeContactsResult {
   success: true;
@@ -71,7 +82,41 @@ export interface MergeContactsResult {
     mergedConversationsCount: number;
     movedMessagesCount: number;
     movedIdentitiesCount: number;
+    cancelledScheduledTemplatesCount: number;
   };
+}
+
+/**
+ * Identifica se um nome vindo do WhatsApp (`pushName`) é vazio, numérico, genérico
+ * ou composto apenas de emojis/pontuação (menos de 2 letras Unicode).
+ */
+export function isNoisyWhatsappPushName(
+  raw: string | null | undefined,
+  phone?: string | null,
+): boolean {
+  const clean = (raw || "").trim();
+  if (!clean) return true;
+  if (clean.startsWith("@")) return true;
+  if (
+    /^(cliente|contato|visitante|lead|whatsapp|contato whatsapp|lead whatsapp|cliente whatsapp|sem nome|nome privado|privado|\.+|-+)$/i.test(
+      clean,
+    )
+  ) {
+    return true;
+  }
+  if (/^(?:cliente|contato|lead|whatsapp)\s*\([^)]*\)$/i.test(clean)) {
+    return true;
+  }
+  const cleanDigits = clean.replace(/[\s()+.\-/]/g, "");
+  if (/^\d{6,20}$/.test(cleanDigits)) {
+    return true;
+  }
+  if (phone) {
+    const phoneDigits = phone.replace(/\D/g, "");
+    if (phoneDigits && cleanDigits === phoneDigits) return true;
+  }
+  const letters = clean.match(/\p{L}/gu) || [];
+  return letters.length < 2;
 }
 
 function pickField<T>(
@@ -127,9 +172,12 @@ function parseStringArray(raw: unknown): string[] {
  * preservando 100% do histórico (telefones, cards do CRM, conversas, mensagens, auditorias e identidades)
  * com isolamento estrito por `tenantId` e tratamento explícito de todas as chaves únicas do schema.
  */
+export type ContactMergeTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
 export async function mergeContactsInTenant(
   tenantId: string,
   params: MergeContactsParams,
+  externalTx?: ContactMergeTransaction,
 ): Promise<MergeContactsResult> {
   const sourceContactId = params.sourceContactId.trim();
   const targetContactId = params.targetContactId.trim();
@@ -143,14 +191,17 @@ export async function mergeContactsInTenant(
 
   const strategy: ConversationConflictStrategy =
     params.conversationConflictStrategy === "block" ? "block" : "merge_messages";
-  const preferSource = params.preferSourceFields === true;
-  const actorName = params.actorName?.trim() || "MCP";
+  const fieldStrategy: ContactMergeFieldStrategy =
+    params.fieldStrategy === "rd_wa_dedup" ? "rd_wa_dedup" : "standard";
+  const preferSource = fieldStrategy === "rd_wa_dedup" ? false : params.preferSourceFields === true;
+  const auditSource = params.auditSource?.trim() || "mcp";
+  const actorName = params.actorName?.trim() || (auditSource === "mcp" ? "MCP" : "Sistema");
   const reason = params.reason?.trim() || "Mesclagem de contato duplicado via MCP";
 
-  return await db.transaction(async (tx) => {
+  const executeMerge = async (tx: ContactMergeTransaction): Promise<MergeContactsResult> => {
     // 1. Trava ambos os contatos em ordem determinística para evitar deadlocks
     const orderedIds = [sourceContactId, targetContactId].sort();
-    const lockedRows = await tx
+    const lockedRows: Array<typeof contacts.$inferSelect> = await tx
       .select()
       .from(contacts)
       .where(and(eq(contacts.tenantId, tenantId), inArray(contacts.id, orderedIds)))
@@ -181,14 +232,15 @@ export async function mergeContactsInTenant(
       mergedConversationsCount: 0,
       movedMessagesCount: 0,
       movedIdentitiesCount: 0,
+      cancelledScheduledTemplatesCount: 0,
     };
 
     // 2. Verifica conflito de conversas cedo (quando strategy='block') antes de mutações
-    const targetConvs = await tx
+    const targetConvs: Array<typeof conversations.$inferSelect> = await tx
       .select()
       .from(conversations)
       .where(and(eq(conversations.tenantId, tenantId), eq(conversations.contactId, targetContactId)));
-    const sourceConvs = await tx
+    const sourceConvs: Array<typeof conversations.$inferSelect> = await tx
       .select()
       .from(conversations)
       .where(and(eq(conversations.tenantId, tenantId), eq(conversations.contactId, sourceContactId)));
@@ -206,6 +258,68 @@ export async function mergeContactsInTenant(
           );
         }
       }
+    }
+
+    // 2b. Materializa linhas em contact_phones para ambos os contatos ANTES de limpar source.phone
+    // (garante preservação de Phone A e Phone B mesmo sem triggers ativos ou em registros legados)
+    if (target.phone) {
+      await resolveOrEnsureContactPhoneRow(tx, tenantId, targetContactId, {
+        phone: target.phone,
+      }).catch(() => {});
+    }
+    if (source.phone) {
+      await resolveOrEnsureContactPhoneRow(tx, tenantId, sourceContactId, {
+        phone: source.phone,
+      }).catch(() => {});
+    }
+
+    // 2c. Cancela templates RD Marketing agendados (`pending`) de AMBOS os contatos e preserva histórico
+    try {
+      const cancelledTemplates: Array<typeof rdMarketingScheduledTemplates.$inferSelect> = await tx
+        .update(rdMarketingScheduledTemplates)
+        .set({
+          status: "cancelled",
+          cancelReason: "contact_merged",
+          processedAt: now,
+          leaseToken: null,
+          leaseUntil: null,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(rdMarketingScheduledTemplates.tenantId, tenantId),
+            inArray(rdMarketingScheduledTemplates.contactId, [sourceContactId, targetContactId]),
+            eq(rdMarketingScheduledTemplates.status, "pending"),
+          ),
+        )
+        .returning();
+
+      summary.cancelledScheduledTemplatesCount = cancelledTemplates.length;
+
+      for (const tpl of cancelledTemplates) {
+        await tx.insert(rdMarketingLogs).values({
+          id: crypto.randomUUID(),
+          tenantId,
+          flowId: tpl.flowId,
+          status: "cancelled",
+          dealId: tpl.dealId,
+          message: `Template agendado cancelado automaticamente: contatos duplicados unificados (${sourceContactId} → ${targetContactId}).`,
+          createdAt: now,
+        });
+      }
+
+      // Reaponta registros históricos (não-pendentes) do contato origem para evitar CASCADE delete
+      await tx
+        .update(rdMarketingScheduledTemplates)
+        .set({ contactId: targetContactId, updatedAt: now })
+        .where(
+          and(
+            eq(rdMarketingScheduledTemplates.tenantId, tenantId),
+            eq(rdMarketingScheduledTemplates.contactId, sourceContactId),
+          ),
+        );
+    } catch (schedErr: any) {
+      if (schedErr?.code !== "42P01") throw schedErr;
     }
 
     // 3. Libera o telefone no registro `contacts` de origem antes de migrar `contact_phones`
@@ -732,36 +846,135 @@ export async function mergeContactsInTenant(
     const mergedTags = Array.from(
       new Set([...parseStringArray(target.tags), ...parseStringArray(source.tags)]),
     );
-    const mergedCustomFields = preferSource
-      ? { ...parseJsonObject(target.customFields), ...parseJsonObject(source.customFields) }
-      : { ...parseJsonObject(source.customFields), ...parseJsonObject(target.customFields) };
+
+    const targetCustomObj = parseJsonObject(target.customFields);
+    const sourceCustomObj = parseJsonObject(source.customFields);
+    const targetEmails = extractContactEmails(target.email, targetCustomObj);
+    const sourceEmails = extractContactEmails(source.email, sourceCustomObj);
+
+    const baseCustomFields: Record<string, unknown> =
+      fieldStrategy === "rd_wa_dedup"
+        ? (() => {
+            const out: Record<string, unknown> = { ...targetCustomObj };
+            for (const [k, v] of Object.entries(sourceCustomObj)) {
+              const cur = out[k];
+              const curEmpty =
+                cur === undefined ||
+                cur === null ||
+                cur === "" ||
+                (Array.isArray(cur) && cur.length === 0);
+              const srcFilled =
+                v !== undefined && v !== null && v !== "" && (!Array.isArray(v) || v.length > 0);
+              if (curEmpty && srcFilled) out[k] = v;
+            }
+            return out;
+          })()
+        : preferSource
+          ? { ...targetCustomObj, ...sourceCustomObj }
+          : { ...sourceCustomObj, ...targetCustomObj };
+
+    // Preserva 100% dos e-mails distintos de ambos os contatos via mergeContactEmails
+    const mergedEmailsResult =
+      preferSource && fieldStrategy !== "rd_wa_dedup"
+        ? mergeContactEmails(sourceEmails.primaryEmail, baseCustomFields, [
+            ...sourceEmails.secondaryEmails,
+            ...targetEmails.allEmails,
+          ])
+        : mergeContactEmails(targetEmails.primaryEmail, baseCustomFields, [
+            ...targetEmails.secondaryEmails,
+            ...sourceEmails.allEmails,
+          ]);
+
+    const mergedCustomFields = mergedEmailsResult.customFields;
+    const mergedEmail = mergedEmailsResult.primaryEmail;
+
     const mergedCnpjDetails = preferSource
       ? { ...parseJsonObject(target.cnpjDetails), ...parseJsonObject(source.cnpjDetails) }
       : { ...parseJsonObject(source.cnpjDetails), ...parseJsonObject(target.cnpjDetails) };
 
+    const isRdWaDedup = fieldStrategy === "rd_wa_dedup";
+    const resolvedName =
+      isRdWaDedup &&
+      isNoisyWhatsappPushName(target.name, target.phone) &&
+      !isNoisyWhatsappPushName(source.name, source.phone)
+        ? source.name.trim()
+        : target.name;
+
+    const resolvedPhone = isRdWaDedup
+      ? pickField(target.phone, source.phone, false)
+      : pickField(target.phone, source.phone, preferSource);
+    const resolvedWhatsappJid = isRdWaDedup
+      ? pickField(target.whatsappJid, source.whatsappJid, false)
+      : pickField(target.whatsappJid, source.whatsappJid, preferSource);
+    const resolvedWhatsappUserId = isRdWaDedup
+      ? pickField(target.whatsappUserId, source.whatsappUserId, false)
+      : pickField(target.whatsappUserId, source.whatsappUserId, preferSource);
+    const resolvedWhatsappUsername = isRdWaDedup
+      ? pickField(target.whatsappUsername, source.whatsappUsername, false)
+      : pickField(target.whatsappUsername, source.whatsappUsername, preferSource);
+
+    const resolvedEntryChannel = isRdWaDedup
+      ? source.entryChannel === "rd_webhook"
+        ? "rd_webhook"
+        : pickField(target.entryChannel, source.entryChannel, false)
+      : pickField(target.entryChannel, source.entryChannel, preferSource);
+
+    const resolvedFirstSource = isRdWaDedup
+      ? source.firstSource && !isOperationalChannelLabel(source.firstSource)
+        ? source.firstSource
+        : pickField(target.firstSource, source.firstSource, false)
+      : pickField(target.firstSource, source.firstSource, preferSource);
+
+    const resolvedFirstCampaign = isRdWaDedup
+      ? pickField(source.firstCampaign, target.firstCampaign, false)
+      : pickField(target.firstCampaign, source.firstCampaign, preferSource);
+
+    const resolvedUtmSource = isRdWaDedup
+      ? pickField(source.utmSource, target.utmSource, false)
+      : pickField(target.utmSource, source.utmSource, preferSource);
+    const resolvedUtmMedium = isRdWaDedup
+      ? pickField(source.utmMedium, target.utmMedium, false)
+      : pickField(target.utmMedium, source.utmMedium, preferSource);
+    const resolvedUtmCampaign = isRdWaDedup
+      ? pickField(source.utmCampaign, target.utmCampaign, false)
+      : pickField(target.utmCampaign, source.utmCampaign, preferSource);
+    const resolvedUtmContent = isRdWaDedup
+      ? pickField(source.utmContent, target.utmContent, false)
+      : pickField(target.utmContent, source.utmContent, preferSource);
+    const resolvedUtmTerm = isRdWaDedup
+      ? pickField(source.utmTerm, target.utmTerm, false)
+      : pickField(target.utmTerm, source.utmTerm, preferSource);
+    const resolvedClickId = isRdWaDedup
+      ? pickField(source.clickId, target.clickId, false)
+      : pickField(target.clickId, source.clickId, preferSource);
+    const resolvedLandingPage = isRdWaDedup
+      ? pickField(source.landingPage, target.landingPage, false)
+      : pickField(target.landingPage, source.landingPage, preferSource);
+
     const [updatedTarget] = await tx
       .update(contacts)
       .set({
-        phone: pickField(target.phone, source.phone, preferSource),
-        whatsappJid: pickField(target.whatsappJid, source.whatsappJid, preferSource),
-        whatsappUserId: pickField(target.whatsappUserId, source.whatsappUserId, preferSource),
-        whatsappUsername: pickField(target.whatsappUsername, source.whatsappUsername, preferSource),
-        email: pickField(target.email, source.email, preferSource),
+        name: resolvedName,
+        phone: resolvedPhone,
+        whatsappJid: resolvedWhatsappJid,
+        whatsappUserId: resolvedWhatsappUserId,
+        whatsappUsername: resolvedWhatsappUsername,
+        email: mergedEmail,
         cpf: pickField(target.cpf, source.cpf, preferSource),
         cnpj: pickField(target.cnpj, source.cnpj, preferSource),
         accountId: pickField(target.accountId, source.accountId, preferSource),
         avatar: pickField(target.avatar, source.avatar, preferSource),
         walletOperatorId: pickField(target.walletOperatorId, source.walletOperatorId, preferSource),
-        entryChannel: pickField(target.entryChannel, source.entryChannel, preferSource),
-        firstSource: pickField(target.firstSource, source.firstSource, preferSource),
-        firstCampaign: pickField(target.firstCampaign, source.firstCampaign, preferSource),
-        utmSource: pickField(target.utmSource, source.utmSource, preferSource),
-        utmMedium: pickField(target.utmMedium, source.utmMedium, preferSource),
-        utmCampaign: pickField(target.utmCampaign, source.utmCampaign, preferSource),
-        utmContent: pickField(target.utmContent, source.utmContent, preferSource),
-        utmTerm: pickField(target.utmTerm, source.utmTerm, preferSource),
-        clickId: pickField(target.clickId, source.clickId, preferSource),
-        landingPage: pickField(target.landingPage, source.landingPage, preferSource),
+        entryChannel: resolvedEntryChannel,
+        firstSource: resolvedFirstSource,
+        firstCampaign: resolvedFirstCampaign,
+        utmSource: resolvedUtmSource,
+        utmMedium: resolvedUtmMedium,
+        utmCampaign: resolvedUtmCampaign,
+        utmContent: resolvedUtmContent,
+        utmTerm: resolvedUtmTerm,
+        clickId: resolvedClickId,
+        landingPage: resolvedLandingPage,
         sectorOrigin: pickField(target.sectorOrigin, source.sectorOrigin, preferSource),
         tags: mergedTags,
         customFields: mergedCustomFields,
@@ -777,13 +990,30 @@ export async function mergeContactsInTenant(
       .where(and(eq(contacts.tenantId, tenantId), eq(contacts.id, sourceContactId)));
 
     // 8. Registra auditoria administrativa permanente
-    await tx.insert(crmActionHistory).values({
-      id: crypto.randomUUID(),
+    const resolvedOrigin = resolveAuditOrigin({
       tenantId,
       operatorId: params.operatorId ?? null,
       operatorName: actorName,
+      metadata: { origin: auditSource, source: auditSource },
+      override: {
+        ...(params.operatorId ? { actorType: "human", actorOperatorId: params.operatorId } : {}),
+        actorName,
+      },
+    });
+
+    await tx.insert(crmActionHistory).values({
+      id: crypto.randomUUID(),
+      tenantId,
+      operatorId: params.operatorId ?? resolvedOrigin.actorOperatorId ?? null,
+      operatorName: actorName,
       action: "merge_contacts",
       entityType: "contact",
+      entityId: targetContactId,
+      actorType: resolvedOrigin.actorType,
+      sourceChannel: resolvedOrigin.sourceChannel,
+      clientIp: resolvedOrigin.clientIp,
+      mcpKeyId: resolvedOrigin.mcpKeyId,
+      mcpKeyLabel: resolvedOrigin.mcpKeyLabel,
       itemCount: 1,
       details: {
         sourceContactId,
@@ -792,10 +1022,11 @@ export async function mergeContactsInTenant(
         targetContactId,
         targetContactName: updatedTarget.name,
         reason,
+        fieldStrategy,
         conversationConflictStrategy: strategy,
         preferSourceFields: preferSource,
         summary,
-        source: "mcp",
+        source: auditSource,
       },
       createdAt: now,
     });
@@ -818,5 +1049,10 @@ export async function mergeContactsInTenant(
       },
       summary,
     };
-  });
+  };
+
+  if (externalTx) {
+    return await executeMerge(externalTx);
+  }
+  return await db.transaction(async (tx) => executeMerge(tx));
 }

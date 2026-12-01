@@ -202,6 +202,7 @@ function getFeatureLabel(feature: string, tenantId?: string): string {
     case "sentiment_analysis":  return "Análise de Sentimento (Clientes)";
     case "call_transcription":  return "Transcrição de Áudio & Ligações";
     case "knowledge_rag":       return "Base de Conhecimento RAG";
+    case "mkt_classification_audit": return "Auditoria MKT — Classificação CWR";
     default: return feature || "Uso Geral Vertex AI";
   }
 }

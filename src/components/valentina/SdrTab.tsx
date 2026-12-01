@@ -606,6 +606,15 @@ function normalizeKey(key: string, isIndustrial: boolean): string {
     if (clean.includes("RAMO") || clean.includes("EMBALA") || clean.includes("ENVASA"))
       return "RAMO / O QUE EMBALA";
     if (
+      clean.includes("SEMI") ||
+      clean.includes("PERSONNALITE") ||
+      clean.includes("PERSONALITE") ||
+      clean.includes("LINHA COMERCIAL") ||
+      clean.includes("MODALIDADE")
+    ) {
+      return "SEMI - PERSONNALITÉ";
+    }
+    if (
       clean.includes("MAQUINA") ||
       clean.includes("PECA") ||
       clean.includes("INTERESSE") ||
@@ -660,6 +669,23 @@ function getMergedCollectedData(
         const canonicalKey = normalizeKey(rawKey, true);
         canonicalRaw[canonicalKey] = {
           value: String(textVal).trim(),
+          status: "filled",
+        };
+      }
+    }
+
+    if (!canonicalRaw["SEMI - PERSONNALITÉ"]) {
+      const pendingObj = (session?.pendingApproval || session?.monitoring?.pendingApproval) as
+        | Record<string, unknown>
+        | null
+        | undefined;
+      const suggestedLine =
+        typeof pendingObj?.suggestedSemiPersonnalite === "string"
+          ? pendingObj.suggestedSemiPersonnalite.trim()
+          : "";
+      if (suggestedLine) {
+        canonicalRaw["SEMI - PERSONNALITÉ"] = {
+          value: suggestedLine,
           status: "filled",
         };
       }
@@ -2437,6 +2463,41 @@ export function SdrTab({
     [effectiveFilterState.showCompleted, selectedSession?.id, isCompactViewport, fetchSdrData],
   );
 
+  const handleClassificationUpdated = useCallback(
+    (
+      updatedConvId: string,
+      values: { semiPersonnalite: string | null; machineOfInterest: string | null },
+    ) => {
+      setSessions((prev) =>
+        prev.map((s) => {
+          if (s.conversationId !== updatedConvId) return s;
+          const nextCollected = { ...(s.collectedData || {}) };
+          if (values.semiPersonnalite) {
+            nextCollected["SEMI - PERSONNALITÉ"] = {
+              value: values.semiPersonnalite,
+              status: "filled",
+            };
+          } else {
+            delete nextCollected["SEMI - PERSONNALITÉ"];
+          }
+          if (values.machineOfInterest) {
+            nextCollected["MÁQUINA / PEÇA / INTERESSE"] = {
+              value: values.machineOfInterest,
+              status: "filled",
+            };
+          }
+          return {
+            ...s,
+            collectedData: nextCollected,
+          };
+        }),
+      );
+      sdrEtagRef.current = null;
+      void fetchSdrData({ force: true });
+    },
+    [fetchSdrData],
+  );
+
   const handleHideInformativeSession = useCallback(
     async (sessionToHide: SdrTriageSession) => {
       const convId = sessionToHide.conversationId;
@@ -3208,6 +3269,7 @@ export function SdrTab({
                               personaName={persona.name}
                               session={selectedSession}
                               onActionCompleted={handleApprovalActionCompleted}
+                              onClassificationUpdated={handleClassificationUpdated}
                             />
                           )}
 
@@ -3256,36 +3318,63 @@ export function SdrTab({
                             </div>
                           )}
 
-                          {Object.entries(mergedData).map(([key, data]) => (
-                            <div
-                              key={key}
-                              className={`rounded-xl border p-3 transition ${
-                                data.status === "filled"
-                                  ? "border-primary/20 bg-primary-soft/30"
-                                  : "border-border bg-muted/30"
-                              }`}
-                            >
-                              <div className="flex items-center justify-between mb-1">
-                                <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide">
-                                  {key}
-                                </span>
-                                {data.status === "filled" ? (
-                                  <CheckCircle className="h-3 w-3 text-primary" />
-                                ) : (
-                                  <Clock className="h-3 w-3 text-muted-foreground/50" />
-                                )}
-                              </div>
-                              <p
-                                className={`text-xs font-bold ${
+                          {Object.entries(mergedData).map(([key, data]) => {
+                            const isSemiPersonnaliteCard = key === "SEMI - PERSONNALITÉ";
+                            const semiBadgeClass = (() => {
+                              const norm = String(data.value || "")
+                                .normalize("NFD")
+                                .replace(/[\u0300-\u036f]/g, "")
+                                .toLowerCase();
+                              if (norm === "personnalite" || norm === "personalite") {
+                                return "bg-violet-500/15 text-violet-700 dark:text-violet-300 border-violet-500/30";
+                              }
+                              if (norm === "semi") {
+                                return "bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30";
+                              }
+                              if (norm === "ambos") {
+                                return "bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border-indigo-500/30";
+                              }
+                              return "bg-slate-500/15 text-slate-700 dark:text-slate-300 border-slate-500/30";
+                            })();
+                            return (
+                              <div
+                                key={key}
+                                className={`rounded-xl border p-3 transition ${
                                   data.status === "filled"
-                                    ? "text-foreground"
-                                    : "text-muted-foreground/40 italic"
+                                    ? "border-primary/20 bg-primary-soft/30"
+                                    : "border-border bg-muted/30"
                                 }`}
                               >
-                                {data.status === "filled" ? data.value : "Aguardando..."}
-                              </p>
-                            </div>
-                          ))}
+                                <div className="flex items-center justify-between mb-1">
+                                  <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide">
+                                    {key}
+                                  </span>
+                                  {data.status === "filled" ? (
+                                    <CheckCircle className="h-3 w-3 text-primary" />
+                                  ) : (
+                                    <Clock className="h-3 w-3 text-muted-foreground/50" />
+                                  )}
+                                </div>
+                                {isSemiPersonnaliteCard && data.status === "filled" ? (
+                                  <span
+                                    className={`inline-flex items-center px-2 py-0.5 rounded-lg border text-xs font-extrabold ${semiBadgeClass}`}
+                                  >
+                                    {data.value}
+                                  </span>
+                                ) : (
+                                  <p
+                                    className={`text-xs font-bold ${
+                                      data.status === "filled"
+                                        ? "text-foreground"
+                                        : "text-muted-foreground/40 italic"
+                                    }`}
+                                  >
+                                    {data.status === "filled" ? data.value : "Aguardando..."}
+                                  </p>
+                                )}
+                              </div>
+                            );
+                          })}
 
                           {selectedSession.monitoring && (
                             <IndustrialMonitoringPanel

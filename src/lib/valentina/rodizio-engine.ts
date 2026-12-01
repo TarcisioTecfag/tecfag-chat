@@ -714,6 +714,18 @@ export class RodizioEngine {
               }
             })
             .catch(() => {});
+
+          void import("../marketing/cwr-classification-reeval")
+            .then(({ scheduleCwrClassificationReeval }) => {
+              for (const d of updatedDeals) {
+                void scheduleCwrClassificationReeval(tenantId, d.id, "owner_changed", {
+                  origin: "rodizio_reassignment",
+                  batchSize: updatedDeals.length,
+                  conversationId: conv?.id || null,
+                }).catch(() => {});
+              }
+            })
+            .catch(() => {});
         }
       }
 

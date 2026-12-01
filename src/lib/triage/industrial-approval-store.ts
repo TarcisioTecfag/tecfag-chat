@@ -10,6 +10,8 @@ import {
   crmDeals,
   crmPipelines,
   crmStages,
+  marketingCwrClassificationAudits,
+  marketingDealClassificationState,
   messages,
   operators,
   sectors,
@@ -66,6 +68,17 @@ import {
   resolveOperatorDedicatedConnection,
   type DedicatedConnectionInfo,
 } from "../whatsapp/dedicated-routing";
+import {
+  normalizeCwrLineLabel,
+  resolveCwrCustomFieldRefs,
+  writeDealCwrClassification,
+  type CwrMachineLineLabel,
+} from "../marketing/cwr-custom-fields";
+import { getMarketingAuditSettings } from "../marketing/marketing-audit-settings";
+import {
+  loadTenantIndustrialCatalog,
+  matchMachineAgainstIndustrialCatalog,
+} from "../marketing/cwr-classification-reeval";
 
 export class IndustrialApprovalError extends Error {
   constructor(
@@ -107,6 +120,11 @@ export interface PendingApprovalSuggestion {
   highCapitalSocialAlert?: boolean;
   capitalSocial?: number | null;
   modelSelectionPending?: boolean;
+  suggestedSemiPersonnalite?: CwrMachineLineLabel | null;
+  suggestedMachineOfInterest?: string | null;
+  suggestedCatalogMachineId?: string | null;
+  classificationConfidence?: number | null;
+  classificationMethod?: string | null;
   dealId: string | null;
   clientName: string;
   companyName: string;
@@ -513,6 +531,191 @@ export async function computePendingApprovalSuggestion(
   };
 }
 
+const NON_COMMERCIAL_INDUSTRIAL_SUBFLOWS = new Set([
+  "PECAS",
+  "3_AT",
+  "2A_BOLETO",
+  "2B_NF",
+  "2C_OUTROS",
+  "POS_VENDA",
+  "5A_CLIENTE",
+  "5B_FORNECEDOR",
+  "5C_RH",
+  "5D_OUTROS",
+]);
+
+function extractFilledCollectedValue(data: CollectedFields | Record<string, any> | null | undefined, ...keys: string[]): string | null {
+  if (!data) return null;
+  for (const key of keys) {
+    const entry = data[key];
+    const val = typeof entry?.value === "string" ? entry.value.trim() : "";
+    if (val && !/^aguardando/i.test(val)) return val;
+  }
+  return null;
+}
+
+async function resolveHitlCwrClassification(
+  tenantId: string,
+  route: IndustrialRoute,
+  data: CollectedFields,
+  machineDecision?: MachineDecision,
+): Promise<{
+  line: CwrMachineLineLabel | null;
+  machineOfInterest: string | null;
+  catalogMachineId: string | null;
+  confidence: number;
+  method: string;
+}> {
+  const existingLine = normalizeCwrLineLabel(
+    extractFilledCollectedValue(
+      data,
+      "SEMI - PERSONNALITÉ",
+      "SEMI - PERSONALITÉ",
+      "SEMI - PERSONNALITE",
+      "SEMI_PERSONNALITE",
+      "LINHA COMERCIAL",
+      "MODALIDADE",
+    ),
+  );
+  const rawInterest = extractFilledCollectedValue(
+    data,
+    "MÁQUINA DE INTERESSE",
+    "MAQUINA DE INTERESSE",
+    "MÁQUINA / PEÇA / INTERESSE",
+    "SOLICITAÇÃO",
+    "QUAL O TIPO DE PRODUTO?",
+    "PRODUTO DE INTERESSE",
+  );
+  const productionInfo = extractFilledCollectedValue(data, "VOLUME / PRODUÇÃO", "RAMO / O QUE EMBALA");
+
+  // 1. Subfluxo explicitamente não-comercial (Peças, AT, Financeiro, Pós-Venda, Outros)
+  if (route.subflow && NON_COMMERCIAL_INDUSTRIAL_SUBFLOWS.has(route.subflow)) {
+    return {
+      line: existingLine ?? "Não se aplica / Indefinido",
+      machineOfInterest: rawInterest,
+      catalogMachineId: null,
+      confidence: existingLine ? 0.95 : 0.92,
+      method: "non_commercial_subflow",
+    };
+  }
+
+  // 2. Decisão de máquina já confirmada pelo decisor industrial
+  if (machineDecision?.status === "confirmed" && machineDecision.line) {
+    let mappedLine: CwrMachineLineLabel =
+      machineDecision.line === "PERSONNALITE" ? "Personnalité" : "Semi";
+    let canonicalName: string | null = null;
+    let catalogId = machineDecision.machineId?.trim() || null;
+
+    if (catalogId) {
+      try {
+        const catalog = await loadTenantIndustrialCatalog(tenantId);
+        const found = catalog.find((m) => m.id === catalogId);
+        if (found) {
+          canonicalName = found.name;
+          mappedLine =
+            resolveEffectiveCatalogLine(found).line === "PERSONNALITE" ? "Personnalité" : "Semi";
+        }
+      } catch {
+        // Fallback silencioso
+      }
+    }
+
+    if (!canonicalName && rawInterest) {
+      try {
+        const matched = await matchMachineAgainstIndustrialCatalog(tenantId, rawInterest);
+        if (matched.canonicalMachineName) canonicalName = matched.canonicalMachineName;
+        if (!catalogId && matched.catalogMachineId) catalogId = matched.catalogMachineId;
+      } catch {
+        // Fallback silencioso para o texto coletado
+      }
+    }
+
+    return {
+      line: mappedLine,
+      machineOfInterest: canonicalName || rawInterest,
+      catalogMachineId: catalogId,
+      confidence: 0.95,
+      method: "machine_decision_confirmed",
+    };
+  }
+
+  // 3. Matching determinístico no catálogo industrial (inclusive para leads em REVIEW!)
+  const queryParts = [rawInterest, productionInfo].filter((s): s is string => Boolean(s));
+  if (rawInterest) {
+    try {
+      const catalogMatch = await matchMachineAgainstIndustrialCatalog(
+        tenantId,
+        rawInterest,
+      );
+      if (catalogMatch.line) {
+        return {
+          line: catalogMatch.line,
+          machineOfInterest: catalogMatch.canonicalMachineName || rawInterest,
+          catalogMachineId: catalogMatch.catalogMachineId,
+          confidence: catalogMatch.confidence,
+          method: "catalog_match",
+        };
+      }
+      if (queryParts.length > 1) {
+        const broaderMatch = await matchMachineAgainstIndustrialCatalog(
+          tenantId,
+          queryParts.join(" "),
+        );
+        if (broaderMatch.line) {
+          return {
+            line: broaderMatch.line,
+            machineOfInterest: broaderMatch.canonicalMachineName || rawInterest,
+            catalogMachineId: broaderMatch.catalogMachineId,
+            confidence: broaderMatch.confidence,
+            method: "catalog_match_broad",
+          };
+        }
+      }
+    } catch {
+      // Fallback silencioso
+    }
+  }
+
+  // 4. Linha já preenchida ou inferida pela rota/funil comercial
+  if (existingLine) {
+    return {
+      line: existingLine,
+      machineOfInterest: rawInterest,
+      catalogMachineId: null,
+      confidence: 0.85,
+      method: "existing_collected_data",
+    };
+  }
+
+  const normFunnel = normalizeTriageText(route.targetFunnel || "");
+  if (route.subflow === "PERSONNALITE" || normFunnel.includes("personnalite") || normFunnel.includes("personalite")) {
+    return {
+      line: "Personnalité",
+      machineOfInterest: rawInterest,
+      catalogMachineId: null,
+      confidence: 0.78,
+      method: "route_fallback",
+    };
+  }
+  if (route.subflow === "MAQUINAS" || normFunnel === "maquinas") {
+    return {
+      line: "Semi",
+      machineOfInterest: rawInterest,
+      catalogMachineId: null,
+      confidence: 0.78,
+      method: "route_fallback",
+    };
+  }
+
+  return {
+    line: null,
+    machineOfInterest: rawInterest,
+    catalogMachineId: null,
+    confidence: 0,
+    method: "none",
+  };
+}
+
 /**
  * Coloca a triagem em modo Human-in-the-Loop (`awaiting_approval`):
  * - Salva a sugestão pré-calculada (sem consumir rodízio nem transferir o cliente).
@@ -536,6 +739,47 @@ export async function prepareIndustrialApproval(
     } | null;
   },
 ): Promise<{ prepared: boolean; suggestion: PendingApprovalSuggestion | null }> {
+  const persona = getAiPersona(key.tenantId);
+  const hitlClassification =
+    persona.triagePolicy === "industrial"
+      ? await resolveHitlCwrClassification(
+          key.tenantId,
+          input.route,
+          input.data,
+          input.machineDecision,
+        )
+      : {
+          line: null,
+          machineOfInterest: null,
+          catalogMachineId: null,
+          confidence: 0,
+          method: "none",
+        };
+
+  const enrichedData: CollectedFields = { ...input.data };
+  if (hitlClassification.line) {
+    enrichedData["SEMI - PERSONNALITÉ"] = {
+      value: hitlClassification.line,
+      status: "filled",
+    };
+  }
+  if (hitlClassification.machineOfInterest) {
+    enrichedData["MÁQUINA DE INTERESSE"] = {
+      value: hitlClassification.machineOfInterest,
+      status: "filled",
+    };
+    const existingDisplayInterest = extractFilledCollectedValue(
+      enrichedData,
+      "MÁQUINA / PEÇA / INTERESSE",
+    );
+    if (!existingDisplayInterest) {
+      enrichedData["MÁQUINA / PEÇA / INTERESSE"] = {
+        value: hitlClassification.machineOfInterest,
+        status: "filled",
+      };
+    }
+  }
+
   return database.transaction(async (tx) => {
     const [conv] = await tx
       .select()
@@ -573,7 +817,7 @@ export async function prepareIndustrialApproval(
           contactId: input.contactId || conv.contactId,
           clientName: input.clientName,
           companyName: input.companyName,
-          actorName: getAiPersona(key.tenantId).name,
+          actorName: persona.name,
         });
 
     const rawSuggestion = await computePendingApprovalSuggestion(tx, {
@@ -581,7 +825,7 @@ export async function prepareIndustrialApproval(
       conversationId: key.conversationId,
       cycle: key.cycle,
       route: input.route,
-      data: input.data,
+      data: enrichedData,
       clientName: input.clientName,
       companyName: input.companyName,
       machineDecision: input.machineDecision,
@@ -590,17 +834,59 @@ export async function prepareIndustrialApproval(
     const isPartialAbandonment = Boolean(
       input.partialAbandonment || input.route.reason === "site_partial_abandonment",
     );
+    const suggestionWithClassification: PendingApprovalSuggestion = {
+      ...rawSuggestion,
+      suggestedSemiPersonnalite: hitlClassification.line,
+      suggestedMachineOfInterest: hitlClassification.machineOfInterest,
+      suggestedCatalogMachineId: hitlClassification.catalogMachineId,
+      classificationConfidence: hitlClassification.confidence,
+      classificationMethod: hitlClassification.method,
+    };
     const suggestion: PendingApprovalSuggestion = isPartialAbandonment
       ? {
-          ...rawSuggestion,
+          ...suggestionWithClassification,
           partialAbandonment: true,
           whatsappFallbackReason: input.partialAbandonment?.whatsappFallbackReason || null,
         }
-      : rawSuggestion;
+      : suggestionWithClassification;
     const preservedMissingFields =
       isPartialAbandonment && Array.isArray(input.missingFields)
         ? input.missingFields.filter((f): f is string => typeof f === "string" && f.trim().length > 0)
         : [];
+
+    // Se o card CWR já existe e a classificação MKT está habilitada, pré-preencher os campos no card
+    if (
+      persona.triagePolicy === "industrial" &&
+      suggestion.dealId &&
+      (hitlClassification.line || hitlClassification.machineOfInterest)
+    ) {
+      try {
+        const mktSettings = await getMarketingAuditSettings(key.tenantId, tx);
+        if (mktSettings.enabled && mktSettings.cwrClassificationEnabled) {
+          await writeDealCwrClassification(
+            key.tenantId,
+            suggestion.dealId,
+            {
+              ...(hitlClassification.line ? { semiPersonnalite: hitlClassification.line } : {}),
+              ...(hitlClassification.machineOfInterest
+                ? { machineOfInterest: hitlClassification.machineOfInterest }
+                : {}),
+            },
+            {
+              tx,
+              ensureFields: true,
+              actorName: persona.name,
+              origin: "sdr_hitl_approval",
+            },
+          );
+        }
+      } catch (cwrErr) {
+        console.warn(
+          "[IndustrialApproval] Falha não-bloqueante ao pré-preencher campos CWR no card:",
+          cwrErr,
+        );
+      }
+    }
 
     const now = new Date();
     const { handoffRequest: _dropHandoffRequest, ...cleanMeta } =
@@ -617,6 +903,14 @@ export async function prepareIndustrialApproval(
       readyForHandoff: !isPartialAbandonment,
       handoffStatus: "awaiting_approval",
       pendingApproval: suggestion,
+      cwrClassificationSuggestion: {
+        line: hitlClassification.line,
+        machineOfInterest: hitlClassification.machineOfInterest,
+        catalogMachineId: hitlClassification.catalogMachineId,
+        confidence: hitlClassification.confidence,
+        method: hitlClassification.method,
+        recordedAt: now.toISOString(),
+      },
       ...(input.machineDecision ? { machineDecision: input.machineDecision } : {}),
       ...(suggestion.dealId ? { localCrmDealId: suggestion.dealId } : {}),
       ...(cwrResult.dealTitle ? { localCrmDealTitle: cwrResult.dealTitle } : {}),
@@ -627,7 +921,7 @@ export async function prepareIndustrialApproval(
     const [updated] = await tx
       .update(agentFlowStates)
       .set({
-        collectedData: input.data,
+        collectedData: enrichedData,
         currentStep: "Aguardando Aprovação SDR",
         outcome: "in_progress",
         completedAt: null,
@@ -905,6 +1199,249 @@ export async function loadIndustrialApprovalOptions(
   };
 }
 
+export interface UpdatePendingApprovalClassificationInput {
+  conversationId: string;
+  semiPersonnalite?: CwrMachineLineLabel | string | null;
+  machineOfInterest?: string | null;
+}
+
+/**
+ * Permite ao SDR humano editar livremente `SEMI - PERSONNALITÉ` e `MÁQUINA DE INTERESSE`
+ * antes de aprovar a triagem (Human-in-the-Loop), sincronizando o `agent_flow_states`
+ * e o card CWR caso já exista.
+ */
+export async function updatePendingApprovalClassification(
+  database: IndustrialDatabase,
+  tenantId: string,
+  actor: ApprovalActor,
+  input: UpdatePendingApprovalClassificationInput,
+) {
+  assertApprovalPermission(actor);
+  if (getAiPersona(tenantId).triagePolicy !== "industrial") {
+    throw new IndustrialApprovalError(
+      404,
+      "Classificação CWR indisponível para este perfil de empresa.",
+    );
+  }
+  const conversationId = input.conversationId?.trim();
+  if (!conversationId) {
+    throw new IndustrialApprovalError(400, "conversationId é obrigatório.");
+  }
+
+  let validatedLine: CwrMachineLineLabel | null | undefined = undefined;
+  if (input.semiPersonnalite !== undefined) {
+    if (input.semiPersonnalite === null || String(input.semiPersonnalite).trim() === "") {
+      validatedLine = null;
+    } else {
+      const normalized = normalizeCwrLineLabel(input.semiPersonnalite);
+      if (!normalized) {
+        throw new IndustrialApprovalError(
+          400,
+          "Valor inválido para SEMI - PERSONNALITÉ. Use 'Semi', 'Personnalité', 'Ambos' ou 'Não se aplica / Indefinido'.",
+        );
+      }
+      validatedLine = normalized;
+    }
+  }
+
+  const validatedMachine: string | null | undefined =
+    input.machineOfInterest !== undefined
+      ? input.machineOfInterest === null
+        ? null
+        : String(input.machineOfInterest).trim() || null
+      : undefined;
+
+  const updatedResult = await database.transaction(async (tx) => {
+    const [flow] = await tx
+      .select()
+      .from(agentFlowStates)
+      .where(
+        and(
+          eq(agentFlowStates.tenantId, tenantId),
+          eq(agentFlowStates.conversationId, conversationId),
+          eq(agentFlowStates.agentType, "sdr"),
+        ),
+      )
+      .orderBy(desc(agentFlowStates.startedAt), desc(agentFlowStates.id))
+      .for("update")
+      .limit(1);
+
+    if (!flow) {
+      throw new IndustrialApprovalError(404, "Triagem não encontrada para esta conversa.");
+    }
+
+    const now = new Date();
+    const flowMeta = ((flow.metadata as Record<string, any>) || {}) as Record<string, any>;
+    const pending = (flowMeta.pendingApproval as PendingApprovalSuggestion | null) || null;
+    const collectedData: CollectedFields = {
+      ...(((flow.collectedData as CollectedFields) || {}) as CollectedFields),
+    };
+
+    const currentLine =
+      normalizeCwrLineLabel(
+        extractFilledCollectedValue(
+          collectedData,
+          "SEMI - PERSONNALITÉ",
+          "SEMI - PERSONALITÉ",
+          "SEMI - PERSONNALITE",
+          "SEMI_PERSONNALITE",
+        ),
+      ) ??
+      normalizeCwrLineLabel(pending?.suggestedSemiPersonnalite ?? null);
+
+    const currentMachine =
+      extractFilledCollectedValue(
+        collectedData,
+        "MÁQUINA DE INTERESSE",
+        "MAQUINA DE INTERESSE",
+        "MÁQUINA / PEÇA / INTERESSE",
+      ) ??
+      pending?.suggestedMachineOfInterest ??
+      null;
+
+    const nextLine = validatedLine !== undefined ? validatedLine : currentLine;
+    const nextMachine = validatedMachine !== undefined ? validatedMachine : currentMachine;
+
+    if (nextLine) {
+      collectedData["SEMI - PERSONNALITÉ"] = { value: nextLine, status: "filled" };
+    } else if (validatedLine === null) {
+      delete collectedData["SEMI - PERSONNALITÉ"];
+    }
+
+    if (nextMachine) {
+      collectedData["MÁQUINA DE INTERESSE"] = { value: nextMachine, status: "filled" };
+      collectedData["MÁQUINA / PEÇA / INTERESSE"] = { value: nextMachine, status: "filled" };
+    } else if (validatedMachine === null) {
+      delete collectedData["MÁQUINA DE INTERESSE"];
+    }
+
+    const nextPending: PendingApprovalSuggestion | null = pending
+      ? {
+          ...pending,
+          suggestedSemiPersonnalite: nextLine,
+          suggestedMachineOfInterest: nextMachine,
+        }
+      : null;
+
+    const nextMeta: Record<string, unknown> = {
+      ...flowMeta,
+      ...(nextPending ? { pendingApproval: nextPending } : {}),
+      sdrEditedClassification: {
+        editedByOperatorId: actor.id,
+        editedByOperatorName: actor.name,
+        editedAt: now.toISOString(),
+        semiPersonnalite: nextLine,
+        machineOfInterest: nextMachine,
+      },
+    };
+
+    const [updatedFlow] = await tx
+      .update(agentFlowStates)
+      .set({
+        collectedData,
+        lastInteractionAt: now,
+        metadata: nextMeta,
+      })
+      .where(and(eq(agentFlowStates.tenantId, tenantId), eq(agentFlowStates.id, flow.id)))
+      .returning();
+
+    if (updatedFlow) {
+      await appendIndustrialJournal(
+        tx,
+        flow,
+        updatedFlow,
+        "collection",
+        `sdr_edit_classification:${actor.id || "sdr"}:${now.getTime()}`,
+      );
+    }
+
+    // Se já houver card vinculado no CWR, sincroniza imediatamente sem disparar loop de reavaliação
+    let linkedDealId: string | null =
+      (pending?.dealId && String(pending.dealId)) ||
+      (typeof flowMeta.localCrmDealId === "string" ? flowMeta.localCrmDealId : null);
+
+    if (!linkedDealId) {
+      const [activeLink] = await tx
+        .select({ dealId: crmConversationDeals.dealId })
+        .from(crmConversationDeals)
+        .where(
+          and(
+            eq(crmConversationDeals.tenantId, tenantId),
+            eq(crmConversationDeals.conversationId, conversationId),
+            eq(crmConversationDeals.isActive, true),
+          ),
+        )
+        .orderBy(desc(crmConversationDeals.createdAt))
+        .limit(1);
+      linkedDealId = activeLink?.dealId || null;
+    }
+
+    if (linkedDealId) {
+      try {
+        const mktSettings = await getMarketingAuditSettings(tenantId, tx);
+        const existingRefs =
+          mktSettings.enabled && mktSettings.cwrClassificationEnabled
+            ? null
+            : await resolveCwrCustomFieldRefs(tenantId, { executor: tx });
+        const shouldPersist =
+          Boolean(mktSettings.enabled && mktSettings.cwrClassificationEnabled) ||
+          Boolean(existingRefs?.semiPersonnaliteField || existingRefs?.machineInterestField);
+        if (shouldPersist) {
+          await writeDealCwrClassification(
+            tenantId,
+            linkedDealId,
+            {
+              ...(validatedLine !== undefined ? { semiPersonnalite: nextLine } : {}),
+              ...(validatedMachine !== undefined ? { machineOfInterest: nextMachine } : {}),
+            },
+            {
+              tx,
+              ensureFields: Boolean(mktSettings.enabled && mktSettings.cwrClassificationEnabled),
+              operatorId: actor.id,
+              actorName: actor.name,
+              origin: "sdr_hitl_approval",
+            },
+          );
+        }
+      } catch (cwrErr) {
+        console.warn(
+          "[IndustrialApproval] Falha não-bloqueante ao sincronizar edição SDR nos campos CWR:",
+          cwrErr,
+        );
+      }
+    }
+
+    return {
+      flowId: flow.id,
+      dealId: linkedDealId,
+      semiPersonnalite: nextLine,
+      machineOfInterest: nextMachine,
+      targetFunnel:
+        nextPending?.targetFunnel ||
+        (typeof flowMeta.targetFunnel === "string" ? flowMeta.targetFunnel : null),
+    };
+  });
+
+  try {
+    SessionManager.getInstance().notifyPublic(tenantId, {
+      type: "sdr_flow_updated",
+      conversationId,
+      targetFunnel: updatedResult.targetFunnel || undefined,
+    });
+  } catch {
+    // Não bloqueia resposta
+  }
+
+  return {
+    success: true,
+    conversationId,
+    flowId: updatedResult.flowId,
+    dealId: updatedResult.dealId,
+    semiPersonnalite: updatedResult.semiPersonnalite,
+    machineOfInterest: updatedResult.machineOfInterest,
+  };
+}
+
 export interface ApproveIndustrialTriageInput {
   conversationId: string;
   sectorId?: string | null;
@@ -914,6 +1451,8 @@ export interface ApproveIndustrialTriageInput {
   targetFunnel?: string | null;
   sendClientConfirmation?: boolean;
   note?: string | null;
+  semiPersonnalite?: CwrMachineLineLabel | string | null;
+  machineOfInterest?: string | null;
 }
 
 /**
@@ -1047,10 +1586,120 @@ export async function approveIndustrialTriage(
 
     const flowMeta = ((flow?.metadata as Record<string, any>) || {}) as Record<string, any>;
     const pending = (flowMeta.pendingApproval as Partial<PendingApprovalSuggestion> | null) || null;
-    const collectedData = ((flow?.collectedData as Record<string, any>) || {}) as Record<
-      string,
-      { value?: string; status?: string }
-    >;
+    const collectedData = {
+      ...(((flow?.collectedData as Record<string, any>) || {}) as Record<
+        string,
+        { value?: string; status?: string }
+      >),
+    };
+
+    // Resolver classificação SEMI - PERSONNALITÉ + MÁQUINA DE INTERESSE (input explícito > editado > sugestão Fagner)
+    const originalSuggestionMeta =
+      (flowMeta.cwrClassificationSuggestion as
+        | {
+            line?: string | null;
+            machineOfInterest?: string | null;
+            catalogMachineId?: string | null;
+            confidence?: number | null;
+          }
+        | undefined) || null;
+    const originalSuggestedLine = normalizeCwrLineLabel(
+      originalSuggestionMeta?.line ?? pending?.suggestedSemiPersonnalite ?? null,
+    );
+    const originalSuggestedMachine =
+      (typeof originalSuggestionMeta?.machineOfInterest === "string"
+        ? originalSuggestionMeta.machineOfInterest.trim() || null
+        : null) ??
+      (typeof pending?.suggestedMachineOfInterest === "string"
+        ? pending.suggestedMachineOfInterest.trim() || null
+        : null);
+    const originalCatalogMachineId =
+      (typeof originalSuggestionMeta?.catalogMachineId === "string"
+        ? originalSuggestionMeta.catalogMachineId
+        : null) ??
+      (typeof pending?.suggestedCatalogMachineId === "string"
+        ? pending.suggestedCatalogMachineId
+        : null);
+    const originalConfidence =
+      typeof originalSuggestionMeta?.confidence === "number"
+        ? originalSuggestionMeta.confidence
+        : typeof pending?.classificationConfidence === "number"
+          ? pending.classificationConfidence
+          : null;
+
+    let explicitSemiLine: CwrMachineLineLabel | null | undefined = undefined;
+    if (input.semiPersonnalite !== undefined) {
+      if (input.semiPersonnalite === null || String(input.semiPersonnalite).trim() === "") {
+        explicitSemiLine = null;
+      } else {
+        const parsedLine = normalizeCwrLineLabel(input.semiPersonnalite);
+        if (!parsedLine) {
+          throw new IndustrialApprovalError(
+            400,
+            "Valor inválido para SEMI - PERSONNALITÉ. Use 'Semi', 'Personnalité', 'Ambos' ou 'Não se aplica / Indefinido'.",
+          );
+        }
+        explicitSemiLine = parsedLine;
+      }
+    }
+    const explicitMachine: string | null | undefined =
+      input.machineOfInterest !== undefined
+        ? input.machineOfInterest === null
+          ? null
+          : String(input.machineOfInterest).trim() || null
+        : undefined;
+
+    const finalSemiPersonnalite: CwrMachineLineLabel | null =
+      explicitSemiLine !== undefined
+        ? explicitSemiLine
+        : normalizeCwrLineLabel(
+            extractFilledCollectedValue(
+              collectedData,
+              "SEMI - PERSONNALITÉ",
+              "SEMI - PERSONALITÉ",
+              "SEMI - PERSONNALITE",
+              "SEMI_PERSONNALITE",
+            ),
+          ) ??
+          normalizeCwrLineLabel(pending?.suggestedSemiPersonnalite ?? null);
+
+    const finalMachineOfInterest: string | null =
+      explicitMachine !== undefined
+        ? explicitMachine
+        : extractFilledCollectedValue(
+            collectedData,
+            "MÁQUINA DE INTERESSE",
+            "MAQUINA DE INTERESSE",
+            "MÁQUINA / PEÇA / INTERESSE",
+          ) ??
+          (typeof pending?.suggestedMachineOfInterest === "string"
+            ? pending.suggestedMachineOfInterest.trim() || null
+            : null);
+
+    if (finalSemiPersonnalite) {
+      collectedData["SEMI - PERSONNALITÉ"] = { value: finalSemiPersonnalite, status: "filled" };
+    } else if (explicitSemiLine === null) {
+      delete collectedData["SEMI - PERSONNALITÉ"];
+    }
+
+    if (finalMachineOfInterest) {
+      collectedData["MÁQUINA DE INTERESSE"] = { value: finalMachineOfInterest, status: "filled" };
+      if (explicitMachine !== undefined || !extractFilledCollectedValue(collectedData, "MÁQUINA / PEÇA / INTERESSE")) {
+        collectedData["MÁQUINA / PEÇA / INTERESSE"] = {
+          value: finalMachineOfInterest,
+          status: "filled",
+        };
+      }
+    } else if (explicitMachine === null) {
+      delete collectedData["MÁQUINA DE INTERESSE"];
+    }
+
+    const sdrEditedClassification = Boolean(
+      flowMeta.sdrEditedClassification ||
+        (explicitSemiLine !== undefined && finalSemiPersonnalite !== originalSuggestedLine) ||
+        (explicitMachine !== undefined &&
+          (finalMachineOfInterest || null) !== (originalSuggestedMachine || null)),
+    );
 
     const rawTargetFunnel =
       input.targetFunnel?.trim() ||
@@ -1086,6 +1735,8 @@ export async function approveIndustrialTriage(
         clientName,
         companyName,
         collectedData,
+        semiPersonnalite: explicitSemiLine !== undefined ? finalSemiPersonnalite : finalSemiPersonnalite ?? undefined,
+        machineOfInterest: explicitMachine !== undefined ? finalMachineOfInterest : finalMachineOfInterest ?? undefined,
         approvedByOperatorId: actor.id,
         approvedByOperatorName: actor.name,
       });
@@ -1271,6 +1922,8 @@ export async function approveIndustrialTriage(
           needsReview: Boolean(pending?.needsReview ?? flowMeta.needsReview),
           highCapitalSocialAlert: Boolean(pending?.highCapitalSocialAlert),
           modelSelectionPending: Boolean(pending?.modelSelectionPending),
+          semiPersonnalite: originalSuggestedLine,
+          machineOfInterest: originalSuggestedMachine,
         },
         approvedOutcome: {
           targetFunnel,
@@ -1280,6 +1933,8 @@ export async function approveIndustrialTriage(
           operatorName: targetOp.name,
           approvedByOperatorId: actor.id,
           approvedByOperatorName: actor.name,
+          semiPersonnalite: finalSemiPersonnalite,
+          machineOfInterest: finalMachineOfInterest,
         },
         funnelMatched: Boolean(normOrigFunnel && normApprovedFunnel && normOrigFunnel === normApprovedFunnel),
         sectorMatched: Boolean(
@@ -1351,6 +2006,7 @@ export async function approveIndustrialTriage(
       const [updatedFlow] = await tx
         .update(agentFlowStates)
         .set({
+          collectedData: collectedData as CollectedFields,
           currentStep: "Concluído",
           outcome: "transferred",
           completedAt: now,
@@ -1362,6 +2018,99 @@ export async function approveIndustrialTriage(
 
       if (updatedFlow) {
         await appendIndustrialJournal(tx, flow, updatedFlow, "handoff", `approved:${actor.id || "mcp"}:${now.getTime()}`);
+      }
+    }
+
+    // 5.1. Registrar auditoria de classificação MKT (HITL auto vs edição SDR) quando habilitado
+    let classificationAuditId: string | null = null;
+    let classificationAuditTrigger: "hitl_auto" | "sdr_edit" | null = null;
+    if (
+      persona.triagePolicy === "industrial" &&
+      dealResult?.dealId &&
+      (finalSemiPersonnalite || finalMachineOfInterest)
+    ) {
+      try {
+        const mktSettings = await getMarketingAuditSettings(tenantId, tx);
+        if (mktSettings.enabled && mktSettings.cwrClassificationEnabled) {
+          const triggerType: "hitl_auto" | "sdr_edit" = sdrEditedClassification
+            ? "sdr_edit"
+            : "hitl_auto";
+          const auditId = `cwr-aud-${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
+          const confidence = sdrEditedClassification ? 1 : originalConfidence ?? 0.9;
+
+          await tx.insert(marketingCwrClassificationAudits).values({
+            id: auditId,
+            tenantId,
+            dealId: dealResult.dealId,
+            conversationId,
+            triggerType,
+            status: "applied",
+            previousLine: sdrEditedClassification ? originalSuggestedLine : null,
+            newLine: finalSemiPersonnalite,
+            previousMachine: sdrEditedClassification ? originalSuggestedMachine : null,
+            newMachine: finalMachineOfInterest,
+            catalogMachineId: originalCatalogMachineId,
+            confidence,
+            evidence: {
+              source: "industrial_hitl_approval",
+              targetFunnel,
+              approvedByOperatorId: actor.id,
+              approvedByOperatorName: actor.name,
+              allocatedOperatorId: targetOp.id,
+              allocatedOperatorName: targetOp.name,
+              originalSuggestion: {
+                line: originalSuggestedLine,
+                machineOfInterest: originalSuggestedMachine,
+                catalogMachineId: originalCatalogMachineId,
+                confidence: originalConfidence,
+              },
+            },
+            rationale: sdrEditedClassification
+              ? `Classificação revisada e aprovada pelo SDR (${actor.name}) no Human-in-the-Loop.`
+              : `Classificação automática do ${persona.name} confirmada pelo SDR (${actor.name}).`,
+            reviewedBy: actor.id,
+            reviewedAt: now,
+            reviewNote: input.note?.trim() || null,
+            createdAt: now,
+            updatedAt: now,
+          });
+
+          await tx
+            .insert(marketingDealClassificationState)
+            .values({
+              tenantId,
+              dealId: dealResult.dealId,
+              manualLocked: false,
+              lastClassifiedAt: now,
+              lastTrigger: triggerType,
+              lastConfidence: confidence,
+              lastCatalogMachineId: originalCatalogMachineId,
+              pendingTriggers: [],
+              nextReevalAt: null,
+              updatedAt: now,
+            })
+            .onConflictDoUpdate({
+              target: [
+                marketingDealClassificationState.tenantId,
+                marketingDealClassificationState.dealId,
+              ],
+              set: {
+                lastClassifiedAt: now,
+                lastTrigger: triggerType,
+                lastConfidence: confidence,
+                lastCatalogMachineId: originalCatalogMachineId,
+                updatedAt: now,
+              },
+            });
+
+          classificationAuditId = auditId;
+          classificationAuditTrigger = triggerType;
+        }
+      } catch (auditErr) {
+        console.warn(
+          "[IndustrialApproval] Falha não-bloqueante ao registrar auditoria MKT na aprovação:",
+          auditErr,
+        );
       }
     }
 
@@ -1407,6 +2156,14 @@ export async function approveIndustrialTriage(
       contactId: contact?.id || conv.contactId || null,
       contactPhone: contact?.phone || conv.contactPhone || "",
       collectedData,
+      finalSemiPersonnalite,
+      finalMachineOfInterest,
+      originalSuggestedLine,
+      originalSuggestedMachine,
+      originalCatalogMachineId,
+      originalConfidence,
+      classificationAuditId,
+      classificationAuditTrigger,
       isOperatorAbsent,
       confirmationText,
       flowId: flow?.id || null,
@@ -1478,8 +2235,8 @@ export async function approveIndustrialTriage(
     const dealEvent =
       committed.dealResult.action === "created_new" ? "deal.created" : "deal.updated";
     void import("../webhooks/dispatcher")
-      .then(({ dispatchDealWebhook }) =>
-        dispatchDealWebhook(tenantId, dealEvent, {
+      .then(async ({ dispatchDealWebhook, dispatchMarketingClassificationWebhook }) => {
+        await dispatchDealWebhook(tenantId, dealEvent, {
           dealId: committed.dealResult!.dealId,
           title: committed.dealResult!.dealTitle || committed.clientName,
           pipelineId: committed.dealResult!.pipelineId,
@@ -1490,8 +2247,36 @@ export async function approveIndustrialTriage(
           actorOperatorId: actor.id,
           origin: "sdr_human_approval",
           changedFields: dealEvent === "deal.updated" ? ["pipelineId", "stageId", "operatorId"] : undefined,
-        }),
-      )
+          machineLine: committed.finalSemiPersonnalite,
+          machineOfInterest: committed.finalMachineOfInterest,
+        });
+        if (committed.classificationAuditId && committed.classificationAuditTrigger) {
+          await dispatchMarketingClassificationWebhook(tenantId, {
+            auditId: committed.classificationAuditId,
+            dealId: committed.dealResult!.dealId,
+            conversationId,
+            triggerType: committed.classificationAuditTrigger,
+            status: "applied",
+            previousLine:
+              committed.classificationAuditTrigger === "sdr_edit"
+                ? committed.originalSuggestedLine
+                : null,
+            newLine: committed.finalSemiPersonnalite,
+            previousMachine:
+              committed.classificationAuditTrigger === "sdr_edit"
+                ? committed.originalSuggestedMachine
+                : null,
+            newMachine: committed.finalMachineOfInterest,
+            catalogMachineId: committed.originalCatalogMachineId,
+            confidence:
+              committed.classificationAuditTrigger === "sdr_edit"
+                ? 1
+                : committed.originalConfidence ?? 0.9,
+            reviewedBy: actor.id,
+            timestamp: new Date().toISOString(),
+          });
+        }
+      })
       .catch(() => {});
   }
 

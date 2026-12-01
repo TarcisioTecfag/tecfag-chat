@@ -5554,7 +5554,7 @@ export class CrmService {
     },
     authorizedOperatorId?: string
   ): Promise<CrmDeal> {
-    let webhookDiff: {
+    type DealWebhookDiff = {
       previousPipelineId: string;
       previousStageId: string;
       previousStatus: string;
@@ -5562,7 +5562,8 @@ export class CrmService {
       changedFields: string[];
       becameWon: boolean;
       becameLost: boolean;
-    } | null = null;
+    };
+    let webhookDiff: DealWebhookDiff | null = null;
 
     const updatedDeal = await db.transaction(async (tx) => {
       const [current] = await tx
@@ -6352,7 +6353,7 @@ export class CrmService {
       return updated;
     });
 
-    const diff = webhookDiff;
+    const diff = webhookDiff as DealWebhookDiff | null;
     if (diff) {
       const baseDealPayload = {
         dealId: updatedDeal.id,
@@ -6406,20 +6407,205 @@ export class CrmService {
         },
       });
 
-      void import("../webhooks/dispatcher")
-        .then(({ dispatchDealWebhook }) => {
-          void dispatchDealWebhook(tenantId, "deal.updated", baseDealPayload).catch(() => {});
+      void Promise.all([
+        import("../webhooks/dispatcher"),
+        this.buildDealWebhookEnrichment(tenantId, updatedDeal, false),
+      ])
+        .then(([{ dispatchDealWebhook }, enrichment]) => {
+          const enrichedPayload = { ...baseDealPayload, ...enrichment };
+          void dispatchDealWebhook(tenantId, "deal.updated", enrichedPayload).catch(() => {});
           if (diff.becameWon) {
-            void dispatchDealWebhook(tenantId, "deal.won", baseDealPayload).catch(() => {});
+            void dispatchDealWebhook(tenantId, "deal.won", enrichedPayload).catch(() => {});
           }
           if (diff.becameLost) {
-            void dispatchDealWebhook(tenantId, "deal.lost", baseDealPayload).catch(() => {});
+            void dispatchDealWebhook(tenantId, "deal.lost", enrichedPayload).catch(() => {});
           }
         })
         .catch(() => {});
+
+      const reevalTriggers: Array<"value_changed" | "owner_changed" | "deal_won"> = [];
+      if (diff.changedFields.includes("value")) reevalTriggers.push("value_changed");
+      if (diff.changedFields.includes("operatorId")) reevalTriggers.push("owner_changed");
+      if (diff.becameWon) reevalTriggers.push("deal_won");
+
+      if (reevalTriggers.length > 0) {
+        void import("../marketing/cwr-classification-reeval")
+          .then(({ scheduleCwrClassificationReeval }) => {
+            for (const trigger of reevalTriggers) {
+              void scheduleCwrClassificationReeval(tenantId, updatedDeal.id, trigger, {
+                actorOperatorId: operatorId,
+                origin: "crm",
+              }).catch(() => {});
+            }
+          })
+          .catch(() => {});
+      }
     }
 
     return updatedDeal;
+  }
+
+  private async buildDealWebhookEnrichment(
+    tenantId: string,
+    deal: Pick<
+      CrmDeal,
+      | "id"
+      | "customFields"
+      | "utmSource"
+      | "utmMedium"
+      | "utmCampaign"
+      | "utmContent"
+      | "utmTerm"
+      | "clickId"
+      | "landingPage"
+    >,
+    includeProducts = false,
+  ): Promise<{
+    customFields: Record<string, unknown>;
+    customFieldsByLabel: Record<string, string | null>;
+    utms: {
+      utmSource?: string | null;
+      utmMedium?: string | null;
+      utmCampaign?: string | null;
+      utmContent?: string | null;
+      utmTerm?: string | null;
+      clickId?: string | null;
+      landingPage?: string | null;
+    };
+    products?: Array<{
+      id: string;
+      productId?: string | null;
+      name: string;
+      quantity: string;
+      unitPrice: string;
+      totalPrice: string;
+    }>;
+    machineLine: string | null;
+    machineOfInterest: string | null;
+  }> {
+    const rawCustomFields =
+      deal.customFields && typeof deal.customFields === "object"
+        ? ({ ...(deal.customFields as Record<string, unknown>) })
+        : {};
+    const customFieldsByLabel: Record<string, string | null> = {};
+    let machineLine: string | null = null;
+    let machineOfInterest: string | null = null;
+
+    try {
+      const [defs, cwrRefs] = await Promise.all([
+        listCustomFields(tenantId, "deal"),
+        import("../marketing/cwr-custom-fields").then(({ resolveCwrCustomFieldRefs }) =>
+          resolveCwrCustomFieldRefs(tenantId),
+        ),
+      ]);
+      for (const def of defs) {
+        if (def.id in rawCustomFields) {
+          customFieldsByLabel[def.name] = formatCustomFieldLabel(def, rawCustomFields[def.id]);
+        }
+      }
+      const { readDealCwrClassification } = await import("../marketing/cwr-custom-fields");
+      const parsed = readDealCwrClassification(cwrRefs, rawCustomFields);
+      machineLine = parsed.semiPersonnalite;
+      machineOfInterest = parsed.machineOfInterest;
+    } catch {
+      // Melhor esforço — nunca bloqueia webhooks
+    }
+
+    let products:
+      | Array<{
+          id: string;
+          productId?: string | null;
+          name: string;
+          quantity: string;
+          unitPrice: string;
+          totalPrice: string;
+        }>
+      | undefined = undefined;
+    if (includeProducts) {
+      try {
+        const rows = await this.getDealProducts(tenantId, deal.id);
+        products = rows.map((p) => ({
+          id: p.id,
+          productId: p.productId ?? null,
+          name: p.name,
+          quantity: String(p.quantity ?? "1"),
+          unitPrice: String(p.unitPrice ?? "0.00"),
+          totalPrice: String(p.totalPrice ?? "0.00"),
+        }));
+      } catch {
+        products = undefined;
+      }
+    }
+
+    return {
+      customFields: rawCustomFields,
+      customFieldsByLabel,
+      utms: {
+        utmSource: deal.utmSource ?? null,
+        utmMedium: deal.utmMedium ?? null,
+        utmCampaign: deal.utmCampaign ?? null,
+        utmContent: deal.utmContent ?? null,
+        utmTerm: deal.utmTerm ?? null,
+        clickId: deal.clickId ?? null,
+        landingPage: deal.landingPage ?? null,
+      },
+      ...(products !== undefined ? { products } : {}),
+      machineLine,
+      machineOfInterest,
+    };
+  }
+
+  private emitDealProductsChangedPostCommit(
+    tenantId: string,
+    dealId: string,
+    operatorId: string | null,
+    changedFields: string[],
+    origin: string,
+  ): void {
+    void import("../marketing/cwr-classification-reeval")
+      .then(({ scheduleCwrClassificationReeval }) =>
+        scheduleCwrClassificationReeval(tenantId, dealId, "products_changed", {
+          actorOperatorId: operatorId,
+          origin,
+        }),
+      )
+      .catch(() => {});
+
+    void (async () => {
+      try {
+        const [deal] = await db
+          .select()
+          .from(crmDeals)
+          .where(and(eq(crmDeals.tenantId, tenantId), eq(crmDeals.id, dealId)))
+          .limit(1);
+        if (!deal) return;
+        const [{ dispatchDealWebhook }, enrichment] = await Promise.all([
+          import("../webhooks/dispatcher"),
+          this.buildDealWebhookEnrichment(tenantId, deal, true),
+        ]);
+        await dispatchDealWebhook(tenantId, "deal.updated", {
+          dealId: deal.id,
+          title: deal.title,
+          pipelineId: deal.pipelineId,
+          stageId: deal.stageId,
+          status: deal.status,
+          value: deal.value,
+          operatorId: deal.operatorId,
+          accountId: deal.accountId,
+          source: deal.source,
+          campaign: deal.campaign,
+          entryChannel: deal.entryChannel,
+          sectorCurrent: deal.sectorCurrent,
+          changedFields,
+          actorOperatorId: operatorId,
+          origin,
+          version: deal.version,
+          ...enrichment,
+        });
+      } catch {
+        // Não bloqueia operação CRM
+      }
+    })();
   }
 
   /**
@@ -6467,7 +6653,41 @@ export class CrmService {
     deletedContactsCount?: number;
     message?: string;
   }> {
-    return await db.transaction(async (tx) => {
+    type BulkMutationSnapshot = {
+      dealId: string;
+      title: string;
+      pipelineId: string;
+      stageId: string;
+      status: string;
+      value: string | null;
+      operatorId: string | null;
+      accountId: string | null;
+      source: string | null;
+      campaign: string | null;
+      entryChannel: string | null;
+      sectorCurrent: string | null;
+      previousPipelineId: string;
+      previousStageId: string;
+      previousStatus: string;
+      previousOperatorId: string | null;
+      customFields: unknown;
+      utmSource: string | null;
+      utmMedium: string | null;
+      utmCampaign: string | null;
+      utmContent: string | null;
+      utmTerm: string | null;
+      clickId: string | null;
+      landingPage: string | null;
+      version: number;
+      changedFields: string[];
+      ownerChanged: boolean;
+      becameWon: boolean;
+      becameLost: boolean;
+      productAdded: boolean;
+    };
+    const bulkMutations: BulkMutationSnapshot[] = [];
+
+    const result = await db.transaction(async (tx) => {
       const audit = async (action: string, ids: string[], details: Record<string, unknown> = {}) => {
         await tx.insert(crmActionHistory).values({
           id: crypto.randomUUID(), tenantId, operatorId, operatorName,
@@ -7142,6 +7362,56 @@ export class CrmService {
 
         updatedCount++;
         updatedIds.push(deal.id);
+
+        const bulkChangedFields: string[] = [];
+        if (finalBulkPipelineId !== deal.pipelineId) bulkChangedFields.push("pipelineId");
+        if (finalBulkStageId !== deal.stageId) bulkChangedFields.push("stageId");
+        const bulkOwnerChanged = finalBulkOpId !== deal.operatorId;
+        if (bulkOwnerChanged) bulkChangedFields.push("operatorId");
+        const bulkStatusChanged = finalBulkStatus !== deal.status;
+        if (bulkStatusChanged) bulkChangedFields.push("status");
+        if (params.rating !== undefined) bulkChangedFields.push("rating");
+        if (params.campaign !== undefined) bulkChangedFields.push("campaign");
+        if (params.source !== undefined) bulkChangedFields.push("source");
+        if (targetProduct) bulkChangedFields.push("products");
+
+        const bulkBecameWon =
+          (bulkStatusChanged && finalBulkStatus === "won") ||
+          (deal.wonAt === null && Boolean(setPayload.wonAt));
+        const bulkBecameLost = bulkStatusChanged && finalBulkStatus === "lost";
+
+        bulkMutations.push({
+          dealId: deal.id,
+          title: deal.title,
+          pipelineId: finalBulkPipelineId,
+          stageId: finalBulkStageId,
+          status: finalBulkStatus,
+          value: deal.value,
+          operatorId: finalBulkOpId,
+          accountId: deal.accountId,
+          source: (setPayload.source !== undefined ? setPayload.source : deal.source) ?? null,
+          campaign: (setPayload.campaign !== undefined ? setPayload.campaign : deal.campaign) ?? null,
+          entryChannel: deal.entryChannel ?? null,
+          sectorCurrent: bulkNextSector,
+          previousPipelineId: deal.pipelineId,
+          previousStageId: deal.stageId,
+          previousStatus: deal.status,
+          previousOperatorId: deal.operatorId,
+          customFields: deal.customFields,
+          utmSource: deal.utmSource ?? null,
+          utmMedium: deal.utmMedium ?? null,
+          utmCampaign: deal.utmCampaign ?? null,
+          utmContent: deal.utmContent ?? null,
+          utmTerm: deal.utmTerm ?? null,
+          clickId: deal.clickId ?? null,
+          landingPage: deal.landingPage ?? null,
+          version: Number(setPayload.version ?? deal.version + 1),
+          changedFields: bulkChangedFields,
+          ownerChanged: bulkOwnerChanged,
+          becameWon: bulkBecameWon,
+          becameLost: bulkBecameLost,
+          productAdded: Boolean(targetProduct),
+        });
       }
 
       await audit("bulk_update", updatedIds, {
@@ -7159,6 +7429,91 @@ export class CrmService {
         dealIds: updatedIds,
       };
     });
+
+    const batchSize = result.dealIds.length;
+    if (bulkMutations.length > 0) {
+      void (async () => {
+        try {
+          const [{ dispatchDealWebhook }, { scheduleCwrClassificationReeval }] = await Promise.all([
+            import("../webhooks/dispatcher"),
+            import("../marketing/cwr-classification-reeval"),
+          ]);
+          for (const m of bulkMutations) {
+            const enrichment = await this.buildDealWebhookEnrichment(
+              tenantId,
+              {
+                id: m.dealId,
+                customFields: m.customFields,
+                utmSource: m.utmSource,
+                utmMedium: m.utmMedium,
+                utmCampaign: m.utmCampaign,
+                utmContent: m.utmContent,
+                utmTerm: m.utmTerm,
+                clickId: m.clickId,
+                landingPage: m.landingPage,
+              },
+              m.productAdded,
+            );
+            const payload = {
+              dealId: m.dealId,
+              title: m.title,
+              pipelineId: m.pipelineId,
+              stageId: m.stageId,
+              status: m.status,
+              value: m.value,
+              operatorId: m.operatorId,
+              accountId: m.accountId,
+              source: m.source,
+              campaign: m.campaign,
+              entryChannel: m.entryChannel,
+              sectorCurrent: m.sectorCurrent,
+              previousPipelineId: m.previousPipelineId,
+              previousStageId: m.previousStageId,
+              previousStatus: m.previousStatus,
+              previousOperatorId: m.previousOperatorId,
+              changedFields: m.changedFields,
+              actorOperatorId: operatorId,
+              origin: "crm_bulk_update",
+              version: m.version,
+              ...enrichment,
+            };
+            void dispatchDealWebhook(tenantId, "deal.updated", payload).catch(() => {});
+            if (m.becameWon) {
+              void dispatchDealWebhook(tenantId, "deal.won", payload).catch(() => {});
+            }
+            if (m.becameLost) {
+              void dispatchDealWebhook(tenantId, "deal.lost", payload).catch(() => {});
+            }
+
+            if (m.productAdded) {
+              void scheduleCwrClassificationReeval(tenantId, m.dealId, "products_changed", {
+                actorOperatorId: operatorId,
+                origin: "crm_bulk_update",
+                batchSize,
+              }).catch(() => {});
+            }
+            if (m.ownerChanged) {
+              void scheduleCwrClassificationReeval(tenantId, m.dealId, "owner_changed", {
+                actorOperatorId: operatorId,
+                origin: "crm_bulk_update",
+                batchSize,
+              }).catch(() => {});
+            }
+            if (m.becameWon) {
+              void scheduleCwrClassificationReeval(tenantId, m.dealId, "deal_won", {
+                actorOperatorId: operatorId,
+                origin: "crm_bulk_update",
+                batchSize,
+              }).catch(() => {});
+            }
+          }
+        } catch {
+          // Não bloqueia resposta de atualização em lote
+        }
+      })();
+    }
+
+    return result;
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -9101,7 +9456,7 @@ export class CrmService {
     const formattedItemTotal = (discountedTotalCents / 100).toFixed(2);
 
     // 2. Execução Atômica dentro de Transação
-    return await db.transaction(async (tx) => {
+    const insertedProduct = await db.transaction(async (tx) => {
       // 2.1. Trava e validação de pertencimento do Deal ao tenant
       const [deal] = await tx
         .select()
@@ -9194,6 +9549,16 @@ export class CrmService {
 
       return inserted;
     });
+
+    this.emitDealProductsChangedPostCommit(
+      tenantId,
+      dealId,
+      operatorId,
+      ["products", "value"],
+      "crm_deal_product_added",
+    );
+
+    return insertedProduct;
   }
 
   /**
@@ -9213,7 +9578,7 @@ export class CrmService {
       notes?: string | null;
     }
   ): Promise<CrmDealProduct> {
-    return await db.transaction(async (tx) => {
+    const updatedProduct = await db.transaction(async (tx) => {
       const [deal] = await tx
         .select()
         .from(crmDeals)
@@ -9359,6 +9724,16 @@ export class CrmService {
 
       return updated;
     });
+
+    this.emitDealProductsChangedPostCommit(
+      tenantId,
+      dealId,
+      operatorId,
+      ["products", "value"],
+      "crm_deal_product_updated",
+    );
+
+    return updatedProduct;
   }
 
   /**
@@ -9373,7 +9748,7 @@ export class CrmService {
       discountAmount?: number | string;
     }
   ): Promise<{ newDealValue: string; updatedCount: number }> {
-    return await db.transaction(async (tx) => {
+    const discountResult = await db.transaction(async (tx) => {
       const [deal] = await tx
         .select()
         .from(crmDeals)
@@ -9489,6 +9864,24 @@ export class CrmService {
 
       return { newDealValue, updatedCount: items.length };
     });
+
+    this.emitDealProductsChangedPostCommit(
+      tenantId,
+      dealId,
+      operatorId,
+      ["products", "value"],
+      "crm_deal_global_discount",
+    );
+    void import("../marketing/cwr-classification-reeval")
+      .then(({ scheduleCwrClassificationReeval }) =>
+        scheduleCwrClassificationReeval(tenantId, dealId, "value_changed", {
+          actorOperatorId: operatorId,
+          origin: "crm_deal_global_discount",
+        }),
+      )
+      .catch(() => {});
+
+    return discountResult;
   }
 
   /**
@@ -9500,7 +9893,7 @@ export class CrmService {
     dealProductId: string,
     operatorId: string | null
   ): Promise<boolean> {
-    return await db.transaction(async (tx) => {
+    const removed = await db.transaction(async (tx) => {
       // 1. Valida Deal pertencente ao tenant com lock
       const [deal] = await tx
         .select()
@@ -9585,6 +9978,18 @@ export class CrmService {
 
       return true;
     });
+
+    if (removed) {
+      this.emitDealProductsChangedPostCommit(
+        tenantId,
+        dealId,
+        operatorId,
+        ["products", "value"],
+        "crm_deal_product_removed",
+      );
+    }
+
+    return removed;
   }
 
   // ═══════════════════════════════════════════════════════════════════════════

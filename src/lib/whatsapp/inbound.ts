@@ -41,6 +41,7 @@ import { setAttendanceActor } from "../attendance-events";
 import { SlaEngine } from "../sla-engine";
 import { extractContinuityCode } from "../livechat/site-channel-policy";
 import { extractMetaReferralAttribution, isTestEntityTitle } from "../marketing/crm-attribution";
+import { processInboundWhatsAppAttribution } from "../marketing/rd-wa-attribution-engine";
 import { analyzeMetaUnsupportedMessage, extractMetaUnsupportedDetails } from "./meta-message-text";
 import { prepareMediaFileStorage, type PreparedMediaFileStorage } from "../object-storage";
 import {
@@ -170,7 +171,7 @@ export class InboundProcessor {
           .where(
             and(eq(conversations.tenantId, tenantId), isNull(conversations.whatsappConnectionId), eq(conversations.id, result.conversationId)),
           );
-        const [contactRow] = conv?.contactId
+        let [contactRow] = conv?.contactId
           ? await db
               .select({
                 name: contacts.name,
@@ -181,6 +182,54 @@ export class InboundProcessor {
               .from(contacts)
               .where(and(eq(contacts.tenantId, tenantId), eq(contacts.id, conv.contactId)))
           : [];
+        // ── Auditoria MKT: De-Para de frase + Deduplicação RD × WhatsApp (Direção A) ──
+        // Executa pós-commit ANTES de `deliverSdrDisabledRoutingEffects`, cancelamento de templates
+        // e debounce do SDR (15s), garantindo que o contato/card RD seja unificado antes da criação de card duplicado.
+        if (
+          msg &&
+          conv &&
+          conv.contactId &&
+          msg.senderType === "client" &&
+          (msg.metaDetails as any)?.metaMessageType !== "system" &&
+          Boolean(inbound.text?.trim())
+        ) {
+          try {
+            const attrResult = await processInboundWhatsAppAttribution({
+              tenantId,
+              conversationId: conv.id,
+              contactId: conv.contactId,
+              messageId: msg.id,
+              phone: inbound.fromPhone || conv.contactPhone || null,
+              pushName: inbound.senderName || contactRow?.name || null,
+              rawText: inbound.text,
+              messageOccurredAt: msg.sentAt ? new Date(msg.sentAt) : inbound.timestamp,
+              isOfficialWhatsappChannel:
+                inbound.provider === "meta" &&
+                !conv.whatsappConnectionId &&
+                !conv.id.startsWith("conv-lc-"),
+            });
+            if (attrResult.status === "auto_merged") {
+              const [refreshedContact] = await db
+                .select({
+                  name: contacts.name,
+                  walletOperatorId: contacts.walletOperatorId,
+                  avatar: contacts.avatar,
+                  responsibleName: contacts.responsibleName,
+                })
+                .from(contacts)
+                .where(and(eq(contacts.tenantId, tenantId), eq(contacts.id, conv.contactId)))
+                .limit(1);
+              if (refreshedContact) {
+                contactRow = refreshedContact;
+              }
+            }
+          } catch (attrErr) {
+            console.warn(
+              "[Inbound/AuditoriaMKT] Aviso ao processar atribuição/deduplicação RD×WA:",
+              attrErr,
+            );
+          }
+        }
         const dedicatedRedirect = (result as any).dedicatedRedirect as
           | RouteMetaInboundToDedicatedResult
           | undefined;

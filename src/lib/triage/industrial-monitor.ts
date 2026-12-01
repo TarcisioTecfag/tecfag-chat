@@ -228,6 +228,15 @@ export function projectIndustrialMonitoring(
                 ? pendingApproval.capitalSocial
                 : null,
             modelSelectionPending: pendingApproval.modelSelectionPending === true,
+            suggestedSemiPersonnalite: text(pendingApproval.suggestedSemiPersonnalite),
+            suggestedMachineOfInterest: text(pendingApproval.suggestedMachineOfInterest),
+            suggestedCatalogMachineId: text(pendingApproval.suggestedCatalogMachineId),
+            classificationConfidence:
+              typeof pendingApproval.classificationConfidence === "number" &&
+              Number.isFinite(pendingApproval.classificationConfidence)
+                ? pendingApproval.classificationConfidence
+                : null,
+            classificationMethod: text(pendingApproval.classificationMethod),
             dealId: text(pendingApproval.dealId),
           }
         : null,

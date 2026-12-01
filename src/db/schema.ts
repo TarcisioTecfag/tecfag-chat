@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, timestamp, integer, boolean, jsonb, numeric, index, uniqueIndex } from "drizzle-orm/pg-core";
+import { pgTable, text, timestamp, integer, real, boolean, jsonb, numeric, index, uniqueIndex, primaryKey } from "drizzle-orm/pg-core";
 import type { FlowSettings } from "../lib/rd-marketing/mapping";
 import type { RdTestContact, RdOutboundScope } from "../lib/rd-marketing/sync-types";
 
@@ -2086,4 +2086,345 @@ export const operatorOnboarding = pgTable(
 );
 
 export type OperatorOnboarding = typeof operatorOnboarding.$inferSelect;
+
+// ─── 28. AUDITORIA MKT (Atribuição RD × WhatsApp & Classificação CWR) ─────────
+export const marketingAuditSettings = pgTable("marketing_audit_settings", {
+  tenantId: text("tenant_id")
+    .primaryKey()
+    .references(() => tenants.id, { onDelete: "cascade" }),
+  enabled: boolean("enabled").default(false).notNull(),
+  attributionEnabled: boolean("attribution_enabled").default(true).notNull(),
+  attributionAutoMerge: boolean("attribution_auto_merge").default(true).notNull(),
+  windowBeforeSeconds: integer("window_before_seconds").default(30).notNull(),
+  windowAfterSeconds: integer("window_after_seconds").default(180).notNull(),
+  delayedRdLookbackMinutes: integer("delayed_rd_lookback_minutes").default(60).notNull(),
+  cwrClassificationEnabled: boolean("cwr_classification_enabled").default(true).notNull(),
+  cwrConfidenceThreshold: real("cwr_confidence_threshold").default(0.85).notNull(),
+  triggerOnValueChange: boolean("trigger_on_value_change").default(true).notNull(),
+  triggerOnProductsChange: boolean("trigger_on_products_change").default(true).notNull(),
+  triggerOnOwnerChange: boolean("trigger_on_owner_change").default(true).notNull(),
+  triggerOnDealWon: boolean("trigger_on_deal_won").default(true).notNull(),
+  reevalDebounceSeconds: integer("reeval_debounce_seconds").default(20).notNull(),
+  bulkIgnoreThreshold: integer("bulk_ignore_threshold").default(10).notNull(),
+  cwrPipelineId: text("cwr_pipeline_id"),
+  semiPersonnaliteFieldId: text("semi_personnalite_field_id"),
+  machineInterestFieldId: text("machine_interest_field_id"),
+  updatedBy: text("updated_by"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const marketingPhraseDeparaRules = pgTable(
+  "marketing_phrase_depara_rules",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id")
+      .references(() => tenants.id, { onDelete: "cascade" })
+      .notNull(),
+    phrase: text("phrase").notNull(),
+    normalizedPhrase: text("normalized_phrase").notNull(),
+    ruleType: text("rule_type").default("rd_conversion").notNull(), // 'rd_conversion' | 'fixed_source'
+    primaryCampaign: text("primary_campaign").notNull(),
+    secondaryCampaign: text("secondary_campaign"),
+    rdFlowIds: jsonb("rd_flow_ids").$type<string[]>().default([]).notNull(),
+    fixedSource: text("fixed_source"),
+    ambiguousRequiresReview: boolean("ambiguous_requires_review").default(false).notNull(),
+    priority: integer("priority").default(100).notNull(),
+    enabled: boolean("enabled").default(true).notNull(),
+    notes: text("notes"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => ({
+    tenantEnabledPriorityIdx: index("idx_mkt_phrase_depara_tenant_enabled_priority").on(
+      table.tenantId,
+      table.enabled,
+      table.priority,
+    ),
+  }),
+);
+
+export const rdMarketingConversionCaptures = pgTable(
+  "rd_marketing_conversion_captures",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id")
+      .references(() => tenants.id, { onDelete: "cascade" })
+      .notNull(),
+    eventId: text("event_id"),
+    flowId: text("flow_id").notNull(),
+    flowName: text("flow_name"),
+    contactId: text("contact_id"),
+    dealId: text("deal_id"),
+    phone: text("phone"),
+    phoneIdentity: text("phone_identity"),
+    ddd: text("ddd"),
+    leadName: text("lead_name"),
+    normalizedName: text("normalized_name"),
+    email: text("email"),
+    conversionOccurredAt: timestamp("conversion_occurred_at").notNull(),
+    conversionTimestampSource: text("conversion_timestamp_source").default("payload").notNull(),
+    webhookReceivedAt: timestamp("webhook_received_at").defaultNow().notNull(),
+    source: text("source"),
+    campaign: text("campaign"),
+    utmSource: text("utm_source"),
+    utmMedium: text("utm_medium"),
+    utmCampaign: text("utm_campaign"),
+    utmContent: text("utm_content"),
+    utmTerm: text("utm_term"),
+    clickId: text("click_id"),
+    landingPage: text("landing_page"),
+    matchStatus: text("match_status").default("unmatched").notNull(), // 'unmatched' | 'auto_merged' | 'manual_merged' | 'ambiguous' | 'expired'
+    matchedConversationId: text("matched_conversation_id"),
+    matchedAuditId: text("matched_audit_id"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => ({
+    tenantFlowDddOccurredIdx: index("idx_rd_conv_captures_tenant_flow_ddd_occurred").on(
+      table.tenantId,
+      table.flowId,
+      table.ddd,
+      table.conversionOccurredAt.desc(),
+    ),
+    tenantDealIdx: index("idx_rd_conv_captures_tenant_deal").on(table.tenantId, table.dealId),
+    tenantEventIdx: index("idx_rd_conv_captures_tenant_event").on(table.tenantId, table.eventId),
+  }),
+);
+
+export const waInboundPhraseCaptures = pgTable(
+  "wa_inbound_phrase_captures",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id")
+      .references(() => tenants.id, { onDelete: "cascade" })
+      .notNull(),
+    conversationId: text("conversation_id").notNull(),
+    contactId: text("contact_id").notNull(),
+    messageId: text("message_id"),
+    phone: text("phone"),
+    ddd: text("ddd"),
+    pushName: text("push_name"),
+    normalizedPushName: text("normalized_push_name"),
+    rawText: text("raw_text").notNull(),
+    matchedRuleId: text("matched_rule_id"),
+    candidateFlowIds: jsonb("candidate_flow_ids").$type<string[]>().default([]).notNull(),
+    messageOccurredAt: timestamp("message_occurred_at").notNull(),
+    matchStatus: text("match_status").default("unmatched").notNull(), // 'unmatched' | 'auto_merged' | 'manual_merged' | 'fixed_applied' | 'phrase_only' | 'ambiguous'
+    matchedCaptureId: text("matched_capture_id"),
+    matchedAuditId: text("matched_audit_id"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => ({
+    tenantDddOccurredIdx: index("idx_wa_phrase_captures_tenant_ddd_occurred").on(
+      table.tenantId,
+      table.ddd,
+      table.messageOccurredAt.desc(),
+    ),
+    tenantConvIdx: index("idx_wa_phrase_captures_tenant_conv").on(
+      table.tenantId,
+      table.conversationId,
+    ),
+  }),
+);
+
+export const marketingAttributionAudits = pgTable(
+  "marketing_attribution_audits",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id")
+      .references(() => tenants.id, { onDelete: "cascade" })
+      .notNull(),
+    status: text("status").notNull(), // 'auto_merged' | 'fixed_source_applied' | 'phrase_only_applied' | 'pending_review' | 'approved' | 'rejected' | 'no_rd_match'
+    direction: text("direction").notNull(), // 'wa_to_rd' | 'rd_to_wa' | 'fixed_rule' | 'backfill'
+    confidenceScore: real("confidence_score"),
+    matchSignals: jsonb("match_signals").$type<Record<string, unknown>>().default({}).notNull(),
+    candidateCaptures: jsonb("candidate_captures").$type<Array<Record<string, unknown>>>().default([]).notNull(),
+    ruleId: text("rule_id"),
+    waCaptureId: text("wa_capture_id"),
+    rdCaptureId: text("rd_capture_id"),
+    conversationId: text("conversation_id"),
+    winnerContactId: text("winner_contact_id"),
+    loserContactId: text("loser_contact_id"),
+    winnerDealId: text("winner_deal_id"),
+    loserDealId: text("loser_deal_id"),
+    beforeSnapshot: jsonb("before_snapshot").$type<Record<string, unknown> | null>(),
+    afterSnapshot: jsonb("after_snapshot").$type<Record<string, unknown> | null>(),
+    appliedAttribution: jsonb("applied_attribution").$type<Record<string, unknown> | null>(),
+    reviewedBy: text("reviewed_by"),
+    reviewedAt: timestamp("reviewed_at"),
+    reviewNote: text("review_note"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => ({
+    tenantStatusCreatedIdx: index("idx_mkt_attr_audits_tenant_status_created").on(
+      table.tenantId,
+      table.status,
+      table.createdAt.desc(),
+    ),
+    tenantWinnerDealIdx: index("idx_mkt_attr_audits_tenant_winner_deal").on(
+      table.tenantId,
+      table.winnerDealId,
+    ),
+  }),
+);
+
+export const marketingDealClassificationState = pgTable(
+  "marketing_deal_classification_state",
+  {
+    tenantId: text("tenant_id")
+      .references(() => tenants.id, { onDelete: "cascade" })
+      .notNull(),
+    dealId: text("deal_id").notNull(),
+    manualLocked: boolean("manual_locked").default(false).notNull(),
+    lockedBy: text("locked_by"),
+    lockedAt: timestamp("locked_at"),
+    lockReason: text("lock_reason"),
+    lastClassifiedAt: timestamp("last_classified_at"),
+    lastTrigger: text("last_trigger"),
+    lastConfidence: real("last_confidence"),
+    lastCatalogMachineId: text("last_catalog_machine_id"),
+    pendingTriggers: jsonb("pending_triggers").$type<string[]>().default([]).notNull(),
+    nextReevalAt: timestamp("next_reeval_at"),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => ({
+    pk: primaryKey({ columns: [table.tenantId, table.dealId] }),
+    tenantReevalIdx: index("idx_mkt_deal_class_state_tenant_reeval")
+      .on(table.tenantId, table.nextReevalAt)
+      .where(sql`${table.nextReevalAt} IS NOT NULL`),
+  }),
+);
+
+export const marketingCwrClassificationAudits = pgTable(
+  "marketing_cwr_classification_audits",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id")
+      .references(() => tenants.id, { onDelete: "cascade" })
+      .notNull(),
+    dealId: text("deal_id").notNull(),
+    conversationId: text("conversation_id"),
+    triggerType: text("trigger_type").notNull(), // 'hitl_auto' | 'sdr_edit' | 'value_changed' | 'products_changed' | 'owner_changed' | 'deal_won' | 'backfill' | 'manual_override' | 'manual_reeval'
+    status: text("status").notNull(), // 'applied' | 'pending_review' | 'approved' | 'rejected' | 'skipped_locked' | 'unchanged'
+    previousLine: text("previous_line"),
+    newLine: text("new_line"),
+    previousMachine: text("previous_machine"),
+    newMachine: text("new_machine"),
+    catalogMachineId: text("catalog_machine_id"),
+    confidence: real("confidence"),
+    evidence: jsonb("evidence").$type<Record<string, unknown>>().default({}).notNull(),
+    rationale: text("rationale"),
+    aiModel: text("ai_model"),
+    aiTokensIn: integer("ai_tokens_in"),
+    aiTokensOut: integer("ai_tokens_out"),
+    reviewedBy: text("reviewed_by"),
+    reviewedAt: timestamp("reviewed_at"),
+    reviewNote: text("review_note"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => ({
+    tenantStatusCreatedIdx: index("idx_mkt_cwr_audits_tenant_status_created").on(
+      table.tenantId,
+      table.status,
+      table.createdAt.desc(),
+    ),
+    tenantDealCreatedIdx: index("idx_mkt_cwr_audits_tenant_deal_created").on(
+      table.tenantId,
+      table.dealId,
+      table.createdAt.desc(),
+    ),
+  }),
+);
+
+export const marketingBackfillJobs = pgTable(
+  "marketing_backfill_jobs",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id")
+      .references(() => tenants.id, { onDelete: "cascade" })
+      .notNull(),
+    jobType: text("job_type").notNull(), // 'cwr_classification' | 'rd_wa_attribution'
+    mode: text("mode").default("dry_run").notNull(), // 'dry_run' | 'apply'
+    status: text("status").default("pending").notNull(), // 'pending' | 'running' | 'ready_to_apply' | 'paused' | 'completed' | 'failed' | 'cancelled'
+    filters: jsonb("filters").$type<Record<string, unknown>>().default({}).notNull(),
+    totalCandidates: integer("total_candidates").default(0).notNull(),
+    processedCount: integer("processed_count").default(0).notNull(),
+    deterministicCount: integer("deterministic_count").default(0).notNull(),
+    aiCount: integer("ai_count").default(0).notNull(),
+    autoAppliedCount: integer("auto_applied_count").default(0).notNull(),
+    reviewQueuedCount: integer("review_queued_count").default(0).notNull(),
+    skippedCount: integer("skipped_count").default(0).notNull(),
+    errorCount: integer("error_count").default(0).notNull(),
+    estimatedCostUsd: real("estimated_cost_usd").default(0).notNull(),
+    actualCostUsd: real("actual_cost_usd").default(0).notNull(),
+    cursorDealId: text("cursor_deal_id"),
+    lastError: text("last_error"),
+    createdBy: text("created_by"),
+    startedAt: timestamp("started_at"),
+    completedAt: timestamp("completed_at"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => ({
+    tenantStatusCreatedIdx: index("idx_mkt_backfill_jobs_tenant_status_created").on(
+      table.tenantId,
+      table.status,
+      table.createdAt.desc(),
+    ),
+  }),
+);
+
+export const marketingBackfillJobItems = pgTable(
+  "marketing_backfill_job_items",
+  {
+    id: text("id").primaryKey(),
+    jobId: text("job_id")
+      .references(() => marketingBackfillJobs.id, { onDelete: "cascade" })
+      .notNull(),
+    tenantId: text("tenant_id")
+      .references(() => tenants.id, { onDelete: "cascade" })
+      .notNull(),
+    dealId: text("deal_id").notNull(),
+    conversationId: text("conversation_id"),
+    dealTitle: text("deal_title"),
+    status: text("status").notNull(), // 'preview' | 'applied' | 'pending_review' | 'skipped' | 'error'
+    method: text("method"), // 'deterministic_product' | 'deterministic_black' | 'deterministic_phrase' | 'vertex_ai' | 'none'
+    confidence: real("confidence"),
+    beforeData: jsonb("before_data").$type<Record<string, unknown> | null>(),
+    proposedData: jsonb("proposed_data").$type<Record<string, unknown> | null>(),
+    rationale: text("rationale"),
+    requiresApproval: boolean("requires_approval").default(false).notNull(),
+    approved: boolean("approved"),
+    errorMessage: text("error_message"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => ({
+    jobStatusIdx: index("idx_mkt_backfill_items_job_status").on(table.jobId, table.status),
+    tenantDealIdx: index("idx_mkt_backfill_items_tenant_deal").on(table.tenantId, table.dealId),
+  }),
+);
+
+// ── Tipos da Auditoria MKT ──
+export type MarketingAuditSettings = typeof marketingAuditSettings.$inferSelect;
+export type NewMarketingAuditSettings = typeof marketingAuditSettings.$inferInsert;
+export type MarketingPhraseDeparaRule = typeof marketingPhraseDeparaRules.$inferSelect;
+export type NewMarketingPhraseDeparaRule = typeof marketingPhraseDeparaRules.$inferInsert;
+export type RdMarketingConversionCapture = typeof rdMarketingConversionCaptures.$inferSelect;
+export type NewRdMarketingConversionCapture = typeof rdMarketingConversionCaptures.$inferInsert;
+export type WaInboundPhraseCapture = typeof waInboundPhraseCaptures.$inferSelect;
+export type NewWaInboundPhraseCapture = typeof waInboundPhraseCaptures.$inferInsert;
+export type MarketingAttributionAudit = typeof marketingAttributionAudits.$inferSelect;
+export type NewMarketingAttributionAudit = typeof marketingAttributionAudits.$inferInsert;
+export type MarketingDealClassificationState = typeof marketingDealClassificationState.$inferSelect;
+export type NewMarketingDealClassificationState = typeof marketingDealClassificationState.$inferInsert;
+export type MarketingCwrClassificationAudit = typeof marketingCwrClassificationAudits.$inferSelect;
+export type NewMarketingCwrClassificationAudit = typeof marketingCwrClassificationAudits.$inferInsert;
+export type MarketingBackfillJob = typeof marketingBackfillJobs.$inferSelect;
+export type NewMarketingBackfillJob = typeof marketingBackfillJobs.$inferInsert;
+export type MarketingBackfillJobItem = typeof marketingBackfillJobItems.$inferSelect;
+export type NewMarketingBackfillJobItem = typeof marketingBackfillJobItems.$inferInsert;
+
 

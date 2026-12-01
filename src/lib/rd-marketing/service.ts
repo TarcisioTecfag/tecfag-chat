@@ -22,11 +22,13 @@ import {
   crmDeals,
   crmStages,
   crmPipelines,
+  marketingAttributionAudits,
   messages,
   operators,
   rdMarketingFlows,
   rdMarketingReceipts,
   rdMarketingLogs,
+  type RdMarketingConversionCapture,
 } from "../../db/schema";
 import {
   crmService,
@@ -62,6 +64,13 @@ import {
 } from "./mapping";
 import { extractDetailedConversionUtm } from "./attribution";
 import { isTestEntityTitle, normalizeRdDealSource } from "../marketing/crm-attribution";
+import { getMarketingAuditSettings } from "../marketing/marketing-audit-settings";
+import {
+  matchDelayedRdWebhookToWhatsApp,
+  recordRdConversionCapture,
+  updateRdConversionCaptureLink,
+  type MatchDelayedRdWebhookResult,
+} from "../marketing/rd-wa-attribution-engine";
 import {
   buildFlowWebhookUrl,
   decodeFlowWebhookToken,
@@ -245,22 +254,24 @@ export async function previewFlow(tenantId: string, input: unknown, payload: unk
   return { paths: availablePaths(leads[0]), results };
 }
 
-async function resolveContact(
+type RdLeadUtmPayload = {
+  firstSource: string | null;
+  firstCampaign: string | null;
+  utmSource: string | null;
+  utmMedium: string | null;
+  utmCampaign: string | null;
+  utmContent: string | null;
+  utmTerm: string | null;
+  clickId: string | null;
+  landingPage: string | null;
+};
+
+async function findAndUpdateExistingContact(
   tenantId: string,
   mapped: Awaited<ReturnType<typeof prepareLead>>,
-  leadUtm: {
-    firstSource: string | null;
-    firstCampaign: string | null;
-    utmSource: string | null;
-    utmMedium: string | null;
-    utmCampaign: string | null;
-    utmContent: string | null;
-    utmTerm: string | null;
-    clickId: string | null;
-    landingPage: string | null;
-  },
+  leadUtm: RdLeadUtmPayload,
   tx: Executor,
-) {
+): Promise<typeof contacts.$inferSelect | null> {
   const phone = String(mapped.contact.phone || "");
   const email = String(mapped.contact.email || "");
   const phoneTerms = buildPhoneSearchTerms(phone);
@@ -420,6 +431,17 @@ async function resolveContact(
       landingPage: nextLandingPage,
     };
   }
+  return null;
+}
+
+async function createNewContactFromRd(
+  tenantId: string,
+  mapped: Awaited<ReturnType<typeof prepareLead>>,
+  leadUtm: RdLeadUtmPayload,
+  tx: Executor,
+) {
+  const phone = String(mapped.contact.phone || "");
+  const email = String(mapped.contact.email || "");
   const [created] = await tx
     .insert(contacts)
     .values({
@@ -477,6 +499,8 @@ export async function receiveLeads(flow: Flow, payload: unknown) {
     origin: string;
     changedFields?: string[];
   }> = [];
+  const attributionWebhookJobs: Array<NonNullable<MatchDelayedRdWebhookResult["postCommitWebhook"]>> =
+    [];
   // Card, contato e recibo são confirmados juntos. Reenvios simultâneos aguardam o índice único.
   const outcomes = await db.transaction(async (tx) => {
     const txOutcomes = [];
@@ -521,22 +545,148 @@ export async function receiveLeads(flow: Flow, payload: unknown) {
         convMeta.identifier ||
         settings.name ||
         (mapped.deal.campaign ? String(mapped.deal.campaign) : null);
-      const contact = await resolveContact(
-        tenantId,
-        mapped,
-        {
-          firstSource: normalizedSource,
-          firstCampaign: conversionPointLabel,
-          utmSource: detailedUtm.utmSource,
-          utmMedium: detailedUtm.utmMedium,
-          utmCampaign: detailedUtm.utmCampaign,
-          utmContent: detailedUtm.utmContent,
-          utmTerm: detailedUtm.utmTerm,
-          clickId: detailedUtm.clickId,
-          landingPage: detailedUtm.landingPage,
-        },
-        tx,
-      );
+      const rawOccurredAt =
+        convMeta.occurredAt || String(readPath(lead, "first_conversion.created_at") || "").trim();
+      const parsedConvMs = rawOccurredAt ? Date.parse(rawOccurredAt) : Number.NaN;
+      const conversionOccurredAt = Number.isFinite(parsedConvMs)
+        ? new Date(parsedConvMs)
+        : new Date();
+      const conversionTimestampSource = Number.isFinite(parsedConvMs)
+        ? convMeta.occurredAt
+          ? "payload"
+          : "first_conversion_payload"
+        : "webhook_received";
+      const leadUtm: RdLeadUtmPayload = {
+        firstSource: normalizedSource,
+        firstCampaign: conversionPointLabel,
+        utmSource: detailedUtm.utmSource,
+        utmMedium: detailedUtm.utmMedium,
+        utmCampaign: detailedUtm.utmCampaign,
+        utmContent: detailedUtm.utmContent,
+        utmTerm: detailedUtm.utmTerm,
+        clickId: detailedUtm.clickId,
+        landingPage: detailedUtm.landingPage,
+      };
+      const rdCaptureCampaign = mapped.deal.campaign
+        ? String(mapped.deal.campaign)
+        : conversionPointLabel;
+      const rdCaptureSource = dealSource || normalizedSource || null;
+
+      const existingExactContact = await findAndUpdateExistingContact(tenantId, mapped, leadUtm, tx);
+      const matchedExactContact = Boolean(existingExactContact);
+      let contact: typeof contacts.$inferSelect;
+      let rdCapture: RdMarketingConversionCapture | null = null;
+      let delayedWaMatch: MatchDelayedRdWebhookResult | null = null;
+      let delayedAttributionWebhookRef:
+        | NonNullable<MatchDelayedRdWebhookResult["postCommitWebhook"]>
+        | null = null;
+      let skipScheduledTemplate = false;
+
+      if (existingExactContact) {
+        contact = existingExactContact;
+      } else {
+        try {
+          const spOut = await tx.transaction(async (sp) => {
+            const auditSettings = await getMarketingAuditSettings(tenantId, sp);
+            if (!auditSettings.enabled || !auditSettings.attributionEnabled) {
+              return {
+                capture: null as RdMarketingConversionCapture | null,
+                match: null as MatchDelayedRdWebhookResult | null,
+              };
+            }
+
+            const capture = await recordRdConversionCapture(
+              {
+                tenantId,
+                eventId: identityHash,
+                flowId: flow.id,
+                flowName: settings.name,
+                contactId: null,
+                dealId: null,
+                phone: mapped.contact.phone ? String(mapped.contact.phone) : null,
+                leadName: mapped.contact.name ? String(mapped.contact.name) : null,
+                email: mapped.contact.email ? String(mapped.contact.email) : null,
+                conversionOccurredAt,
+                conversionTimestampSource,
+                source: rdCaptureSource,
+                campaign: rdCaptureCampaign,
+                utms: {
+                  utmSource: detailedUtm.utmSource,
+                  utmMedium: detailedUtm.utmMedium,
+                  utmCampaign: detailedUtm.utmCampaign,
+                  utmContent: detailedUtm.utmContent,
+                  utmTerm: detailedUtm.utmTerm,
+                  clickId: detailedUtm.clickId,
+                  landingPage: detailedUtm.landingPage,
+                },
+                clickId: detailedUtm.clickId,
+                landingPage: detailedUtm.landingPage,
+              },
+              sp,
+            );
+
+            const match = capture
+              ? await matchDelayedRdWebhookToWhatsApp({
+                  tenantId,
+                  capture,
+                  rdPayloadAttribution: {
+                    entryChannel: "rd_webhook",
+                    source: rdCaptureSource,
+                    campaign: rdCaptureCampaign,
+                    utmSource: detailedUtm.utmSource,
+                    utmMedium: detailedUtm.utmMedium,
+                    utmCampaign: detailedUtm.utmCampaign,
+                    utmContent: detailedUtm.utmContent,
+                    utmTerm: detailedUtm.utmTerm,
+                    clickId: detailedUtm.clickId,
+                    landingPage: detailedUtm.landingPage,
+                  },
+                  rdContactData: {
+                    name: mapped.contact.name ? String(mapped.contact.name) : null,
+                    email: mapped.contact.email ? String(mapped.contact.email) : null,
+                    phone: mapped.contact.phone ? String(mapped.contact.phone) : null,
+                    customFields: mapped.contact.customFields as Record<string, unknown>,
+                  },
+                  pipelineId: settings.pipelineId,
+                  externalTx: sp,
+                })
+              : null;
+
+            return { capture, match };
+          });
+          rdCapture = spOut.capture;
+          delayedWaMatch = spOut.match;
+        } catch (attrErr) {
+          console.warn(
+            "[RD Marketing/AuditoriaMKT] Aviso ao avaliar match atrasado RD×WA (savepoint revertido):",
+            attrErr,
+          );
+          rdCapture = null;
+          delayedWaMatch = null;
+        }
+
+        let resolvedWaContact: typeof contacts.$inferSelect | undefined;
+        if (delayedWaMatch?.matched && delayedWaMatch.contactId) {
+          const [matchedWaContact] = await tx
+            .select()
+            .from(contacts)
+            .where(
+              and(eq(contacts.tenantId, tenantId), eq(contacts.id, delayedWaMatch.contactId)),
+            )
+            .limit(1);
+          if (matchedWaContact) {
+            resolvedWaContact = matchedWaContact;
+            skipScheduledTemplate = delayedWaMatch.skipScheduledTemplate;
+            if (delayedWaMatch.postCommitWebhook) {
+              const webhookCopy = { ...delayedWaMatch.postCommitWebhook };
+              delayedAttributionWebhookRef = webhookCopy;
+              attributionWebhookJobs.push(webhookCopy);
+            }
+          }
+        }
+
+        contact = resolvedWaContact ?? (await createNewContactFromRd(tenantId, mapped, leadUtm, tx));
+      }
       let accountId = contact.accountId;
       if (accountId) {
         const [account] = await tx
@@ -636,7 +786,61 @@ export async function receiveLeads(flow: Flow, payload: unknown) {
       let deal: { id: string; accountId: string | null };
       let dealActionMessage = "Contato vinculado e card criado no CRM.";
 
-      if (existingSdrDealRow?.deal) {
+      const [delayedMatchedDeal] =
+        delayedWaMatch?.matched && delayedWaMatch.skipDealCreation && delayedWaMatch.dealId
+          ? await tx
+              .select()
+              .from(crmDeals)
+              .where(
+                and(eq(crmDeals.tenantId, tenantId), eq(crmDeals.id, delayedWaMatch.dealId)),
+              )
+              .limit(1)
+          : [];
+
+      if (delayedMatchedDeal) {
+        let enrichedAccountId = delayedMatchedDeal.accountId || accountId || null;
+        if (mapped.company.name && !enrichedAccountId) {
+          const newAccId = `acc-${Date.now()}-${randomUUID().slice(0, 6)}`;
+          await tx.insert(crmAccounts).values({
+            id: newAccId,
+            tenantId,
+            name: String(mapped.company.name),
+            document: mapped.company.document ? String(mapped.company.document) : null,
+            type: String(mapped.company.document || "").length === 11 ? "person" : "company",
+            email: mapped.company.email ? String(mapped.company.email) : null,
+            phone: mapped.company.phone ? normalizeCanonicalPhone(String(mapped.company.phone)) : null,
+            customFields: (mapped.company.customFields as CustomFieldValues) || {},
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          });
+          enrichedAccountId = newAccId;
+        }
+        if (enrichedAccountId && enrichedAccountId !== delayedMatchedDeal.accountId) {
+          await tx
+            .update(crmDeals)
+            .set({ accountId: enrichedAccountId, updatedAt: new Date() })
+            .where(and(eq(crmDeals.tenantId, tenantId), eq(crmDeals.id, delayedMatchedDeal.id)));
+        }
+        deal = { id: delayedMatchedDeal.id, accountId: enrichedAccountId };
+        webhookDealJobs.push({
+          event: "deal.updated",
+          dealId: delayedMatchedDeal.id,
+          title: delayedMatchedDeal.title,
+          pipelineId: delayedMatchedDeal.pipelineId,
+          stageId: delayedMatchedDeal.stageId,
+          status: delayedMatchedDeal.status,
+          value: delayedMatchedDeal.value,
+          operatorId: delayedMatchedDeal.operatorId,
+          accountId: enrichedAccountId,
+          contactId: contact.id,
+          source: delayedMatchedDeal.source,
+          campaign: delayedMatchedDeal.campaign,
+          origin: "rd_to_wa_auto_dedup",
+          changedFields: ["source", "campaign", "utms"],
+        });
+        dealActionMessage =
+          "Webhook RD atrasado vinculado ao contato e card ativos do WhatsApp (Auditoria MKT — duplicação evitada).";
+      } else if (existingSdrDealRow?.deal) {
         const existingDeal = existingSdrDealRow.deal;
         let enrichedAccountId = existingDeal.accountId || accountId || null;
         if (mapped.company.name && !enrichedAccountId) {
@@ -846,6 +1050,26 @@ export async function receiveLeads(flow: Flow, payload: unknown) {
             });
           }
         }
+
+        // Se o webhook RD atrasado casou com uma conversa WhatsApp que ainda não tinha deal, vincula o deal recém-criado
+        if (delayedWaMatch?.matched && delayedWaMatch.conversationId) {
+          await tx
+            .insert(crmConversationDeals)
+            .values({
+              id: `cd-${Date.now()}-${randomUUID().slice(0, 8)}`,
+              tenantId,
+              conversationId: delayedWaMatch.conversationId,
+              dealId: deal.id,
+              origin: "crm",
+              createdByOperatorId: settings.operatorId || null,
+              isActive: true,
+              createdAt: new Date(),
+            })
+            .onConflictDoNothing();
+          if (delayedAttributionWebhookRef) {
+            delayedAttributionWebhookRef.winnerDealId = deal.id;
+          }
+        }
       }
       if (deal.accountId && !contact.accountId)
         await tx
@@ -866,7 +1090,95 @@ export async function receiveLeads(flow: Flow, payload: unknown) {
         dealId: deal.id,
         message: dealActionMessage,
       });
-      if (settings.whatsappTemplateId) {
+
+      // Persiste/atualiza captura indexada de conversão RD e vínculo com auditoria (savepoint isolado)
+      try {
+        await tx.transaction(async (sp) => {
+          if (rdCapture) {
+            await updateRdConversionCaptureLink(
+              tenantId,
+              rdCapture.id,
+              { contactId: contact.id, dealId: deal.id },
+              sp,
+            );
+            if (delayedWaMatch?.matched && delayedWaMatch.auditId && !delayedWaMatch.skipDealCreation) {
+              await sp
+                .update(marketingAttributionAudits)
+                .set({ winnerDealId: deal.id, updatedAt: new Date() })
+                .where(
+                  and(
+                    eq(marketingAttributionAudits.tenantId, tenantId),
+                    eq(marketingAttributionAudits.id, delayedWaMatch.auditId),
+                  ),
+                );
+            }
+            if (delayedWaMatch?.pendingReviewAuditId) {
+              await sp
+                .update(marketingAttributionAudits)
+                .set({
+                  loserContactId: contact.id,
+                  loserDealId: deal.id,
+                  updatedAt: new Date(),
+                })
+                .where(
+                  and(
+                    eq(marketingAttributionAudits.tenantId, tenantId),
+                    eq(marketingAttributionAudits.id, delayedWaMatch.pendingReviewAuditId),
+                  ),
+                );
+            }
+          } else if (matchedExactContact) {
+            const auditSettings = await getMarketingAuditSettings(tenantId, sp);
+            if (auditSettings.enabled && auditSettings.attributionEnabled) {
+              const recorded = await recordRdConversionCapture(
+                {
+                  tenantId,
+                  eventId: identityHash,
+                  flowId: flow.id,
+                  flowName: settings.name,
+                  contactId: contact.id,
+                  dealId: deal.id,
+                  phone: mapped.contact.phone ? String(mapped.contact.phone) : null,
+                  leadName: mapped.contact.name ? String(mapped.contact.name) : null,
+                  email: mapped.contact.email ? String(mapped.contact.email) : null,
+                  conversionOccurredAt,
+                  conversionTimestampSource,
+                  source: rdCaptureSource,
+                  campaign: rdCaptureCampaign,
+                  utms: {
+                    utmSource: detailedUtm.utmSource,
+                    utmMedium: detailedUtm.utmMedium,
+                    utmCampaign: detailedUtm.utmCampaign,
+                    utmContent: detailedUtm.utmContent,
+                    utmTerm: detailedUtm.utmTerm,
+                    clickId: detailedUtm.clickId,
+                    landingPage: detailedUtm.landingPage,
+                  },
+                  clickId: detailedUtm.clickId,
+                  landingPage: detailedUtm.landingPage,
+                },
+                sp,
+              );
+              // Se já deduplicou por telefone exato com card SDR ativo, marca como casado para evitar falso match com outro DDD igual
+              if (recorded && existingSdrDealRow?.deal) {
+                await updateRdConversionCaptureLink(
+                  tenantId,
+                  recorded.id,
+                  { matchStatus: "auto_merged" },
+                  sp,
+                );
+              }
+            }
+          }
+        });
+      } catch (capErr) {
+        console.warn(
+          "[RD Marketing/AuditoriaMKT] Aviso ao finalizar captura de conversão RD (savepoint revertido):",
+          capErr,
+        );
+      }
+
+      if (settings.whatsappTemplateId && !skipScheduledTemplate) {
         const delayCfg = resolveFlowTemplateDelay(settings);
         templateJobs.push({
           tenantId,
@@ -886,10 +1198,10 @@ export async function receiveLeads(flow: Flow, payload: unknown) {
     return txOutcomes;
   });
 
-  // Disparo pós-commit dos webhooks de saída (`deal.created` / `deal.updated`)
-  if (webhookDealJobs.length > 0) {
+  // Disparo pós-commit dos webhooks de saída (`deal.created` / `deal.updated` / `marketing.attribution_applied`)
+  if (webhookDealJobs.length > 0 || attributionWebhookJobs.length > 0) {
     void import("../webhooks/dispatcher")
-      .then(({ dispatchDealWebhook }) => {
+      .then(({ dispatchDealWebhook, dispatchMarketingAttributionWebhook }) => {
         for (const whJob of webhookDealJobs) {
           void dispatchDealWebhook(tenantId, whJob.event, {
             dealId: whJob.dealId,
@@ -907,6 +1219,9 @@ export async function receiveLeads(flow: Flow, payload: unknown) {
             origin: whJob.origin,
             changedFields: whJob.changedFields,
           }).catch(() => {});
+        }
+        for (const attrJob of attributionWebhookJobs) {
+          void dispatchMarketingAttributionWebhook(tenantId, attrJob).catch(() => {});
         }
       })
       .catch(() => {});

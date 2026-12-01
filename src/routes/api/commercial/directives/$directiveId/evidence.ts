@@ -883,8 +883,25 @@ export const Route = createFileRoute("/api/commercial/directives/$directiveId/ev
                 ),
               );
 
-            return { status: 201, evidence };
+            return {
+              status: 201,
+              evidence,
+              dealId: directive.dealId,
+              conversationId,
+            };
           });
+
+          if (!("error" in result) && nextAction === "won" && result.dealId) {
+            void import("../../../../../lib/marketing/cwr-classification-reeval")
+              .then(({ scheduleCwrClassificationReeval }) =>
+                scheduleCwrClassificationReeval(tenantId, result.dealId, "deal_won", {
+                  actorOperatorId: session.operator.id,
+                  origin: "directive_completion",
+                  conversationId: result.conversationId || null,
+                }),
+              )
+              .catch(() => {});
+          }
 
           return "error" in result
             ? json({ error: result.error }, result.status)

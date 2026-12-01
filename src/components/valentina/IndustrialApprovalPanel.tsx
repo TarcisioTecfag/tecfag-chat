@@ -16,6 +16,11 @@ import {
   ChevronUp,
   Smartphone,
   EyeOff,
+  Tag,
+  Search,
+  Save,
+  Cpu,
+  Check,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -25,6 +30,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { motion, AnimatePresence } from "framer-motion";
 import { SystemTooltip } from "@/components/ui/tooltip";
 import type { SdrTriageSession } from "./SdrTab";
@@ -84,6 +90,103 @@ export interface ApprovalOptionsPayload {
       stageId: string;
     }
   >;
+  cwrClassificationOptions?: string[];
+  catalogMachines?: Array<{
+    id: string;
+    name: string;
+    code: string | null;
+    line: "Semi" | "Personnalité";
+  }>;
+}
+
+const DEFAULT_CWR_CLASSIFICATION_OPTIONS = [
+  "Semi",
+  "Personnalité",
+  "Ambos",
+  "Não se aplica / Indefinido",
+] as const;
+
+function normalizeCwrLineDisplay(raw: string | null | undefined): string {
+  if (!raw) return "";
+  const cleaned = raw.trim();
+  if (!cleaned || cleaned === "Aguardando...") return "";
+  const norm = cleaned
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+  if (norm === "semi" || norm === "semi-industrial" || norm === "semi_industrial") return "Semi";
+  if (norm === "personnalite" || norm === "personalite") return "Personnalité";
+  if (norm === "ambos") return "Ambos";
+  if (norm.includes("nao se aplica") || norm.includes("indefinido")) {
+    return "Não se aplica / Indefinido";
+  }
+  return cleaned;
+}
+
+function readCollectedFieldValue(
+  collectedData: SdrTriageSession["collectedData"] | undefined,
+  keys: string[],
+): string {
+  if (!collectedData) return "";
+  for (const key of keys) {
+    const entry = collectedData[key];
+    if (entry && entry.status === "filled" && entry.value && entry.value !== "Aguardando...") {
+      return entry.value.trim();
+    }
+  }
+  return "";
+}
+
+function resolveSuggestedCwrClassification(
+  session: SdrTriageSession,
+  pending: Record<string, unknown> | null,
+): {
+  semiPersonnalite: string;
+  machineOfInterest: string;
+  confidence: number | null;
+  method: string | null;
+} {
+  const rawPendingSemi =
+    typeof pending?.suggestedSemiPersonnalite === "string"
+      ? pending.suggestedSemiPersonnalite
+      : null;
+  const collectedSemi = readCollectedFieldValue(session.collectedData, [
+    "SEMI - PERSONNALITÉ",
+    "SEMI - PERSONALITÉ",
+    "SEMI - PERSONNALITE",
+    "SEMI_PERSONNALITE",
+    "LINHA COMERCIAL",
+  ]);
+  const machineLineFallback = session.monitoring?.machine?.line || null;
+  const semiPersonnalite =
+    normalizeCwrLineDisplay(rawPendingSemi) ||
+    normalizeCwrLineDisplay(collectedSemi) ||
+    normalizeCwrLineDisplay(machineLineFallback);
+
+  const rawPendingMachine =
+    typeof pending?.suggestedMachineOfInterest === "string"
+      ? pending.suggestedMachineOfInterest.trim()
+      : "";
+  const collectedMachine = readCollectedFieldValue(session.collectedData, [
+    "MÁQUINA DE INTERESSE",
+    "MÁQUINA / PEÇA / INTERESSE",
+  ]);
+  const machineOfInterest = rawPendingMachine || collectedMachine;
+
+  const confidence =
+    typeof pending?.classificationConfidence === "number" &&
+    Number.isFinite(pending.classificationConfidence)
+      ? pending.classificationConfidence
+      : null;
+  const method =
+    typeof pending?.classificationMethod === "string" ? pending.classificationMethod : null;
+
+  return {
+    semiPersonnalite,
+    machineOfInterest,
+    confidence,
+    method,
+  };
 }
 
 const optionsCacheByTenant = new Map<string, { data: ApprovalOptionsPayload; fetchedAt: number }>();
@@ -105,6 +208,10 @@ export interface IndustrialApprovalPanelProps {
     kind: "approved" | "dismissed" | "assumed" | "hidden",
     conversationId: string,
   ) => void;
+  onClassificationUpdated?: (
+    conversationId: string,
+    values: { semiPersonnalite: string | null; machineOfInterest: string | null },
+  ) => void;
   className?: string;
 }
 
@@ -113,6 +220,7 @@ export const IndustrialApprovalPanel = React.memo(function IndustrialApprovalPan
   personaName,
   session,
   onActionCompleted,
+  onClassificationUpdated,
   className,
 }: IndustrialApprovalPanelProps) {
   const isInformativeClosure = isInformativeClosureSession(session);
@@ -144,8 +252,31 @@ export const IndustrialApprovalPanel = React.memo(function IndustrialApprovalPan
   const [stageId, setStageId] = useState<string>(pending?.suggestedStageId || "");
   const [showAllOperators, setShowAllOperators] = useState(false);
 
+  const initialCwr = useMemo(
+    () =>
+      resolveSuggestedCwrClassification(
+        session,
+        (pending as Record<string, unknown> | null) ?? null,
+      ),
+    [session, pending],
+  );
+  const [semiPersonnalite, setSemiPersonnalite] = useState<string>(initialCwr.semiPersonnalite);
+  const [machineOfInterest, setMachineOfInterest] = useState<string>(initialCwr.machineOfInterest);
+  const [savedClassification, setSavedClassification] = useState<{
+    semi: string;
+    machine: string;
+  }>({
+    semi: initialCwr.semiPersonnalite,
+    machine: initialCwr.machineOfInterest,
+  });
+  const [classificationEditedBySdr, setClassificationEditedBySdr] = useState(false);
+  const [savingClassification, setSavingClassification] = useState(false);
+  const [catalogPickerOpen, setCatalogPickerOpen] = useState(false);
+  const [catalogSearch, setCatalogSearch] = useState("");
+
   const userEditedCrmRef = useRef(false);
   const userEditedOperatorRef = useRef(false);
+  const userEditedClassificationRef = useRef(false);
 
   const [showDismissBox, setShowDismissBox] = useState(false);
   const [dismissReason, setDismissReason] = useState("");
@@ -163,7 +294,25 @@ export const IndustrialApprovalPanel = React.memo(function IndustrialApprovalPan
     setShowAllOperators(false);
     userEditedCrmRef.current = false;
     userEditedOperatorRef.current = false;
+    userEditedClassificationRef.current = false;
+    setClassificationEditedBySdr(false);
+    setCatalogPickerOpen(false);
+    setCatalogSearch("");
   }, [session.conversationId, isAwaitingApproval]);
+
+  useEffect(() => {
+    if (userEditedClassificationRef.current) return;
+    setSemiPersonnalite(initialCwr.semiPersonnalite);
+    setMachineOfInterest(initialCwr.machineOfInterest);
+    setSavedClassification({
+      semi: initialCwr.semiPersonnalite,
+      machine: initialCwr.machineOfInterest,
+    });
+  }, [
+    session.conversationId,
+    initialCwr.semiPersonnalite,
+    initialCwr.machineOfInterest,
+  ]);
 
   useEffect(() => {
     setSectorId(pending?.suggestedSectorId || "");
@@ -335,6 +484,79 @@ export const IndustrialApprovalPanel = React.memo(function IndustrialApprovalPan
       liveCrmDestination.pipelineId === pipelineId &&
       liveCrmDestination.stageId === stageId,
   );
+
+  const cwrLineOptions = useMemo(
+    () =>
+      options?.cwrClassificationOptions && options.cwrClassificationOptions.length > 0
+        ? options.cwrClassificationOptions
+        : [...DEFAULT_CWR_CLASSIFICATION_OPTIONS],
+    [options?.cwrClassificationOptions],
+  );
+
+  const filteredCatalogMachines = useMemo(() => {
+    const all = options?.catalogMachines || [];
+    const q = catalogSearch
+      .trim()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase();
+    if (!q) return all.slice(0, 60);
+    const terms = q.split(/\s+/).filter(Boolean);
+    const matched: typeof all = [];
+    for (const m of all) {
+      const hay = `${m.name} ${m.code || ""} ${m.line}`
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase();
+      if (terms.every((t) => hay.includes(t))) {
+        matched.push(m);
+        if (matched.length >= 60) break;
+      }
+    }
+    return matched;
+  }, [options?.catalogMachines, catalogSearch]);
+
+  const isClassificationDirty =
+    semiPersonnalite !== savedClassification.semi ||
+    machineOfInterest.trim() !== savedClassification.machine.trim();
+
+  const handleSaveClassification = async () => {
+    setSavingClassification(true);
+    try {
+      const cleanSemi = semiPersonnalite.trim() || null;
+      const cleanMachine = machineOfInterest.trim() || null;
+      const res = await fetch("/api/valentina/triage-approval", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          action: "update_classification",
+          conversationId: session.conversationId,
+          semiPersonnalite: cleanSemi,
+          machineOfInterest: cleanMachine,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(data?.error || "Não foi possível salvar a classificação CWR.");
+        return;
+      }
+      setSavedClassification({
+        semi: cleanSemi || "",
+        machine: cleanMachine || "",
+      });
+      setClassificationEditedBySdr(true);
+      onClassificationUpdated?.(session.conversationId, {
+        semiPersonnalite: cleanSemi,
+        machineOfInterest: cleanMachine,
+      });
+      toast.success("Classificação comercial CWR salva na triagem e no card.");
+    } catch {
+      toast.error("Erro de conexão ao salvar classificação CWR.");
+    } finally {
+      setSavingClassification(false);
+    }
+  };
 
   const handleHideInformative = async () => {
     setSubmittingAction("hide");
@@ -525,6 +747,8 @@ export const IndustrialApprovalPanel = React.memo(function IndustrialApprovalPan
           stageId: stageId || null,
           targetFunnel: selectedSectorName || pending?.targetFunnel || session.targetFunnel || null,
           sendClientConfirmation: true,
+          semiPersonnalite: semiPersonnalite.trim() || null,
+          machineOfInterest: machineOfInterest.trim() || null,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -940,6 +1164,196 @@ export const IndustrialApprovalPanel = React.memo(function IndustrialApprovalPan
                     </Select>
                   </div>
                 )}
+
+                {/* Classificação Comercial (CWR) editável */}
+                <div className="rounded-xl border border-primary/25 bg-primary/[0.04] p-2.5 space-y-2.5">
+                  <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                    <span className="text-[10px] font-extrabold uppercase tracking-wide text-foreground inline-flex items-center gap-1">
+                      <Tag className="h-3 w-3 text-primary shrink-0" />
+                      Classificação Comercial (CWR)
+                    </span>
+                    {classificationEditedBySdr ||
+                    semiPersonnalite !== initialCwr.semiPersonnalite ||
+                    machineOfInterest.trim() !== initialCwr.machineOfInterest.trim() ? (
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/30 text-[9px] font-extrabold">
+                        Editado pelo SDR
+                      </span>
+                    ) : initialCwr.semiPersonnalite || initialCwr.machineOfInterest ? (
+                      <SystemTooltip
+                        content={
+                          initialCwr.confidence !== null
+                            ? `Sugestão gerada com ${Math.round(
+                                (initialCwr.confidence <= 1
+                                  ? initialCwr.confidence * 100
+                                  : initialCwr.confidence),
+                              )}% de confiança`
+                            : `Pré-preenchido automaticamente por ${personaName}`
+                        }
+                      >
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-[9px] font-extrabold cursor-default">
+                          <Sparkles className="h-2.5 w-2.5" />
+                          Sugestão {personaName}
+                        </span>
+                      </SystemTooltip>
+                    ) : null}
+                  </div>
+
+                  {/* SEMI - PERSONNALITÉ */}
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground block">
+                      SEMI - PERSONNALITÉ
+                    </label>
+                    <Select
+                      value={semiPersonnalite || "__empty__"}
+                      onValueChange={(val) => {
+                        userEditedClassificationRef.current = true;
+                        setSemiPersonnalite(val === "__empty__" ? "" : val);
+                      }}
+                    >
+                      <SelectTrigger className="h-9 sm:h-8 text-xs rounded-xl bg-card">
+                        <SelectValue placeholder="Selecione a linha comercial..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__empty__" className="text-xs text-muted-foreground">
+                          Sem classificação definida
+                        </SelectItem>
+                        {cwrLineOptions.map((opt) => (
+                          <SelectItem key={opt} value={opt} className="text-xs">
+                            {opt}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  {/* MÁQUINA DE INTERESSE + Picker de Catálogo */}
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-1">
+                      <label className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                        MÁQUINA DE INTERESSE
+                      </label>
+                      {(options?.catalogMachines?.length || 0) > 0 && (
+                        <Popover open={catalogPickerOpen} onOpenChange={setCatalogPickerOpen}>
+                          <PopoverTrigger asChild>
+                            <button
+                              type="button"
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border border-primary/30 bg-primary/10 hover:bg-primary/15 text-primary text-[9px] font-extrabold transition cursor-pointer"
+                            >
+                              <Cpu className="h-2.5 w-2.5" />
+                              <span>
+                                Catálogo ({options!.catalogMachines!.length.toLocaleString("pt-BR")})
+                              </span>
+                            </button>
+                          </PopoverTrigger>
+                          <PopoverContent
+                            className="w-80 p-2.5 space-y-2"
+                            align="end"
+                            side="top"
+                          >
+                            <div className="relative">
+                              <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
+                              <input
+                                type="text"
+                                value={catalogSearch}
+                                onChange={(e) => setCatalogSearch(e.target.value)}
+                                placeholder="Buscar máquina, código ou linha..."
+                                className="w-full h-8 pl-8 pr-2.5 rounded-lg border border-border bg-background text-xs text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 focus:ring-primary/30"
+                              />
+                            </div>
+                            <div className="max-h-56 overflow-y-auto space-y-1 pr-0.5">
+                              {filteredCatalogMachines.length === 0 ? (
+                                <p className="py-4 text-center text-[11px] text-muted-foreground">
+                                  Nenhuma máquina encontrada no catálogo. Você pode digitar texto
+                                  livre no campo.
+                                </p>
+                              ) : (
+                                filteredCatalogMachines.map((machine) => {
+                                  const isSelected =
+                                    machineOfInterest.trim().toLowerCase() ===
+                                    machine.name.trim().toLowerCase();
+                                  return (
+                                    <button
+                                      key={machine.id}
+                                      type="button"
+                                      onClick={() => {
+                                        userEditedClassificationRef.current = true;
+                                        setMachineOfInterest(machine.name);
+                                        if (semiPersonnalite !== "Ambos") {
+                                          setSemiPersonnalite(machine.line);
+                                        }
+                                        setCatalogPickerOpen(false);
+                                      }}
+                                      className={`w-full text-left px-2 py-1.5 rounded-lg border transition cursor-pointer flex items-start justify-between gap-2 ${
+                                        isSelected
+                                          ? "border-primary bg-primary/10"
+                                          : "border-transparent hover:bg-muted"
+                                      }`}
+                                    >
+                                      <div className="min-w-0 flex-1">
+                                        <p className="text-[11px] font-bold text-foreground truncate">
+                                          {machine.name}
+                                        </p>
+                                        {machine.code && (
+                                          <p className="text-[9px] font-mono text-muted-foreground">
+                                            Cód.: {machine.code}
+                                          </p>
+                                        )}
+                                      </div>
+                                      <div className="flex items-center gap-1 shrink-0">
+                                        <span
+                                          className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold border ${
+                                            machine.line === "Personnalité"
+                                              ? "bg-violet-500/15 text-violet-700 dark:text-violet-300 border-violet-500/30"
+                                              : "bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30"
+                                          }`}
+                                        >
+                                          {machine.line}
+                                        </span>
+                                        {isSelected && <Check className="h-3 w-3 text-primary" />}
+                                      </div>
+                                    </button>
+                                  );
+                                })
+                              )}
+                            </div>
+                          </PopoverContent>
+                        </Popover>
+                      )}
+                    </div>
+                    <input
+                      type="text"
+                      value={machineOfInterest}
+                      onChange={(e) => {
+                        userEditedClassificationRef.current = true;
+                        setMachineOfInterest(e.target.value);
+                      }}
+                      placeholder="Ex.: Seladora Contínua ou selecione do catálogo..."
+                      className="w-full h-9 sm:h-8 rounded-xl border border-border bg-card px-3 text-xs text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 focus:ring-primary/30"
+                    />
+                  </div>
+
+                  {isClassificationDirty && (
+                    <SystemTooltip content="Salva a classificação na triagem e no card CWR imediatamente antes da aprovação">
+                      <button
+                        type="button"
+                        disabled={savingClassification || submittingAction !== null}
+                        onClick={() => void handleSaveClassification()}
+                        className="w-full py-1.5 px-2.5 rounded-lg border border-primary/35 bg-primary/10 hover:bg-primary/15 text-primary text-[11px] font-extrabold flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+                      >
+                        {savingClassification ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <Save className="h-3 w-3" />
+                        )}
+                        <span>
+                          {savingClassification
+                            ? "Salvando classificação..."
+                            : "Salvar classificação no card"}
+                        </span>
+                      </button>
+                    </SystemTooltip>
+                  )}
+                </div>
               </div>
 
               {/* Ação 1: Aprovar e Transferir */}

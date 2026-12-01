@@ -13,6 +13,9 @@ export const SUPPORTED_WEBHOOK_EVENTS = [
   "deal.won",
   "deal.lost",
   "triage.mode_changed",
+  "marketing.attribution_applied",
+  "marketing.classification_updated",
+  "contact.merged",
 ] as const;
 
 export type SupportedWebhookEvent = (typeof SUPPORTED_WEBHOOK_EVENTS)[number];
@@ -41,6 +44,25 @@ export function validateWebhookEvents(raw: unknown): SupportedWebhookEvent[] {
   return unique as SupportedWebhookEvent[];
 }
 
+export interface DealWebhookUtms {
+  utmSource?: string | null;
+  utmMedium?: string | null;
+  utmCampaign?: string | null;
+  utmContent?: string | null;
+  utmTerm?: string | null;
+  clickId?: string | null;
+  landingPage?: string | null;
+}
+
+export interface DealWebhookProductItem {
+  id?: string;
+  productId?: string | null;
+  name: string;
+  quantity?: string | number;
+  unitPrice?: string | number;
+  totalPrice?: string | number;
+}
+
 export interface DealWebhookData {
   dealId: string;
   title: string;
@@ -67,6 +89,12 @@ export interface DealWebhookData {
   origin?: string;
   version?: number | null;
   updatedAt?: string;
+  customFields?: Record<string, unknown> | null;
+  customFieldsByLabel?: Record<string, unknown> | null;
+  utms?: DealWebhookUtms | null;
+  products?: DealWebhookProductItem[] | null;
+  machineLine?: string | null;
+  machineOfInterest?: string | null;
 }
 
 /**
@@ -105,6 +133,12 @@ export function dispatchDealWebhook(
     ...(data.actorOperatorId !== undefined ? { actorOperatorId: data.actorOperatorId } : {}),
     ...(data.origin ? { origin: data.origin } : {}),
     ...(data.version !== undefined && data.version !== null ? { version: data.version } : {}),
+    ...(data.customFields !== undefined ? { customFields: data.customFields } : {}),
+    ...(data.customFieldsByLabel !== undefined ? { customFieldsByLabel: data.customFieldsByLabel } : {}),
+    ...(data.utms !== undefined ? { utms: data.utms } : {}),
+    ...(data.products !== undefined ? { products: data.products } : {}),
+    ...(data.machineLine !== undefined ? { machineLine: data.machineLine } : {}),
+    ...(data.machineOfInterest !== undefined ? { machineOfInterest: data.machineOfInterest } : {}),
     updatedAt: data.updatedAt || nowIso,
     timestamp: nowIso,
   };
@@ -117,6 +151,106 @@ export function dispatchDealWebhook(
 
   return dispatchWebhook(tenantId, event, payload, {
     eventId: options?.eventId || defaultEventId,
+    awaitDelivery: options?.awaitDelivery,
+  });
+}
+
+export interface MarketingAttributionWebhookData {
+  auditId: string;
+  status: string;
+  direction: string;
+  confidenceScore?: number | null;
+  ruleId?: string | null;
+  conversationId?: string | null;
+  winnerContactId?: string | null;
+  loserContactId?: string | null;
+  winnerDealId?: string | null;
+  loserDealId?: string | null;
+  source?: string | null;
+  campaign?: string | null;
+  utms?: DealWebhookUtms | null;
+  appliedAttribution?: Record<string, unknown> | null;
+  reviewedBy?: string | null;
+  timestamp?: string;
+}
+
+export function dispatchMarketingAttributionWebhook(
+  tenantId: string,
+  data: MarketingAttributionWebhookData,
+  options?: { eventId?: string; awaitDelivery?: boolean },
+): Promise<{ enqueued: number; eventId: string; results?: WebhookAttemptResult[] }> {
+  const nowIso = new Date().toISOString();
+  const payload: Record<string, unknown> = {
+    ...data,
+    timestamp: data.timestamp || nowIso,
+  };
+  return dispatchWebhook(tenantId, "marketing.attribution_applied", payload, {
+    eventId: options?.eventId || `mkt-attr:${data.auditId}:${data.status}`,
+    awaitDelivery: options?.awaitDelivery,
+  });
+}
+
+export interface MarketingClassificationWebhookData {
+  auditId: string;
+  dealId: string;
+  conversationId?: string | null;
+  triggerType: string;
+  status: string;
+  previousLine?: string | null;
+  newLine?: string | null;
+  previousMachine?: string | null;
+  newMachine?: string | null;
+  catalogMachineId?: string | null;
+  confidence?: number | null;
+  rationale?: string | null;
+  reviewedBy?: string | null;
+  timestamp?: string;
+}
+
+export function dispatchMarketingClassificationWebhook(
+  tenantId: string,
+  data: MarketingClassificationWebhookData,
+  options?: { eventId?: string; awaitDelivery?: boolean },
+): Promise<{ enqueued: number; eventId: string; results?: WebhookAttemptResult[] }> {
+  const nowIso = new Date().toISOString();
+  const payload: Record<string, unknown> = {
+    ...data,
+    timestamp: data.timestamp || nowIso,
+  };
+  return dispatchWebhook(tenantId, "marketing.classification_updated", payload, {
+    eventId: options?.eventId || `mkt-class:${data.auditId}:${data.status}`,
+    awaitDelivery: options?.awaitDelivery,
+  });
+}
+
+export interface ContactMergedWebhookData {
+  targetContactId: string;
+  mergedSourceContactId: string;
+  targetContactName?: string | null;
+  mergedSourceContactName?: string | null;
+  targetPhone?: string | null;
+  mergedSourcePhone?: string | null;
+  fieldStrategy?: string;
+  auditSource?: string;
+  reason?: string | null;
+  summary?: Record<string, unknown>;
+  timestamp?: string;
+}
+
+export function dispatchContactMergedWebhook(
+  tenantId: string,
+  data: ContactMergedWebhookData,
+  options?: { eventId?: string; awaitDelivery?: boolean },
+): Promise<{ enqueued: number; eventId: string; results?: WebhookAttemptResult[] }> {
+  const nowIso = new Date().toISOString();
+  const payload: Record<string, unknown> = {
+    ...data,
+    timestamp: data.timestamp || nowIso,
+  };
+  return dispatchWebhook(tenantId, "contact.merged", payload, {
+    eventId:
+      options?.eventId ||
+      `contact-merged:${data.targetContactId}:${data.mergedSourceContactId}`,
     awaitDelivery: options?.awaitDelivery,
   });
 }

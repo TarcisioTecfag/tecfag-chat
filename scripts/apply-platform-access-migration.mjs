@@ -369,6 +369,13 @@ const migrations = [
       import.meta.url,
     ),
   },
+  {
+    name: "0076_marketing_audit_attribution_and_cwr_classification",
+    url: new URL(
+      "../src/db/migrations/0076_marketing_audit_attribution_and_cwr_classification.sql",
+      import.meta.url,
+    ),
+  },
 ];
 const databaseUrl = process.env.DATABASE_URL;
 

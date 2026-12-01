@@ -39,6 +39,8 @@ export const Route = createFileRoute("/api/v1/marketing/")({
             { path: "/api/v1/marketing/triages", description: "Triagens do bot SDR com estado, desfecho, funil alvo e dados coletados" },
             { path: "/api/v1/marketing/goals", description: "Metas mensais por consultor e divisão + calendário de dias úteis" },
             { path: "/api/v1/marketing/audit-batch", description: "Atalho de auditoria qualitativa em lote (15–50 leads) com card + etapas + triagem + transcrição" },
+            { path: "/api/v1/marketing/attribution-audit", description: "Auditoria de atribuição e deduplicação RD Marketing × WhatsApp (status, direção, confiança, sinais e revisão)" },
+            { path: "/api/v1/marketing/classification-audit", description: "Auditoria de classificação comercial CWR (SEMI - PERSONNALITÉ e MÁQUINA DE INTERESSE, gatilhos e travas)" },
           ],
         };
 

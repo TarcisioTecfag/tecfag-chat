@@ -24,7 +24,7 @@ export type ViewId =
   | "settings";
 
 export type ValentinaTabId = "chat" | "sdr" | "site" | "rodizio" | "fluxos" | "supervisor" | "vendedor" | "knowledge";
-export type MonitorTabId = "live" | "alerts" | "operators" | "audits" | "tasks" | "site";
+export type MonitorTabId = "live" | "alerts" | "operators" | "audits" | "tasks" | "site" | "marketing_audit";
 export type AnalyticsTabId = "overview" | "performance" | "sla" | "contacts" | "crm" | "reports" | "costs";
 export type SettingsTabId = "whatsapp" | "voz" | "rd" | "crm" | "email" | "livechat";
 export type LigacoesTabId =
@@ -115,6 +115,8 @@ export interface MonitorPermissions {
   canManageAudits: boolean;
   canAccessTeamTasks: boolean;
   canAccessSiteVisitors: boolean;
+  canAccessMarketingAudit: boolean;
+  canManageMarketingAudit: boolean;
 }
 
 export interface AnalyticsPermissions {
@@ -276,6 +278,8 @@ export const DEFAULT_ADMIN_PERMISSIONS: GroupPermissions = {
     canManageAudits: true,
     canAccessTeamTasks: true,
     canAccessSiteVisitors: true,
+    canAccessMarketingAudit: true,
+    canManageMarketingAudit: true,
   },
   analytics: {
     canAccessOverview: true,
@@ -345,6 +349,11 @@ export const ROLE_PRESETS: Record<string, { name: string; description: string; p
         canManagePipelines: false,
         canManageProducts: false,
         canManageProposals: true,
+      },
+      monitor: {
+        ...DEFAULT_ADMIN_PERMISSIONS.monitor,
+        canAccessMarketingAudit: true,
+        canManageMarketingAudit: false,
       },
       analytics: {
         canAccessOverview: true,
@@ -453,6 +462,8 @@ export const ROLE_PRESETS: Record<string, { name: string; description: string; p
         canManageAudits: false,
         canAccessTeamTasks: false,
         canAccessSiteVisitors: false,
+        canAccessMarketingAudit: false,
+        canManageMarketingAudit: false,
       },
       analytics: {
         canAccessOverview: false,
@@ -568,6 +579,8 @@ export const ROLE_PRESETS: Record<string, { name: string; description: string; p
         canManageAudits: false,
         canAccessTeamTasks: false,
         canAccessSiteVisitors: false,
+        canAccessMarketingAudit: false,
+        canManageMarketingAudit: false,
       },
       analytics: {
         canAccessOverview: false,
@@ -676,6 +689,8 @@ export const ROLE_PRESETS: Record<string, { name: string; description: string; p
         canManageAudits: false,
         canAccessTeamTasks: false,
         canAccessSiteVisitors: false,
+        canAccessMarketingAudit: false,
+        canManageMarketingAudit: false,
       },
       analytics: {
         canAccessOverview: false,
@@ -784,6 +799,8 @@ export const ROLE_PRESETS: Record<string, { name: string; description: string; p
         canManageAudits: false,
         canAccessTeamTasks: false,
         canAccessSiteVisitors: true,
+        canAccessMarketingAudit: false,
+        canManageMarketingAudit: false,
       },
       analytics: {
         canAccessOverview: true,
@@ -1009,6 +1026,13 @@ export function normalizeGroupPermissions(rawGroup: any): GroupPermissions {
       canManageAudits: existingPerms.monitor?.canManageAudits ?? (isLegacyAdmin || baseFallback.monitor.canManageAudits),
       canAccessTeamTasks: existingPerms.monitor?.canAccessTeamTasks ?? (isLegacyAdmin || baseFallback.monitor.canAccessTeamTasks),
       canAccessSiteVisitors: existingPerms.monitor?.canAccessSiteVisitors ?? (isLegacyAdmin || baseFallback.monitor.canAccessSiteVisitors),
+      // Novas permissões de Auditoria MKT são opt-in para grupos existentes; admin sempre mantém acesso completo.
+      canAccessMarketingAudit:
+        existingPerms.monitor?.canAccessMarketingAudit ??
+        (rawGroup.id === "group-admin" || rawGroup.role === "admin"),
+      canManageMarketingAudit:
+        existingPerms.monitor?.canManageMarketingAudit ??
+        (rawGroup.id === "group-admin" || rawGroup.role === "admin"),
     },
     analytics: {
       canAccessOverview: existingPerms.analytics?.canAccessOverview ?? (isLegacyAdmin || baseFallback.analytics.canAccessOverview),

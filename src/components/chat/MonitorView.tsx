@@ -83,6 +83,7 @@ import {
 import { useNavigate } from "@tanstack/react-router";
 import { OperatorsRankingTab } from "./OperatorsRankingTab";
 import { SiteVisitorsTab } from "./SiteVisitorsTab";
+import { MarketingAuditTab } from "@/components/monitoring/marketing-audit/MarketingAuditTab";
 import { WhatsappLogo } from "./ChatList";
 import { usePermissions } from "@/hooks/usePermissions";
 import { AudioWithSpeed } from "@/components/ui/audio-with-speed";
@@ -106,7 +107,7 @@ import {
 const DEMO_MODE = false;
 
 // ── Tipos ───────────────────────────────────────────────────────────────────
-type MonitorTab = "live" | "alerts" | "operators" | "audits" | "tasks" | "site";
+type MonitorTab = "live" | "alerts" | "operators" | "audits" | "tasks" | "site" | "marketing_audit";
 
 type OverviewData = {
   today: string;
@@ -11807,6 +11808,8 @@ function formatAiFeatureBadgeLabel(feature: string, tenant: string): string {
       return "Análise Sentimento";
     case "knowledge_rag":
       return "Base RAG";
+    case "mkt_classification_audit":
+      return "Auditoria MKT — Classificação CWR";
     default:
       return feature || "Geral Vertex AI";
   }
@@ -12755,6 +12758,7 @@ export function CostsTab({
               <SelectItem value="call_transcription" className="cursor-pointer text-xs">Transcrição de Áudio & Ligações</SelectItem>
               <SelectItem value="sentiment_analysis" className="cursor-pointer text-xs">Análise de Sentimento (Clientes)</SelectItem>
               <SelectItem value="knowledge_rag" className="cursor-pointer text-xs">Base de Conhecimento RAG</SelectItem>
+              <SelectItem value="mkt_classification_audit" className="cursor-pointer text-xs">Auditoria MKT — Classificação CWR</SelectItem>
             </SelectContent>
           </Select>
 
@@ -13086,8 +13090,9 @@ export function MonitorView() {
     { id: "alerts",    label: "Alertas",         icon: Bell, badge: alerts.filter((a: AlertItem) => a.isOverdue).length },
     { id: "operators", label: "Operadores",      icon: Users },
     { id: "audits",    label: "Auditorias IA",   icon: Zap },
-    { id: "tasks",     label: "Tarefas Globais", icon: ClipboardCheck, badge: overdueGlobalTasksBadge > 0 ? overdueGlobalTasksBadge : undefined },
-    { id: "site",      label: "Visitantes",      icon: Globe },
+    { id: "tasks",           label: "Tarefas Globais", icon: ClipboardCheck, badge: overdueGlobalTasksBadge > 0 ? overdueGlobalTasksBadge : undefined },
+    { id: "site",            label: "Visitantes",      icon: Globe },
+    { id: "marketing_audit", label: "Auditoria MKT",   icon: ShieldCheck },
   ];
 
   const allowedTabs = allTabs.filter(t => canAccessMonitorTab(t.id));
@@ -13308,6 +13313,7 @@ export function MonitorView() {
               />
             )}
             {activeTab === "site" && <SiteVisitorsTab tenantId={tenant} />}
+            {activeTab === "marketing_audit" && <MarketingAuditTab />}
 
 
           </motion.div>

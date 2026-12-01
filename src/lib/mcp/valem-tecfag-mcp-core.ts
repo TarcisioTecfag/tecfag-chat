@@ -25,11 +25,26 @@ import {
   isEffectiveCommercialWin,
 } from "../marketing/crm-attribution";
 import {
+  extractDealCwrProjection,
   getMarketingAuditBatch,
+  listMarketingAttributionAudits,
+  listMarketingClassificationAudits,
   listMarketingStageHistory,
   parseFlexibleDateBound,
   projectCanonicalDealSourceName,
+  resolveCwrDealFieldDefs,
+  type DealFieldDefLite,
 } from "../marketing/crm-reporting-service";
+import { parseJsonArray } from "../crm/custom-fields";
+import {
+  CWR_SEMI_PERSONNALITE_FIELD_NAME,
+  mapLineLabelToOptionId,
+  normalizeCwrLineLabel,
+} from "../marketing/cwr-custom-fields";
+import {
+  getMarketingBackfillJobDetails,
+  listMarketingBackfillJobs,
+} from "../marketing/backfill-engine";
 import {
   MCP_EXTENDED_TOOLS,
   MCP_EXTENDED_TOOL_LABELS_PT,
@@ -312,6 +327,10 @@ const TOOL_LABELS_PT: Record<string, string> = {
   mcp_http_inspect: "Verificação / Acesso ao Link Único (GET)",
   mcp_auth_rejected: "Tentativa Bloqueada (Link Revogado / Inválido)",
   get_marketing_audit_batch: "Auditoria de Marketing em Lote (15–50 Leads)",
+  get_marketing_attribution_audit: "Auditoria de Atribuição RD × WhatsApp",
+  get_marketing_classification_audit: "Auditoria de Classificação CWR (Semi/Personnalité)",
+  list_marketing_depara_rules: "Regras De-Para de Frases & Campanhas",
+  get_marketing_backfill_status: "Status & Progresso de Jobs de Backfill MKT",
   config_toggle_enabled: "Alteração de Status do Conector",
   config_rotate_primary_token: "Rotação do Link Único Principal",
   config_restore_default_token: "Restauração do Link Oficial Padrão",
@@ -549,6 +568,16 @@ export function summarizeMcpToolResult(toolName: string, data: any): string {
         return `${Number(data.returnedCount ?? 0)} log(s) RD Marketing retornado(s)`;
       case "search_rd_marketing_journey_notifications":
         return `${Number(data.returnedCount ?? 0)} notificação(ões) de jornada RD Marketing encontrada(s)`;
+      case "get_marketing_attribution_audit":
+        return `${Number(data.pagination?.returned_count ?? data.items?.length ?? 0)} registro(s) de auditoria de atribuição RD × WhatsApp retornado(s)`;
+      case "get_marketing_classification_audit":
+        return `${Number(data.pagination?.returned_count ?? data.items?.length ?? 0)} registro(s) de auditoria de classificação CWR retornado(s)`;
+      case "list_marketing_depara_rules":
+        return `${Number(data.total ?? data.rules?.length ?? 0)} regra(s) De-Para de frases/campanhas listada(s)`;
+      case "get_marketing_backfill_status":
+        return data.job
+          ? `Job ${data.job.id} (${data.job.jobType} · ${data.job.mode}/${data.job.status}): ${Number(data.job.processedCount ?? 0)}/${Number(data.job.totalCandidates ?? 0)}`
+          : `${Number(data.jobs?.length ?? 0)} job(s) de backfill listado(s)`;
       case "get_site_channel_config":
         return `Configuração do canal Site consultada (${data.siteChannelEnabled ? "ativo" : "pausado"}${data.activeTemplate?.name ? ` · template "${data.activeTemplate.name}"` : ""})`;
       case "update_site_channel_config":
@@ -1924,6 +1953,21 @@ const MCP_READ_CORE_TOOLS_RAW = [
           type: "string",
           description: "Filtra pela campanha da mídia (utm_campaign).",
         },
+        missingCampaign: {
+          type: "boolean",
+          description:
+            "Quando true, retorna apenas cards sem ponto de conversão (campaign vazio/nulo); quando false, apenas cards com campaign preenchido.",
+        },
+        missingSource: {
+          type: "boolean",
+          description:
+            "Quando true, retorna apenas cards sem origem de mídia real (source vazio/operacional e sem UTM/click_id); quando false, apenas cards com fonte identificada.",
+        },
+        machineLine: {
+          type: "string",
+          description:
+            "Filtra pela classificação SEMI - PERSONNALITÉ ('Semi', 'Personnalité', 'Ambos', 'Não se aplica / Indefinido' ou 'unclassified' para cards sem classificação).",
+        },
         operatorName: {
           type: "string",
           description:
@@ -2188,6 +2232,204 @@ const MCP_READ_CORE_TOOLS_RAW = [
           type: "number",
           default: 20,
           description: "Tamanho do lote (padrão 20, máx 50).",
+        },
+      },
+    },
+  },
+  {
+    name: "get_marketing_attribution_audit",
+    description:
+      "Consulta a trilha de auditoria e fila de revisão da atribuição RD Marketing × WhatsApp (matches automáticos, fontes fixas, colisões pendentes de revisão, contatos/cards mesclados e snapshots antes/depois) com paginação por cursor e filtro incremental updatedSince.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        tenantId: {
+          type: "string",
+          enum: ["tecfag", "valem"],
+          default: "tecfag",
+        },
+        status: {
+          type: "string",
+          description:
+            "Filtra por status ('auto_merged', 'fixed_source_applied', 'phrase_only_applied', 'pending_review', 'approved', 'rejected', 'no_rd_match').",
+        },
+        direction: {
+          type: "string",
+          description: "Filtra pela direção do match ('wa_to_rd', 'rd_to_wa', 'fixed_rule', 'backfill').",
+        },
+        dealId: {
+          type: "string",
+          description: "Filtra por ID do card vencedor ou absorvido.",
+        },
+        conversationId: {
+          type: "string",
+          description: "Filtra por ID da conversa WhatsApp.",
+        },
+        updatedSince: {
+          type: "string",
+          description: "Filtro incremental por updated_at >= data (YYYY-MM-DD ou ISO 8601).",
+        },
+        createdFrom: {
+          type: "string",
+          description: "Data inicial de criação (YYYY-MM-DD ou ISO 8601).",
+        },
+        createdTo: {
+          type: "string",
+          description: "Data final de criação (YYYY-MM-DD ou ISO 8601).",
+        },
+        order: {
+          type: "string",
+          enum: ["asc", "desc"],
+          default: "desc",
+          description: "Ordenação cronológica por updated_at ('desc' ou 'asc').",
+        },
+        limit: {
+          type: "number",
+          default: 50,
+          description: "Quantidade máxima de registros por página (padrão 50, máx 200).",
+        },
+        cursor: {
+          type: "string",
+          description: "Cursor base64url retornado em pagination.next_cursor.",
+        },
+      },
+    },
+  },
+  {
+    name: "get_marketing_classification_audit",
+    description:
+      "Consulta a trilha de auditoria das classificações CWR (SEMI - PERSONNALITÉ e MÁQUINA DE INTERESSE) geradas na aprovação HITL, gatilhos pós-transferência (valor, produtos, responsável, vendido), backfill ou overrides manuais, com paginação por cursor.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        tenantId: {
+          type: "string",
+          enum: ["tecfag", "valem"],
+          default: "tecfag",
+        },
+        status: {
+          type: "string",
+          description:
+            "Filtra por status ('applied', 'pending_review', 'approved', 'rejected', 'skipped_locked', 'unchanged').",
+        },
+        triggerType: {
+          type: "string",
+          description:
+            "Filtra pelo gatilho ('hitl_auto', 'sdr_edit', 'value_changed', 'products_changed', 'owner_changed', 'deal_won', 'backfill', 'manual_override', 'manual_reeval').",
+        },
+        dealId: {
+          type: "string",
+          description: "Filtra pelo ID da negociação (crm_deals.id).",
+        },
+        conversationId: {
+          type: "string",
+          description: "Filtra pelo ID da conversa vinculada.",
+        },
+        newLine: {
+          type: "string",
+          description:
+            "Filtra pela linha proposta/aplicada ('Semi', 'Personnalité', 'Ambos', 'Não se aplica / Indefinido').",
+        },
+        updatedSince: {
+          type: "string",
+          description: "Filtro incremental por updated_at >= data (YYYY-MM-DD ou ISO 8601).",
+        },
+        createdFrom: {
+          type: "string",
+          description: "Data inicial de criação (YYYY-MM-DD ou ISO 8601).",
+        },
+        createdTo: {
+          type: "string",
+          description: "Data final de criação (YYYY-MM-DD ou ISO 8601).",
+        },
+        order: {
+          type: "string",
+          enum: ["asc", "desc"],
+          default: "desc",
+          description: "Ordenação cronológica por updated_at ('desc' ou 'asc').",
+        },
+        limit: {
+          type: "number",
+          default: 50,
+          description: "Quantidade máxima de registros por página (padrão 50, máx 200).",
+        },
+        cursor: {
+          type: "string",
+          description: "Cursor base64url retornado em pagination.next_cursor.",
+        },
+      },
+    },
+  },
+  {
+    name: "list_marketing_depara_rules",
+    description:
+      "Lista as regras De-Para de primeira frase do WhatsApp -> Campanha / Fluxos RD Marketing / Fonte Fixa configuradas para o tenant em Auditoria MKT.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        tenantId: {
+          type: "string",
+          enum: ["tecfag", "valem"],
+          default: "tecfag",
+        },
+        onlyEnabled: {
+          type: "boolean",
+          default: false,
+          description: "Quando true, retorna apenas regras ativas.",
+        },
+        ruleType: {
+          type: "string",
+          enum: ["rd_conversion", "fixed_source"],
+          description: "Filtra opcionalmente por tipo de regra ('rd_conversion' ou 'fixed_source').",
+        },
+        query: {
+          type: "string",
+          description: "Busca parcial por frase, campanha principal/secundária ou fonte fixa.",
+        },
+      },
+    },
+  },
+  {
+    name: "get_marketing_backfill_status",
+    description:
+      "Consulta o status, progresso, estimativa/custo real Vertex AI e itens de Dry-Run/Aplicação dos jobs de backfill da Auditoria MKT (classificação histórica CWR ou atribuição retroativa RD × WhatsApp).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        tenantId: {
+          type: "string",
+          enum: ["tecfag", "valem"],
+          default: "tecfag",
+        },
+        jobId: {
+          type: "string",
+          description:
+            "Opcional: ID de um job específico (mbf-...) para consultar detalhes, contagens por status e lista paginada de itens. Se omitido, lista os jobs recentes do tenant.",
+        },
+        includeItems: {
+          type: "boolean",
+          default: true,
+          description: "Quando jobId é informado e true (padrão), retorna também a página de itens do job.",
+        },
+        itemStatus: {
+          type: "string",
+          description:
+            "Filtra itens do job por status ('preview', 'applied', 'pending_review', 'skipped', 'error').",
+        },
+        itemsLimit: {
+          type: "number",
+          default: 50,
+          description: "Máximo de itens retornados quando jobId é informado (padrão 50, máx 200).",
+        },
+        itemsOffset: {
+          type: "number",
+          default: 0,
+          description: "Deslocamento de paginação dos itens (padrão 0).",
+        },
+        limit: {
+          type: "number",
+          default: 20,
+          description: "Máximo de jobs listados quando jobId não é informado (padrão 20, máx 100).",
         },
       },
     },
@@ -2807,10 +3049,31 @@ async function executeCoreMcpToolBody(
       const source = args.source ? String(args.source).trim() : null;
       const campaign = args.campaign ? String(args.campaign).trim() : null;
       const utmCampaign = args.utmCampaign ? String(args.utmCampaign).trim() : null;
+      const missingCampaign =
+        typeof args.missingCampaign === "boolean" ? args.missingCampaign : null;
+      const missingSource =
+        typeof args.missingSource === "boolean" ? args.missingSource : null;
+      const machineLine = args.machineLine ? String(args.machineLine).trim() : null;
       const operatorName = args.operatorName ? String(args.operatorName).trim() : null;
       const status = args.status ? String(args.status).trim() : null;
       const includeTests = args.includeTests === true;
       const includeLegacy = args.includeLegacy !== false;
+
+      const [dealFieldDefs, mktSettingsRows] = await Promise.all([
+        sql`
+          SELECT id, name, field_type, options
+          FROM crm_custom_field_definitions
+          WHERE tenant_id = ${tenantId} AND entity_type = 'deal'
+        `,
+        sql`
+          SELECT semi_personnalite_field_id, machine_interest_field_id
+          FROM marketing_audit_settings
+          WHERE tenant_id = ${tenantId}
+          LIMIT 1
+        `.catch(() => []),
+      ]);
+      const mktSettings = mktSettingsRows?.[0] ?? null;
+      const { semiField } = resolveCwrDealFieldDefs(dealFieldDefs as DealFieldDefLite[], mktSettings);
 
       const conditions = [sql`d.tenant_id = ${tenantId}`];
       if (!includeTests) conditions.push(sql`d.is_test = false`);
@@ -2842,6 +3105,89 @@ async function executeCoreMcpToolBody(
       if (utmCampaign) {
         const ucmpPat = `%${utmCampaign}%`;
         conditions.push(sql`COALESCE(d.utm_campaign, '') ILIKE ${ucmpPat}`);
+      }
+      if (missingCampaign === true) {
+        conditions.push(sql`(d.campaign IS NULL OR btrim(d.campaign) = '')`);
+      } else if (missingCampaign === false) {
+        conditions.push(sql`(d.campaign IS NOT NULL AND btrim(d.campaign) != '')`);
+      }
+      if (missingSource === true) {
+        conditions.push(sql`(
+          (
+            d.source IS NULL
+            OR btrim(d.source) = ''
+            OR lower(btrim(d.source)) IN (
+              'manual', 'chat', 'chat site', 'livechat', 'site_chat',
+              'whatsapp', 'auto_sdr', 'crm', 'import_rd', 'rd station marketing',
+              'nao informada', 'nao informado', 'não informada', 'não informado'
+            )
+          )
+          AND (d.utm_source IS NULL OR btrim(d.utm_source) = '')
+          AND (d.click_id IS NULL OR btrim(d.click_id) = '')
+        )`);
+      } else if (missingSource === false) {
+        conditions.push(sql`NOT (
+          (
+            d.source IS NULL
+            OR btrim(d.source) = ''
+            OR lower(btrim(d.source)) IN (
+              'manual', 'chat', 'chat site', 'livechat', 'site_chat',
+              'whatsapp', 'auto_sdr', 'crm', 'import_rd', 'rd station marketing',
+              'nao informada', 'nao informado', 'não informada', 'não informado'
+            )
+          )
+          AND (d.utm_source IS NULL OR btrim(d.utm_source) = '')
+          AND (d.click_id IS NULL OR btrim(d.click_id) = '')
+        )`);
+      }
+      if (machineLine) {
+        const lowerLine = machineLine.toLowerCase();
+        const fieldIdKey = semiField?.id ?? null;
+        const fieldNameKey = semiField?.name ?? CWR_SEMI_PERSONNALITE_FIELD_NAME;
+        if (
+          lowerLine === "null" ||
+          lowerLine === "empty" ||
+          lowerLine === "none" ||
+          lowerLine === "unclassified" ||
+          lowerLine === "sem_classificacao"
+        ) {
+          if (fieldIdKey) {
+            conditions.push(sql`(
+              COALESCE(btrim(d.custom_fields->>${fieldIdKey}), '') = ''
+              AND COALESCE(btrim(d.custom_fields->>${fieldNameKey}), '') = ''
+            )`);
+          } else {
+            conditions.push(sql`COALESCE(btrim(d.custom_fields->>${fieldNameKey}), '') = ''`);
+          }
+        } else {
+          const canonical = normalizeCwrLineLabel(machineLine);
+          const matchValues = new Set<string>([machineLine]);
+          if (canonical) {
+            matchValues.add(canonical);
+            if (semiField) {
+              const optId = mapLineLabelToOptionId(
+                {
+                  id: semiField.id,
+                  name: semiField.name,
+                  options: parseJsonArray<{ id: string; label: string }>(semiField.options),
+                } as any,
+                canonical,
+              );
+              if (optId) matchValues.add(optId);
+            }
+          }
+          const matchArr = Array.from(matchValues).map((v) => v.toLowerCase());
+          if (fieldIdKey) {
+            conditions.push(sql`(
+              lower(COALESCE(btrim(d.custom_fields->>${fieldIdKey}), '')) IN ${sql(matchArr)}
+              OR lower(COALESCE(btrim(d.custom_fields->>${fieldNameKey}), '')) IN ${sql(matchArr)}
+            )`);
+          } else {
+            conditions.push(
+              sql`lower(COALESCE(btrim(d.custom_fields->>${fieldNameKey}), '')) IN ${sql(matchArr)}`,
+            );
+          }
+        }
       }
       if (operatorName) {
         const opPattern = `%${operatorName}%`;
@@ -2929,6 +3275,7 @@ async function executeCoreMcpToolBody(
           d.sector_origin,
           d.sector_current,
           d.rating,
+          d.custom_fields,
           d.ai_priority_score,
           d.ai_priority_level,
           d.expected_close_date,
@@ -2993,6 +3340,15 @@ async function executeCoreMcpToolBody(
             sectorCurrent: r.sector_current,
           });
           const canonicalSource = projectCanonicalDealSourceName(r);
+          const rawCf =
+            r.custom_fields && typeof r.custom_fields === "object" && !Array.isArray(r.custom_fields)
+              ? (r.custom_fields as Record<string, unknown>)
+              : {};
+          const cwrProj = extractDealCwrProjection(
+            rawCf,
+            dealFieldDefs as DealFieldDefLite[],
+            mktSettings,
+          );
           return {
             id: r.id,
             id_rd: r.rd_deal_id || null,
@@ -3009,6 +3365,10 @@ async function executeCoreMcpToolBody(
             sectorOriginLabel: formatMarketingSectorLabel(r.sector_origin),
             sectorCurrent: r.sector_current || null,
             sectorCurrentLabel: formatMarketingSectorLabel(r.sector_current),
+            machineLine: cwrProj.machine_line,
+            machine_line: cwrProj.machine_line,
+            machineOfInterest: cwrProj.machine_of_interest,
+            machine_of_interest: cwrProj.machine_of_interest,
             originalPipelineId: r.original_pipeline_id || r.pipeline_id,
             pipeline: { id: r.pipeline_id, name: r.pipeline_name },
             stage: {
@@ -4064,6 +4424,99 @@ async function executeCoreMcpToolBody(
         },
         sql,
       );
+    }
+
+    case "get_marketing_attribution_audit": {
+      return await listMarketingAttributionAudits(
+        tenantId,
+        {
+          status: args.status ? String(args.status) : null,
+          direction: args.direction ? String(args.direction) : null,
+          dealId: args.dealId ? String(args.dealId) : null,
+          conversationId: args.conversationId ? String(args.conversationId) : null,
+          updatedSince: args.updatedSince ? String(args.updatedSince) : null,
+          createdFrom: args.createdFrom ? String(args.createdFrom) : null,
+          createdTo: args.createdTo ? String(args.createdTo) : null,
+          order: args.order === "asc" ? "asc" : "desc",
+          limit: clampLimit(args.limit, 50, 200),
+          cursor: args.cursor ? String(args.cursor) : null,
+        },
+        sql,
+      );
+    }
+
+    case "get_marketing_classification_audit": {
+      return await listMarketingClassificationAudits(
+        tenantId,
+        {
+          status: args.status ? String(args.status) : null,
+          triggerType: args.triggerType ? String(args.triggerType) : null,
+          dealId: args.dealId ? String(args.dealId) : null,
+          conversationId: args.conversationId ? String(args.conversationId) : null,
+          newLine: args.newLine ? String(args.newLine) : null,
+          updatedSince: args.updatedSince ? String(args.updatedSince) : null,
+          createdFrom: args.createdFrom ? String(args.createdFrom) : null,
+          createdTo: args.createdTo ? String(args.createdTo) : null,
+          order: args.order === "asc" ? "asc" : "desc",
+          limit: clampLimit(args.limit, 50, 200),
+          cursor: args.cursor ? String(args.cursor) : null,
+        },
+        sql,
+      );
+    }
+
+    case "list_marketing_depara_rules": {
+      const onlyEnabled = args.onlyEnabled === true;
+      const ruleTypeFilter = args.ruleType ? String(args.ruleType).trim() : null;
+      const queryFilter = args.query ? String(args.query).trim().toLowerCase() : null;
+      const { listPhraseDeparaRules } = await import("../marketing/phrase-depara-matcher");
+      let rules = await listPhraseDeparaRules(tenantId, { onlyEnabled });
+      if (ruleTypeFilter) {
+        rules = rules.filter((r) => r.ruleType === ruleTypeFilter);
+      }
+      if (queryFilter) {
+        rules = rules.filter(
+          (r) =>
+            r.phrase.toLowerCase().includes(queryFilter) ||
+            r.primaryCampaign.toLowerCase().includes(queryFilter) ||
+            (r.secondaryCampaign || "").toLowerCase().includes(queryFilter) ||
+            (r.fixedSource || "").toLowerCase().includes(queryFilter),
+        );
+      }
+      return {
+        tenantId,
+        total: rules.length,
+        enabledCount: rules.filter((r) => r.enabled).length,
+        rules,
+      };
+    }
+
+    case "get_marketing_backfill_status": {
+      const jobId = args.jobId ? String(args.jobId).trim() : "";
+      if (jobId) {
+        const includeItems = args.includeItems !== false;
+        const details = await getMarketingBackfillJobDetails(tenantId, jobId, {
+          limit: includeItems ? clampLimit(args.itemsLimit, 50, 200) : 1,
+          offset: Math.max(0, Number(args.itemsOffset || 0) || 0),
+          status: args.itemStatus ? String(args.itemStatus).trim() : null,
+        });
+        if (!details.job) {
+          throw new Error(`Job de backfill '${jobId}' não encontrado no tenant '${tenantId}'.`);
+        }
+        return {
+          tenantId,
+          job: details.job,
+          statusCounts: details.statusCounts,
+          totalItems: details.totalItems,
+          items: includeItems ? details.items : [],
+        };
+      }
+      const jobs = await listMarketingBackfillJobs(tenantId, clampLimit(args.limit, 20, 100));
+      return {
+        tenantId,
+        total: jobs.length,
+        jobs,
+      };
     }
 
     default:

@@ -65,6 +65,7 @@ export function usePermissions() {
       case "audits": return m.canAccessAudits;
       case "tasks": return m.canAccessTeamTasks;
       case "site": return canMonitorAllSiteVisitors({ tenantId: tenant ?? "", operator: { id: currentOperatorId }, accessGroup: currentGroup, permissions });
+      case "marketing_audit": return sessionRole === "admin" || Boolean(m.canAccessMarketingAudit);
       default: return true;
     }
   };
@@ -175,6 +176,12 @@ export function usePermissions() {
     canTriggerTestCall: permissions.ligacoes.canTriggerTestCall,
     canManageCampaigns: permissions.ligacoes.canManageCampaigns,
     canManageObjectives: permissions.ligacoes.canManageObjectives,
+
+    // Atalhos de Monitoramento & Auditoria MKT
+    canAccessMarketingAudit:
+      sessionRole === "admin" || Boolean(permissions.monitor?.canAccessMarketingAudit),
+    canManageMarketingAudit:
+      sessionRole === "admin" || Boolean(permissions.monitor?.canManageMarketingAudit),
 
     // Atalhos do CRM
     canViewCrm: hasCrmPermission(permissions, "canViewCrm", sessionRole ?? undefined),

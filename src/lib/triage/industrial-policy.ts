@@ -1281,6 +1281,7 @@ export const INDUSTRIAL_ALL_DISPLAY_FIELDS = [
   "CNPJ OU CPF",
   "RAMO / O QUE EMBALA",
   "MÁQUINA / PEÇA / INTERESSE",
+  "SEMI - PERSONNALITÉ",
   "VOLUME / PRODUÇÃO",
   "SETOR / FUNIL DE DESTINO",
 ] as const;
@@ -1348,9 +1349,22 @@ export function getIndustrialTargetFields(
 ): IndustrialDisplayField[] {
   const data = ctx.collectedData || {};
   const subflow = resolveEffectiveIndustrialSubflow(ctx);
+  const hasSemiPersonnaliteValue = Boolean(
+    collectedValue(
+      data,
+      "SEMI - PERSONNALITÉ",
+      "SEMI - PERSONALITÉ",
+      "SEMI - PERSONNALITE",
+      "SEMI_PERSONNALITE",
+      "LINHA COMERCIAL",
+      "MODALIDADE",
+    ),
+  );
 
   if (!subflow || subflow === "MAQUINAS" || subflow === "PERSONNALITE") {
-    return [...INDUSTRIAL_ALL_DISPLAY_FIELDS];
+    return hasSemiPersonnaliteValue
+      ? [...INDUSTRIAL_ALL_DISPLAY_FIELDS]
+      : INDUSTRIAL_ALL_DISPLAY_FIELDS.filter((f) => f !== "SEMI - PERSONNALITÉ");
   }
 
   const policyFields = new Set<RequiredField>(
@@ -1372,6 +1386,8 @@ export function getIndustrialTargetFields(
     collectedValue(
       data,
       "MÁQUINA / PEÇA / INTERESSE",
+      "MÁQUINA DE INTERESSE",
+      "MAQUINA DE INTERESSE",
       "SOLICITAÇÃO",
       "QUAL O TIPO DE PRODUTO?",
       "PRODUTO DE INTERESSE",
@@ -1402,6 +1418,10 @@ export function getIndustrialTargetFields(
     (!ctx.isCompleted && policyFields.size === 0)
   ) {
     result.push("MÁQUINA / PEÇA / INTERESSE");
+  }
+
+  if (hasSemiPersonnaliteValue) {
+    result.push("SEMI - PERSONNALITÉ");
   }
 
   if (policyFields.has("production") || hasProductionValue) {
@@ -1441,10 +1461,21 @@ export function getAdaptiveIndustrialCollectedData(
   const appVal = collectedValue(raw, "RAMO / O QUE EMBALA");
   const reqVal = collectedValue(
     raw,
+    "MÁQUINA DE INTERESSE",
+    "MAQUINA DE INTERESSE",
     "MÁQUINA / PEÇA / INTERESSE",
     "SOLICITAÇÃO",
     "QUAL O TIPO DE PRODUTO?",
     "PRODUTO DE INTERESSE",
+  );
+  const semiPersonnaliteVal = collectedValue(
+    raw,
+    "SEMI - PERSONNALITÉ",
+    "SEMI - PERSONALITÉ",
+    "SEMI - PERSONNALITE",
+    "SEMI_PERSONNALITE",
+    "LINHA COMERCIAL",
+    "MODALIDADE",
   );
   const prodVal = collectedValue(raw, "VOLUME / PRODUÇÃO");
   const routeFunnel =
@@ -1467,6 +1498,7 @@ export function getAdaptiveIndustrialCollectedData(
     "CNPJ OU CPF": docVal || (isKnownCompanyConfirmed ? "Vinculado ao cadastro" : ""),
     "RAMO / O QUE EMBALA": appVal,
     "MÁQUINA / PEÇA / INTERESSE": reqVal,
+    "SEMI - PERSONNALITÉ": semiPersonnaliteVal,
     "VOLUME / PRODUÇÃO": prodVal,
     "SETOR / FUNIL DE DESTINO": routeFunnel,
   };

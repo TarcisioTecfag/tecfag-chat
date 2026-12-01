@@ -160,7 +160,9 @@ import { Route as ApiV1MarketingDealsRouteImport } from './routes/api/v1/marketi
 import { Route as ApiV1MarketingDealStageHistoryRouteImport } from './routes/api/v1/marketing/deal-stage-history'
 import { Route as ApiV1MarketingConversationsRouteImport } from './routes/api/v1/marketing/conversations'
 import { Route as ApiV1MarketingContactsRouteImport } from './routes/api/v1/marketing/contacts'
+import { Route as ApiV1MarketingClassificationAuditRouteImport } from './routes/api/v1/marketing/classification-audit'
 import { Route as ApiV1MarketingAuditBatchRouteImport } from './routes/api/v1/marketing/audit-batch'
+import { Route as ApiV1MarketingAttributionAuditRouteImport } from './routes/api/v1/marketing/attribution-audit'
 import { Route as ApiV1MarketingActivitiesRouteImport } from './routes/api/v1/marketing/activities'
 import { Route as ApiSettingsWhatsappUsageRouteImport } from './routes/api/settings/whatsapp/usage'
 import { Route as ApiSettingsWhatsappTestSendRouteImport } from './routes/api/settings/whatsapp/test-send'
@@ -175,6 +177,12 @@ import { Route as ApiSettingsRdCrmFieldsRouteImport } from './routes/api/setting
 import { Route as ApiSettingsRdCrmCallbackRouteImport } from './routes/api/settings/rd-crm/callback'
 import { Route as ApiSettingsMcpDocsExportRouteImport } from './routes/api/settings/mcp-docs/export'
 import { Route as ApiLivechatVisitorVisitorIdRouteImport } from './routes/api/livechat/visitor/$visitorId'
+import { Route as ApiGestaoMarketingAuditSettingsRouteImport } from './routes/api/gestao/marketing-audit/settings'
+import { Route as ApiGestaoMarketingAuditOverviewRouteImport } from './routes/api/gestao/marketing-audit/overview'
+import { Route as ApiGestaoMarketingAuditDeparaRulesRouteImport } from './routes/api/gestao/marketing-audit/depara-rules'
+import { Route as ApiGestaoMarketingAuditClassificationRouteImport } from './routes/api/gestao/marketing-audit/classification'
+import { Route as ApiGestaoMarketingAuditBackfillRouteImport } from './routes/api/gestao/marketing-audit/backfill'
+import { Route as ApiGestaoMarketingAuditAttributionRouteImport } from './routes/api/gestao/marketing-audit/attribution'
 import { Route as ApiCrmStagesStageIdRouteImport } from './routes/api/crm/stages/$stageId'
 import { Route as ApiCrmProductsProductIdRouteImport } from './routes/api/crm/products/$productId'
 import { Route as ApiCrmPipelinesPipelineIdRouteImport } from './routes/api/crm/pipelines/$pipelineId'
@@ -992,10 +1000,22 @@ const ApiV1MarketingContactsRoute = ApiV1MarketingContactsRouteImport.update({
   path: '/api/v1/marketing/contacts',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiV1MarketingClassificationAuditRoute =
+  ApiV1MarketingClassificationAuditRouteImport.update({
+    id: '/api/v1/marketing/classification-audit',
+    path: '/api/v1/marketing/classification-audit',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiV1MarketingAuditBatchRoute =
   ApiV1MarketingAuditBatchRouteImport.update({
     id: '/api/v1/marketing/audit-batch',
     path: '/api/v1/marketing/audit-batch',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiV1MarketingAttributionAuditRoute =
+  ApiV1MarketingAttributionAuditRouteImport.update({
+    id: '/api/v1/marketing/attribution-audit',
+    path: '/api/v1/marketing/attribution-audit',
     getParentRoute: () => rootRouteImport,
   } as any)
 const ApiV1MarketingActivitiesRoute =
@@ -1078,6 +1098,42 @@ const ApiLivechatVisitorVisitorIdRoute =
   ApiLivechatVisitorVisitorIdRouteImport.update({
     id: '/api/livechat/visitor/$visitorId',
     path: '/api/livechat/visitor/$visitorId',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiGestaoMarketingAuditSettingsRoute =
+  ApiGestaoMarketingAuditSettingsRouteImport.update({
+    id: '/api/gestao/marketing-audit/settings',
+    path: '/api/gestao/marketing-audit/settings',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiGestaoMarketingAuditOverviewRoute =
+  ApiGestaoMarketingAuditOverviewRouteImport.update({
+    id: '/api/gestao/marketing-audit/overview',
+    path: '/api/gestao/marketing-audit/overview',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiGestaoMarketingAuditDeparaRulesRoute =
+  ApiGestaoMarketingAuditDeparaRulesRouteImport.update({
+    id: '/api/gestao/marketing-audit/depara-rules',
+    path: '/api/gestao/marketing-audit/depara-rules',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiGestaoMarketingAuditClassificationRoute =
+  ApiGestaoMarketingAuditClassificationRouteImport.update({
+    id: '/api/gestao/marketing-audit/classification',
+    path: '/api/gestao/marketing-audit/classification',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiGestaoMarketingAuditBackfillRoute =
+  ApiGestaoMarketingAuditBackfillRouteImport.update({
+    id: '/api/gestao/marketing-audit/backfill',
+    path: '/api/gestao/marketing-audit/backfill',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiGestaoMarketingAuditAttributionRoute =
+  ApiGestaoMarketingAuditAttributionRouteImport.update({
+    id: '/api/gestao/marketing-audit/attribution',
+    path: '/api/gestao/marketing-audit/attribution',
     getParentRoute: () => rootRouteImport,
   } as any)
 const ApiCrmStagesStageIdRoute = ApiCrmStagesStageIdRouteImport.update({
@@ -1469,6 +1525,12 @@ export interface FileRoutesByFullPath {
   '/api/crm/pipelines/$pipelineId': typeof ApiCrmPipelinesPipelineIdRouteWithChildren
   '/api/crm/products/$productId': typeof ApiCrmProductsProductIdRoute
   '/api/crm/stages/$stageId': typeof ApiCrmStagesStageIdRoute
+  '/api/gestao/marketing-audit/attribution': typeof ApiGestaoMarketingAuditAttributionRoute
+  '/api/gestao/marketing-audit/backfill': typeof ApiGestaoMarketingAuditBackfillRoute
+  '/api/gestao/marketing-audit/classification': typeof ApiGestaoMarketingAuditClassificationRoute
+  '/api/gestao/marketing-audit/depara-rules': typeof ApiGestaoMarketingAuditDeparaRulesRoute
+  '/api/gestao/marketing-audit/overview': typeof ApiGestaoMarketingAuditOverviewRoute
+  '/api/gestao/marketing-audit/settings': typeof ApiGestaoMarketingAuditSettingsRoute
   '/api/livechat/visitor/$visitorId': typeof ApiLivechatVisitorVisitorIdRoute
   '/api/settings/mcp-docs/export': typeof ApiSettingsMcpDocsExportRoute
   '/api/settings/rd-crm/callback': typeof ApiSettingsRdCrmCallbackRoute
@@ -1483,7 +1545,9 @@ export interface FileRoutesByFullPath {
   '/api/settings/whatsapp/test-send': typeof ApiSettingsWhatsappTestSendRoute
   '/api/settings/whatsapp/usage': typeof ApiSettingsWhatsappUsageRoute
   '/api/v1/marketing/activities': typeof ApiV1MarketingActivitiesRoute
+  '/api/v1/marketing/attribution-audit': typeof ApiV1MarketingAttributionAuditRoute
   '/api/v1/marketing/audit-batch': typeof ApiV1MarketingAuditBatchRoute
+  '/api/v1/marketing/classification-audit': typeof ApiV1MarketingClassificationAuditRoute
   '/api/v1/marketing/contacts': typeof ApiV1MarketingContactsRoute
   '/api/v1/marketing/conversations': typeof ApiV1MarketingConversationsRoute
   '/api/v1/marketing/deal-stage-history': typeof ApiV1MarketingDealStageHistoryRoute
@@ -1677,6 +1741,12 @@ export interface FileRoutesByTo {
   '/api/crm/pipelines/$pipelineId': typeof ApiCrmPipelinesPipelineIdRouteWithChildren
   '/api/crm/products/$productId': typeof ApiCrmProductsProductIdRoute
   '/api/crm/stages/$stageId': typeof ApiCrmStagesStageIdRoute
+  '/api/gestao/marketing-audit/attribution': typeof ApiGestaoMarketingAuditAttributionRoute
+  '/api/gestao/marketing-audit/backfill': typeof ApiGestaoMarketingAuditBackfillRoute
+  '/api/gestao/marketing-audit/classification': typeof ApiGestaoMarketingAuditClassificationRoute
+  '/api/gestao/marketing-audit/depara-rules': typeof ApiGestaoMarketingAuditDeparaRulesRoute
+  '/api/gestao/marketing-audit/overview': typeof ApiGestaoMarketingAuditOverviewRoute
+  '/api/gestao/marketing-audit/settings': typeof ApiGestaoMarketingAuditSettingsRoute
   '/api/livechat/visitor/$visitorId': typeof ApiLivechatVisitorVisitorIdRoute
   '/api/settings/mcp-docs/export': typeof ApiSettingsMcpDocsExportRoute
   '/api/settings/rd-crm/callback': typeof ApiSettingsRdCrmCallbackRoute
@@ -1691,7 +1761,9 @@ export interface FileRoutesByTo {
   '/api/settings/whatsapp/test-send': typeof ApiSettingsWhatsappTestSendRoute
   '/api/settings/whatsapp/usage': typeof ApiSettingsWhatsappUsageRoute
   '/api/v1/marketing/activities': typeof ApiV1MarketingActivitiesRoute
+  '/api/v1/marketing/attribution-audit': typeof ApiV1MarketingAttributionAuditRoute
   '/api/v1/marketing/audit-batch': typeof ApiV1MarketingAuditBatchRoute
+  '/api/v1/marketing/classification-audit': typeof ApiV1MarketingClassificationAuditRoute
   '/api/v1/marketing/contacts': typeof ApiV1MarketingContactsRoute
   '/api/v1/marketing/conversations': typeof ApiV1MarketingConversationsRoute
   '/api/v1/marketing/deal-stage-history': typeof ApiV1MarketingDealStageHistoryRoute
@@ -1886,6 +1958,12 @@ export interface FileRoutesById {
   '/api/crm/pipelines/$pipelineId': typeof ApiCrmPipelinesPipelineIdRouteWithChildren
   '/api/crm/products/$productId': typeof ApiCrmProductsProductIdRoute
   '/api/crm/stages/$stageId': typeof ApiCrmStagesStageIdRoute
+  '/api/gestao/marketing-audit/attribution': typeof ApiGestaoMarketingAuditAttributionRoute
+  '/api/gestao/marketing-audit/backfill': typeof ApiGestaoMarketingAuditBackfillRoute
+  '/api/gestao/marketing-audit/classification': typeof ApiGestaoMarketingAuditClassificationRoute
+  '/api/gestao/marketing-audit/depara-rules': typeof ApiGestaoMarketingAuditDeparaRulesRoute
+  '/api/gestao/marketing-audit/overview': typeof ApiGestaoMarketingAuditOverviewRoute
+  '/api/gestao/marketing-audit/settings': typeof ApiGestaoMarketingAuditSettingsRoute
   '/api/livechat/visitor/$visitorId': typeof ApiLivechatVisitorVisitorIdRoute
   '/api/settings/mcp-docs/export': typeof ApiSettingsMcpDocsExportRoute
   '/api/settings/rd-crm/callback': typeof ApiSettingsRdCrmCallbackRoute
@@ -1900,7 +1978,9 @@ export interface FileRoutesById {
   '/api/settings/whatsapp/test-send': typeof ApiSettingsWhatsappTestSendRoute
   '/api/settings/whatsapp/usage': typeof ApiSettingsWhatsappUsageRoute
   '/api/v1/marketing/activities': typeof ApiV1MarketingActivitiesRoute
+  '/api/v1/marketing/attribution-audit': typeof ApiV1MarketingAttributionAuditRoute
   '/api/v1/marketing/audit-batch': typeof ApiV1MarketingAuditBatchRoute
+  '/api/v1/marketing/classification-audit': typeof ApiV1MarketingClassificationAuditRoute
   '/api/v1/marketing/contacts': typeof ApiV1MarketingContactsRoute
   '/api/v1/marketing/conversations': typeof ApiV1MarketingConversationsRoute
   '/api/v1/marketing/deal-stage-history': typeof ApiV1MarketingDealStageHistoryRoute
@@ -2096,6 +2176,12 @@ export interface FileRouteTypes {
     | '/api/crm/pipelines/$pipelineId'
     | '/api/crm/products/$productId'
     | '/api/crm/stages/$stageId'
+    | '/api/gestao/marketing-audit/attribution'
+    | '/api/gestao/marketing-audit/backfill'
+    | '/api/gestao/marketing-audit/classification'
+    | '/api/gestao/marketing-audit/depara-rules'
+    | '/api/gestao/marketing-audit/overview'
+    | '/api/gestao/marketing-audit/settings'
     | '/api/livechat/visitor/$visitorId'
     | '/api/settings/mcp-docs/export'
     | '/api/settings/rd-crm/callback'
@@ -2110,7 +2196,9 @@ export interface FileRouteTypes {
     | '/api/settings/whatsapp/test-send'
     | '/api/settings/whatsapp/usage'
     | '/api/v1/marketing/activities'
+    | '/api/v1/marketing/attribution-audit'
     | '/api/v1/marketing/audit-batch'
+    | '/api/v1/marketing/classification-audit'
     | '/api/v1/marketing/contacts'
     | '/api/v1/marketing/conversations'
     | '/api/v1/marketing/deal-stage-history'
@@ -2304,6 +2392,12 @@ export interface FileRouteTypes {
     | '/api/crm/pipelines/$pipelineId'
     | '/api/crm/products/$productId'
     | '/api/crm/stages/$stageId'
+    | '/api/gestao/marketing-audit/attribution'
+    | '/api/gestao/marketing-audit/backfill'
+    | '/api/gestao/marketing-audit/classification'
+    | '/api/gestao/marketing-audit/depara-rules'
+    | '/api/gestao/marketing-audit/overview'
+    | '/api/gestao/marketing-audit/settings'
     | '/api/livechat/visitor/$visitorId'
     | '/api/settings/mcp-docs/export'
     | '/api/settings/rd-crm/callback'
@@ -2318,7 +2412,9 @@ export interface FileRouteTypes {
     | '/api/settings/whatsapp/test-send'
     | '/api/settings/whatsapp/usage'
     | '/api/v1/marketing/activities'
+    | '/api/v1/marketing/attribution-audit'
     | '/api/v1/marketing/audit-batch'
+    | '/api/v1/marketing/classification-audit'
     | '/api/v1/marketing/contacts'
     | '/api/v1/marketing/conversations'
     | '/api/v1/marketing/deal-stage-history'
@@ -2512,6 +2608,12 @@ export interface FileRouteTypes {
     | '/api/crm/pipelines/$pipelineId'
     | '/api/crm/products/$productId'
     | '/api/crm/stages/$stageId'
+    | '/api/gestao/marketing-audit/attribution'
+    | '/api/gestao/marketing-audit/backfill'
+    | '/api/gestao/marketing-audit/classification'
+    | '/api/gestao/marketing-audit/depara-rules'
+    | '/api/gestao/marketing-audit/overview'
+    | '/api/gestao/marketing-audit/settings'
     | '/api/livechat/visitor/$visitorId'
     | '/api/settings/mcp-docs/export'
     | '/api/settings/rd-crm/callback'
@@ -2526,7 +2628,9 @@ export interface FileRouteTypes {
     | '/api/settings/whatsapp/test-send'
     | '/api/settings/whatsapp/usage'
     | '/api/v1/marketing/activities'
+    | '/api/v1/marketing/attribution-audit'
     | '/api/v1/marketing/audit-batch'
+    | '/api/v1/marketing/classification-audit'
     | '/api/v1/marketing/contacts'
     | '/api/v1/marketing/conversations'
     | '/api/v1/marketing/deal-stage-history'
@@ -2694,11 +2798,19 @@ export interface RootRouteChildren {
   ApiCrmImportRdCrmRoute: typeof ApiCrmImportRdCrmRoute
   ApiCrmImportSyncStatusRoute: typeof ApiCrmImportSyncStatusRoute
   ApiCrmStagesStageIdRoute: typeof ApiCrmStagesStageIdRoute
+  ApiGestaoMarketingAuditAttributionRoute: typeof ApiGestaoMarketingAuditAttributionRoute
+  ApiGestaoMarketingAuditBackfillRoute: typeof ApiGestaoMarketingAuditBackfillRoute
+  ApiGestaoMarketingAuditClassificationRoute: typeof ApiGestaoMarketingAuditClassificationRoute
+  ApiGestaoMarketingAuditDeparaRulesRoute: typeof ApiGestaoMarketingAuditDeparaRulesRoute
+  ApiGestaoMarketingAuditOverviewRoute: typeof ApiGestaoMarketingAuditOverviewRoute
+  ApiGestaoMarketingAuditSettingsRoute: typeof ApiGestaoMarketingAuditSettingsRoute
   ApiLivechatVisitorVisitorIdRoute: typeof ApiLivechatVisitorVisitorIdRoute
   ApiSettingsMcpDocsExportRoute: typeof ApiSettingsMcpDocsExportRoute
   ApiSettingsWebhooksIdRoute: typeof ApiSettingsWebhooksIdRoute
   ApiV1MarketingActivitiesRoute: typeof ApiV1MarketingActivitiesRoute
+  ApiV1MarketingAttributionAuditRoute: typeof ApiV1MarketingAttributionAuditRoute
   ApiV1MarketingAuditBatchRoute: typeof ApiV1MarketingAuditBatchRoute
+  ApiV1MarketingClassificationAuditRoute: typeof ApiV1MarketingClassificationAuditRoute
   ApiV1MarketingContactsRoute: typeof ApiV1MarketingContactsRoute
   ApiV1MarketingConversationsRoute: typeof ApiV1MarketingConversationsRoute
   ApiV1MarketingDealStageHistoryRoute: typeof ApiV1MarketingDealStageHistoryRoute
@@ -3771,11 +3883,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiV1MarketingContactsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/v1/marketing/classification-audit': {
+      id: '/api/v1/marketing/classification-audit'
+      path: '/api/v1/marketing/classification-audit'
+      fullPath: '/api/v1/marketing/classification-audit'
+      preLoaderRoute: typeof ApiV1MarketingClassificationAuditRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/v1/marketing/audit-batch': {
       id: '/api/v1/marketing/audit-batch'
       path: '/api/v1/marketing/audit-batch'
       fullPath: '/api/v1/marketing/audit-batch'
       preLoaderRoute: typeof ApiV1MarketingAuditBatchRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/v1/marketing/attribution-audit': {
+      id: '/api/v1/marketing/attribution-audit'
+      path: '/api/v1/marketing/attribution-audit'
+      fullPath: '/api/v1/marketing/attribution-audit'
+      preLoaderRoute: typeof ApiV1MarketingAttributionAuditRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/v1/marketing/activities': {
@@ -3874,6 +4000,48 @@ declare module '@tanstack/react-router' {
       path: '/api/livechat/visitor/$visitorId'
       fullPath: '/api/livechat/visitor/$visitorId'
       preLoaderRoute: typeof ApiLivechatVisitorVisitorIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/gestao/marketing-audit/settings': {
+      id: '/api/gestao/marketing-audit/settings'
+      path: '/api/gestao/marketing-audit/settings'
+      fullPath: '/api/gestao/marketing-audit/settings'
+      preLoaderRoute: typeof ApiGestaoMarketingAuditSettingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/gestao/marketing-audit/overview': {
+      id: '/api/gestao/marketing-audit/overview'
+      path: '/api/gestao/marketing-audit/overview'
+      fullPath: '/api/gestao/marketing-audit/overview'
+      preLoaderRoute: typeof ApiGestaoMarketingAuditOverviewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/gestao/marketing-audit/depara-rules': {
+      id: '/api/gestao/marketing-audit/depara-rules'
+      path: '/api/gestao/marketing-audit/depara-rules'
+      fullPath: '/api/gestao/marketing-audit/depara-rules'
+      preLoaderRoute: typeof ApiGestaoMarketingAuditDeparaRulesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/gestao/marketing-audit/classification': {
+      id: '/api/gestao/marketing-audit/classification'
+      path: '/api/gestao/marketing-audit/classification'
+      fullPath: '/api/gestao/marketing-audit/classification'
+      preLoaderRoute: typeof ApiGestaoMarketingAuditClassificationRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/gestao/marketing-audit/backfill': {
+      id: '/api/gestao/marketing-audit/backfill'
+      path: '/api/gestao/marketing-audit/backfill'
+      fullPath: '/api/gestao/marketing-audit/backfill'
+      preLoaderRoute: typeof ApiGestaoMarketingAuditBackfillRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/gestao/marketing-audit/attribution': {
+      id: '/api/gestao/marketing-audit/attribution'
+      path: '/api/gestao/marketing-audit/attribution'
+      fullPath: '/api/gestao/marketing-audit/attribution'
+      preLoaderRoute: typeof ApiGestaoMarketingAuditAttributionRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/crm/stages/$stageId': {
@@ -4648,11 +4816,23 @@ const rootRouteChildren: RootRouteChildren = {
   ApiCrmImportRdCrmRoute: ApiCrmImportRdCrmRoute,
   ApiCrmImportSyncStatusRoute: ApiCrmImportSyncStatusRoute,
   ApiCrmStagesStageIdRoute: ApiCrmStagesStageIdRoute,
+  ApiGestaoMarketingAuditAttributionRoute:
+    ApiGestaoMarketingAuditAttributionRoute,
+  ApiGestaoMarketingAuditBackfillRoute: ApiGestaoMarketingAuditBackfillRoute,
+  ApiGestaoMarketingAuditClassificationRoute:
+    ApiGestaoMarketingAuditClassificationRoute,
+  ApiGestaoMarketingAuditDeparaRulesRoute:
+    ApiGestaoMarketingAuditDeparaRulesRoute,
+  ApiGestaoMarketingAuditOverviewRoute: ApiGestaoMarketingAuditOverviewRoute,
+  ApiGestaoMarketingAuditSettingsRoute: ApiGestaoMarketingAuditSettingsRoute,
   ApiLivechatVisitorVisitorIdRoute: ApiLivechatVisitorVisitorIdRoute,
   ApiSettingsMcpDocsExportRoute: ApiSettingsMcpDocsExportRoute,
   ApiSettingsWebhooksIdRoute: ApiSettingsWebhooksIdRoute,
   ApiV1MarketingActivitiesRoute: ApiV1MarketingActivitiesRoute,
+  ApiV1MarketingAttributionAuditRoute: ApiV1MarketingAttributionAuditRoute,
   ApiV1MarketingAuditBatchRoute: ApiV1MarketingAuditBatchRoute,
+  ApiV1MarketingClassificationAuditRoute:
+    ApiV1MarketingClassificationAuditRoute,
   ApiV1MarketingContactsRoute: ApiV1MarketingContactsRoute,
   ApiV1MarketingConversationsRoute: ApiV1MarketingConversationsRoute,
   ApiV1MarketingDealStageHistoryRoute: ApiV1MarketingDealStageHistoryRoute,

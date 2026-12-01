@@ -19,7 +19,8 @@ import {
   webhookSubscriptions,
 } from "../../db/schema";
 import { crmService } from "../crm/crm-service";
-import { listCustomFields } from "../crm/custom-fields";
+import { listCustomFields, parseJsonArray } from "../crm/custom-fields";
+import { mapLineLabelToOptionId } from "../marketing/cwr-custom-fields";
 import { outboundQueue } from "../whatsapp/outbound";
 import { resolveConversationConnection } from "../whatsapp/connections";
 import { SessionManager } from "../baileys/session-manager";
@@ -188,10 +189,25 @@ export const MCP_PHASE23_TOOLS: McpToolDefinition[] = [
               conversationId: { type: "string" },
               source: { type: ["string", "null"] },
               campaign: { type: ["string", "null"] },
+              entryChannel: {
+                type: ["string", "null"],
+                description: "Canal técnico de entrada (ex: 'whatsapp', 'rd_webhook', 'manual').",
+              },
+              utmSource: { type: ["string", "null"], description: "UTM source." },
+              utmMedium: { type: ["string", "null"], description: "UTM medium." },
+              utmCampaign: { type: ["string", "null"], description: "UTM campaign." },
+              utmContent: { type: ["string", "null"], description: "UTM content." },
+              utmTerm: { type: ["string", "null"], description: "UTM term." },
+              clickId: { type: ["string", "null"], description: "Click ID (gclid/fbclid/ctwa_clid)." },
+              landingPage: { type: ["string", "null"], description: "URL da landing page de origem." },
               expectedCloseDate: { type: ["string", "null"] },
               rating: { type: "number" },
               initialNote: { type: "string" },
-              customFields: { type: "object" },
+              customFields: {
+                type: "object",
+                description:
+                  "Mapa chave→valor de campos personalizados (aceita ID ou nome do campo, e rótulo ou option.id em campos single).",
+              },
             },
           },
         },
@@ -671,20 +687,59 @@ function maskSecret(secret: string): string {
   return `${secret.slice(0, 6)}...${secret.slice(-4)}`;
 }
 
+function normFieldToken(raw: unknown): string {
+  return String(raw || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function resolveBatchOptionValue(
+  def: Awaited<ReturnType<typeof listCustomFields>>[number],
+  rawVal: unknown,
+): unknown {
+  if (typeof rawVal !== "string" || !rawVal.trim()) return rawVal;
+  const trimmed = rawVal.trim();
+  const options = parseJsonArray<{ id: string; label: string }>(def.options);
+  if (options.length === 0) return rawVal;
+
+  const exactId = options.find((o) => o.id === trimmed);
+  if (exactId) return exactId.id;
+
+  const normIn = normFieldToken(trimmed);
+  const byLabel = options.find((o) => normFieldToken(o.label) === normIn);
+  if (byLabel) return byLabel.id;
+
+  return mapLineLabelToOptionId(def, trimmed) ?? rawVal;
+}
+
 async function resolveCustomFieldsInput(
   tenantId: string,
   rawCustomFields: Record<string, unknown>,
   preloadedDefs?: Awaited<ReturnType<typeof listCustomFields>>,
 ): Promise<Record<string, unknown>> {
   const defs = preloadedDefs ?? (await listCustomFields(tenantId, "deal"));
-  const idSet = new Set(defs.map((d) => d.id));
-  const idByLowerName = new Map(defs.map((d) => [d.name.trim().toLowerCase(), d.id]));
+  const defById = new Map(defs.map((d) => [d.id, d]));
+  const defByLowerName = new Map(defs.map((d) => [d.name.trim().toLowerCase(), d]));
+  const defByNormName = new Map(defs.map((d) => [normFieldToken(d.name), d]));
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(rawCustomFields)) {
-    if (idSet.has(k)) {
-      out[k] = v;
+    const def =
+      defById.get(k) ||
+      defByLowerName.get(k.trim().toLowerCase()) ||
+      defByNormName.get(normFieldToken(k)) ||
+      null;
+    const targetKey = def ? def.id : k;
+    if (!def) {
+      out[targetKey] = v;
+    } else if (def.fieldType === "single") {
+      out[targetKey] = resolveBatchOptionValue(def, v);
+    } else if (def.fieldType === "multiple" && Array.isArray(v)) {
+      out[targetKey] = v.map((el) => resolveBatchOptionValue(def, el));
     } else {
-      out[idByLowerName.get(k.trim().toLowerCase()) || k] = v;
+      out[targetKey] = v;
     }
   }
   return out;
@@ -1272,6 +1327,38 @@ export async function executePhase23McpTool(
               if (item.campaign !== undefined) {
                 patch.campaign = item.campaign === null ? "" : String(item.campaign).trim();
               }
+              if (item.entryChannel !== undefined) {
+                patch.entryChannel =
+                  item.entryChannel === null ? null : asTrimmedString(item.entryChannel) ?? null;
+              }
+              if (item.utmSource !== undefined) {
+                patch.utmSource =
+                  item.utmSource === null ? null : asTrimmedString(item.utmSource) ?? null;
+              }
+              if (item.utmMedium !== undefined) {
+                patch.utmMedium =
+                  item.utmMedium === null ? null : asTrimmedString(item.utmMedium) ?? null;
+              }
+              if (item.utmCampaign !== undefined) {
+                patch.utmCampaign =
+                  item.utmCampaign === null ? null : asTrimmedString(item.utmCampaign) ?? null;
+              }
+              if (item.utmContent !== undefined) {
+                patch.utmContent =
+                  item.utmContent === null ? null : asTrimmedString(item.utmContent) ?? null;
+              }
+              if (item.utmTerm !== undefined) {
+                patch.utmTerm =
+                  item.utmTerm === null ? null : asTrimmedString(item.utmTerm) ?? null;
+              }
+              if (item.clickId !== undefined) {
+                patch.clickId =
+                  item.clickId === null ? null : asTrimmedString(item.clickId) ?? null;
+              }
+              if (item.landingPage !== undefined) {
+                patch.landingPage =
+                  item.landingPage === null ? null : asTrimmedString(item.landingPage) ?? null;
+              }
               if (item.accountId !== undefined) {
                 patch.accountId =
                   item.accountId === null ? null : asTrimmedString(item.accountId) ?? null;
@@ -1408,6 +1495,14 @@ export async function executePhase23McpTool(
                   conversationId: asTrimmedString(item.conversationId),
                   source: asTrimmedString(item.source),
                   campaign: asTrimmedString(item.campaign),
+                  entryChannel: asTrimmedString(item.entryChannel) ?? null,
+                  utmSource: asTrimmedString(item.utmSource) ?? null,
+                  utmMedium: asTrimmedString(item.utmMedium) ?? null,
+                  utmCampaign: asTrimmedString(item.utmCampaign) ?? null,
+                  utmContent: asTrimmedString(item.utmContent) ?? null,
+                  utmTerm: asTrimmedString(item.utmTerm) ?? null,
+                  clickId: asTrimmedString(item.clickId) ?? null,
+                  landingPage: asTrimmedString(item.landingPage) ?? null,
                   initialNote: asTrimmedString(item.initialNote) ?? null,
                   ...(resolvedCf ? { customFields: resolvedCf } : {}),
                 },

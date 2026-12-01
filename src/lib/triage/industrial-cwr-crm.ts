@@ -21,6 +21,13 @@ import {
   resolveInheritedMarketingAttribution,
 } from "../marketing/crm-attribution";
 import {
+  normalizeCwrLineLabel,
+  resolveCwrCustomFieldRefs,
+  writeDealCwrClassification,
+  type CwrMachineLineLabel,
+} from "../marketing/cwr-custom-fields";
+import { getMarketingAuditSettings } from "../marketing/marketing-audit-settings";
+import {
   ensureLocalCrmDealBeforeTransfer,
   LEAD_TRANSFER_TASK_TITLE,
 } from "../valentina/sdr-crm-local";
@@ -608,6 +615,8 @@ export interface MoveDealOnSdrApprovalParams {
   clientName?: string | null;
   companyName?: string | null;
   collectedData?: Record<string, { value?: string; status?: string }> | null;
+  semiPersonnalite?: CwrMachineLineLabel | string | null;
+  machineOfInterest?: string | null;
   approvedByOperatorId: string | null;
   approvedByOperatorName: string;
 }
@@ -749,6 +758,24 @@ export async function moveDealOnSdrApproval(
     }
   }
 
+  const resolvedSemiPersonnalite: CwrMachineLineLabel | null =
+    params.semiPersonnalite !== undefined
+      ? normalizeCwrLineLabel(params.semiPersonnalite)
+      : normalizeCwrLineLabel(
+          normalizedCollected["SEMI - PERSONNALITÉ"]?.value ||
+            normalizedCollected["SEMI - PERSONALITÉ"]?.value ||
+            normalizedCollected["SEMI - PERSONNALITE"]?.value ||
+            normalizedCollected["SEMI_PERSONNALITE"]?.value ||
+            null,
+        );
+  const resolvedMachineOfInterest: string | null =
+    params.machineOfInterest !== undefined
+      ? (params.machineOfInterest ? String(params.machineOfInterest).trim() || null : null)
+      : normalizedCollected["MÁQUINA DE INTERESSE"]?.value ||
+        normalizedCollected["MAQUINA DE INTERESSE"]?.value ||
+        normalizedCollected["MÁQUINA / PEÇA / INTERESSE"]?.value ||
+        null;
+
   if (!existingDeal) {
     const created = await ensureLocalCrmDealBeforeTransfer(
       {
@@ -763,6 +790,8 @@ export async function moveDealOnSdrApproval(
         targetFunnel,
         funnelStage: params.funnelStage || "Qualificação",
         collectedData: normalizedCollected,
+        semiPersonnalite: resolvedSemiPersonnalite,
+        machineOfInterest: resolvedMachineOfInterest,
         requireConfiguredPipeline: true,
         destination: {
           pipelineId: targetPipelineId,
@@ -860,6 +889,53 @@ export async function moveDealOnSdrApproval(
       updatedAt: now,
     })
     .where(and(eq(crmDeals.tenantId, tenantId), eq(crmDeals.id, existingDeal.id)));
+
+  // Persistir campos customizados CWR (SEMI - PERSONNALITÉ + MÁQUINA DE INTERESSE) no card movido
+  if (
+    persona.triagePolicy === "industrial" &&
+    (params.semiPersonnalite !== undefined ||
+      params.machineOfInterest !== undefined ||
+      resolvedSemiPersonnalite ||
+      resolvedMachineOfInterest)
+  ) {
+    try {
+      const mktSettings = await getMarketingAuditSettings(tenantId, tx);
+      const existingRefs =
+        mktSettings.enabled && mktSettings.cwrClassificationEnabled
+          ? null
+          : await resolveCwrCustomFieldRefs(tenantId, { executor: tx });
+      const shouldPersist =
+        Boolean(mktSettings.enabled && mktSettings.cwrClassificationEnabled) ||
+        Boolean(existingRefs?.semiPersonnaliteField || existingRefs?.machineInterestField);
+      if (shouldPersist) {
+        const writePatch: {
+          semiPersonnalite?: CwrMachineLineLabel | null;
+          machineOfInterest?: string | null;
+        } = {};
+        if (params.semiPersonnalite !== undefined) {
+          writePatch.semiPersonnalite = resolvedSemiPersonnalite;
+        } else if (resolvedSemiPersonnalite) {
+          writePatch.semiPersonnalite = resolvedSemiPersonnalite;
+        }
+        if (params.machineOfInterest !== undefined) {
+          writePatch.machineOfInterest = resolvedMachineOfInterest;
+        } else if (resolvedMachineOfInterest) {
+          writePatch.machineOfInterest = resolvedMachineOfInterest;
+        }
+        if (Object.keys(writePatch).length > 0) {
+          await writeDealCwrClassification(tenantId, existingDeal.id, writePatch, {
+            tx,
+            ensureFields: Boolean(mktSettings.enabled && mktSettings.cwrClassificationEnabled),
+            operatorId: approvedByOperatorId,
+            actorName: approvedByOperatorName || persona.name,
+            origin: "sdr_hitl_approval",
+          });
+        }
+      }
+    } catch (cwrErr) {
+      console.warn("[IndustrialCwrCrm] Falha não-bloqueante ao gravar campos CWR na aprovação:", cwrErr);
+    }
+  }
 
   await ensureConversationDealLinkInTx(
     tx,

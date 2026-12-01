@@ -37,6 +37,13 @@ import {
   resolveInheritedMarketingAttribution,
 } from "../marketing/crm-attribution";
 import { isSiteConversationId } from "../livechat/site-channel-policy";
+import {
+  normalizeCwrLineLabel,
+  resolveCwrCustomFieldRefs,
+  writeDealCwrClassification,
+  type CwrMachineLineLabel,
+} from "../marketing/cwr-custom-fields";
+import { getMarketingAuditSettings } from "../marketing/marketing-audit-settings";
 
 export const SDR_DEAL_REUSE_WINDOW_HOURS = 3;
 export const SDR_DEAL_REUSE_WINDOW_MS = SDR_DEAL_REUSE_WINDOW_HOURS * 60 * 60 * 1000;
@@ -71,6 +78,8 @@ export interface EnsureLocalCrmDealParams {
   targetFunnel: string;
   funnelStage: string;
   collectedData: Record<string, { value: string; status: "filled" | "pending" }>;
+  semiPersonnalite?: CwrMachineLineLabel | string | null;
+  machineOfInterest?: string | null;
 }
 
 export const LEAD_TRANSFER_TASK_TITLE = "Responder o contato";
@@ -739,6 +748,63 @@ export async function ensureLocalCrmDealBeforeTransfer(
           })
           .where(and(eq(crmDeals.id, dealId), eq(crmDeals.tenantId, tenantId)));
 
+        // A3.1. Persistir campos customizados CWR (SEMI - PERSONNALITÉ + MÁQUINA DE INTERESSE) quando aplicável
+        if (persona.triagePolicy === "industrial") {
+          const resolvedSemi =
+            params.semiPersonnalite !== undefined
+              ? normalizeCwrLineLabel(params.semiPersonnalite)
+              : normalizeCwrLineLabel(
+                  getCollectedValue(
+                    collectedData,
+                    "SEMI - PERSONNALITÉ",
+                    "SEMI - PERSONALITÉ",
+                    "SEMI - PERSONNALITE",
+                    "SEMI_PERSONNALITE",
+                  ),
+                );
+          const resolvedMachine =
+            params.machineOfInterest !== undefined
+              ? (params.machineOfInterest ? String(params.machineOfInterest).trim() || null : null)
+              : getCollectedValue(
+                  collectedData,
+                  "MÁQUINA DE INTERESSE",
+                  "MAQUINA DE INTERESSE",
+                  "MÁQUINA / PEÇA / INTERESSE",
+                  "MAQUINA_INTERESSE",
+                ) || null;
+          if (resolvedSemi || resolvedMachine) {
+            try {
+              const mktSettings = await getMarketingAuditSettings(tenantId, tx);
+              const existingRefs =
+                mktSettings.enabled && mktSettings.cwrClassificationEnabled
+                  ? null
+                  : await resolveCwrCustomFieldRefs(tenantId, { executor: tx });
+              const shouldPersist =
+                Boolean(mktSettings.enabled && mktSettings.cwrClassificationEnabled) ||
+                Boolean(existingRefs?.semiPersonnaliteField || existingRefs?.machineInterestField);
+              if (shouldPersist) {
+                await writeDealCwrClassification(
+                  tenantId,
+                  dealId,
+                  {
+                    ...(resolvedSemi ? { semiPersonnalite: resolvedSemi } : {}),
+                    ...(resolvedMachine ? { machineOfInterest: resolvedMachine } : {}),
+                  },
+                  {
+                    tx,
+                    ensureFields: Boolean(mktSettings.enabled && mktSettings.cwrClassificationEnabled),
+                    operatorId: targetOperatorId || null,
+                    actorName: persona.name,
+                    origin: "sdr_hitl_approval",
+                  },
+                );
+              }
+            } catch (cwrFieldErr) {
+              console.warn("[SdrCrmLocal] Falha não-bloqueante ao gravar campos CWR no card reutilizado:", cwrFieldErr);
+            }
+          }
+        }
+
         // A4. Adicionar nota de triagem nas atividades do card
         const resolvedOwnerId = targetOperatorId || recentDealWithin3h.operatorId || null;
         const noteDescription = buildTriageSummaryNote(normalizedParams, persona.name, true);
@@ -858,14 +924,18 @@ export async function ensureLocalCrmDealBeforeTransfer(
         configuredTarget || await resolveTargetPipelineAndStage(tx, tenantId, targetFunnel, funnelStage, params.requireConfiguredPipeline);
 
       // B3. Montar título rico e informativo da nova negociação
-      const machineOrProduct = getCollectedValue(
-        collectedData,
-        "MÁQUINA / PEÇA / INTERESSE",
-        "MAQUINA_INTERESSE",
-        "QUAL O TIPO DE PRODUTO?",
-        "PRODUTO",
-        "EQUIPAMENTO"
-      );
+      const machineOrProduct =
+        (params.machineOfInterest && params.machineOfInterest.trim()) ||
+        getCollectedValue(
+          collectedData,
+          "MÁQUINA DE INTERESSE",
+          "MAQUINA DE INTERESSE",
+          "MÁQUINA / PEÇA / INTERESSE",
+          "MAQUINA_INTERESSE",
+          "QUAL O TIPO DE PRODUTO?",
+          "PRODUTO",
+          "EQUIPAMENTO"
+        );
       const displayEntity =
         collectedCompany || clientName || contactPhone || "Cliente WhatsApp";
       const suffix = machineOrProduct || targetFunnel || "Atendimento SDR";
@@ -981,6 +1051,57 @@ export async function ensureLocalCrmDealBeforeTransfer(
           updatedAt: now,
         })
         .returning();
+
+      // B4.1. Persistir campos customizados CWR (SEMI - PERSONNALITÉ + MÁQUINA DE INTERESSE) quando aplicável
+      if (persona.triagePolicy === "industrial") {
+        const resolvedSemi =
+          params.semiPersonnalite !== undefined
+            ? normalizeCwrLineLabel(params.semiPersonnalite)
+            : normalizeCwrLineLabel(
+                getCollectedValue(
+                  collectedData,
+                  "SEMI - PERSONNALITÉ",
+                  "SEMI - PERSONALITÉ",
+                  "SEMI - PERSONNALITE",
+                  "SEMI_PERSONNALITE",
+                ),
+              );
+        const resolvedMachine =
+          params.machineOfInterest !== undefined
+            ? (params.machineOfInterest ? String(params.machineOfInterest).trim() || null : null)
+            : machineOrProduct || null;
+        if (resolvedSemi || resolvedMachine) {
+          try {
+            const mktSettings = await getMarketingAuditSettings(tenantId, tx);
+            const existingRefs =
+              mktSettings.enabled && mktSettings.cwrClassificationEnabled
+                ? null
+                : await resolveCwrCustomFieldRefs(tenantId, { executor: tx });
+            const shouldPersist =
+              Boolean(mktSettings.enabled && mktSettings.cwrClassificationEnabled) ||
+              Boolean(existingRefs?.semiPersonnaliteField || existingRefs?.machineInterestField);
+            if (shouldPersist) {
+              await writeDealCwrClassification(
+                tenantId,
+                newDealId,
+                {
+                  ...(resolvedSemi ? { semiPersonnalite: resolvedSemi } : {}),
+                  ...(resolvedMachine ? { machineOfInterest: resolvedMachine } : {}),
+                },
+                {
+                  tx,
+                  ensureFields: Boolean(mktSettings.enabled && mktSettings.cwrClassificationEnabled),
+                  operatorId: targetOperatorId || null,
+                  actorName: persona.name,
+                  origin: "sdr_hitl_approval",
+                },
+              );
+            }
+          } catch (cwrFieldErr) {
+            console.warn("[SdrCrmLocal] Falha não-bloqueante ao gravar campos CWR no novo card:", cwrFieldErr);
+          }
+        }
+      }
 
       // B5. Vincular o contato principal em crm_deal_contacts
       if (contactId) {

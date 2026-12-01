@@ -61,7 +61,43 @@ export default function recoveryPlugin(nitroApp: {
       AuditService.getInstance().start();
       SupervisorEngine.getInstance().start();
       webhookDeliveryWorker.start(15_000);
+
+      let marketingAuditTickRunning = false;
+      const runMarketingAuditWorkers = async () => {
+        if (marketingAuditTickRunning) return;
+        marketingAuditTickRunning = true;
+        try {
+          const { processDueCwrReevaluations } = await import(
+            "../../src/lib/marketing/cwr-classification-reeval.js"
+          );
+          await processDueCwrReevaluations(15);
+        } catch (err) {
+          console.error(
+            "[RecoveryPlugin] Falha no worker de reavaliação CWR:",
+            err instanceof Error ? err.message : err,
+          );
+        }
+        try {
+          const { processRunningMarketingBackfillJobs } = await import(
+            "../../src/lib/marketing/backfill-engine.js"
+          );
+          await processRunningMarketingBackfillJobs(15);
+        } catch (err) {
+          console.error(
+            "[RecoveryPlugin] Falha no worker de backfill de Auditoria MKT:",
+            err instanceof Error ? err.message : err,
+          );
+        } finally {
+          marketingAuditTickRunning = false;
+        }
+      };
+      const marketingAuditTimer = setInterval(() => {
+        void runMarketingAuditWorkers();
+      }, 15_000);
+      marketingAuditTimer.unref();
+
       const stopEngines = () => {
+        clearInterval(marketingAuditTimer);
         SlaEngine.getInstance().stop();
         AuditService.getInstance().stop();
         SupervisorEngine.getInstance().stop();

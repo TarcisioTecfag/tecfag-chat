@@ -36,8 +36,11 @@ import {
   isCustomFieldEntity,
   isCustomFieldType,
   listCustomFields,
+  parseJsonArray,
+  type CustomFieldDefinition,
   type CustomFieldEntity,
 } from "../crm/custom-fields";
+import { mapLineLabelToOptionId } from "../marketing/cwr-custom-fields";
 import { mergeContactsInTenant } from "../crm/contact-merge-service";
 import {
   findContactByAnyPhone,
@@ -143,6 +146,86 @@ export interface McpWriteActorContext {
   keyId?: string;
   keyLabel?: string;
   clientName?: string;
+}
+
+function normalizeCustomFieldToken(raw: unknown): string {
+  return String(raw || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function resolveOptionIdFromDef(def: CustomFieldDefinition, rawVal: unknown): unknown {
+  if (rawVal === null || rawVal === undefined) return rawVal;
+  if (typeof rawVal !== "string") return rawVal;
+  const trimmed = rawVal.trim();
+  if (!trimmed) return rawVal;
+
+  const options = parseJsonArray<{ id: string; label: string }>(def.options);
+  if (options.length === 0) return rawVal;
+
+  // 1. Já veio como ID exato de opção válida (ex.: "opt-cwr-semi")
+  const exactById = options.find((o) => o.id === trimmed);
+  if (exactById) return exactById.id;
+
+  // 2. Match pelo rótulo (case/accent-insensitive, ex.: "Semi", "Personnalité", "Personalite")
+  const normInput = normalizeCustomFieldToken(trimmed);
+  const byLabel = options.find((o) => normalizeCustomFieldToken(o.label) === normInput);
+  if (byLabel) return byLabel.id;
+
+  // 3. Fallback canônico para campos de linha CWR (ex.: "semi_industrial", "linha personnalite")
+  const cwrOptId = mapLineLabelToOptionId(def, trimmed);
+  if (cwrOptId) return cwrOptId;
+
+  return rawVal;
+}
+
+/**
+ * Resolve um mapa chave→valor de `customFields` de negociação:
+ * - Aceita chave por ID do campo ou por nome (case/accent-insensitive)
+ * - Para campos `single` (e `multiple`), converte rótulos (ex.: "Semi", "Personnalité")
+ *   automaticamente para o respectivo `option.id` além de aceitar `opt-...` diretamente.
+ */
+export function resolveDealCustomFieldsValues(
+  rawCustomFields: Record<string, unknown>,
+  defs: CustomFieldDefinition[],
+): Record<string, unknown> {
+  const defById = new Map<string, CustomFieldDefinition>();
+  const defByLowerName = new Map<string, CustomFieldDefinition>();
+  const defByNormName = new Map<string, CustomFieldDefinition>();
+
+  for (const d of defs) {
+    defById.set(d.id, d);
+    defByLowerName.set(d.name.trim().toLowerCase(), d);
+    defByNormName.set(normalizeCustomFieldToken(d.name), d);
+  }
+
+  const resolved: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(rawCustomFields)) {
+    const def =
+      defById.get(k) ||
+      defByLowerName.get(k.trim().toLowerCase()) ||
+      defByNormName.get(normalizeCustomFieldToken(k)) ||
+      null;
+
+    const targetKey = def ? def.id : k;
+    if (!def) {
+      resolved[targetKey] = v;
+      continue;
+    }
+
+    if (def.fieldType === "single") {
+      resolved[targetKey] = resolveOptionIdFromDef(def, v);
+    } else if (def.fieldType === "multiple" && Array.isArray(v)) {
+      resolved[targetKey] = v.map((item) => resolveOptionIdFromDef(def, item));
+    } else {
+      resolved[targetKey] = v;
+    }
+  }
+
+  return resolved;
 }
 
 const TENANT_ID_PROP = {
@@ -1038,7 +1121,8 @@ export const MCP_EXTENDED_TOOLS: McpToolDefinition[] = [
         landingPage: { type: ["string", "null"], description: "URL da landing page de origem." },
         customFields: {
           type: "object",
-          description: "Mapa chave→valor de campos personalizados do card (aceita tanto o ID quanto o nome exato do campo personalizado; faz merge preservando os demais campos existentes).",
+          description:
+            "Mapa chave→valor de campos personalizados do card (aceita tanto o ID quanto o nome do campo; para campos de seleção única como 'SEMI - PERSONNALITÉ', aceita tanto o rótulo como 'Semi'/'Personnalité' quanto o option.id 'opt-...'; faz merge preservando os demais campos existentes).",
         },
         product: {
           type: "object",
@@ -1605,16 +1689,10 @@ export async function executeExtendedMcpTool(
           throw new Error("Campo 'customFields' deve ser um objeto chave→valor.");
         }
         const defs = await listCustomFields(tenantId, "deal");
-        const idSet = new Set(defs.map((d) => d.id));
-        const idByLowerName = new Map(defs.map((d) => [d.name.trim().toLowerCase(), d.id]));
-        resolvedCustomFields = {};
-        for (const [k, v] of Object.entries(args.customFields as Record<string, unknown>)) {
-          if (idSet.has(k)) {
-            resolvedCustomFields[k] = v;
-          } else {
-            resolvedCustomFields[idByLowerName.get(k.trim().toLowerCase()) || k] = v;
-          }
-        }
+        resolvedCustomFields = resolveDealCustomFieldsValues(
+          args.customFields as Record<string, unknown>,
+          defs,
+        );
       }
 
       const deal = await crmService.createDeal(tenantId, null, {
@@ -4133,18 +4211,7 @@ export async function executeExtendedMcpTool(
         }
         const rawCf = args.customFields as Record<string, unknown>;
         const defs = await listCustomFields(tenantId, "deal");
-        const idByExactId = new Set(defs.map((d) => d.id));
-        const idByLowerName = new Map(defs.map((d) => [d.name.trim().toLowerCase(), d.id]));
-        const resolvedCf: Record<string, unknown> = {};
-        for (const [k, v] of Object.entries(rawCf)) {
-          if (idByExactId.has(k)) {
-            resolvedCf[k] = v;
-          } else {
-            const mappedId = idByLowerName.get(k.trim().toLowerCase());
-            resolvedCf[mappedId || k] = v;
-          }
-        }
-        updatePayload.customFields = resolvedCf;
+        updatePayload.customFields = resolveDealCustomFieldsValues(rawCf, defs);
         updatedFields.push("customFields");
       }
 

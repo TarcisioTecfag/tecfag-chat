@@ -254,6 +254,7 @@ export const MODULE_ROUTE_SPECS: Record<ViewId, ModuleRouteSpec> = {
       audits: "auditorias",
       tasks: "tarefas",
       site: "site",
+      marketing_audit: "auditoria-mkt",
     },
     slugToTab: {
       "ao-vivo": "live",
@@ -267,6 +268,8 @@ export const MODULE_ROUTE_SPECS: Record<ViewId, ModuleRouteSpec> = {
       tarefas: "tasks",
       tasks: "tasks",
       site: "site",
+      "auditoria-mkt": "marketing_audit",
+      marketing_audit: "marketing_audit",
     },
   },
   analytics: {

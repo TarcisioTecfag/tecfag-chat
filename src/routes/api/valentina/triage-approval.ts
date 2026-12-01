@@ -9,8 +9,12 @@ import {
   hideIndustrialInformativeTriage,
   IndustrialApprovalError,
   loadIndustrialApprovalOptions,
+  updatePendingApprovalClassification,
   type ApprovalActor,
 } from "../../../lib/triage/industrial-approval-store";
+import { CWR_SEMI_PERSONNALITE_OPTIONS } from "../../../lib/marketing/cwr-custom-fields";
+import { loadTenantIndustrialCatalog } from "../../../lib/marketing/cwr-classification-reeval";
+import { resolveEffectiveCatalogLine } from "../../../lib/triage/industrial-decisor";
 
 const headers = {
   "Content-Type": "application/json",
@@ -52,7 +56,33 @@ export const Route = createFileRoute("/api/valentina/triage-approval")({
 
         try {
           const options = await loadIndustrialApprovalOptions(db, tenantId);
-          return Response.json(options, { status: 200, headers });
+          let catalogMachines: Array<{
+            id: string;
+            name: string;
+            code: string | null;
+            line: "Semi" | "Personnalité";
+          }> = [];
+          try {
+            const catalog = await loadTenantIndustrialCatalog(tenantId);
+            catalogMachines = catalog
+              .filter((m) => m.active !== false)
+              .map((m) => ({
+                id: m.id,
+                name: m.name,
+                code: m.code || null,
+                line: resolveEffectiveCatalogLine(m).line === "PERSONNALITE" ? "Personnalité" : "Semi",
+              }));
+          } catch {
+            catalogMachines = [];
+          }
+          return Response.json(
+            {
+              ...options,
+              cwrClassificationOptions: [...CWR_SEMI_PERSONNALITE_OPTIONS],
+              catalogMachines,
+            },
+            { status: 200, headers },
+          );
         } catch (err: any) {
           console.error("[api/valentina/triage-approval] Erro no GET:", err?.message || err);
           return Response.json(
@@ -112,6 +142,53 @@ export const Route = createFileRoute("/api/valentina/triage-approval")({
               targetFunnel: typeof body.targetFunnel === "string" ? body.targetFunnel.trim() : null,
               sendClientConfirmation: body.sendClientConfirmation !== false,
               note: typeof body.note === "string" ? body.note.trim() : null,
+              ...("semiPersonnalite" in body
+                ? {
+                    semiPersonnalite:
+                      body.semiPersonnalite === null
+                        ? null
+                        : typeof body.semiPersonnalite === "string"
+                          ? body.semiPersonnalite.trim() || null
+                          : null,
+                  }
+                : {}),
+              ...("machineOfInterest" in body
+                ? {
+                    machineOfInterest:
+                      body.machineOfInterest === null
+                        ? null
+                        : typeof body.machineOfInterest === "string"
+                          ? body.machineOfInterest.trim() || null
+                          : null,
+                  }
+                : {}),
+            });
+            return Response.json(result, { status: 200, headers });
+          }
+
+          if (action === "update_classification") {
+            const result = await updatePendingApprovalClassification(db, tenantId, actor, {
+              conversationId,
+              ...("semiPersonnalite" in body
+                ? {
+                    semiPersonnalite:
+                      body.semiPersonnalite === null
+                        ? null
+                        : typeof body.semiPersonnalite === "string"
+                          ? body.semiPersonnalite.trim() || null
+                          : null,
+                  }
+                : {}),
+              ...("machineOfInterest" in body
+                ? {
+                    machineOfInterest:
+                      body.machineOfInterest === null
+                        ? null
+                        : typeof body.machineOfInterest === "string"
+                          ? body.machineOfInterest.trim() || null
+                          : null,
+                  }
+                : {}),
             });
             return Response.json(result, { status: 200, headers });
           }
@@ -144,7 +221,10 @@ export const Route = createFileRoute("/api/valentina/triage-approval")({
           }
 
           return Response.json(
-            { error: "Ação inválida. Use 'approve', 'dismiss', 'assume' ou 'hide'." },
+            {
+              error:
+                "Ação inválida. Use 'approve', 'update_classification', 'dismiss', 'assume' ou 'hide'.",
+            },
             { status: 400, headers },
           );
         } catch (err: any) {

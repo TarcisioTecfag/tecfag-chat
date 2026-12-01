@@ -1,5 +1,6 @@
 import { client as defaultSqlClient } from "../../db";
 import { calculateBusinessPacing, saoPauloDay } from "../commercial/metrics";
+import { parseJsonArray } from "../crm/custom-fields";
 import { projectIndustrialMonitoring } from "../triage/industrial-monitor";
 import {
   formatMarketingSectorLabel,
@@ -8,6 +9,14 @@ import {
   normalizeRdDealSource,
   resolveSectorFromPipelineName,
 } from "./crm-attribution";
+import {
+  CWR_MACHINE_INTEREST_FIELD_NAME,
+  CWR_SEMI_PERSONNALITE_FIELD_NAME,
+  mapLineLabelToOptionId,
+  mapOptionIdToLineLabel,
+  normalizeCwrLineLabel,
+  type CwrMachineLineLabel,
+} from "./cwr-custom-fields";
 
 export interface MarketingCursorPayload {
   t: string;
@@ -145,8 +154,100 @@ export function projectCanonicalDealSourceName(row: {
   return null;
 }
 
+export interface DealFieldDefLite {
+  id: string;
+  name: string;
+  field_type?: string | null;
+  options?: unknown;
+}
+
+function normFieldLookup(raw: unknown): string {
+  return String(raw || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+export function resolveCwrDealFieldDefs(
+  fieldDefs: DealFieldDefLite[],
+  settings?: {
+    semi_personnalite_field_id?: string | null;
+    machine_interest_field_id?: string | null;
+  } | null,
+): {
+  semiField: DealFieldDefLite | null;
+  machineField: DealFieldDefLite | null;
+} {
+  const semiField =
+    (settings?.semi_personnalite_field_id
+      ? fieldDefs.find((f) => String(f.id) === String(settings.semi_personnalite_field_id)) || null
+      : null) ||
+    fieldDefs.find((f) => {
+      const n = normFieldLookup(f.name);
+      return n.includes("semi") && (n.includes("personnalit") || n.includes("personalit"));
+    }) ||
+    null;
+
+  const machineField =
+    (settings?.machine_interest_field_id
+      ? fieldDefs.find((f) => String(f.id) === String(settings.machine_interest_field_id)) || null
+      : null) ||
+    fieldDefs.find((f) => {
+      const n = normFieldLookup(f.name);
+      return (
+        n === "maquina de interesse" ||
+        n === "maquina interesse" ||
+        (n.includes("maquina") && n.includes("interesse"))
+      );
+    }) ||
+    null;
+
+  return { semiField, machineField };
+}
+
+export function extractDealCwrProjection(
+  rawCf: Record<string, unknown>,
+  fieldDefs: DealFieldDefLite[],
+  settings?: {
+    semi_personnalite_field_id?: string | null;
+    machine_interest_field_id?: string | null;
+  } | null,
+): {
+  machine_line: CwrMachineLineLabel | null;
+  machine_of_interest: string | null;
+} {
+  const { semiField, machineField } = resolveCwrDealFieldDefs(fieldDefs, settings);
+
+  const semiRaw = semiField
+    ? rawCf[semiField.id] ?? rawCf[semiField.name] ?? rawCf[CWR_SEMI_PERSONNALITE_FIELD_NAME] ?? null
+    : rawCf[CWR_SEMI_PERSONNALITE_FIELD_NAME] ?? null;
+
+  const machineRaw = machineField
+    ? rawCf[machineField.id] ?? rawCf[machineField.name] ?? rawCf[CWR_MACHINE_INTEREST_FIELD_NAME] ?? null
+    : rawCf[CWR_MACHINE_INTEREST_FIELD_NAME] ?? null;
+
+  const machine_line = mapOptionIdToLineLabel(
+    semiField
+      ? ({
+          id: semiField.id,
+          name: semiField.name,
+          options: parseJsonArray<{ id: string; label: string }>(semiField.options),
+        } as any)
+      : null,
+    semiRaw,
+  );
+
+  const machine_of_interest =
+    typeof machineRaw === "string" && machineRaw.trim() ? machineRaw.trim() : null;
+
+  return { machine_line, machine_of_interest };
+}
+
 export interface MarketingDealsFilter {
   id?: string | null;
+  ids?: string[] | null;
   idRd?: string | null;
   pipelineId?: string | null;
   stageId?: string | null;
@@ -158,6 +259,9 @@ export interface MarketingDealsFilter {
   source?: string | null;
   campaign?: string | null;
   utmCampaign?: string | null;
+  missingCampaign?: boolean | null;
+  missingSource?: boolean | null;
+  machineLine?: string | null;
   query?: string | null;
   createdFrom?: string | null;
   createdTo?: string | null;
@@ -184,6 +288,23 @@ export async function listMarketingDeals(
   const order = filters.order === "desc" ? "desc" : "asc";
   const decodedCursor = decodeMarketingCursor(filters.cursor);
 
+  const [fieldDefs, mktSettingsRows] = await Promise.all([
+    sql`
+      SELECT id, name, field_type, options
+      FROM crm_custom_field_definitions
+      WHERE tenant_id = ${tenantId} AND entity_type = 'deal'
+    `,
+    sql`
+      SELECT semi_personnalite_field_id, machine_interest_field_id
+      FROM marketing_audit_settings
+      WHERE tenant_id = ${tenantId}
+      LIMIT 1
+    `.catch(() => []),
+  ]);
+
+  const mktSettings = mktSettingsRows?.[0] ?? null;
+  const { semiField } = resolveCwrDealFieldDefs(fieldDefs as DealFieldDefLite[], mktSettings);
+
   const conditions: any[] = [sql`d.tenant_id = ${tenantId}`];
 
   if (!includeTests) {
@@ -194,6 +315,14 @@ export async function listMarketingDeals(
   }
   if (filters.id) {
     conditions.push(sql`d.id = ${filters.id.trim()}`);
+  }
+  if (Array.isArray(filters.ids) && filters.ids.length > 0) {
+    const cleanIds = Array.from(
+      new Set(filters.ids.map((id) => String(id || "").trim()).filter(Boolean)),
+    );
+    if (cleanIds.length > 0) {
+      conditions.push(sql`d.id IN ${sql(cleanIds)}`);
+    }
   }
   if (filters.idRd) {
     conditions.push(sql`d.rd_deal_id = ${filters.idRd.trim()}`);
@@ -247,6 +376,91 @@ export async function listMarketingDeals(
   if (filters.utmCampaign) {
     const ucmp = `%${filters.utmCampaign.trim()}%`;
     conditions.push(sql`COALESCE(d.utm_campaign, '') ILIKE ${ucmp}`);
+  }
+  if (filters.missingCampaign === true) {
+    conditions.push(sql`(d.campaign IS NULL OR btrim(d.campaign) = '')`);
+  } else if (filters.missingCampaign === false) {
+    conditions.push(sql`(d.campaign IS NOT NULL AND btrim(d.campaign) != '')`);
+  }
+  if (filters.missingSource === true) {
+    conditions.push(sql`(
+      (
+        d.source IS NULL
+        OR btrim(d.source) = ''
+        OR lower(btrim(d.source)) IN (
+          'manual', 'chat', 'chat site', 'livechat', 'site_chat',
+          'whatsapp', 'auto_sdr', 'crm', 'import_rd', 'rd station marketing',
+          'nao informada', 'nao informado', 'não informada', 'não informado'
+        )
+      )
+      AND (d.utm_source IS NULL OR btrim(d.utm_source) = '')
+      AND (d.click_id IS NULL OR btrim(d.click_id) = '')
+    )`);
+  } else if (filters.missingSource === false) {
+    conditions.push(sql`NOT (
+      (
+        d.source IS NULL
+        OR btrim(d.source) = ''
+        OR lower(btrim(d.source)) IN (
+          'manual', 'chat', 'chat site', 'livechat', 'site_chat',
+          'whatsapp', 'auto_sdr', 'crm', 'import_rd', 'rd station marketing',
+          'nao informada', 'nao informado', 'não informada', 'não informado'
+        )
+      )
+      AND (d.utm_source IS NULL OR btrim(d.utm_source) = '')
+      AND (d.click_id IS NULL OR btrim(d.click_id) = '')
+    )`);
+  }
+  if (filters.machineLine && filters.machineLine.trim()) {
+    const rawLine = filters.machineLine.trim();
+    const lowerLine = rawLine.toLowerCase();
+    const fieldIdKey = semiField?.id ?? null;
+    const fieldNameKey = semiField?.name ?? CWR_SEMI_PERSONNALITE_FIELD_NAME;
+
+    if (
+      lowerLine === "null" ||
+      lowerLine === "empty" ||
+      lowerLine === "none" ||
+      lowerLine === "unclassified" ||
+      lowerLine === "sem_classificacao"
+    ) {
+      if (fieldIdKey) {
+        conditions.push(sql`(
+          COALESCE(btrim(d.custom_fields->>${fieldIdKey}), '') = ''
+          AND COALESCE(btrim(d.custom_fields->>${fieldNameKey}), '') = ''
+        )`);
+      } else {
+        conditions.push(sql`COALESCE(btrim(d.custom_fields->>${fieldNameKey}), '') = ''`);
+      }
+    } else {
+      const canonical = normalizeCwrLineLabel(rawLine);
+      const matchValues = new Set<string>([rawLine]);
+      if (canonical) {
+        matchValues.add(canonical);
+        if (semiField) {
+          const optId = mapLineLabelToOptionId(
+            {
+              id: semiField.id,
+              name: semiField.name,
+              options: parseJsonArray<{ id: string; label: string }>(semiField.options),
+            } as any,
+            canonical,
+          );
+          if (optId) matchValues.add(optId);
+        }
+      }
+      const matchArr = Array.from(matchValues).map((v) => v.toLowerCase());
+      if (fieldIdKey) {
+        conditions.push(sql`(
+          lower(COALESCE(btrim(d.custom_fields->>${fieldIdKey}), '')) IN ${sql(matchArr)}
+          OR lower(COALESCE(btrim(d.custom_fields->>${fieldNameKey}), '')) IN ${sql(matchArr)}
+        )`);
+      } else {
+        conditions.push(
+          sql`lower(COALESCE(btrim(d.custom_fields->>${fieldNameKey}), '')) IN ${sql(matchArr)}`,
+        );
+      }
+    }
   }
   if (filters.query) {
     const q = `%${filters.query.trim()}%`;
@@ -308,8 +522,7 @@ export async function listMarketingDeals(
       ? sql`d.updated_at DESC, d.id DESC`
       : sql`d.updated_at ASC, d.id ASC`;
 
-  const [rows, fieldDefs] = await Promise.all([
-    sql`
+  const rows = await sql`
       SELECT
         d.id,
         d.rd_deal_id,
@@ -369,20 +582,14 @@ export async function listMarketingDeals(
       WHERE ${whereClause}
       ORDER BY ${orderSql}
       LIMIT ${limit + 1}
-    `,
-    sql`
-      SELECT id, name
-      FROM crm_custom_field_definitions
-      WHERE tenant_id = ${tenantId} AND entity_type = 'deal'
-    `,
-  ]);
+    `;
 
   const hasMore = rows.length > limit;
   const pageRows = hasMore ? rows.slice(0, limit) : rows;
   const dealIds: string[] = pageRows.map((r: any) => String(r.id));
 
-  // Busca em lote relações N:N (contatos + telefones adicionais, produtos e conversas vinculadas)
-  const [contactRows, productRows, convLinkRows] =
+  // Busca em lote relações N:N (contatos + telefones adicionais, produtos, conversas, trava de classificação e auditoria de atribuição)
+  const [contactRows, productRows, convLinkRows, classStateRows, attrAuditRows] =
     dealIds.length > 0
       ? await Promise.all([
           sql`
@@ -430,8 +637,35 @@ export async function listMarketingDeals(
               AND deal_id IN ${sql(dealIds)}
               AND is_active = true
           `,
+          sql`
+            SELECT deal_id, manual_locked
+            FROM marketing_deal_classification_state
+            WHERE tenant_id = ${tenantId}
+              AND deal_id IN ${sql(dealIds)}
+          `.catch(() => []),
+          sql`
+            SELECT DISTINCT ON (winner_deal_id)
+              winner_deal_id AS deal_id,
+              status
+            FROM marketing_attribution_audits
+            WHERE tenant_id = ${tenantId}
+              AND winner_deal_id IN ${sql(dealIds)}
+            ORDER BY winner_deal_id, updated_at DESC, created_at DESC
+          `.catch(() => []),
         ])
-      : [[], [], []];
+      : [[], [], [], [], []];
+
+  const lockedByDeal = new Map<string, boolean>();
+  for (const cs of classStateRows) {
+    lockedByDeal.set(String(cs.deal_id), Boolean(cs.manual_locked));
+  }
+
+  const attrStatusByDeal = new Map<string, string>();
+  for (const aa of attrAuditRows) {
+    if (aa.deal_id && aa.status) {
+      attrStatusByDeal.set(String(aa.deal_id), String(aa.status));
+    }
+  }
 
   const fieldLabelMap = new Map<string, string>();
   let clienteNovoFieldIds = new Set<string>();
@@ -547,6 +781,11 @@ export async function listMarketingDeals(
 
     const dealSourceName = projectCanonicalDealSourceName(r);
     const orgDocDigits = digitsOnly(r.account_document) || null;
+    const cwrProjection = extractDealCwrProjection(
+      rawCf,
+      fieldDefs as DealFieldDefLite[],
+      mktSettings,
+    );
 
     return {
       // Aliases oficiais Kondado / RD Station CRM
@@ -599,6 +838,10 @@ export async function listMarketingDeals(
       sector_current: r.sector_current || null,
       sector_current_label: formatMarketingSectorLabel(r.sector_current),
       cliente_novo: clienteNovo,
+      machine_line: cwrProjection.machine_line,
+      machine_of_interest: cwrProjection.machine_of_interest,
+      classification_locked: lockedByDeal.get(String(r.id)) ?? false,
+      attribution_audit_status: attrStatusByDeal.get(String(r.id)) ?? null,
       rating: Number(r.rating || 0),
       contacts_deals: contactsDeals,
       contacts_emails: Array.from(emailSet),
@@ -638,6 +881,7 @@ export async function listMarketingDeals(
 
 export interface MarketingStageHistoryFilter {
   dealId?: string | null;
+  dealIds?: string[] | null;
   pipelineId?: string | null;
   sectorOrigin?: string | null;
   sectorCurrent?: string | null;
@@ -669,6 +913,14 @@ export async function listMarketingStageHistory(
   if (!includeTests) conditions.push(sql`d.is_test = false`);
   if (!includeLegacy) conditions.push(sql`d.is_legacy = false`);
   if (filters.dealId) conditions.push(sql`d.id = ${filters.dealId.trim()}`);
+  if (Array.isArray(filters.dealIds) && filters.dealIds.length > 0) {
+    const cleanIds = Array.from(
+      new Set(filters.dealIds.map((id) => String(id || "").trim()).filter(Boolean)),
+    );
+    if (cleanIds.length > 0) {
+      conditions.push(sql`d.id IN ${sql(cleanIds)}`);
+    }
+  }
   if (filters.pipelineId) conditions.push(sql`d.pipeline_id = ${filters.pipelineId.trim()}`);
   if (filters.sectorOrigin) conditions.push(sql`d.sector_origin = ${filters.sectorOrigin.trim()}`);
   if (filters.sectorCurrent) conditions.push(sql`d.sector_current = ${filters.sectorCurrent.trim()}`);
@@ -2021,29 +2273,29 @@ export async function getMarketingAuditBatch(
   let dealsResult: Awaited<ReturnType<typeof listMarketingDeals>>;
 
   if (Array.isArray(filters.dealIds) && filters.dealIds.length > 0) {
-    const cleanIds = filters.dealIds.map((id) => String(id).trim()).filter(Boolean).slice(0, 50);
-    const matchingRows = await sql`
-      SELECT id FROM crm_deals
-      WHERE tenant_id = ${tenantId}
-        AND id IN ${sql(cleanIds)}
-    `;
-    const validSet = new Set(matchingRows.map((r: any) => String(r.id)));
-    const allFetched: any[] = [];
-    for (const dId of cleanIds) {
-      if (!validSet.has(dId)) continue;
-      const single = await listMarketingDeals(
-        tenantId,
-        { id: dId, includeTests: true, includeLegacy: true, limit: 1 },
-        sql,
-      );
-      if (single.items[0]) allFetched.push(single.items[0]);
-    }
+    const cleanIds = Array.from(
+      new Set(filters.dealIds.map((id) => String(id).trim()).filter(Boolean)),
+    ).slice(0, 50);
+    const batchRes = await listMarketingDeals(
+      tenantId,
+      {
+        ids: cleanIds,
+        includeTests: true,
+        includeLegacy: true,
+        limit: cleanIds.length,
+      },
+      sql,
+    );
+    const byId = new Map(batchRes.items.map((item: any) => [String(item.id), item]));
+    const orderedItems = cleanIds
+      .map((id) => byId.get(id))
+      .filter((item): item is NonNullable<typeof item> => Boolean(item));
     dealsResult = {
       tenant_id: tenantId,
-      items: allFetched,
+      items: orderedItems,
       pagination: {
         limit: cleanIds.length,
-        returned_count: allFetched.length,
+        returned_count: orderedItems.length,
         has_more: false,
         next_cursor: null,
       },
@@ -2084,17 +2336,12 @@ export async function getMarketingAuditBatch(
   );
   const dealIds = deals.map((d: any) => String(d.id));
 
-  // Busca em paralelo histórico de etapas, atividades, triagens e mensagens das conversas do lote
-  const [stageHistByDealEntries, activitiesRows, triagesRes, messageRows] = await Promise.all([
-    Promise.all(
-      dealIds.map(async (dId) => {
-        const res = await listMarketingStageHistory(
-          tenantId,
-          { dealId: dId, includeTests: true, includeLegacy: true, limit: 1 },
-          sql,
-        );
-        return [dId, res.items] as const;
-      }),
+  // Busca em paralelo histórico de etapas (em lote único), atividades, triagens e mensagens das conversas do lote
+  const [stageHistRes, activitiesRows, triagesRes, messageRows] = await Promise.all([
+    listMarketingStageHistory(
+      tenantId,
+      { dealIds, includeTests: true, includeLegacy: true, limit: dealIds.length },
+      sql,
     ),
     sql`
       SELECT
@@ -2145,7 +2392,14 @@ export async function getMarketingAuditBatch(
       : Promise.resolve([]),
   ]);
 
-  const stageHistMap = new Map<string, any[]>(stageHistByDealEntries);
+  const stageHistMap = new Map<string, any[]>();
+  for (const sh of stageHistRes.items || []) {
+    const dId = String((sh as any).deal_id || "");
+    if (!dId) continue;
+    const list = stageHistMap.get(dId) || [];
+    list.push(sh);
+    stageHistMap.set(dId, list);
+  }
 
   const actsByDeal = new Map<string, any[]>();
   for (const a of activitiesRows) {
@@ -2205,5 +2459,321 @@ export async function getMarketingAuditBatch(
     tenant_id: tenantId,
     batch_size: enrichedItems.length,
     items: enrichedItems,
+  };
+}
+
+export interface MarketingAttributionAuditFilter {
+  status?: string | null;
+  direction?: string | null;
+  dealId?: string | null;
+  conversationId?: string | null;
+  updatedSince?: string | null;
+  createdFrom?: string | null;
+  createdTo?: string | null;
+  order?: "asc" | "desc";
+  limit?: number;
+  cursor?: string | null;
+}
+
+export async function listMarketingAttributionAudits(
+  tenantId: string,
+  filters: MarketingAttributionAuditFilter = {},
+  sql: any = defaultSqlClient,
+) {
+  const limit = clampPageLimit(filters.limit, 200, 1000);
+  const order = filters.order === "desc" ? "desc" : "asc";
+  const decodedCursor = decodeMarketingCursor(filters.cursor);
+
+  const conditions: any[] = [sql`a.tenant_id = ${tenantId}`];
+
+  if (filters.status && filters.status.trim()) {
+    conditions.push(sql`a.status = ${filters.status.trim()}`);
+  }
+  if (filters.direction && filters.direction.trim()) {
+    conditions.push(sql`a.direction = ${filters.direction.trim()}`);
+  }
+  if (filters.dealId && filters.dealId.trim()) {
+    const did = filters.dealId.trim();
+    conditions.push(sql`(a.winner_deal_id = ${did} OR a.loser_deal_id = ${did})`);
+  }
+  if (filters.conversationId && filters.conversationId.trim()) {
+    conditions.push(sql`a.conversation_id = ${filters.conversationId.trim()}`);
+  }
+
+  const updatedSince = parseFlexibleDateBound(filters.updatedSince, "start");
+  if (updatedSince) conditions.push(sql`a.updated_at >= ${updatedSince}::timestamp`);
+  const createdFrom = parseFlexibleDateBound(filters.createdFrom, "start");
+  if (createdFrom) conditions.push(sql`a.created_at >= ${createdFrom}::timestamp`);
+  const createdTo = parseFlexibleDateBound(filters.createdTo, "end");
+  if (createdTo) conditions.push(sql`a.created_at <= ${createdTo}::timestamp`);
+
+  if (decodedCursor) {
+    const cursorIso = decodedCursor.t;
+    if (order === "desc") {
+      conditions.push(
+        sql`(a.updated_at < ${cursorIso}::timestamp OR (a.updated_at = ${cursorIso}::timestamp AND a.id < ${decodedCursor.id}))`,
+      );
+    } else {
+      conditions.push(
+        sql`(a.updated_at > ${cursorIso}::timestamp OR (a.updated_at = ${cursorIso}::timestamp AND a.id > ${decodedCursor.id}))`,
+      );
+    }
+  }
+
+  const whereClause = buildWhereClause(sql, conditions);
+  const orderSql =
+    order === "desc"
+      ? sql`a.updated_at DESC, a.id DESC`
+      : sql`a.updated_at ASC, a.id ASC`;
+
+  const rows = await sql`
+    SELECT
+      a.id,
+      a.status,
+      a.direction,
+      a.confidence_score,
+      a.match_signals,
+      a.candidate_captures,
+      a.rule_id,
+      r.phrase AS rule_phrase,
+      r.primary_campaign AS rule_primary_campaign,
+      a.wa_capture_id,
+      a.rd_capture_id,
+      a.conversation_id,
+      a.winner_contact_id,
+      a.loser_contact_id,
+      a.winner_deal_id,
+      wd.title AS winner_deal_title,
+      wp.name AS winner_pipeline_name,
+      a.loser_deal_id,
+      a.before_snapshot,
+      a.after_snapshot,
+      a.applied_attribution,
+      a.reviewed_by,
+      rev.name AS reviewed_by_name,
+      a.reviewed_at,
+      a.review_note,
+      a.created_at,
+      a.updated_at
+    FROM marketing_attribution_audits a
+    LEFT JOIN marketing_phrase_depara_rules r
+      ON r.id = a.rule_id AND r.tenant_id = a.tenant_id
+    LEFT JOIN crm_deals wd
+      ON wd.id = a.winner_deal_id AND wd.tenant_id = a.tenant_id
+    LEFT JOIN crm_pipelines wp
+      ON wp.id = wd.pipeline_id AND wp.tenant_id = a.tenant_id
+    LEFT JOIN operators rev
+      ON rev.id = a.reviewed_by AND rev.tenant_id = a.tenant_id
+    WHERE ${whereClause}
+    ORDER BY ${orderSql}
+    LIMIT ${limit + 1}
+  `;
+
+  const hasMore = rows.length > limit;
+  const pageRows = hasMore ? rows.slice(0, limit) : rows;
+
+  const items = pageRows.map((r: any) => ({
+    id: r.id,
+    status: r.status,
+    direction: r.direction,
+    confidence_score: r.confidence_score !== null && r.confidence_score !== undefined ? Number(r.confidence_score) : null,
+    match_signals: r.match_signals ?? {},
+    candidate_captures: Array.isArray(r.candidate_captures) ? r.candidate_captures : [],
+    rule_id: r.rule_id || null,
+    rule_phrase: r.rule_phrase || null,
+    rule_primary_campaign: r.rule_primary_campaign || null,
+    wa_capture_id: r.wa_capture_id || null,
+    rd_capture_id: r.rd_capture_id || null,
+    conversation_id: r.conversation_id || null,
+    winner_contact_id: r.winner_contact_id || null,
+    loser_contact_id: r.loser_contact_id || null,
+    winner_deal_id: r.winner_deal_id || null,
+    winner_deal_title: r.winner_deal_title || null,
+    winner_pipeline_name: r.winner_pipeline_name || null,
+    loser_deal_id: r.loser_deal_id || null,
+    before_snapshot: r.before_snapshot ?? null,
+    after_snapshot: r.after_snapshot ?? null,
+    applied_attribution: r.applied_attribution ?? null,
+    reviewed_by: r.reviewed_by || null,
+    reviewed_by_name: r.reviewed_by_name || null,
+    reviewed_at: toIso(r.reviewed_at),
+    review_note: r.review_note || null,
+    created_at: toIso(r.created_at),
+    updated_at: toIso(r.updated_at),
+  }));
+
+  const lastRow = pageRows[pageRows.length - 1];
+  const nextCursor =
+    hasMore && lastRow ? encodeMarketingCursor(lastRow.updated_at, String(lastRow.id)) : null;
+
+  return {
+    tenant_id: tenantId,
+    items,
+    pagination: {
+      limit,
+      returned_count: items.length,
+      has_more: hasMore,
+      next_cursor: nextCursor,
+    },
+  };
+}
+
+export interface MarketingClassificationAuditFilter {
+  status?: string | null;
+  triggerType?: string | null;
+  dealId?: string | null;
+  conversationId?: string | null;
+  newLine?: string | null;
+  updatedSince?: string | null;
+  createdFrom?: string | null;
+  createdTo?: string | null;
+  order?: "asc" | "desc";
+  limit?: number;
+  cursor?: string | null;
+}
+
+export async function listMarketingClassificationAudits(
+  tenantId: string,
+  filters: MarketingClassificationAuditFilter = {},
+  sql: any = defaultSqlClient,
+) {
+  const limit = clampPageLimit(filters.limit, 200, 1000);
+  const order = filters.order === "desc" ? "desc" : "asc";
+  const decodedCursor = decodeMarketingCursor(filters.cursor);
+
+  const conditions: any[] = [sql`c.tenant_id = ${tenantId}`];
+
+  if (filters.status && filters.status.trim()) {
+    conditions.push(sql`c.status = ${filters.status.trim()}`);
+  }
+  if (filters.triggerType && filters.triggerType.trim()) {
+    conditions.push(sql`c.trigger_type = ${filters.triggerType.trim()}`);
+  }
+  if (filters.dealId && filters.dealId.trim()) {
+    conditions.push(sql`c.deal_id = ${filters.dealId.trim()}`);
+  }
+  if (filters.conversationId && filters.conversationId.trim()) {
+    conditions.push(sql`c.conversation_id = ${filters.conversationId.trim()}`);
+  }
+  if (filters.newLine && filters.newLine.trim()) {
+    const normalized = normalizeCwrLineLabel(filters.newLine.trim()) || filters.newLine.trim();
+    conditions.push(sql`lower(COALESCE(c.new_line, '')) = ${normalized.toLowerCase()}`);
+  }
+
+  const updatedSince = parseFlexibleDateBound(filters.updatedSince, "start");
+  if (updatedSince) conditions.push(sql`c.updated_at >= ${updatedSince}::timestamp`);
+  const createdFrom = parseFlexibleDateBound(filters.createdFrom, "start");
+  if (createdFrom) conditions.push(sql`c.created_at >= ${createdFrom}::timestamp`);
+  const createdTo = parseFlexibleDateBound(filters.createdTo, "end");
+  if (createdTo) conditions.push(sql`c.created_at <= ${createdTo}::timestamp`);
+
+  if (decodedCursor) {
+    const cursorIso = decodedCursor.t;
+    if (order === "desc") {
+      conditions.push(
+        sql`(c.updated_at < ${cursorIso}::timestamp OR (c.updated_at = ${cursorIso}::timestamp AND c.id < ${decodedCursor.id}))`,
+      );
+    } else {
+      conditions.push(
+        sql`(c.updated_at > ${cursorIso}::timestamp OR (c.updated_at = ${cursorIso}::timestamp AND c.id > ${decodedCursor.id}))`,
+      );
+    }
+  }
+
+  const whereClause = buildWhereClause(sql, conditions);
+  const orderSql =
+    order === "desc"
+      ? sql`c.updated_at DESC, c.id DESC`
+      : sql`c.updated_at ASC, c.id ASC`;
+
+  const rows = await sql`
+    SELECT
+      c.id,
+      c.deal_id,
+      d.title AS deal_title,
+      d.status AS deal_status,
+      d.value AS deal_value,
+      p.name AS pipeline_name,
+      c.conversation_id,
+      c.trigger_type,
+      c.status,
+      c.previous_line,
+      c.new_line,
+      c.previous_machine,
+      c.new_machine,
+      c.catalog_machine_id,
+      c.confidence,
+      c.evidence,
+      c.rationale,
+      c.ai_model,
+      c.ai_tokens_in,
+      c.ai_tokens_out,
+      c.reviewed_by,
+      rev.name AS reviewed_by_name,
+      c.reviewed_at,
+      c.review_note,
+      st.manual_locked AS classification_locked,
+      c.created_at,
+      c.updated_at
+    FROM marketing_cwr_classification_audits c
+    LEFT JOIN crm_deals d
+      ON d.id = c.deal_id AND d.tenant_id = c.tenant_id
+    LEFT JOIN crm_pipelines p
+      ON p.id = d.pipeline_id AND p.tenant_id = c.tenant_id
+    LEFT JOIN marketing_deal_classification_state st
+      ON st.deal_id = c.deal_id AND st.tenant_id = c.tenant_id
+    LEFT JOIN operators rev
+      ON rev.id = c.reviewed_by AND rev.tenant_id = c.tenant_id
+    WHERE ${whereClause}
+    ORDER BY ${orderSql}
+    LIMIT ${limit + 1}
+  `;
+
+  const hasMore = rows.length > limit;
+  const pageRows = hasMore ? rows.slice(0, limit) : rows;
+
+  const items = pageRows.map((r: any) => ({
+    id: r.id,
+    deal_id: r.deal_id,
+    deal_title: r.deal_title || null,
+    deal_status: r.deal_status || null,
+    deal_value: r.deal_value !== null && r.deal_value !== undefined ? Number(r.deal_value) : null,
+    pipeline_name: r.pipeline_name || null,
+    conversation_id: r.conversation_id || null,
+    trigger_type: r.trigger_type,
+    status: r.status,
+    previous_line: r.previous_line || null,
+    new_line: r.new_line || null,
+    previous_machine: r.previous_machine || null,
+    new_machine: r.new_machine || null,
+    catalog_machine_id: r.catalog_machine_id || null,
+    confidence: r.confidence !== null && r.confidence !== undefined ? Number(r.confidence) : null,
+    evidence: r.evidence ?? {},
+    rationale: r.rationale || null,
+    ai_model: r.ai_model || null,
+    ai_tokens_in: r.ai_tokens_in !== null && r.ai_tokens_in !== undefined ? Number(r.ai_tokens_in) : null,
+    ai_tokens_out: r.ai_tokens_out !== null && r.ai_tokens_out !== undefined ? Number(r.ai_tokens_out) : null,
+    classification_locked: Boolean(r.classification_locked),
+    reviewed_by: r.reviewed_by || null,
+    reviewed_by_name: r.reviewed_by_name || null,
+    reviewed_at: toIso(r.reviewed_at),
+    review_note: r.review_note || null,
+    created_at: toIso(r.created_at),
+    updated_at: toIso(r.updated_at),
+  }));
+
+  const lastRow = pageRows[pageRows.length - 1];
+  const nextCursor =
+    hasMore && lastRow ? encodeMarketingCursor(lastRow.updated_at, String(lastRow.id)) : null;
+
+  return {
+    tenant_id: tenantId,
+    items,
+    pagination: {
+      limit,
+      returned_count: items.length,
+      has_more: hasMore,
+      next_cursor: nextCursor,
+    },
   };
 }

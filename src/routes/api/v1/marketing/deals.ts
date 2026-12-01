@@ -28,6 +28,16 @@ export const Route = createFileRoute("/api/v1/marketing/deals")({
             winRaw === null || winRaw === ""
               ? null
               : parseBoolParam(winRaw, false);
+          const missingCampaignRaw = sp.get("missing_campaign") ?? sp.get("missingCampaign");
+          const missingCampaignFilter =
+            missingCampaignRaw === null || missingCampaignRaw === ""
+              ? null
+              : parseBoolParam(missingCampaignRaw, false);
+          const missingSourceRaw = sp.get("missing_source") ?? sp.get("missingSource");
+          const missingSourceFilter =
+            missingSourceRaw === null || missingSourceRaw === ""
+              ? null
+              : parseBoolParam(missingSourceRaw, false);
 
           const filters = {
             id: sp.get("id") || sp.get("deal_id"),
@@ -42,6 +52,9 @@ export const Route = createFileRoute("/api/v1/marketing/deals")({
             source: sp.get("source") || sp.get("deal_source_name"),
             campaign: sp.get("campaign") || sp.get("campaign_name"),
             utmCampaign: sp.get("utm_campaign") || sp.get("utmCampaign"),
+            missingCampaign: missingCampaignFilter,
+            missingSource: missingSourceFilter,
+            machineLine: sp.get("machine_line") || sp.get("machineLine"),
             query: sp.get("q") || sp.get("query"),
             createdFrom: sp.get("created_from") || sp.get("createdFrom"),
             createdTo: sp.get("created_to") || sp.get("createdTo"),

@@ -3313,6 +3313,8 @@ export function GroupsView() {
                           { key: "canAccessAudits",     label: "Auditorias de Atendimento", desc: "Ver notas e pareceres da IA avaliadora" },
                           { key: "canManageAudits",     label: "Aprovar / Recalibrar Auditorias", desc: "Validar notas e enviar feedback para operadores" },
                           { key: "canAccessSiteVisitors",       label: "Visitantes do Site (Live Chat)", desc: "Ver fluxo de visitantes online navegando na loja" },
+                          { key: "canAccessMarketingAudit",     label: "Auditoria MKT — Visualizar", desc: "Acessar o painel de atribuição RD × WhatsApp, regras De-Para, classificação CWR e backfill" },
+                          { key: "canManageMarketingAudit",     label: "Auditoria MKT — Gerenciar / Aprovar", desc: "Editar configurações, regras De-Para, aprovar unificações, travar/reavaliar classificação e aplicar backfill" },
                         ].map(({ key, label, desc }) => {
                           if (!matchesSearch(label, desc)) return null;
                           const isChecked = perms.monitor[key as keyof typeof perms.monitor] ?? false;
@@ -3324,7 +3326,9 @@ export function GroupsView() {
                                 className="shrink-0 mt-0.5"
                               />
                               <div>
-                                <span className="text-xs font-bold block text-foreground">{label}</span>
+                                <SystemTooltip content={desc}>
+                                  <span className="text-xs font-bold block text-foreground">{label}</span>
+                                </SystemTooltip>
                                 <span className="text-[10px] text-muted-foreground block leading-snug">{desc}</span>
                               </div>
                             </label>
