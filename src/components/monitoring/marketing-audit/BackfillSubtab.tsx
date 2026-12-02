@@ -101,6 +101,39 @@ function formatJobStatusMeta(status: BackfillJobStatus | string): {
   }
 }
 
+function isCommercialBackfillPipelineName(name: string | null | undefined): boolean {
+  const n = String(name || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+  if (!n) return false;
+  if (
+    n.includes("teste") ||
+    n.includes("arquivo") ||
+    n.includes("historico") ||
+    n.includes("peca") ||
+    n.includes("suporte") ||
+    n.includes("assistencia") ||
+    n.includes("pos venda") ||
+    n.includes("posvenda") ||
+    n.includes("financeiro") ||
+    n.includes("externo")
+  ) {
+    return false;
+  }
+  return (
+    n.includes("cwr") ||
+    n.includes("war room") ||
+    n.includes("maquina") ||
+    n.includes("personnalit") ||
+    n.includes("personalit") ||
+    n.includes("projeto") ||
+    n.includes("sdr")
+  );
+}
+
 function formatItemStatusMeta(status: string): { label: string; className: string } {
   switch (status) {
     case "preview":
@@ -186,6 +219,21 @@ export function BackfillSubtab({
   useEffect(() => {
     setJobType(initialJobType);
   }, [initialJobType]);
+
+  const selectablePipelines =
+    jobType === "cwr_classification"
+      ? pipelines.filter((p) => isCommercialBackfillPipelineName(p.name))
+      : pipelines;
+
+  useEffect(() => {
+    if (
+      jobType === "cwr_classification" &&
+      pipelineId &&
+      !selectablePipelines.some((p) => p.id === pipelineId)
+    ) {
+      setPipelineId("");
+    }
+  }, [jobType, pipelineId, selectablePipelines]);
 
   const fetchJobs = useCallback(async (selectFirstIfEmpty = false) => {
     setLoadingJobs(true);
@@ -535,9 +583,11 @@ export function BackfillSubtab({
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="__all__" className="text-xs">
-                  Padrão (FUNIL CWR)
+                  {jobType === "cwr_classification"
+                    ? "Padrão (FUNIL CWR · somente comerciais)"
+                    : "Todos os funis"}
                 </SelectItem>
-                {pipelines.map((p) => (
+                {selectablePipelines.map((p) => (
                   <SelectItem key={p.id} value={p.id} className="text-xs">
                     {p.name}
                   </SelectItem>

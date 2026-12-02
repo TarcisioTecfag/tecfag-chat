@@ -35,6 +35,8 @@ import {
 } from "../src/lib/marketing/cwr-classification-reeval";
 import {
   ensureCwrCustomFields,
+  isCommercialClassificationPipeline,
+  isCommercialCwrPipelineName,
   readDealCwrClassification,
   resolveCwrCustomFieldRefs,
   writeDealCwrClassification,
@@ -253,6 +255,33 @@ describe("CWR Classification — matching determinístico puro & política indus
       },
     });
     expect(pecas).not.toContain("SEMI - PERSONNALITÉ");
+  });
+
+  it("restringe escopo comercial estritamente a funis comerciais (exclui Peças, Suporte, Financeiro, Externo e Teste)", () => {
+    expect(isCommercialCwrPipelineName("FUNIL CWR")).toBe(true);
+    expect(isCommercialCwrPipelineName("FUNIL MÁQUINAS")).toBe(true);
+    expect(isCommercialCwrPipelineName("FUNIL PERSONNALITÉ")).toBe(true);
+    expect(isCommercialCwrPipelineName("FUNIL PROJETOS")).toBe(true);
+    expect(isCommercialCwrPipelineName("FUNIL SDR")).toBe(true);
+
+    expect(isCommercialCwrPipelineName("FUNIL PEÇAS")).toBe(false);
+    expect(isCommercialCwrPipelineName("FUNIL SUPORTE TÉCNICO")).toBe(false);
+    expect(isCommercialCwrPipelineName("FUNIL FINANCEIRO")).toBe(false);
+    expect(isCommercialCwrPipelineName("FUNIL EXTERNO")).toBe(false);
+    expect(isCommercialCwrPipelineName("FUNIL DE TESTE")).toBe(false);
+    expect(isCommercialCwrPipelineName("FUNIL DE TESTES")).toBe(false);
+    expect(isCommercialCwrPipelineName("Suporte Máquinas")).toBe(false);
+    expect(isCommercialCwrPipelineName("Peças SDR")).toBe(false);
+
+    const refs = {
+      cwrPipelineId: "pipe-cwr",
+      scopedPipelineIds: ["pipe-cwr", "pipe-maq", "pipe-pers", "pipe-proj", "pipe-sdr"],
+    };
+    expect(isCommercialClassificationPipeline("pipe-cwr", refs)).toBe(true);
+    expect(isCommercialClassificationPipeline("pipe-maq", refs)).toBe(true);
+    expect(isCommercialClassificationPipeline("pipe-pecas", refs)).toBe(false);
+    expect(isCommercialClassificationPipeline("pipe-suporte", refs)).toBe(false);
+    expect(isCommercialClassificationPipeline(null, refs)).toBe(false);
   });
 });
 
@@ -1017,6 +1046,230 @@ describe.skipIf(!RUN_DB_TESTS)(
           ),
         );
       expect(lowStateAfter?.manualLocked).toBe(true);
+    });
+
+    it("regressão Letícia: nunca envia setor/nome do vendedor no prompt, lê mediaInterpretation de áudios e bloqueia/limpa cards em funis não-comerciais", async () => {
+      if (!hasMigration0076) return;
+
+      // 1. Regressão Manoel Bernardo: prompt NÃO contém ownerDivision/ownerSectors/ownerName e INCLUI transcrição de áudio
+      const { dealId: audioDealId, contactId: audioContactId } = await createTestDeal({
+        pipelineId: cwrPipeId,
+        originalPipelineId: cwrPipeId,
+        stageId: cwrStageContatando,
+        operatorId: op1Id,
+        title: `Manoel Áudio ${suffix}`,
+      });
+      const audioConvId = `conv-audio-cwr-${suffix}`;
+      createdConvIds.push(audioConvId);
+      await db.insert(conversations).values({
+        id: audioConvId,
+        tenantId,
+        contactId: audioContactId,
+        contactPhone: "554399998888",
+        queueState: "meus",
+        operatorId: op1Id,
+      });
+      await db.insert(crmConversationDeals).values({
+        id: `cd-audio-${suffix}`,
+        tenantId,
+        conversationId: audioConvId,
+        dealId: audioDealId,
+        origin: "crm",
+        isActive: true,
+      });
+      await db.insert(messages).values({
+        id: `msg-audio-${suffix}`,
+        tenantId,
+        conversationId: audioConvId,
+        senderType: "client",
+        senderName: "Manoel Teste",
+        content: "[MEDIA:audio]med_audio_test_123",
+        mediaInterpretation:
+          "Eu pretendo comprar duas máquinas para condimentos: uma manual para folha de louro e uma 100% automática para pimenta.",
+        isInternalNote: false,
+        sentAt: new Date(),
+      });
+
+      let capturedPrompt = "";
+      const audioEval = await evaluateDealCwrClassification(tenantId, audioDealId, {
+        triggerType: "owner_changed",
+        allowAi: true,
+        catalogOverride: SAMPLE_CATALOG,
+        aiSuggestOverride: async (prompt) => {
+          capturedPrompt = prompt;
+          return {
+            line: "Ambos",
+            machineOfInterest: "Empacotadora manual + Empacotadora automática para condimentos",
+            catalogMachineId: null,
+            confidence: 0.92,
+            rationale: "Cliente descreveu no áudio interesse em uma máquina manual e uma 100% automática.",
+          };
+        },
+      });
+
+      expect(audioEval.line).toBe("Ambos");
+      expect(capturedPrompt).toContain("uma manual para folha de louro e uma 100% automática");
+      expect(capturedPrompt).not.toContain("ownerDivision");
+      expect(capturedPrompt).not.toContain("ownerSectors");
+      expect(capturedPrompt).not.toContain("ownerName");
+      expect(capturedPrompt).not.toContain(`Consultor 1 ${suffix}`);
+
+      // 2. Regressão Nidia severo: card que NASCEU no FUNIL CWR mas foi movido para FUNIL SUPORTE TEST
+      //    NÃO deve agendar reavaliação pelos 4 gatilhos
+      const { dealId: movedToSupportDealId } = await createTestDeal({
+        pipelineId: otherPipeId,
+        originalPipelineId: cwrPipeId,
+        stageId: otherStageOpen,
+        operatorId: op1Id,
+        title: `Nidia Suporte ${suffix}`,
+      });
+      await scheduleCwrClassificationReeval(tenantId, movedToSupportDealId, "owner_changed", {
+        origin: "crm",
+      });
+      const [movedState] = await db
+        .select()
+        .from(marketingDealClassificationState)
+        .where(
+          and(
+            eq(marketingDealClassificationState.tenantId, tenantId),
+            eq(marketingDealClassificationState.dealId, movedToSupportDealId),
+          ),
+        );
+      expect(movedState).toBeUndefined();
+
+      // 3. Regressão HITL não-comercial: prepareIndustrialApproval em PECAS/3_AT retorna null
+      //    e approveIndustrialTriage para FUNIL SUPORTE limpa campos CWR prévios sem gravar auditoria
+      const supConvId = `conv-sup-hitl-${suffix}`;
+      const supFlowId = `flow-sup-hitl-${suffix}`;
+      const supContactId = `cont-sup-hitl-${suffix}`;
+      const supDealId = `deal-sup-hitl-${suffix}`;
+      createdConvIds.push(supConvId);
+      createdFlowIds.push(supFlowId);
+      createdContactIds.push(supContactId);
+      createdDealIds.push(supDealId);
+
+      await db.insert(contacts).values({
+        id: supContactId,
+        tenantId,
+        name: `Nidia Teste ${suffix}`,
+        phone: "5521999900001",
+      });
+      await db.insert(conversations).values({
+        id: supConvId,
+        tenantId,
+        contactId: supContactId,
+        contactPhone: "5521999900001",
+        queueState: "fila",
+        operatorId: null,
+      });
+      await db.insert(crmDeals).values({
+        id: supDealId,
+        tenantId,
+        title: `Nidia Teste ${suffix}`,
+        pipelineId: cwrPipeId,
+        originalPipelineId: cwrPipeId,
+        stageId: cwrStageContatando,
+        status: "open",
+        operatorId: null,
+        customFields: {},
+      });
+      // Simula um card CWR que já tinha Semi gravado anteriormente
+      await writeDealCwrClassification(
+        tenantId,
+        supDealId,
+        { semiPersonnalite: "Semi", machineOfInterest: "Seladora DZ280/2SE" },
+        { origin: "sdr_hitl_approval" },
+      );
+      await db.insert(crmDealContacts).values({
+        id: `dc-sup-hitl-${suffix}`,
+        tenantId,
+        dealId: supDealId,
+        contactId: supContactId,
+        role: "buyer",
+        isPrimary: true,
+      });
+      await db.insert(crmConversationDeals).values({
+        id: `cd-sup-hitl-${suffix}`,
+        tenantId,
+        conversationId: supConvId,
+        dealId: supDealId,
+        origin: "auto_sdr",
+        isActive: true,
+      });
+      await db.insert(agentFlowStates).values({
+        id: supFlowId,
+        tenantId,
+        conversationId: supConvId,
+        agentType: "sdr",
+        currentStep: "Coleta",
+        outcome: "in_progress",
+        collectedData: {
+          "NOME COMPLETO": { value: "Nidia Teste", status: "filled" },
+          SOLICITAÇÃO: { value: "Verificar status de entrega do pedido 0087784", status: "filled" },
+        },
+        metadata: { localCrmDealId: supDealId },
+      });
+
+      const nonCommRoute: IndustrialRoute = {
+        subflow: "POS_VENDA",
+        funnelStage: "pos_venda",
+        targetFunnel: "Pós-Venda",
+        funnel: "Pós-Venda",
+        needsReview: false,
+        reason: "post_sale_test",
+      };
+      const preparedNonComm = await prepareIndustrialApproval(
+        db,
+        { tenantId, conversationId: supConvId, flowId: supFlowId, cycle: "cycle-sup" },
+        {
+          route: nonCommRoute,
+          data: {
+            "NOME COMPLETO": { value: "Nidia Teste", status: "filled" },
+            SOLICITAÇÃO: { value: "Verificar status de entrega do pedido 0087784", status: "filled" },
+          },
+          clientName: "Nidia Teste",
+          companyName: "",
+          contactId: supContactId,
+        },
+      );
+      expect(preparedNonComm.prepared).toBe(true);
+      expect(preparedNonComm.suggestion?.suggestedSemiPersonnalite).toBeNull();
+      expect(preparedNonComm.suggestion?.suggestedMachineOfInterest).toBeNull();
+
+      const actor = { id: sdrActorId, name: "SDR Admin", role: "admin", canAccessSdr: true };
+      const approvedNonComm = await approveIndustrialTriage(db, tenantId, actor, {
+        conversationId: supConvId,
+        sectorId,
+        operatorId: op1Id,
+        pipelineId: otherPipeId,
+        stageId: otherStageOpen,
+        targetFunnel: "Pós-Venda",
+        sendClientConfirmation: false,
+      });
+      expect(approvedNonComm.success).toBe(true);
+
+      const [supDealAfter] = await db
+        .select()
+        .from(crmDeals)
+        .where(and(eq(crmDeals.tenantId, tenantId), eq(crmDeals.id, supDealId)));
+      const refsAfter = await resolveCwrCustomFieldRefs(tenantId, { skipCache: true });
+      const parsedSupAfter = readDealCwrClassification(
+        refsAfter,
+        (supDealAfter?.customFields as Record<string, unknown>) || {},
+      );
+      expect(parsedSupAfter.semiPersonnalite).toBeNull();
+      expect(parsedSupAfter.machineOfInterest).toBeNull();
+
+      const supAudits = await db
+        .select()
+        .from(marketingCwrClassificationAudits)
+        .where(
+          and(
+            eq(marketingCwrClassificationAudits.tenantId, tenantId),
+            eq(marketingCwrClassificationAudits.dealId, supDealId),
+          ),
+        );
+      expect(supAudits.length).toBe(0);
     });
   },
 );

@@ -90,6 +90,7 @@ export interface ApprovalOptionsPayload {
       stageId: string;
     }
   >;
+  commercialPipelineIds?: string[];
   cwrClassificationOptions?: string[];
   catalogMachines?: Array<{
     id: string;
@@ -105,6 +106,39 @@ const DEFAULT_CWR_CLASSIFICATION_OPTIONS = [
   "Ambos",
   "Não se aplica / Indefinido",
 ] as const;
+
+function isCommercialPipelineNameClient(name: string | null | undefined): boolean {
+  const n = String(name || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+  if (!n) return false;
+  if (
+    n.includes("teste") ||
+    n.includes("arquivo") ||
+    n.includes("historico") ||
+    n.includes("peca") ||
+    n.includes("suporte") ||
+    n.includes("assistencia") ||
+    n.includes("pos venda") ||
+    n.includes("posvenda") ||
+    n.includes("financeiro") ||
+    n.includes("externo")
+  ) {
+    return false;
+  }
+  return (
+    n.includes("cwr") ||
+    n.includes("war room") ||
+    n.includes("maquina") ||
+    n.includes("personnalit") ||
+    n.includes("personalit") ||
+    n.includes("projeto") ||
+    n.includes("sdr")
+  );
+}
 
 function normalizeCwrLineDisplay(raw: string | null | undefined): string {
   if (!raw) return "";
@@ -516,9 +550,19 @@ export const IndustrialApprovalPanel = React.memo(function IndustrialApprovalPan
     return matched;
   }, [options?.catalogMachines, catalogSearch]);
 
+  const isCommercialTargetPipeline = useMemo(() => {
+    if (!pipelineId) return false;
+    if (Array.isArray(options?.commercialPipelineIds) && options.commercialPipelineIds.length > 0) {
+      return options.commercialPipelineIds.includes(pipelineId);
+    }
+    const selectedPipe = options?.pipelines.find((p) => p.id === pipelineId);
+    return isCommercialPipelineNameClient(selectedPipe?.name);
+  }, [pipelineId, options?.commercialPipelineIds, options?.pipelines]);
+
   const isClassificationDirty =
-    semiPersonnalite !== savedClassification.semi ||
-    machineOfInterest.trim() !== savedClassification.machine.trim();
+    isCommercialTargetPipeline &&
+    (semiPersonnalite !== savedClassification.semi ||
+      machineOfInterest.trim() !== savedClassification.machine.trim());
 
   const handleSaveClassification = async () => {
     setSavingClassification(true);
@@ -750,8 +794,8 @@ export const IndustrialApprovalPanel = React.memo(function IndustrialApprovalPan
           stageId: stageId || null,
           targetFunnel: selectedSectorName || pending?.targetFunnel || session.targetFunnel || null,
           sendClientConfirmation: true,
-          semiPersonnalite: semiPersonnalite.trim() || null,
-          machineOfInterest: machineOfInterest.trim() || null,
+          semiPersonnalite: isCommercialTargetPipeline ? semiPersonnalite.trim() || null : null,
+          machineOfInterest: isCommercialTargetPipeline ? machineOfInterest.trim() || null : null,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -1168,8 +1212,9 @@ export const IndustrialApprovalPanel = React.memo(function IndustrialApprovalPan
                   </div>
                 )}
 
-                {/* Classificação Comercial (CWR) editável */}
-                <div className="rounded-xl border border-primary/25 bg-primary/[0.04] p-2.5 space-y-2.5">
+                {/* Classificação Comercial (CWR) editável — exibida somente para funis comerciais */}
+                {isCommercialTargetPipeline && (
+                  <div className="rounded-xl border border-primary/25 bg-primary/[0.04] p-2.5 space-y-2.5">
                   <div className="flex items-center justify-between gap-1.5 flex-wrap">
                     <span className="text-[10px] font-extrabold uppercase tracking-wide text-foreground inline-flex items-center gap-1">
                       <Tag className="h-3 w-3 text-primary shrink-0" />
@@ -1356,7 +1401,8 @@ export const IndustrialApprovalPanel = React.memo(function IndustrialApprovalPan
                       </button>
                     </SystemTooltip>
                   )}
-                </div>
+                  </div>
+                )}
               </div>
 
               {/* Ação 1: Aprovar e Transferir */}

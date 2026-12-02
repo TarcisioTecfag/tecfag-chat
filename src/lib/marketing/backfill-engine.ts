@@ -23,6 +23,7 @@ import {
 } from "../webhooks/dispatcher";
 import { isOperationalChannelLabel } from "./crm-attribution";
 import {
+  isCommercialClassificationPipeline,
   readDealCwrClassification,
   resolveCwrCustomFieldRefs,
   writeDealCwrClassification,
@@ -365,10 +366,12 @@ async function fetchCandidateDeals(params: {
   jobType: BackfillJobType;
   filters: BackfillFilters;
   cwrPipelineId: string | null;
+  scopedPipelineIds?: string[];
   cursorDealId?: string | null;
   batchLimit: number;
 }): Promise<CandidateDealRow[]> {
-  const { tenantId, jobType, filters, cwrPipelineId, cursorDealId, batchLimit } = params;
+  const { tenantId, jobType, filters, cwrPipelineId, scopedPipelineIds, cursorDealId, batchLimit } =
+    params;
 
   const conditions: Array<SQL | undefined> = [
     eq(crmDeals.tenantId, tenantId),
@@ -380,13 +383,30 @@ async function fetchCandidateDeals(params: {
   }
 
   if (jobType === "cwr_classification") {
-    const targetPipeId = filters.pipelineId || cwrPipelineId;
-    if (!targetPipeId) {
-      return [];
-    }
-    conditions.push(
-      or(eq(crmDeals.pipelineId, targetPipeId), eq(crmDeals.originalPipelineId, targetPipeId)),
+    const commercialIds = Array.from(
+      new Set([
+        ...(Array.isArray(scopedPipelineIds) ? scopedPipelineIds : []),
+        ...(cwrPipelineId ? [cwrPipelineId] : []),
+      ]),
     );
+    if (filters.pipelineId) {
+      if (commercialIds.length > 0 && !commercialIds.includes(filters.pipelineId)) {
+        return [];
+      }
+      conditions.push(eq(crmDeals.pipelineId, filters.pipelineId));
+    } else {
+      const targetPipeId = cwrPipelineId;
+      if (!targetPipeId) {
+        return [];
+      }
+      // Classifica apenas cards atualmente em funis comerciais (nunca cards que já saíram para Peças/Suporte/Financeiro/Externo)
+      conditions.push(
+        or(eq(crmDeals.pipelineId, targetPipeId), eq(crmDeals.originalPipelineId, targetPipeId)),
+      );
+      if (commercialIds.length > 0) {
+        conditions.push(inArray(crmDeals.pipelineId, commercialIds));
+      }
+    }
   } else {
     if (filters.pipelineId) {
       conditions.push(eq(crmDeals.pipelineId, filters.pipelineId));
@@ -457,6 +477,16 @@ export async function createMarketingBackfillJob(
   const filters = normalizeFilters(input.filters);
   const refs = await resolveCwrCustomFieldRefs(cleanTenant);
 
+  if (
+    input.jobType === "cwr_classification" &&
+    filters.pipelineId &&
+    !isCommercialClassificationPipeline(filters.pipelineId, refs)
+  ) {
+    throw new Error(
+      "A classificação retroativa Semi × Personnalité é permitida somente em funis comerciais (ex.: FUNIL CWR, Máquinas, Personnalité, Projetos).",
+    );
+  }
+
   // Scaneia candidatos elegíveis para calcular contagem exata e estimativa de custo determinístico vs IA
   const scanCap = filters.limit ? Math.min(filters.limit * 3, 25_000) : 25_000;
   const rawCandidates = await fetchCandidateDeals({
@@ -464,6 +494,7 @@ export async function createMarketingBackfillJob(
     jobType: input.jobType,
     filters,
     cwrPipelineId: refs.cwrPipelineId,
+    scopedPipelineIds: refs.scopedPipelineIds,
     batchLimit: scanCap,
   });
 
@@ -589,6 +620,7 @@ async function processDryRunBatchForJob(
     jobType: job.jobType as BackfillJobType,
     filters,
     cwrPipelineId: refs.cwrPipelineId,
+    scopedPipelineIds: refs.scopedPipelineIds,
     cursorDealId: job.cursorDealId,
     batchLimit: fetchSize,
   });

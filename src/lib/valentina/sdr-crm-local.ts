@@ -38,6 +38,7 @@ import {
 } from "../marketing/crm-attribution";
 import { isSiteConversationId } from "../livechat/site-channel-policy";
 import {
+  isCommercialClassificationPipeline,
   normalizeCwrLineLabel,
   resolveCwrCustomFieldRefs,
   writeDealCwrClassification,
@@ -774,14 +775,18 @@ export async function ensureLocalCrmDealBeforeTransfer(
                 ) || null;
           if (resolvedSemi || resolvedMachine) {
             try {
-              const mktSettings = await getMarketingAuditSettings(tenantId, tx);
-              const existingRefs =
-                mktSettings.enabled && mktSettings.cwrClassificationEnabled
-                  ? null
-                  : await resolveCwrCustomFieldRefs(tenantId, { executor: tx });
+              const [mktSettings, existingRefs] = await Promise.all([
+                getMarketingAuditSettings(tenantId, tx),
+                resolveCwrCustomFieldRefs(tenantId, { executor: tx }),
+              ]);
+              const isCommercialTarget = isCommercialClassificationPipeline(
+                recentDealWithin3h.pipelineId,
+                existingRefs,
+              );
               const shouldPersist =
-                Boolean(mktSettings.enabled && mktSettings.cwrClassificationEnabled) ||
-                Boolean(existingRefs?.semiPersonnaliteField || existingRefs?.machineInterestField);
+                isCommercialTarget &&
+                (Boolean(mktSettings.enabled && mktSettings.cwrClassificationEnabled) ||
+                  Boolean(existingRefs?.semiPersonnaliteField || existingRefs?.machineInterestField));
               if (shouldPersist) {
                 await writeDealCwrClassification(
                   tenantId,
@@ -1072,14 +1077,15 @@ export async function ensureLocalCrmDealBeforeTransfer(
             : machineOrProduct || null;
         if (resolvedSemi || resolvedMachine) {
           try {
-            const mktSettings = await getMarketingAuditSettings(tenantId, tx);
-            const existingRefs =
-              mktSettings.enabled && mktSettings.cwrClassificationEnabled
-                ? null
-                : await resolveCwrCustomFieldRefs(tenantId, { executor: tx });
+            const [mktSettings, existingRefs] = await Promise.all([
+              getMarketingAuditSettings(tenantId, tx),
+              resolveCwrCustomFieldRefs(tenantId, { executor: tx }),
+            ]);
+            const isCommercialTarget = isCommercialClassificationPipeline(pipelineId, existingRefs);
             const shouldPersist =
-              Boolean(mktSettings.enabled && mktSettings.cwrClassificationEnabled) ||
-              Boolean(existingRefs?.semiPersonnaliteField || existingRefs?.machineInterestField);
+              isCommercialTarget &&
+              (Boolean(mktSettings.enabled && mktSettings.cwrClassificationEnabled) ||
+                Boolean(existingRefs?.semiPersonnaliteField || existingRefs?.machineInterestField));
             if (shouldPersist) {
               await writeDealCwrClassification(
                 tenantId,

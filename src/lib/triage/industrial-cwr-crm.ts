@@ -21,6 +21,7 @@ import {
   resolveInheritedMarketingAttribution,
 } from "../marketing/crm-attribution";
 import {
+  isCommercialClassificationPipeline,
   normalizeCwrLineLabel,
   resolveCwrCustomFieldRefs,
   writeDealCwrClassification,
@@ -890,7 +891,9 @@ export async function moveDealOnSdrApproval(
     })
     .where(and(eq(crmDeals.tenantId, tenantId), eq(crmDeals.id, existingDeal.id)));
 
-  // Persistir campos customizados CWR (SEMI - PERSONNALITÉ + MÁQUINA DE INTERESSE) no card movido
+  // Persistir (ou limpar) campos customizados CWR (SEMI - PERSONNALITÉ + MÁQUINA DE INTERESSE) no card movido:
+  // Somente grava classificação em funis comerciais; se o card foi movido para funil não-comercial
+  // (Peças, Suporte Técnico, Financeiro, Externo), limpa eventuais valores prévios e não classifica.
   if (
     persona.triagePolicy === "industrial" &&
     (params.semiPersonnalite !== undefined ||
@@ -899,33 +902,46 @@ export async function moveDealOnSdrApproval(
       resolvedMachineOfInterest)
   ) {
     try {
-      const mktSettings = await getMarketingAuditSettings(tenantId, tx);
-      const existingRefs =
-        mktSettings.enabled && mktSettings.cwrClassificationEnabled
-          ? null
-          : await resolveCwrCustomFieldRefs(tenantId, { executor: tx });
+      const [mktSettings, existingRefs] = await Promise.all([
+        getMarketingAuditSettings(tenantId, tx),
+        resolveCwrCustomFieldRefs(tenantId, { executor: tx }),
+      ]);
+      const isCommercialTarget = isCommercialClassificationPipeline(targetPipelineId, existingRefs);
       const shouldPersist =
         Boolean(mktSettings.enabled && mktSettings.cwrClassificationEnabled) ||
         Boolean(existingRefs?.semiPersonnaliteField || existingRefs?.machineInterestField);
+
       if (shouldPersist) {
         const writePatch: {
           semiPersonnalite?: CwrMachineLineLabel | null;
           machineOfInterest?: string | null;
         } = {};
-        if (params.semiPersonnalite !== undefined) {
-          writePatch.semiPersonnalite = resolvedSemiPersonnalite;
-        } else if (resolvedSemiPersonnalite) {
-          writePatch.semiPersonnalite = resolvedSemiPersonnalite;
+
+        if (!isCommercialTarget) {
+          // Limpa eventuais campos CWR herdados de pré-triagem quando o card vai para funil não-comercial
+          if (existingRefs?.semiPersonnaliteField || existingRefs?.machineInterestField) {
+            writePatch.semiPersonnalite = null;
+            writePatch.machineOfInterest = null;
+          }
+        } else {
+          if (params.semiPersonnalite !== undefined) {
+            writePatch.semiPersonnalite = resolvedSemiPersonnalite;
+          } else if (resolvedSemiPersonnalite) {
+            writePatch.semiPersonnalite = resolvedSemiPersonnalite;
+          }
+          if (params.machineOfInterest !== undefined) {
+            writePatch.machineOfInterest = resolvedMachineOfInterest;
+          } else if (resolvedMachineOfInterest) {
+            writePatch.machineOfInterest = resolvedMachineOfInterest;
+          }
         }
-        if (params.machineOfInterest !== undefined) {
-          writePatch.machineOfInterest = resolvedMachineOfInterest;
-        } else if (resolvedMachineOfInterest) {
-          writePatch.machineOfInterest = resolvedMachineOfInterest;
-        }
+
         if (Object.keys(writePatch).length > 0) {
           await writeDealCwrClassification(tenantId, existingDeal.id, writePatch, {
             tx,
-            ensureFields: Boolean(mktSettings.enabled && mktSettings.cwrClassificationEnabled),
+            ensureFields:
+              isCommercialTarget &&
+              Boolean(mktSettings.enabled && mktSettings.cwrClassificationEnabled),
             operatorId: approvedByOperatorId,
             actorName: approvedByOperatorName || persona.name,
             origin: "sdr_hitl_approval",

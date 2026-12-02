@@ -1214,6 +1214,189 @@ if (!databaseUrl) {
       );
     }
 
+    // 10l. Migração idempotente única (02/12/2026):
+    //   1) Limpa campos comerciais CWR (`SEMI - PERSONNALITÉ` e `MÁQUINA DE INTERESSE`) em cards da `tecfag`
+    //      que hoje estão em funis NÃO-comerciais (Peças, Suporte Técnico, Financeiro, Externo, Teste)
+    //      e remove agendamentos pendentes de reavaliação desses cards (preservando `valem` 100% intocada).
+    //   2) Reagenda automaticamente cards comerciais destravados cuja última auditoria CWR citou o
+    //      setor do responsável ("setor do owner") para reclassificação limpa usando conversa/áudios/produtos.
+    const tecfagCleanNonCommercialCwrName =
+      "cleanup_tecfag_non_commercial_cwr_fields_2026_12_02_v1";
+    const alreadyCleanedNonCommercialCwr = await sql`
+      SELECT 1 FROM app_deploy_migrations WHERE name = ${tecfagCleanNonCommercialCwrName} LIMIT 1
+    `;
+    if (alreadyCleanedNonCommercialCwr.length === 0) {
+      await sql.begin(async (tx) => {
+        const isCommercialPipelineNameSql = (rawName) => {
+          const n = String(rawName || "")
+            .normalize("NFD")
+            .replace(/[\u0300-\u036f]/g, "")
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, " ")
+            .trim();
+          if (!n) return false;
+          if (
+            n.includes("teste") ||
+            n.includes("arquivo") ||
+            n.includes("historico") ||
+            n.includes("peca") ||
+            n.includes("suporte") ||
+            n.includes("assistencia") ||
+            n.includes("pos venda") ||
+            n.includes("posvenda") ||
+            n.includes("financeiro") ||
+            n.includes("externo")
+          ) {
+            return false;
+          }
+          return (
+            n.includes("cwr") ||
+            n.includes("war room") ||
+            n.includes("maquina") ||
+            n.includes("personnalit") ||
+            n.includes("personalit") ||
+            n.includes("projeto") ||
+            n.includes("sdr")
+          );
+        };
+
+        const [mktRows, pipeRows, fieldRows] = await Promise.all([
+          tx`
+            SELECT semi_personnalite_field_id, machine_interest_field_id
+            FROM marketing_audit_settings
+            WHERE tenant_id = 'tecfag'
+            LIMIT 1
+          `.catch(() => []),
+          tx`
+            SELECT id, name
+            FROM crm_pipelines
+            WHERE tenant_id = 'tecfag'
+          `.catch(() => []),
+          tx`
+            SELECT id, name
+            FROM crm_custom_field_definitions
+            WHERE tenant_id = 'tecfag' AND entity_type = 'deal'
+          `.catch(() => []),
+        ]);
+
+        const keysToStrip = new Set([
+          "SEMI - PERSONNALITÉ",
+          "SEMI - PERSONALITÉ",
+          "SEMI - PERSONNALITE",
+          "MÁQUINA DE INTERESSE",
+          "MAQUINA DE INTERESSE",
+        ]);
+        if (mktRows[0]?.semi_personnalite_field_id) {
+          keysToStrip.add(String(mktRows[0].semi_personnalite_field_id));
+        }
+        if (mktRows[0]?.machine_interest_field_id) {
+          keysToStrip.add(String(mktRows[0].machine_interest_field_id));
+        }
+        for (const f of fieldRows) {
+          const fn = String(f.name || "")
+            .normalize("NFD")
+            .replace(/[\u0300-\u036f]/g, "")
+            .toLowerCase();
+          if (
+            (fn.includes("semi") && fn.includes("personnalit")) ||
+            (fn.includes("semi") && fn.includes("personalit")) ||
+            (fn.includes("maquina") && fn.includes("interesse"))
+          ) {
+            keysToStrip.add(String(f.id));
+            keysToStrip.add(String(f.name));
+          }
+        }
+
+        const nonCommercialPipeIds = pipeRows
+          .filter((p) => !isCommercialPipelineNameSql(p.name))
+          .map((p) => String(p.id));
+        const commercialPipeIds = pipeRows
+          .filter((p) => isCommercialPipelineNameSql(p.name))
+          .map((p) => String(p.id));
+
+        let cleanedDealsCount = 0;
+        let clearedStatesCount = 0;
+        let requeuedOwnerBiasCount = 0;
+
+        if (nonCommercialPipeIds.length > 0 && keysToStrip.size > 0) {
+          const keysArr = Array.from(keysToStrip);
+          const updatedDeals = await tx`
+            UPDATE crm_deals
+            SET custom_fields = custom_fields - ${sql.array(keysArr)}::text[]
+            WHERE tenant_id = 'tecfag'
+              AND pipeline_id = ANY(${sql.array(nonCommercialPipeIds)}::text[])
+              AND custom_fields ?| ${sql.array(keysArr)}::text[]
+            RETURNING id
+          `;
+          cleanedDealsCount = updatedDeals.length;
+
+          const clearedStates = await tx`
+            DELETE FROM marketing_deal_classification_state s
+            USING crm_deals d
+            WHERE s.tenant_id = 'tecfag'
+              AND d.tenant_id = 'tecfag'
+              AND s.deal_id = d.id
+              AND d.pipeline_id = ANY(${sql.array(nonCommercialPipeIds)}::text[])
+            RETURNING s.deal_id
+          `.catch(() => []);
+          clearedStatesCount = clearedStates.length;
+        }
+
+        if (commercialPipeIds.length > 0) {
+          const ownerBiasDeals = await tx`
+            SELECT DISTINCT a.deal_id
+            FROM marketing_cwr_classification_audits a
+            INNER JOIN crm_deals d
+              ON d.id = a.deal_id AND d.tenant_id = 'tecfag'
+            LEFT JOIN marketing_deal_classification_state s
+              ON s.deal_id = a.deal_id AND s.tenant_id = 'tecfag'
+            WHERE a.tenant_id = 'tecfag'
+              AND a.status = 'applied'
+              AND d.pipeline_id = ANY(${sql.array(commercialPipeIds)}::text[])
+              AND COALESCE(s.manual_locked, false) = false
+              AND (
+                a.rationale ILIKE '%setor do owner%'
+                OR a.rationale ILIKE '%setor do respons%'
+                OR a.rationale ILIKE '%divis_o do vendedor%'
+                OR a.rationale ILIKE '%divis_o do owner%'
+              )
+          `.catch(() => []);
+
+          for (const row of ownerBiasDeals) {
+            const dealId = String(row.deal_id || "");
+            if (!dealId) continue;
+            await tx`
+              INSERT INTO marketing_deal_classification_state (
+                tenant_id, deal_id, manual_locked, pending_triggers, next_reeval_at, updated_at
+              )
+              VALUES (
+                'tecfag', ${dealId}, false, '["owner_changed"]'::jsonb, NOW(), NOW()
+              )
+              ON CONFLICT (tenant_id, deal_id) DO UPDATE
+              SET pending_triggers = '["owner_changed"]'::jsonb,
+                  next_reeval_at = NOW(),
+                  updated_at = NOW()
+              WHERE marketing_deal_classification_state.manual_locked = false
+            `;
+            requeuedOwnerBiasCount++;
+          }
+        }
+
+        await tx`
+          INSERT INTO app_deploy_migrations (name)
+          VALUES (${tecfagCleanNonCommercialCwrName})
+          ON CONFLICT (name) DO NOTHING
+        `;
+        console.log(
+          `[platform migration] ${tecfagCleanNonCommercialCwrName} concluída (cleanedDeals=${cleanedDealsCount}, clearedStates=${clearedStatesCount}, requeuedOwnerBias=${requeuedOwnerBiasCount}).`,
+        );
+      });
+    } else {
+      console.log(
+        `[platform migration] ${tecfagCleanNonCommercialCwrName} já aplicada anteriormente.`,
+      );
+    }
+
     // 11. Higienização contínua de sectors.operator_ids (remove IDs de operadores órfãos/excluídos e deduplica por setor)
     try {
       const [allSectors, allOperators] = await Promise.all([

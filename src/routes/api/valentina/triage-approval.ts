@@ -12,7 +12,10 @@ import {
   updatePendingApprovalClassification,
   type ApprovalActor,
 } from "../../../lib/triage/industrial-approval-store";
-import { CWR_SEMI_PERSONNALITE_OPTIONS } from "../../../lib/marketing/cwr-custom-fields";
+import {
+  CWR_SEMI_PERSONNALITE_OPTIONS,
+  resolveCwrCustomFieldRefs,
+} from "../../../lib/marketing/cwr-custom-fields";
 import { loadTenantIndustrialCatalog } from "../../../lib/marketing/cwr-classification-reeval";
 import { resolveEffectiveCatalogLine } from "../../../lib/triage/industrial-decisor";
 
@@ -55,7 +58,16 @@ export const Route = createFileRoute("/api/valentina/triage-approval")({
         }
 
         try {
-          const options = await loadIndustrialApprovalOptions(db, tenantId);
+          const [options, cwrRefs] = await Promise.all([
+            loadIndustrialApprovalOptions(db, tenantId),
+            resolveCwrCustomFieldRefs(tenantId).catch(() => null),
+          ]);
+          const commercialPipelineIds = Array.from(
+            new Set([
+              ...(cwrRefs?.scopedPipelineIds || []),
+              ...(cwrRefs?.cwrPipelineId ? [cwrRefs.cwrPipelineId] : []),
+            ]),
+          );
           let catalogMachines: Array<{
             id: string;
             name: string;
@@ -78,6 +90,7 @@ export const Route = createFileRoute("/api/valentina/triage-approval")({
           return Response.json(
             {
               ...options,
+              commercialPipelineIds,
               cwrClassificationOptions: [...CWR_SEMI_PERSONNALITE_OPTIONS],
               catalogMachines,
             },

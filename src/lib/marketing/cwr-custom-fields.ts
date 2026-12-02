@@ -268,6 +268,56 @@ function isMachineInterestFieldName(name: string): boolean {
   );
 }
 
+/**
+ * Determina se o nome de um funil pertence ao escopo comercial elegível para classificação
+ * `SEMI - PERSONNALITÉ` e `MÁQUINA DE INTERESSE` (exclui explicitamente Peças, Suporte/AT,
+ * Pós-Venda, Financeiro, Externo, Teste, Arquivo e Histórico).
+ */
+export function isCommercialCwrPipelineName(name: string | null | undefined): boolean {
+  const n = normText(name);
+  if (!n) return false;
+  if (
+    n.includes("teste") ||
+    n.includes("arquivo") ||
+    n.includes("historico") ||
+    n.includes("peca") ||
+    n.includes("suporte") ||
+    n.includes("assistencia") ||
+    n.includes("pos venda") ||
+    n.includes("posvenda") ||
+    n.includes("financeiro") ||
+    n.includes("externo")
+  ) {
+    return false;
+  }
+  return (
+    n.includes("cwr") ||
+    n.includes("war room") ||
+    n.includes("maquina") ||
+    n.includes("personnalit") ||
+    n.includes("personalit") ||
+    n.includes("projeto") ||
+    n.includes("sdr")
+  );
+}
+
+/**
+ * Verifica se o `pipelineId` ATUAL de um card pertence aos funis comerciais elegíveis
+ * para classificação CWR (`FUNIL CWR`, `FUNIL MÁQUINAS`, `FUNIL PERSONNALITÉ`, `FUNIL PROJETOS`, `FUNIL SDR`).
+ * Nunca permite classificar cards atualmente em Peças, Suporte Técnico, Financeiro, Externo ou Teste.
+ */
+export function isCommercialClassificationPipeline(
+  pipelineId: string | null | undefined,
+  refs: Pick<CwrCustomFieldRefs, "cwrPipelineId" | "scopedPipelineIds">,
+): boolean {
+  const cleanId = typeof pipelineId === "string" ? pipelineId.trim() : "";
+  if (!cleanId) return false;
+  if (Array.isArray(refs.scopedPipelineIds) && refs.scopedPipelineIds.length > 0) {
+    return refs.scopedPipelineIds.includes(cleanId) || refs.cwrPipelineId === cleanId;
+  }
+  return Boolean(refs.cwrPipelineId && refs.cwrPipelineId === cleanId);
+}
+
 async function discoverTenantCommercialPipelines(
   tenantId: string,
   executor: Pick<typeof db, "select">,
@@ -294,19 +344,7 @@ async function discoverTenantCommercialPipelines(
   if (cwrPipeline) scopedSet.add(cwrPipeline.id);
 
   for (const p of pipelines) {
-    const n = normText(p.name);
-    if (!n || n.includes("teste") || n.includes("arquivo") || n.includes("historico")) {
-      continue;
-    }
-    if (
-      n.includes("cwr") ||
-      n.includes("war room") ||
-      n.includes("maquina") ||
-      n.includes("personnalit") ||
-      n.includes("personalit") ||
-      n.includes("projeto") ||
-      n.includes("sdr")
-    ) {
+    if (isCommercialCwrPipelineName(p.name)) {
       scopedSet.add(p.id);
     }
   }

@@ -211,6 +211,13 @@ export const Route = createFileRoute("/api/gestao/marketing-audit/overview")({
                 >`COALESCE(${crmDeals.customFields}->>${fieldId}, ${crmDeals.customFields}->>${fieldName})`
               : sql<string | null>`${crmDeals.customFields}->>${fieldName}`;
 
+            const commercialPipelineIds = Array.from(
+              new Set([
+                ...(Array.isArray(refs.scopedPipelineIds) ? refs.scopedPipelineIds : []),
+                cwrPipelineId,
+              ]),
+            );
+
             const distRows = await db
               .select({
                 rawVal: rawExpr,
@@ -221,6 +228,7 @@ export const Route = createFileRoute("/api/gestao/marketing-audit/overview")({
                 and(
                   eq(crmDeals.tenantId, tenantId),
                   eq(crmDeals.isTest, false),
+                  inArray(crmDeals.pipelineId, commercialPipelineIds),
                   or(
                     eq(crmDeals.pipelineId, cwrPipelineId),
                     eq(crmDeals.originalPipelineId, cwrPipelineId),

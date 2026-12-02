@@ -362,6 +362,7 @@ async function loadConversationMessages(
       senderType: messages.senderType,
       senderName: messages.senderName,
       content: messages.content,
+      mediaInterpretation: messages.mediaInterpretation,
       isInternalNote: messages.isInternalNote,
       sentAt: messages.sentAt,
       provider: messages.provider,
@@ -376,13 +377,23 @@ async function loadConversationMessages(
   let highlightedOnce = false;
 
   return chronological.map((m) => {
+    const rawContent = String(m.content || "").trim();
+    const interp = String(m.mediaInterpretation || "").trim();
+    const isMediaPlaceholder = /^\[(?:LOCAL_)?MEDIA(?:_URL)?:[^\]]+\]/i.test(rawContent);
+    const displayContent =
+      interp && isMediaPlaceholder
+        ? `[Áudio/Mídia transcrita] ${interp}`
+        : interp && rawContent
+          ? `${rawContent}\n[Transcrição]: ${interp}`
+          : rawContent;
+
     const byId = Boolean(capturedMessageId && m.id === capturedMessageId);
     const byText =
       !byId &&
       !highlightedOnce &&
       m.senderType === "client" &&
       normalizedCaptured.length > 0 &&
-      m.content.trim().toLowerCase().includes(normalizedCaptured.slice(0, 40));
+      displayContent.toLowerCase().includes(normalizedCaptured.slice(0, 40));
     const isCapturedPhrase = byId || byText;
     if (isCapturedPhrase) highlightedOnce = true;
 
@@ -390,7 +401,7 @@ async function loadConversationMessages(
       id: m.id,
       senderType: m.senderType,
       senderName: m.senderName,
-      content: m.content,
+      content: displayContent,
       isInternalNote: Boolean(m.isInternalNote),
       sentAt: m.sentAt.toISOString(),
       provider: m.provider ?? null,
