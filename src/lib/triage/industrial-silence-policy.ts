@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { isAutomatedBotOrUraMessage } from "./industrial-policy.ts";
 import { isOwnSdrOutboundSender } from "./industrial-ownership-guard.ts";
 import {
   DEFAULT_INDUSTRIAL_SCHEDULE,
@@ -306,8 +307,8 @@ export function buildIndustrialFollowUpText(params: {
           : `${greeting} Para finalizar seu atendimento, consegue me informar o CNPJ ou CPF para o cadastro?`;
       }
       return topic
-        ? `${greeting} Se estiver sem o CNPJ fácil agora, pode mandar só o nome da empresa que eu já adianto seu atendimento sobre ${topic}.`
-        : `${greeting} Se estiver sem o CNPJ fácil agora, pode mandar só o nome da empresa que eu já adianto seu atendimento por aqui.`;
+        ? `${greeting} Para agilizar o cadastro e encaminhar seu atendimento sobre ${topic}, qual é o seu CNPJ ou CPF?`
+        : `${greeting} Para agilizar o cadastro e dar sequência ao seu atendimento, qual é o seu CNPJ ou CPF?`;
     }
     if (
       missingFields.some(
@@ -999,6 +1000,22 @@ export function evaluateIndustrialTurnRecovery(
       shouldRecover: false,
       reason: "last_message_not_client",
       lastClientMessageId: null,
+      nextAttemptNumber: 0,
+      nextAttemptAtIso: null,
+    };
+  }
+
+  // Auto-respostas/URAs externas silenciadas pelo SdrEngine NUNCA devem ser reprocessadas
+  // nem escaladas para awaiting_approval após 3 tentativas (casos Akiva/David, Pieforte, Liga Dental, Pablo, marcos).
+  if (
+    (typeof metadata.lastIgnoredUraMessageId === "string" &&
+      metadata.lastIgnoredUraMessageId === latest.id) ||
+    isAutomatedBotOrUraMessage({ text: latest.content || "" })
+  ) {
+    return {
+      shouldRecover: false,
+      reason: "automated_ura_ignored",
+      lastClientMessageId: latest.id,
       nextAttemptNumber: 0,
       nextAttemptAtIso: null,
     };

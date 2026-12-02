@@ -63,6 +63,7 @@ import {
   isValidIndustrialPersonName,
   isVagueIndustrialProductionValue,
   isClientDecliningTriage,
+  isPurePoliteClosingReply,
   isClientResistingProductionQuestion,
   isClientUnableOrRefusingProduction,
   isClientRefusingAdditionalQualification,
@@ -1526,10 +1527,17 @@ export class SdrEngine {
               })
               .where(and(eq(agentFlowStates.id, flowState.id), eq(agentFlowStates.tenantId, tenantId)));
           } else {
+            const lastUraMsgId = batchItems[batchItems.length - 1]?.messageId || null;
             await db
               .update(agentFlowStates)
               .set({
-                metadata: sql`${agentFlowStates.metadata} || ${JSON.stringify({ lastIgnoredUraAt: new Date().toISOString() })}::jsonb`,
+                metadata: sql`${agentFlowStates.metadata} || ${JSON.stringify({
+                  lastIgnoredUraAt: new Date().toISOString(),
+                  ...(lastUraMsgId ? { lastIgnoredUraMessageId: lastUraMsgId } : {}),
+                  turnRecoveryMessageId: null,
+                  turnRecoveryAttempts: 0,
+                  turnRecoveryNextAttemptAt: null,
+                })}::jsonb`,
               })
               .where(and(eq(agentFlowStates.id, flowState.id), eq(agentFlowStates.tenantId, tenantId)));
           }
@@ -3508,11 +3516,23 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
           !isClientDeclinedTurn &&
           hasPartialCollectedData(updatedCollectedData) &&
           Boolean(hasProduct && (hasName || hasCompany || hasCnpj));
+        const isPurePoliteClosingFromClient =
+          !isClientDeclinedTurn &&
+          !hasMediaInBatch &&
+          isPurePoliteClosingReply(combinedBatchText) &&
+          (!hasActiveCommercialLead || industrialRoute.reason === "unknown");
         const implicitReadyHandoff =
           Boolean(industrialReadiness?.ready) &&
-          claimsIndustrialHandoffEffect(aiResult.messagesToSend);
+          (claimsIndustrialHandoffEffect(aiResult.messagesToSend) ||
+            (industrialRoute.subflow === "5A_CLIENTE" &&
+              !hasPendingQuestion &&
+              !isPurePoliteClosingFromClient &&
+              !cordialClosingFromBot));
         if (isInformativeResolution) {
           isCompleted = !useVtexDirectReply;
+        } else if (isPurePoliteClosingFromClient && !hasPendingQuestion) {
+          isCordialBotClosingTurn = true;
+          isCompleted = true;
         } else if (cordialClosingFromBot && hasActiveCommercialLead) {
           console.log(
             `[SdrEngine] 🛟 Despedida cordial bloqueada para lead comercial ativo (${conversationId}) → escalando para Análise e revisão humana.`,

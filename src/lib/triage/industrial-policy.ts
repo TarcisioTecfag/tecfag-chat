@@ -479,7 +479,7 @@ function isSupplierOrPartnershipOffer(text: string): boolean {
     return true;
   }
   if (
-    /\b(?:(?:fazer|propor|fechar|firmar|buscar|ver|conversar\s+sobre)\s+(?:uma\s+)?parceria|proposta\s+de\s+parceria|parceria\s+(?:comercial|logistica|de\s+frete|de\s+transporte|de\s+negocios|estrategica|com\s+voces)|(?:ser|tornar[\s-]?se|virar)\s+(?:um\s+)?parceiro|parceiros?\s+de\s+voces)\b/.test(
+    /\b(?:(?:fazer|propor|fechar|firmar|buscar|ver|conversar\s+sobre|falar\s+(?:de|sobre))\s+(?:uma\s+)?parceria|proposta\s+de\s+parceria|parceria\s+(?:comercial|logistica|de\s+frete|de\s+transporte|de\s+negocios|estrategica|com\s+voces)|(?:ser|tornar[\s-]?se|virar)\s+(?:um\s+)?parceiro|parceiros?\s+de\s+voces)\b/.test(
       text,
     )
   ) {
@@ -2195,7 +2195,7 @@ export function isClientDecliningTriage(raw: string): boolean {
   // Desistência/recusa inequívoca (inclusive quando acompanhada de frustração mencionando "máquina"/"vendedor")
   const hasExplicitWalkAway =
     !isRefusingDataSharingNotBuying &&
-    (/\b(?:vamos\s+deixar\s+quieto|deix[ae]r?\s+quieto|deix[ae]r?\s+pra\s+la|pode\s+encerrar|desisti|nao\s+quero\s+mais|nao\s+preciso\s+mais|nao\s+tenho\s+interesse|pode\s+esquecer|esquece\s+isso)\b/.test(
+    (/\b(?:vamos\s+deixar\s+quieto|deix[ae]r?\s+quieto|deix[ae]r?\s+pra\s+la|(?:pode|podemos)\s+encerrar|desisti|nao\s+quero\s+mais|nao\s+preciso\s+mais|nao\s+tenho\s+interesse|pode\s+esquecer|esquece\s+isso|(?:ja\s+)?(?:estou|estamos)\s+bem\s+servid[oa]s?)\b/.test(
       text,
     ) ||
       /\b(?:encerramos|fechamos|encerraram)\s+(?:a\s+|as\s+|nossa\s+|nossas\s+)?(?:operacao|operacoes|empresa|fabrica|loja|producao|atividades?)\b/.test(
@@ -2226,7 +2226,7 @@ export function isClientDecliningTriage(raw: string): boolean {
   // Cliente informa que já comprou a máquina/equipamento procurado (inclusive em transcrição de áudio)
   // sem pedir peça, manutenção, foto ou outro equipamento na mesma mensagem.
   const hasAlreadyBoughtTargetMachine =
-    /\b(?:(?:eu\s+|nos\s+)?ja\s+(?:comprei|compramos|adquiri|adquirimos|comprou)\s+(?:a\s+|o\s+)?(?:maquina|equipamento)(?:\s+que\s+(?:eu\s+)?(?:estava|estavamos|estava)\s+(?:procurando|buscando|precisando|cotando))?)\b/.test(
+    /\b(?:(?:eu\s+|nos\s+)?ja\s+(?:comprei|compramos|adquiri|adquirimos|comprou)\s+(?:a\s+|o\s+)?(?:maquina|equipamento|seladora|envasadora|dosadora|empacotadora|rotuladora|datador|tunel|rosqueadeira|arqueadora|fechadora)(?:\s+que\s+(?:eu\s+)?(?:estava|estavamos|estava)\s+(?:procurando|buscando|precisando|cotando))?)\b/.test(
       text,
     );
   const hasFollowOnNeedWithMachine =
@@ -2247,6 +2247,9 @@ export function isClientDecliningTriage(raw: string): boolean {
     /^(?:obrigad[oa]|agradeco)(?:\s+(?:pela|pelo|por)\s+(?:toda\s+(?:a\s+)?)?(?:sua\s+)?(?:assistencia|ajuda|atencao|suporte|orientacao|retorno))?\s*,?\s*(?:mas\s+)?nao(?:\s+(?:preciso|quero|tenho interesse))?[!.]*$/.test(
       text,
     ) ||
+    /\b(?:mas|mais)\s+no\s+momento\s+(?:agradeco|obrigad[oa]|nao(?:\s+preciso|\s+quero|\s+tenho)?)\b/.test(
+      text,
+    ) ||
     /^(?:no\s+momento\s+nao|agora\s+nao(?:\s+mais)?|por\s+enquanto\s+nao|no\s+momento\s+nao\s+(?:preciso|quero|tenho|possuo\s+nenhuma\s+solicitacao(?:\s+em\s+andamento)?)|agora\s+nao\s+(?:preciso|quero))(?:\s*,?\s*(?:muito\s+)?(?:obrigad[oa]|agradeco|valeu|obg))?[!.]*$/.test(
       text,
     ) ||
@@ -2256,6 +2259,21 @@ export function isClientDecliningTriage(raw: string): boolean {
     /^(?:(?:muito\s+)?(?:obrigad[oa]|agradeco|valeu|oi|ola|bom dia|boa tarde|boa noite)[\s,!]*)?(?:mas\s+)?(?:eu\s+)?ja\s+(?:comprei|compramos|adquiri|adquirimos)\b/.test(
       text,
     )
+  );
+}
+
+/**
+ * Detecta respostas de cortesia pura / despedida curta sem nova demanda comercial
+ * (ex.: "Obrigada! Igualmente 🥰", "Para vc também!", "Certo obrigado", "Beleza")
+ * para impedir que reaberturas cordiais virem falsos cards em `awaiting_approval` (casos 2D, Nezio).
+ */
+export function isPurePoliteClosingReply(raw: string): boolean {
+  const withoutEmoji = String(raw || "").replace(/\p{Extended_Pictographic}|\uFE0F/gu, " ");
+  const text = normalizeTriageText(withoutEmoji);
+  if (!text || text.length > 80) return false;
+  if (ACTIVE_DEMAND_CUE_PATTERN.test(stripCourtesyAssistancePhrases(text))) return false;
+  return /^(?:(?:muito\s+)?(?:obrigad[oa]|agradeco|valeu|obg|bgd|igualmente|para\s+v(?:oce|c)\s+tambem|pra\s+v(?:oce|c)\s+tambem|tenha\s+um[a]?\s+(?:otim[oa]|bom|boa)\s+(?:dia|tarde|noite|semana|trabalho)|bom\s+trabalho|otim[oa]\s+(?:dia|tarde|noite|semana)|certo|beleza|blz|combinado|ok|perfeito|disponha|imagina|tudo\s+bem|amem|abraco|abracos)(?:[\s,!.]*)){1,4}$/.test(
+    text,
   );
 }
 
@@ -2423,7 +2441,7 @@ export function isAutomatedBotOrUraMessage(params: {
   if (isTollFree0800Phone(params.phone)) {
     return true;
   }
-  const raw = String(params.text || "");
+  const raw = String(params.text || "").replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, "");
   const text = normalizeTriageText(raw);
   if (!text) return false;
 
@@ -2461,8 +2479,10 @@ export function isAutomatedBotOrUraMessage(params: {
       text,
     );
   const hasGreetingAutoReply =
-    /\b(?:agradec(?:e|emos)\s+(?:o\s+|a\s+)?(?:seu\s+contato|sua\s+mensagem))\b/.test(text) &&
-    /\b(?:como podemos\s+(?:lhe\s+|te\s+)?ajudar|assim que possivel\s+(?:respond|retorn)|em breve\s+(?:respond|retorn)|entraremos em contato\s+(?:assim que possivel|em breve)|nosso retorno sera realizado|em horario comercial|responderemos\s+(?:assim que possivel|em breve)|responderei\s+(?:sua mensagem|assim que possivel|em breve)|lista de espera|nao estamos disponive(?:l|is))\b/.test(
+    /\b(?:agradec(?:e|emos)\s+(?:o\s+|a\s+)?(?:seu\s+contato|sua\s+mensagem)|obrigad[oa]\s+por\s+entrar\s+em\s+contato)\b/.test(
+      text,
+    ) &&
+    /\b(?:como podemos\s+(?:lhe\s+|te\s+)?ajudar|assim que possivel\s+(?:respond|retorn)|em breve\s+(?:respond|retorn)|entraremos em contato\s+(?:assim que possivel|em breve)|nosso retorno sera realizado|em horario comercial|responderemos\s+(?:(?:a\s+)?sua\s+mensagem\s+)?(?:assim que possivel|em breve|o mais breve possivel)|responderei\s+(?:sua mensagem|assim que possivel|em breve|o mais breve possivel)|lista de espera|nao estamos disponive(?:l|is))\b/.test(
       text,
     );
   const hasWelcomeAutoReply =

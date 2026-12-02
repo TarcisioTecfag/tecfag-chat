@@ -233,7 +233,7 @@ export function detectIntegratedPersonnaliteLine(
   // Se o cliente está comparando alternativas ("envasadora ou dosadora", "seladora / empacotadora")
   // sem pista de linha integrada, NÃO é linha multi-máquina.
   const hasIntegratedLineCue =
-    /\b(?:linhas?\s+(?:completas?|integradas?|paralelas?|automatizadas?|automaticas?|de\s+(?:envase|producao|embalagem|envasamento))|(?:duas|2|tres|3)\s+linhas?\b|linha\s+industrial|projeto\s+integrado|integrar\s+(?:com|na\s+linha)|conjunto\s+(?:de\s+maquinas|completo|integrado)|equipamentos?\s+em\s+linha)\b/i.test(
+    /\b(?:linhas?\s+(?:completas?|integradas?|paralelas?|automatizadas?|automaticas?|de\s+(?:envase|producao|embalagem|envasamento|fabricacao|processamento))|(?:duas|2|tres|3)\s+linhas?\b|linha\s+industrial|projeto\s+integrado|integrar\s+(?:com|na\s+linha)|conjunto\s+(?:de\s+maquinas|completo|integrado)|equipamentos?\s+em\s+linha|(?:[4-9]|\d{2,})\s*bicos\b)\b/i.test(
       normalized(`${interestRaw} ${input.application} ${input.production} ${input.customerContext}`),
     );
 
