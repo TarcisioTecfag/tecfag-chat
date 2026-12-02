@@ -216,6 +216,90 @@ export function machineCategories(text: string) {
     ]),
   );
 }
+
+/**
+ * Detecta quando o cliente descreve uma linha industrial integrada com múltiplos equipamentos
+ * (ex.: "envasadora + rotuladora + datador + esteira" ou "2 linhas paralelas com envasadora,
+ * rosqueadora, rotuladora e túnel"), que no catálogo individual não correspondem a 1 única máquina
+ * mas pertencem claramente à divisão Personnalité.
+ */
+export function detectIntegratedPersonnaliteLine(
+  input: MachineDecisionInput,
+  revision: number,
+): MachineDecision | null {
+  const interestRaw = String(input.interest || "").trim();
+  if (!interestRaw) return null;
+
+  // Se o cliente está comparando alternativas ("envasadora ou dosadora", "seladora / empacotadora")
+  // sem pista de linha integrada, NÃO é linha multi-máquina.
+  const hasIntegratedLineCue =
+    /\b(?:linhas?\s+(?:completas?|integradas?|paralelas?|automatizadas?|automaticas?|de\s+(?:envase|producao|embalagem|envasamento))|(?:duas|2|tres|3)\s+linhas?\b|linha\s+industrial|projeto\s+integrado|integrar\s+(?:com|na\s+linha)|conjunto\s+(?:de\s+maquinas|completo|integrado)|equipamentos?\s+em\s+linha)\b/i.test(
+      normalized(`${interestRaw} ${input.application} ${input.production} ${input.customerContext}`),
+    );
+
+  // Não classificar como Personnalité integrada se o cliente explicitamente pediu equipamento manual/bancada simples sem linha
+  const explicitManualOnly =
+    !hasIntegratedLineCue &&
+    /\b(?:manual|de\s+bancada|de\s+mesa|pedal|portatil)\b/i.test(
+      normalized(`${interestRaw} ${input.customerContext}`),
+    );
+  if (explicitManualOnly) return null;
+
+  // Ignora segmentos puramente alternativos ("A ou B") sem adição ("+", "e", ",") quando não há pista de linha integrada
+  const looksPureAlternativeChoice =
+    !hasIntegratedLineCue &&
+    /\bou\b|\//.test(interestRaw) &&
+    !/[+,]|\be\b/.test(interestRaw);
+  if (looksPureAlternativeChoice) return null;
+
+  const interestCategories = machineCategories(interestRaw);
+  const contextCategories = machineCategories(
+    `${interestRaw} ${input.application}`,
+  );
+  const distinctCount = Math.max(interestCategories.length, contextCategories.length);
+
+  if (distinctCount >= 3 || (distinctCount >= 2 && hasIntegratedLineCue)) {
+    return {
+      status: "confirmed",
+      machineId: null,
+      line: "PERSONNALITE",
+      confidence: 0.95,
+      method: "rule",
+      reason: "integrated_multi_machine_line",
+      catalogRevision: revision,
+    };
+  }
+
+  return null;
+}
+
+const MULTI_FORMAT_TRAY_DEMAND_RE =
+  /\b(?:delpak\s*g7v?|bandejas?\s+com\s+divisorias?|multi\s*formatos?|multiformatos?|gabarito\s*d?\d+|troca\s+de\s+gabarito|gabarito\s+intercambiavel|seladora\s+de\s+bandejas?\s+(?:automatica|semi|com\s+vacuo|atmosfera\s+modificada|map))\b/i;
+
+const SINGLE_RING_TRAY_CATALOG_RE =
+  /\b(?:corte\s+em\s+anel|sbv\s*210\s*r?)\b/i;
+
+/**
+ * Evita falso `catalog_confirmed` vinculando seladoras de bandejas multiformato / com divisórias /
+ * gabarito intercambiável (ex.: Delpak G7/G7V, gabarito D120) à seladora manual simples de corte em anel (SBV210R / catalog-951).
+ */
+export function hasMultiFormatTraySealerConflict(
+  input: MachineDecisionInput,
+  machine: IndustrialMachine,
+): boolean {
+  const demandText = normalized(
+    `${input.interest} ${input.application} ${input.customerContext}`,
+  );
+  if (!MULTI_FORMAT_TRAY_DEMAND_RE.test(demandText)) return false;
+  const machineText = normalized(
+    `${machine.id} ${machine.name} ${machine.code} ${(machine.aliases || []).join(" ")} ${machine.description || ""}`,
+  );
+  return machine.id === "catalog-951" || SINGLE_RING_TRAY_CATALOG_RE.test(machineText);
+}
+
+export function extractDistinctMachineCategories(text: string): string[] {
+  return machineCategories(text);
+}
 function compatibleCategory(interest: string, machine: IndustrialMachine) {
   const nameAndAliases = `${machine.name} ${(machine.aliases || []).join(" ")}`.trim();
   const literalName = namedMachineCategories(nameAndAliases);
@@ -361,11 +445,29 @@ export function prepareMachineDecision(
       decision: confirmMachine(exact[0], revision, input, "exact_catalog", 1),
       candidates: [],
     };
+  const integratedLineDecision = detectIntegratedPersonnaliteLine(input, revision);
+  if (integratedLineDecision) {
+    return { decision: integratedLineDecision, candidates: [] };
+  }
   const requested = machineCategories(input.interest);
   const rawCandidates = active.filter(
-    (machine) => !requested.length || compatibleCategory(input.interest, machine),
+    (machine) =>
+      (!requested.length || compatibleCategory(input.interest, machine)) &&
+      !hasMultiFormatTraySealerConflict(input, machine),
   );
-  if (!rawCandidates.length) return { decision: review("no_category_match"), candidates: [] };
+  if (!rawCandidates.length) {
+    const hadOnlyMultiFormatTrayConflict =
+      requested.length > 0 &&
+      active.some(
+        (machine) =>
+          compatibleCategory(input.interest, machine) &&
+          hasMultiFormatTraySealerConflict(input, machine),
+      );
+    return {
+      decision: review(hadOnlyMultiFormatTrayConflict ? "category_conflict" : "no_category_match"),
+      candidates: [],
+    };
+  }
   const candidates = narrowBroadCandidates(rawCandidates, input, requested.length > 0);
   if (!candidates.length)
     return { decision: review("catalog_search_too_broad"), candidates: [] };
@@ -400,9 +502,11 @@ function confirmMachine(
 ): MachineDecision {
   const { line: effectiveLine, corrected } = resolveEffectiveCatalogLine(machine);
   let reason = "catalog_confirmed";
-  if (!compatibleCategory(input.interest, machine)) reason = "category_conflict";
-  else if (exceedsCatalogCapacity(input.production, machine.production))
+  if (!compatibleCategory(input.interest, machine) || hasMultiFormatTraySealerConflict(input, machine)) {
+    reason = "category_conflict";
+  } else if (exceedsCatalogCapacity(input.production, machine.production)) {
     reason = "capacity_requires_review";
+  }
   // Decisão 3: Capital Social >= R$ 350.000 NÃO derruba mais o destino para Análise e revisão humana;
   // vira alerta informativo no card de Aprovação SDR para o avaliador decidir se sobe para Personnalité.
   const highCapitalSocialAlert =

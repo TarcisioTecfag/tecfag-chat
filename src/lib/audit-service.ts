@@ -789,6 +789,11 @@ export class AuditService {
           feature: "conversation_audit",
           tenantId,
           metadata: { conversationId },
+          generationConfig: {
+            maxOutputTokens: 8192,
+            thinkingBudget: 0,
+            temperature: 0.1,
+          },
         },
       );
       if (!parsed) {

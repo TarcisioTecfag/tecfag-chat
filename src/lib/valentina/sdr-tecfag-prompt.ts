@@ -267,9 +267,25 @@ export function hasExplicitMachineModelCode(text: string): boolean {
     return true;
   }
   const knownPrefixRe =
-    /\b(?:vsf|dzf?|syf|dgf|apf|bsf|frp|frm|frb|tcf|tc|cf|sf|ev|sv|dt|rt|fc|bl|cp|en|sl|em|tp|dhz|bc|fql|km|fxj|lf|dbf|dcgy|spg|am|pm|dd|xqd|ap)[ -]?\d{2,5}[a-z0-9/-]*\b/i;
+    /\b(?:vsf|dzf?|syf|dgf|apf|bsf|frp|frm|frb|tcf|tc|cf|sf|ev|sv|dt|rt|fc|bl|cp|en|sl|em|tp|dhz|bc|fql|km|fxj|lf|dbf|dcgy|spg|am|pm|dd|xqd|ap|tdm)[ -]?\d{2,5}[a-z0-9/-]*\b/i;
   if (knownPrefixRe.test(norm)) {
     return true;
+  }
+  // Família TDM sem dígitos intermediários (ex.: "TDM-P", "TDM-G", "TDM-S", "TDM-F")
+  if (/\btdm[ -]?[pgsf]\b/i.test(norm)) {
+    return true;
+  }
+  // Categoria de máquina + código curto número+letra que NÃO é unidade de medida (ex.: "dosadora 100p", "empacotadora 200s")
+  const machineModelShortCodeRe =
+    /\b(?:dosadora|envasadora|seladora|empacotadora|rotuladora|datador\w*|encapsuladora|rosqueadora|fechadora|arqueadora|esteira|tunel)\s+(?:modelo\s+)?(\d{2,4})([a-z]{1,2})\b/gi;
+  let shortMatch: RegExpExecArray | null;
+  while ((shortMatch = machineModelShortCodeRe.exec(norm)) !== null) {
+    const suffix = (shortMatch[2] || "").toLowerCase();
+    if (
+      !/^(?:g|gr|kg|mg|ml|l|lt|cm|mm|m|v|w|hz|un|h|hr|s|mi|mn)$/.test(suffix)
+    ) {
+      return true;
+    }
   }
   // Códigos genéricos: exige código colado ou com hífen (ex.: "XY-300", "FR900") — NUNCA "<palavra comum> <espaço> <número>" (ex.: "sacos 20", "potes 500", "quero 100")!
   const strictCodeRe = /\b([a-z]{2,5})-?(\d{2,5}[a-z0-9]*)\b/gi;
@@ -401,10 +417,18 @@ export function evaluateIndustrialMachineSuggestionGate(params: {
   }
   const isFullCollectionComplete = missingPrerequisites.length === 0;
 
+  const asksPhotoOrDetailsOfPriorModel =
+    Boolean(params.conversationHistoryText) &&
+    /\b(?:foto|fotos|imagem|imagens|imagem\s+dela|foto\s+dela|foto\s+dele|qual\s+(?:e|eh)\s+essa|como\s+(?:e|eh)\s+essa|mais\s+detalhes|ficha\s+tecnica|me\s+mostra|pode\s+mandar|pode\s+enviar)\b/i.test(
+      normalizeGateText(batchText),
+    ) &&
+    hasExplicitMachineModelCode(String(params.conversationHistoryText || ""));
+
   const clientMentionedSpecificModel =
     Boolean(params.hasResolvedVtexProduct) ||
     hasExplicitMachineModelCode(batchText) ||
-    hasExplicitMachineModelCode(summary["MÁQUINA / PEÇA / INTERESSE"] || "");
+    hasExplicitMachineModelCode(summary["MÁQUINA / PEÇA / INTERESSE"] || "") ||
+    asksPhotoOrDetailsOfPriorModel;
 
   if (isSupportOrNonMachineMessage(batchText, params.subflow)) {
     return {

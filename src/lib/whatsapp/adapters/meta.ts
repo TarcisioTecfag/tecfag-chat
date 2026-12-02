@@ -517,7 +517,23 @@ export class MetaAdapter implements WhatsAppAdapter {
                 uploadFileName.toLowerCase().endsWith(".opus"));
             mediaPayload = isOggVoice ? { id: metaMediaId, voice: true } : { id: metaMediaId };
           } else {
-            mediaPayload = { link: message.mediaUrl };
+            const fallbackUrl = String(message.mediaUrl || "").trim();
+            const isValidPublicMediaUri =
+              /^https:\/\/[^\s]+$/i.test(fallbackUrl) &&
+              !fallbackUrl.includes("localhost") &&
+              !fallbackUrl.includes("127.0.0.1");
+            if (!isValidPublicMediaUri) {
+              console.error(
+                `[MetaAdapter] Mídia indisponível no storage e URL não é pública válida (${sendType}, url=${fallbackUrl}, tenant=${tenantId})`,
+              );
+              return {
+                externalId: "",
+                status: "failed",
+                error:
+                  "Não foi possível carregar o arquivo de mídia do storage para envio à Meta. Tente reenviar o arquivo.",
+              };
+            }
+            mediaPayload = { link: fallbackUrl };
           }
         }
 

@@ -52,6 +52,31 @@ export function sanitizeKnownCompanyName(value?: string | null): string {
   return cleaned;
 }
 
+/**
+ * Formata o nome da empresa para uso natural na fala do Fagner com o cliente:
+ * - Remove sufixos "+ CNPJ" / CNPJ solto ao final
+ * - Remove prefixos numéricos de MEI (ex.: "32.070.743 WILSON OLIVEIRA ARAGAO FILHO" -> "WILSON OLIVEIRA ARAGAO FILHO")
+ * - Prefere o Nome Fantasia quando disponível e válido, sem alterar a razão social fiscal salva no CRM.
+ */
+export function formatCompanyNameForCustomerSpeech(
+  razaoSocial?: string | null,
+  nomeFantasia?: string | null,
+): string {
+  const cleanFantasia = sanitizeKnownCompanyName(nomeFantasia);
+  if (cleanFantasia && isValidKnownCompanyName(cleanFantasia)) {
+    return cleanFantasia;
+  }
+  const cleanRazao = sanitizeKnownCompanyName(razaoSocial);
+  if (!cleanRazao) return "";
+  const withoutMeiPrefix = cleanRazao
+    .replace(/^(?:\d{2}\.\d{3}\.\d{3}|\d{8})\s*[-–—]?\s+/, "")
+    .trim();
+  if (withoutMeiPrefix.length >= 3 && /[a-zA-ZÀ-ÿ]{3,}/.test(withoutMeiPrefix)) {
+    return withoutMeiPrefix;
+  }
+  return cleanRazao;
+}
+
 const CORPORATE_NAME_MARKER_PATTERN =
   /\b(?:ltda|eireli|me|epp|s\/a|s\.a\.|sa|industria|comercio|distribuidora|alimentos|embalagens|produtos|servicos|solucoes|equipamentos|maquinas|metalurgica|plasticos|quimica|farmaceutica|cosmeticos|frigorifico|laticinios|supermercado|atacadista|atacado|importacao|exportacao|engenharia|tecnologia|automacao|grupo|holding|coop|cooperativa|fazenda|agro|agropecuaria|padaria|panificadora|confeitaria|sorveteria|acaiteria|lavanderia|hotel|restaurante|clinica|hospital|laboratorio|oficina|assistencia)\b/i;
 
@@ -328,7 +353,8 @@ export function applyValidatedCnpjToCollectedData(
     };
   }
 
-  const razao = String(cnpjInfo.razaoSocial || cnpjInfo.details?.razaoSocial || "").trim();
+  const rawRazao = String(cnpjInfo.razaoSocial || cnpjInfo.details?.razaoSocial || "").trim();
+  const razao = sanitizeKnownCompanyName(rawRazao);
   const existingCompany = String(next["EMPRESA"]?.value || "").trim();
   const hasRealCompany =
     Boolean(existingCompany) &&

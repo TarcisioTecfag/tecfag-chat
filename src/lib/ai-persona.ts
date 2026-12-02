@@ -37,6 +37,10 @@ export interface AiPersona {
   chatFeatureKey: string;
   /** Seleciona regras de negócio; não habilita o recurso nem define o canal. */
   triagePolicy?: "industrial";
+  /** CNPJs próprios da empresa do tenant (apenas dígitos) — nunca confundir com CNPJ de cliente em DANFEs/NFs */
+  ownCnpjs?: readonly string[];
+  /** Razões sociais próprias da empresa do tenant — nunca salvar como empresa do cliente */
+  ownCompanyNames?: readonly string[];
 }
 
 const PERSONAS: Record<string, AiPersona> = {
@@ -70,6 +74,13 @@ const PERSONAS: Record<string, AiPersona> = {
     avatarDarkUrl: "/fagner-dark.png",
     chatFeatureKey: "fagner_chat",
     triagePolicy: "industrial",
+    ownCnpjs: ["14050364000190"],
+    ownCompanyNames: [
+      "TECFAG COMERCIO E IMPORTACAO DE MAQUINAS LTDA",
+      "TECFAG COMERCIO E IMPORTACAO DE MAQUINAS",
+      "GRUPO TECFAG",
+      "TECFAG",
+    ],
   },
 };
 
@@ -162,4 +173,51 @@ export function getAiGreeting(tenantId: string): string {
   const p = getAiPersona(tenantId);
   const article = p.gender === "female" ? "a" : "o";
   return `Olá! Eu sou ${article} ${p.name}, da ${p.company} ${p.avatar}`;
+}
+
+/**
+ * Retorna os CNPJs próprios do tenant (14 dígitos limpos) para exclusão em DANFEs/NFs e formulários.
+ */
+export function getTenantOwnCnpjs(tenantId: string): string[] {
+  const persona = PERSONAS[tenantId];
+  if (!persona?.ownCnpjs?.length) return [];
+  return persona.ownCnpjs.map((c) => c.replace(/\D/g, "")).filter((c) => c.length === 14);
+}
+
+/**
+ * Verifica se o documento informado pertence à própria empresa do tenant (ex.: emitente em DANFE).
+ */
+export function isTenantOwnCnpj(tenantId: string, documentRaw?: string | null): boolean {
+  if (!documentRaw) return false;
+  const clean = String(documentRaw).replace(/\D/g, "");
+  if (clean.length !== 14) return false;
+  return getTenantOwnCnpjs(tenantId).includes(clean);
+}
+
+/**
+ * Verifica se uma razão social / nome de empresa extraído corresponde à própria empresa do tenant
+ * (ex.: emissão de DANFE da própria empresa capturada indevidamente no briefing do cliente).
+ */
+export function isTenantOwnCompanyName(tenantId: string, companyRaw?: string | null): boolean {
+  if (!companyRaw) return false;
+  const persona = PERSONAS[tenantId];
+  if (!persona?.ownCompanyNames?.length) return false;
+  const norm = String(companyRaw)
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toUpperCase()
+    .replace(/[^A-Z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!norm) return false;
+  return persona.ownCompanyNames.some((own) => {
+    const normOwn = own
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toUpperCase()
+      .replace(/[^A-Z0-9\s]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    return norm === normOwn || (normOwn.length >= 12 && norm.includes(normOwn));
+  });
 }

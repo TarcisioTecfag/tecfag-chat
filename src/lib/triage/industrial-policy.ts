@@ -594,6 +594,19 @@ const EXPLICIT_THIRD_PARTY_EQUIPMENT_DECLARATION_RE =
 const MACHINE_NAMEPLATE_MANUFACTURER_RE =
   /\b(?:etiqueta|placa|foto)\b[^.\n]{0,90}\b(?:seladora|maquina|equipamento|envasadora|dosadora|empacotadora|rotuladora|datador\w*|embaladora|tunel|arqueadora|fechadora)\b[^.\n]{0,70}\b(?:da\s+marca|marca|do\s+fabricante|fabricante)\s+([a-z][a-z0-9]{2,})\b/;
 
+const COURTESY_ASSISTANCE_PHRASE_RE =
+  /\b(?:muito\s+)?(?:obrigad[oa]|valeu|vlw|obg|bgd|agradeco|agradecemos|grat[oa]|gratidao)\s+(?:pela\s+|pelo\s+|por\s+(?:toda\s+)?(?:a\s+|o\s+)?)?(?:sua\s+|vossa\s+)?(?:assistencia|ajuda|atencao|suporte|orientacao|disponibilidade|prontidao)\b/g;
+
+/**
+ * Remove expressões puras de agradecimento/cortesia que usam "assistência"/"suporte" como sinônimo
+ * de "atenção/ajuda" (ex.: "Muito obrigado pela assistência"), evitando falso positivo de 3_AT
+ * ou reabertura indevida de atendimento encerrado.
+ */
+export function stripCourtesyAssistancePhrases(normalizedText: string): string {
+  if (!normalizedText) return "";
+  return normalizedText.replace(COURTESY_ASSISTANCE_PHRASE_RE, " ").replace(/\s+/g, " ").trim();
+}
+
 const MAINTENANCE_OR_SUPPORT_CONTEXT_RE =
   /\b(?:defeito|conserto|consertar|arrumar|reparo|reparar|garantia|assistencia(?:\s+tecnica)?|suporte\s+(?:tecnico|para|pra|de|em)|(?:dao|da|damos|dar|faz(?:em)?|fazer|prestam?|prestar|oferecem?|oferecer)\s+suporte|manutencao|nao\s+(?:liga|funciona|sela|corta|esquenta|aquece|puxa|vacuo)|parou\s+de\s+(?:funcionar|esquentar|aquecer|selar|ligar)|maquina\s+parada|quebrou|queimou|fita\s+(?:arrebenta|rompendo|quebrando)|(?:embalagen?s?|solda|saco|pacote)\b.{0,28}\bestourando\b|como\s+(?:faco|fazer)\s+(?:para|pra)\s+(?:testar|trocar|regular|ajustar|consertar|arrumar|instalar)|test(?:ar|e\s+d[ae])\s+(?:a\s+|o\s+)?(?:resistencia|sensor|termostato|placa|motor|bomba|seladora|maquina)|falar\s+com\s+(?:o\s+|a\s+|um\s+|uma\s+)?tecnic[oa]|preciso\s+de\s+(?:um\s+|uma\s+)?tecnic[oa]|regulagem)\b/;
 
@@ -665,11 +678,13 @@ export function isThirdPartyEquipmentMaintenanceIntent(params: {
   }
 
   // Nunca bloqueia compra/cotação de peça de reposição (ex.: "quero comprar resistência pra seladora Cetro")
+  const currentTextForSupport = stripCourtesyAssistancePhrases(currentText);
+  const combinedTextForSupport = stripCourtesyAssistancePhrases(normalizedCombined);
   const hasCurrentPartsPurchase =
     Boolean(currentText) &&
     PARTS_PURCHASE_INTENT_RE.test(currentText) &&
     isReplacementPartsIntent(currentText) &&
-    !MAINTENANCE_OR_SUPPORT_CONTEXT_RE.test(currentText);
+    !MAINTENANCE_OR_SUPPORT_CONTEXT_RE.test(currentTextForSupport);
   if (hasCurrentPartsPurchase) {
     return false;
   }
@@ -688,7 +703,7 @@ export function isThirdPartyEquipmentMaintenanceIntent(params: {
     params.existingSubflow === "3_AT" ||
     params.aiSubflow === "3_AT" ||
     isTechnicalDocument(normalizedCombined) ||
-    MAINTENANCE_OR_SUPPORT_CONTEXT_RE.test(normalizedCombined);
+    MAINTENANCE_OR_SUPPORT_CONTEXT_RE.test(combinedTextForSupport);
 
   if (!hasSupportContext) {
     return false;
@@ -737,9 +752,10 @@ function textSubflow(raw: string): IndustrialSubflow | null {
   if (isTechnicalDocument(text)) {
     return detectThirdPartyEquipmentOrigin(text).isThirdParty ? "3_AT_TERCEIROS" : "3_AT";
   }
+  const textForSupport = stripCourtesyAssistancePhrases(text);
   const hasExplicitFailureOrSupport =
     /\b(?:defeito|conserto|consertar|arrumar|reparo|reparar|garantia|assistencia|suporte\s+(?:tecnico|para|pra|de|em)|(?:dao|da|damos|dar|faz(?:em)?|fazer|prestam?|prestar|oferecem?|oferecer)\s+suporte|nao (?:liga|funciona|sela|corta|esquenta|aquece|puxa)|parou de (?:funcionar|esquentar|aquecer|selar|ligar)|maquina parada|quebrou|queimou|fita (?:arrebenta|rompendo|quebrando)|(?:embalagen?s?|solda|saco|pacote)\b.{0,28}\bestourando\b|como (?:faco|fazer) (?:para|pra) (?:testar|trocar|regular|ajustar|consertar|arrumar|instalar)|test(?:ar|e d[ae]) (?:a |o )?(?:resistencia|sensor|termostato|placa|motor|bomba|seladora|maquina)|\bfalar\s+com\s+(?:o\s+|a\s+|um\s+|uma\s+)?tecnic[oa]\b|\bpreciso\s+de\s+(?:um\s+|uma\s+)?tecnic[oa]\b)\b/.test(
-      text,
+      textForSupport,
     );
   const mentionsMaintenanceOnlyAsRecipient =
     /\bmanutencao\b/.test(text) &&
@@ -2120,7 +2136,7 @@ export function isThirdPartyWrongNumberOrDebtCollection(raw: string): boolean {
     /\b(?:caso\s+nao\s+conheca|se\s+nao\s+for\s+voce|falo\s+com\s+[a-z]{3,}(?:\s+[a-z]{2,}){1,4}\s*\?|voce\s+conhece\s+[a-z]{3,}|desconsidere\s+esta\s+mensagem|contato\s+equivocado|numero\s+errado)\b/.test(
       text,
     );
-  const hasTecfagDemand = ACTIVE_DEMAND_CUE_PATTERN.test(text);
+  const hasTecfagDemand = ACTIVE_DEMAND_CUE_PATTERN.test(stripCourtesyAssistancePhrases(text));
   if (hasTecfagDemand) return false;
   return hasDebtCollectorCue || (hasWrongRecipientCue && /\b(?:cobranca|divida|parcela|contrato|financeiro|acordo|boleto)\b/.test(text));
 }
@@ -2196,7 +2212,7 @@ export function isClientDecliningTriage(raw: string): boolean {
     return true;
   }
 
-  const hasNewDemand = ACTIVE_DEMAND_CUE_PATTERN.test(text);
+  const hasNewDemand = ACTIVE_DEMAND_CUE_PATTERN.test(stripCourtesyAssistancePhrases(text));
 
   // Cliente informa explicitamente que já comprou em outra empresa / marketplace concorrente
   const hasBoughtElsewhere =
@@ -2225,8 +2241,10 @@ export function isClientDecliningTriage(raw: string): boolean {
   if (hasNewDemand) return false;
 
   return (
-    /^(?:nao|n)\s*,?\s*(?:muito\s+)?(?:obrigad[oa]|agradeco|valeu|bgd|obg)[!.]*$/.test(text) ||
-    /^(?:obrigad[oa]|agradeco)\s*,?\s*(?:mas\s+)?nao(?:\s+(?:preciso|quero|tenho interesse))?[!.]*$/.test(
+    /^(?:nao|n)\s*,?\s*(?:muito\s+)?(?:obrigad[oa]|agradeco|valeu|bgd|obg)(?:\s+(?:pela|pelo|por)\s+(?:toda\s+(?:a\s+)?)?(?:sua\s+)?(?:assistencia|ajuda|atencao|suporte|orientacao|retorno))?[!.]*$/.test(
+      text,
+    ) ||
+    /^(?:obrigad[oa]|agradeco)(?:\s+(?:pela|pelo|por)\s+(?:toda\s+(?:a\s+)?)?(?:sua\s+)?(?:assistencia|ajuda|atencao|suporte|orientacao|retorno))?\s*,?\s*(?:mas\s+)?nao(?:\s+(?:preciso|quero|tenho interesse))?[!.]*$/.test(
       text,
     ) ||
     /^(?:no\s+momento\s+nao|agora\s+nao(?:\s+mais)?|por\s+enquanto\s+nao|no\s+momento\s+nao\s+(?:preciso|quero|tenho|possuo\s+nenhuma\s+solicitacao(?:\s+em\s+andamento)?)|agora\s+nao\s+(?:preciso|quero))(?:\s*,?\s*(?:muito\s+)?(?:obrigad[oa]|agradeco|valeu|obg))?[!.]*$/.test(
@@ -2281,6 +2299,13 @@ const POST_CLOSE_COURTESY_MULTIWORD_PHRASES = [
   "tenha um otimo dia",
   "tenha uma boa tarde",
   "tenha uma boa noite",
+  "por toda a assistencia",
+  "por toda assistencia",
+  "pela assistencia",
+  "pela ajuda",
+  "pelo suporte",
+  "pelo atendimento",
+  "pela orientacao",
   "pelo retorno",
   "pela atencao",
   "bom dia",
@@ -2337,7 +2362,9 @@ export function isPostCloseCourtesyOnlyMessage(raw: string): boolean {
   // Apenas emojis/pontuação sem letras ou dígitos (ex.: "👍", "🙏")
   if (!/[a-z0-9]/.test(text)) return true;
   if (text.length > 90) return false;
-  if (clean.includes("?") || ACTIVE_DEMAND_CUE_PATTERN.test(text)) return false;
+  if (clean.includes("?") || ACTIVE_DEMAND_CUE_PATTERN.test(stripCourtesyAssistancePhrases(text))) {
+    return false;
+  }
 
   const words = text
     .replace(/[\s,!.]+/g, " ")
@@ -2642,4 +2669,50 @@ export function isAskingOnlyUnrequiredDocumentInAt(messages: readonly string[]):
       );
     return asksDoc && !asksTechOrName;
   });
+}
+
+const MULTI_MACHINE_INTEREST_CUE_RE =
+  /\b(?:linhas?\s+(?:completas?|integradas?|paralelas?|automatizadas?|automaticas?|de\s+(?:envase|producao|embalagem))|(?:duas|2|tres|3)\s+linhas?\b|envasadora|dosadora|rosqueadora|tampadora|rotuladora|empacotadora|seladora|datador\w*|esteira|tunel|fechadora|encaixotadora|arqueadora|envolvedora|alimentador\w*)\b/g;
+
+/**
+ * Protege um interesse já coletado de linha integrada / multi-máquinas (ex.: "2 linhas paralelas
+ * com envasadora, rosqueadora, rotuladora, empacotadora e túnel") contra truncamento indevido
+ * para um único sub-equipamento (ex.: "Túnel de Encolhimento") quando o cliente envia apenas CNPJ/nome.
+ */
+export function shouldPreserveRichMultiMachineInterest(
+  existingValue: string | null | undefined,
+  incomingValue: string | null | undefined,
+  currentBatchText: string | null | undefined,
+): boolean {
+  const existing = normalizeTriageText(String(existingValue || ""));
+  const incoming = normalizeTriageText(String(incomingValue || ""));
+  if (!existing || !incoming || existing === incoming) return false;
+
+  const batchNorm = normalizeTriageText(String(currentBatchText || ""));
+  if (
+    /\b(?:quero\s+(?:so|somente|apenas)|preciso\s+(?:so|somente|apenas)|na\s+verdade\s+(?:quero|preciso|so)|mudei\s+de\s+ideia|esquece\s+o\s+resto|agora\s+(?:quero|preciso)\s+(?:so|apenas))\b/.test(
+      batchNorm,
+    )
+  ) {
+    return false;
+  }
+
+  const countDistinctSignals = (norm: string): number => {
+    const matches = norm.match(MULTI_MACHINE_INTEREST_CUE_RE) || [];
+    const normalizedRoots = new Set(
+      matches.map((m) =>
+        m.startsWith("linha") || /^\d|^duas|^tres/.test(m) ? "__integrated_line__" : m.slice(0, 6),
+      ),
+    );
+    return normalizedRoots.size;
+  };
+
+  const existingSignals = countDistinctSignals(existing);
+  const incomingSignals = countDistinctSignals(incoming);
+  const existingHasLineCue =
+    /\b(?:linhas?\s+(?:completas?|integradas?|paralelas?|automatizadas?|de\s+(?:envase|producao|embalagem))|(?:duas|2|tres|3)\s+linhas?)\b/.test(
+      existing,
+    );
+
+  return (existingSignals >= 2 || existingHasLineCue) && incomingSignals <= 1 && existing.length > incoming.length + 12;
 }

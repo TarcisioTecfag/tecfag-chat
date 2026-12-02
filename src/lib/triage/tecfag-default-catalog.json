@@ -6904,7 +6904,7 @@
     "line": "SEMI-INDUSTRIAL",
     "production": "10-30 ciclos/min",
     "description": "A Dosadora com Balança Eletrônica de Bancada - TDM-P é responsável por dosar pós. Para isso, adota um eficiente sistema de alimentação rotativo que não usa pressão, e sim vibração, dosando os produtos sem os danificar. Ressaltando que, possuindo balança eletrônica, permite dosar os produtos sob medida, o que confere padrão de qualidade às linhas de produção. Dosadora com Balança",
-    "aliases": [],
+    "aliases": ["TDM-P", "TDM100P", "TDM 100P", "TDM-100P", "Dosadora 100P"],
     "active": true
   },
   {
@@ -6915,7 +6915,7 @@
     "line": "SEMI-INDUSTRIAL",
     "production": "10-30 ciclos/min",
     "description": "A Dosadora com Balança Eletrônica de Bancada - TDM-P é responsável por dosar pós. Para isso, adota um eficiente sistema de alimentação rotativo que não usa pressão, e sim vibração, dosando os produtos sem os danificar. Ressaltando que, possuindo balança eletrônica, permite dosar os produtos sob medida, o que confere padrão de qualidade às linhas de produção. Dosadora com Balança",
-    "aliases": [],
+    "aliases": ["TDM-P"],
     "active": true
   },
   {
@@ -6926,7 +6926,7 @@
     "line": "SEMI-INDUSTRIAL",
     "production": "10-30 ciclos/min",
     "description": "A Dosadora com Balança Eletrônica de Bancada - TDM-P é responsável por dosar pós. Para isso, adota um eficiente sistema de alimentação rotativo que não usa pressão, e sim vibração, dosando os produtos sem os danificar. Ressaltando que, possuindo balança eletrônica, permite dosar os produtos sob medida, o que confere padrão de qualidade às linhas de produção. Dosadora com Balança",
-    "aliases": [],
+    "aliases": ["TDM-P"],
     "active": true
   },
   {

@@ -709,6 +709,38 @@ export function matchBlockedFamiliesInText(
   );
 }
 
+/**
+ * Expande variantes numéricas da família de dosadoras TDM (ex.: "TDM100P", "TDM-100P", "dosadora 100p")
+ * para a respectiva sigla de família no catálogo oficial ("TDM-P", "TDM-G", "TDM-S", "TDM-F"),
+ * garantindo que consultas explícitas de modelo sempre recuperem a ficha real sem alucinação.
+ */
+export function expandTdmFamilyCodesInQuery(queryHint: string): string {
+  const raw = String(queryHint || "");
+  if (!raw.trim()) return raw;
+  const additions = new Set<string>();
+  const familyLabels: Record<string, string> = {
+    p: "TDM-P dosadora pos",
+    g: "TDM-G dosadora graos",
+    s: "TDM-S dosadora granulados",
+    f: "TDM-F dosadora pos baixa fluidez",
+  };
+  const explicitTdmRe = /\btdm[\s-]?(\d{2,4})([pgsf])\b/gi;
+  let m: RegExpExecArray | null;
+  while ((m = explicitTdmRe.exec(raw)) !== null) {
+    const suffix = (m[2] || "").toLowerCase();
+    if (familyLabels[suffix]) additions.add(familyLabels[suffix]);
+  }
+  const dosadoraCodeRe = /\bdosadora\s+(?:modelo\s+)?(\d{2,4})([pgsf])\b/gi;
+  while ((m = dosadoraCodeRe.exec(raw)) !== null) {
+    const num = m[1];
+    const suffix = (m[2] || "").toLowerCase();
+    additions.add(`TDM${num}${suffix.toUpperCase()}`);
+    if (familyLabels[suffix]) additions.add(familyLabels[suffix]);
+  }
+  if (additions.size === 0) return raw;
+  return `${raw} ${Array.from(additions).join(" ")}`;
+}
+
 export function searchIndustrialCatalogEntries(
   queryHint: string,
   catalogSource?: readonly CatalogEntry[],
@@ -755,9 +787,10 @@ export function searchIndustrialCatalogEntries(
 
   const { codeToModel: codeToModelMap, codeToAliases: codeToAliasesMap, modelToCodes: modelToCodesMap } =
     ensureCodeModelMapsInitialized();
-  const expandedQueryHint = expandInternalCatalogCodesInText(queryHint);
+  const tdmExpandedQuery = expandTdmFamilyCodesInQuery(queryHint);
+  const expandedQueryHint = expandInternalCatalogCodesInText(tdmExpandedQuery);
   const normQuery = normalizeSearchText(expandedQueryHint);
-  const normOriginalQuery = normalizeSearchText(queryHint);
+  const normOriginalQuery = normalizeSearchText(tdmExpandedQuery);
   const compactQuery = normQuery.replace(/[^a-z0-9]/g, "");
   const compactOriginalQuery = normOriginalQuery.replace(/[^a-z0-9]/g, "");
   const hyphenatedQueryCodes = extractAlphanumericModelCandidates(normQuery);
@@ -2340,7 +2373,7 @@ export function selectContextualPromptPhotos<
     return items;
   }
 
-  const expandedHint = expandInternalCatalogCodesInText(queryHint);
+  const expandedHint = expandInternalCatalogCodesInText(expandTdmFamilyCodesInQuery(queryHint));
   const normHint = normalizeSearchText(expandedHint);
   const compactHint = normHint.replace(/[^a-z0-9]/g, "");
   const isExplicitPhotoHint = isExplicitMachinePhotoRequest(queryHint);

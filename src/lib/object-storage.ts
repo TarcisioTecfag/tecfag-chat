@@ -846,9 +846,12 @@ export function shouldServeMediaFromObjectStorage(
   return !record.base64Data;
 }
 
+const RETRYABLE_MEDIA_FETCH_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
+
 /**
  * Baixa o conteúdo binário de uma mídia hospedada no Object Storage para
- * consumidores server-side (transcrição de áudio, hidratação IA, reenvio WhatsApp, CRM).
+ * consumidores server-side (transcrição de áudio, hidratação IA, reenvio WhatsApp, CRM),
+ * com retry automático em falhas transitórias (HTTP 408/429/5xx ou timeout).
  */
 export async function fetchMediaObjectBuffer(
   storageKey: string,
@@ -856,6 +859,8 @@ export async function fetchMediaObjectBuffer(
     maxBytes?: number;
     timeoutMs?: number;
     config?: MediaObjectStorageConfig;
+    maxAttempts?: number;
+    retryBaseDelayMs?: number;
   },
 ): Promise<Buffer | null> {
   const cleanKey = storageKey.trim();
@@ -864,44 +869,65 @@ export async function fetchMediaObjectBuffer(
   const config = options?.config ?? getMediaObjectStorageConfig();
   if (!config) return null;
 
-  const signedUrl = createMediaPresignedUrl({
-    storageKey: cleanKey,
-    method: "GET",
-    expiresInSeconds: 120,
-    config,
-  });
-
-  const controller = new AbortController();
+  const maxAttempts = Math.max(1, Math.min(options?.maxAttempts ?? 3, 5));
+  const retryBaseDelayMs = Math.max(0, options?.retryBaseDelayMs ?? 350);
   const timeoutMs = options?.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS;
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
 
-  try {
-    const response = await fetch(signedUrl, {
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const signedUrl = createMediaPresignedUrl({
+      storageKey: cleanKey,
       method: "GET",
-      signal: controller.signal,
+      expiresInSeconds: 120,
+      config,
     });
-    if (!response.ok) {
-      console.warn(`[MediaObjectStorage] Falha HTTP ${response.status} ao buscar ${cleanKey}`);
-      return null;
-    }
 
-    const declaredLen = Number(response.headers.get("content-length") || "0");
-    if (options?.maxBytes && declaredLen > options.maxBytes) {
-      return null;
-    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
 
-    const arrayBuf = await response.arrayBuffer();
-    if (options?.maxBytes && arrayBuf.byteLength > options.maxBytes) {
-      return null;
-    }
+    try {
+      const response = await fetch(signedUrl, {
+        method: "GET",
+        signal: controller.signal,
+      });
+      if (!response.ok) {
+        const retryable = RETRYABLE_MEDIA_FETCH_STATUSES.has(response.status);
+        console.warn(
+          `[MediaObjectStorage] Falha HTTP ${response.status} ao buscar ${cleanKey} (tentativa ${attempt}/${maxAttempts})`,
+        );
+        if (retryable && attempt < maxAttempts) {
+          await new Promise((r) => setTimeout(r, retryBaseDelayMs * attempt));
+          continue;
+        }
+        return null;
+      }
 
-    return Buffer.from(arrayBuf);
-  } catch (err) {
-    console.warn(`[MediaObjectStorage] Erro ao baixar objeto ${cleanKey}:`, err);
-    return null;
-  } finally {
-    clearTimeout(timer);
+      const declaredLen = Number(response.headers.get("content-length") || "0");
+      if (options?.maxBytes && declaredLen > options.maxBytes) {
+        return null;
+      }
+
+      const arrayBuf = await response.arrayBuffer();
+      if (options?.maxBytes && arrayBuf.byteLength > options.maxBytes) {
+        return null;
+      }
+
+      return Buffer.from(arrayBuf);
+    } catch (err) {
+      console.warn(
+        `[MediaObjectStorage] Erro ao baixar objeto ${cleanKey} (tentativa ${attempt}/${maxAttempts}):`,
+        err,
+      );
+      if (attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, retryBaseDelayMs * attempt));
+        continue;
+      }
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
   }
+
+  return null;
 }
 
 /**

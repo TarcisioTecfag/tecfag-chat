@@ -24,6 +24,7 @@ import {
 } from "../crm/contact-phones";
 import { ensureCwrDealOnContacting } from "../triage/industrial-cwr-crm";
 import { isSdrEnabledForTenant } from "../triage/sdr-disabled-routing";
+import { SdrDebouncer } from "../valentina/sdr-debouncer";
 import { normalizeCanonicalPhone } from "../utils";
 import { outboundQueue } from "../whatsapp/outbound";
 
@@ -263,10 +264,36 @@ export function shouldSuppressRdTemplateForExistingSdrFlow(params: {
       }
     | null
     | undefined;
+  recentInboundClientMessageAt?: Date | string | null;
+  debouncerBusy?: boolean;
   manualTrigger?: boolean;
   nowMs?: number;
-}): { suppress: boolean; reason?: "awaiting_sdr_approval" | "active_sdr_triage" } {
+}): {
+  suppress: boolean;
+  reason?: "awaiting_sdr_approval" | "active_sdr_triage" | "recent_inbound_client_message";
+} {
   if (params.manualTrigger) return { suppress: false };
+  const nowMs = params.nowMs ?? Date.now();
+
+  // Corrida de milissegundos/segundos: o cliente acabou de mandar mensagem no WhatsApp e o SdrDebouncer
+  // ainda está no buffer de 15s (antes mesmo de gravar `agentFlowStates`), ou já falou nas últimas 24h.
+  if (params.debouncerBusy) {
+    return { suppress: true, reason: "recent_inbound_client_message" };
+  }
+  if (params.recentInboundClientMessageAt) {
+    const clientMsgMs =
+      params.recentInboundClientMessageAt instanceof Date
+        ? params.recentInboundClientMessageAt.getTime()
+        : new Date(params.recentInboundClientMessageAt).getTime();
+    if (
+      Number.isFinite(clientMsgMs) &&
+      clientMsgMs > 0 &&
+      nowMs - clientMsgMs < ACTIVE_SDR_TRIAGE_SUPPRESSION_WINDOW_MS
+    ) {
+      return { suppress: true, reason: "recent_inbound_client_message" };
+    }
+  }
+
   const flow = params.flow;
   if (!flow) return { suppress: false };
   const meta = (flow.metadata as Record<string, unknown>) || {};
@@ -278,7 +305,6 @@ export function shouldSuppressRdTemplateForExistingSdrFlow(params: {
   }
 
   if (flow.outcome === "in_progress") {
-    const nowMs = params.nowMs ?? Date.now();
     const lastMs =
       flow.lastInteractionAt instanceof Date
         ? flow.lastInteractionAt.getTime()
@@ -456,8 +482,8 @@ export async function dispatchRdSdrTemplatePostCommit(
           }
         }
 
-        // Protege triagens SDR já ativas (últimas 24h) ou concluídas aguardando aprovação SDR
-        // (ex.: Polônia de Jesus: lead concluiu triagem à noite e RD disparou boas-vindas às 8h39)
+        // Protege triagens SDR já ativas (últimas 24h), concluídas aguardando aprovação SDR
+        // (caso Polônia) ou cliente que acabou de enviar mensagem no WhatsApp dentro da janela do debouncer (caso Viviane)
         if (!job.dispatchContext?.manualTrigger) {
           const [existingSdrFlow] = await tx
             .select({
@@ -476,8 +502,24 @@ export async function dispatchRdSdrTemplatePostCommit(
             )
             .limit(1);
 
+          const [latestClientMessage] = await tx
+            .select({ sentAt: messages.sentAt })
+            .from(messages)
+            .where(
+              and(
+                eq(messages.tenantId, tenantId),
+                eq(messages.conversationId, conv.id),
+                eq(messages.senderType, "client"),
+                eq(messages.isInternalNote, false),
+              ),
+            )
+            .orderBy(desc(messages.sentAt))
+            .limit(1);
+
           const suppression = shouldSuppressRdTemplateForExistingSdrFlow({
             flow: existingSdrFlow,
+            recentInboundClientMessageAt: latestClientMessage?.sentAt ?? null,
+            debouncerBusy: SdrDebouncer.getInstance().isBusy(conv.id),
             manualTrigger: false,
           });
           if (suppression.suppress && suppression.reason) {
@@ -560,7 +602,9 @@ export async function dispatchRdSdrTemplatePostCommit(
               ? `Template '${templateRow.name}' suprimido: conversa já possui triagem concluída pelo ${persona.name} aguardando aprovação SDR.`
               : prep.reason === "active_sdr_triage"
                 ? `Template '${templateRow.name}' suprimido: conversa já possui triagem ativa recente do ${persona.name} (últimas 24h).`
-                : `Template '${templateRow.name}' não enviado: conversa humana ativa recente em Meus${ownerLabel} (últimos 7 dias).`,
+                : prep.reason === "recent_inbound_client_message"
+                  ? `Template '${templateRow.name}' suprimido: cliente já enviou mensagem recente no WhatsApp (conversa/debouncer ativo).`
+                  : `Template '${templateRow.name}' não enviado: conversa humana ativa recente em Meus${ownerLabel} (últimos 7 dias).`,
       });
       return { dispatched: false, reason: prep.reason, conversationId: prep.conversationId };
     }

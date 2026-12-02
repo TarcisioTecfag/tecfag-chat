@@ -857,33 +857,84 @@ export class InboundProcessor {
             ? `@${whatsappUsername}`
             : canonicalPhone || cleanPhone || "Contato WhatsApp");
 
-        const [createdContact] = await db
-          .insert(contacts)
-          .values({
-            id: contactId,
-            tenantId,
-            name: newContactName,
-            phone: canonicalPhone || cleanPhone || null,
-            whatsappUserId: userId || null,
-            whatsappUsername: whatsappUsername || null,
-            mainChannel: "whatsapp",
-            entryChannel: "whatsapp",
-            firstSource: metaReferralAttr?.source || null,
-            firstCampaign: metaReferralAttr?.campaign || null,
-            utmSource: metaReferralAttr?.utmSource || null,
-            utmMedium: metaReferralAttr?.utmMedium || null,
-            utmCampaign: metaReferralAttr?.utmCampaign || null,
-            utmContent: metaReferralAttr?.utmContent || null,
-            utmTerm: metaReferralAttr?.utmTerm || null,
-            clickId: metaReferralAttr?.clickId || null,
-            landingPage: metaReferralAttr?.landingPage || null,
-            isTest: isTestEntityTitle(newContactName),
-            responsibleName: "Na Fila",
-            createdAt: timestamp,
-          })
-          .returning();
+        try {
+          const [createdContact] = await db
+            .insert(contacts)
+            .values({
+              id: contactId,
+              tenantId,
+              name: newContactName,
+              phone: canonicalPhone || cleanPhone || null,
+              whatsappUserId: userId || null,
+              whatsappUsername: whatsappUsername || null,
+              mainChannel: "whatsapp",
+              entryChannel: "whatsapp",
+              firstSource: metaReferralAttr?.source || null,
+              firstCampaign: metaReferralAttr?.campaign || null,
+              utmSource: metaReferralAttr?.utmSource || null,
+              utmMedium: metaReferralAttr?.utmMedium || null,
+              utmCampaign: metaReferralAttr?.utmCampaign || null,
+              utmContent: metaReferralAttr?.utmContent || null,
+              utmTerm: metaReferralAttr?.utmTerm || null,
+              clickId: metaReferralAttr?.clickId || null,
+              landingPage: metaReferralAttr?.landingPage || null,
+              isTest: isTestEntityTitle(newContactName),
+              responsibleName: "Na Fila",
+              createdAt: timestamp,
+            })
+            .returning();
 
-        contact = createdContact;
+          contact = createdContact;
+        } catch (insertErr: any) {
+          const pgCode = insertErr?.code || insertErr?.cause?.code;
+          const pgConstraint = String(insertErr?.constraint || insertErr?.cause?.constraint || "");
+          const isUniqueIdentityRace =
+            pgCode === "23505" ||
+            pgConstraint.includes("contacts_tenant_phone_identity") ||
+            String(insertErr?.message || "").includes("contacts_tenant_phone_identity");
+          if (!isUniqueIdentityRace) {
+            throw insertErr;
+          }
+          // Corrida concorrente de primeiro contato (2 webhooks simultâneos): re-seleciona o contato recém-criado
+          console.warn(
+            `[WhatsAppInbound] Corrida de criação de contato (23505) absorvida para tenant=${tenantId} phone=${canonicalPhone || cleanPhone}`,
+          );
+          if (userId) {
+            const [byUser] = await db
+              .select()
+              .from(contacts)
+              .where(and(eq(contacts.tenantId, tenantId), eq(contacts.whatsappUserId, userId)))
+              .limit(1);
+            if (byUser) contact = byUser;
+          }
+          if (!contact && (canonicalPhone || cleanPhone)) {
+            const foundRetry = await findContactByAnyPhone(db, tenantId, canonicalPhone || cleanPhone);
+            if (foundRetry?.contact) {
+              contact = foundRetry.contact;
+              matchedPhone = foundRetry.matchedPhone;
+            }
+          }
+          if (!contact && phoneTerms.length > 0) {
+            const [byPhone] = await db
+              .select()
+              .from(contacts)
+              .where(
+                and(
+                  eq(contacts.tenantId, tenantId),
+                  or(
+                    ...phoneTerms.map(
+                      (term) => sql`regexp_replace(${contacts.phone}, '[^0-9]', '', 'g') = ${term}`,
+                    ),
+                  ),
+                ),
+              )
+              .limit(1);
+            if (byPhone) contact = byPhone;
+          }
+          if (!contact) {
+            throw insertErr;
+          }
+        }
       } else {
         const identityUpdates: Partial<typeof contacts.$inferInsert> = {};
         if (!contact.entryChannel) {

@@ -79,23 +79,48 @@ export function validateCnpj(cnpjRaw: string): boolean {
   return true;
 }
 
+export interface ExtractCnpjOptions {
+  /** CNPJs a ignorar (ex.: CNPJ próprio do tenant emitente em DANFEs/NFs), formatados ou 14 dígitos */
+  excludeCleanCnpjs?: ReadonlySet<string> | readonly string[];
+}
+
+function buildExcludedCnpjSet(options?: ExtractCnpjOptions): Set<string> {
+  const set = new Set<string>();
+  if (!options?.excludeCleanCnpjs) return set;
+  for (const item of options.excludeCleanCnpjs) {
+    const clean = String(item || "").replace(/\D/g, "");
+    if (clean.length === 14) set.add(clean);
+  }
+  return set;
+}
+
+function formatCleanCnpj(clean: string): string {
+  return clean.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5");
+}
+
 /**
- * Extrai qualquer padrão de CNPJ de uma string de texto
+ * Extrai qualquer padrão de CNPJ de uma string de texto (ignorando CNPJs excluídos, ex.: CNPJ próprio do tenant)
  */
-export function extractCnpjFromText(text: string): string | null {
+export function extractCnpjFromText(text: string, options?: ExtractCnpjOptions): string | null {
   if (!text) return null;
+  const excluded = buildExcludedCnpjSet(options);
 
-  // 1. Tenta encontrar CNPJ formatado (XX.XXX.XXX/XXXX-XX)
-  const formattedMatch = text.match(/\b\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}\b/);
-  if (formattedMatch) return formattedMatch[0];
+  // 1. Tenta encontrar CNPJs formatados (XX.XXX.XXX/XXXX-XX) não excluídos
+  const formattedMatches = text.match(/\b\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}\b/g) || [];
+  for (const match of formattedMatches) {
+    const clean = match.replace(/\D/g, "");
+    if (!excluded.has(clean)) return match;
+  }
 
-  // 2. Tenta encontrar 14 dígitos consecutivos
-  const digitsMatch = text.match(/\b\d{14}\b/);
-  if (digitsMatch) return digitsMatch[0];
+  // 2. Tenta encontrar 14 dígitos consecutivos não excluídos
+  const digitsMatches = text.match(/\b\d{14}\b/g) || [];
+  for (const match of digitsMatches) {
+    if (!excluded.has(match)) return match;
+  }
 
-  // 3. Limpa caracteres e verifica se restam exatamente 14 dígitos válidos
+  // 3. Limpa caracteres e verifica se restam exatamente 14 dígitos válidos não excluídos
   const cleanCandidate = text.replace(/\D/g, "");
-  if (cleanCandidate.length === 14 && validateCnpj(cleanCandidate)) {
+  if (cleanCandidate.length === 14 && validateCnpj(cleanCandidate) && !excluded.has(cleanCandidate)) {
     return cleanCandidate;
   }
 
@@ -103,32 +128,62 @@ export function extractCnpjFromText(text: string): string | null {
 }
 
 /**
- * Extrai o primeiro CNPJ matematicamente válido encontrado em um texto extenso
- * (como o conteúdo extraído de um Cartão CNPJ em PDF ou mediaDescription).
+ * Extrai o CNPJ matematicamente válido mais adequado de um texto extenso
+ * (como Cartão CNPJ em PDF, DANFE/NF-e ou mediaDescription).
+ * Em DANFEs, ignora CNPJs excluídos (emitente/próprio tenant) e prioriza o CNPJ do bloco DESTINATÁRIO / REMETENTE.
  */
-export function extractValidCnpjFromDocumentText(text: string): string | null {
+export function extractValidCnpjFromDocumentText(
+  text: string,
+  options?: ExtractCnpjOptions,
+): string | null {
   if (!text) return null;
+  const excluded = buildExcludedCnpjSet(options);
 
-  const formattedMatches = text.match(/\b\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}\b/g) || [];
-  for (const candidate of formattedMatches) {
-    if (validateCnpj(candidate)) return candidate;
-  }
+  const collectValidMatches = (source: string): string[] => {
+    const found: string[] = [];
+    const seen = new Set<string>();
+    const tokenRe = /\b(?:\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}|\d{14})\b/g;
+    let m: RegExpExecArray | null;
+    while ((m = tokenRe.exec(source)) !== null) {
+      const raw = m[0];
+      const clean = raw.replace(/\D/g, "");
+      if (clean.length !== 14 || seen.has(clean) || excluded.has(clean)) continue;
+      if (!validateCnpj(clean)) continue;
+      seen.add(clean);
+      found.push(formatCleanCnpj(clean));
+    }
+    return found;
+  };
 
-  const rawDigitMatches = text.match(/\b\d{14}\b/g) || [];
-  for (const candidate of rawDigitMatches) {
-    if (validateCnpj(candidate)) {
-      return candidate.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5");
+  // Se o documento for uma DANFE / NF-e, prioriza o bloco de DESTINATÁRIO / REMETENTE (cliente)
+  const normalizedUpper = text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toUpperCase();
+  const recipientHeaderMatch = normalizedUpper.match(
+    /DESTINATARIO\s*(?:\/\s*REMETENTE)?|TOMADOR\s+DO\s+SERVICO/,
+  );
+  if (recipientHeaderMatch && typeof recipientHeaderMatch.index === "number") {
+    const afterRecipient = text.slice(recipientHeaderMatch.index);
+    const recipientMatches = collectValidMatches(afterRecipient);
+    if (recipientMatches.length > 0) {
+      return recipientMatches[0];
     }
   }
 
-  return null;
+  const allMatches = collectValidMatches(text);
+  return allMatches[0] || null;
 }
 
 /**
  * Extrai texto de um PDF em Base64 usando `pdf-parse` (mesmo padrão seguro de knowledge-extract.ts)
- * e retorna o primeiro CNPJ matematicamente válido encontrado. Nunca lança exceção em PDFs inválidos.
+ * e retorna o primeiro CNPJ matematicamente válido encontrado (ignorando CNPJs excluídos).
+ * Nunca lança exceção em PDFs inválidos.
  */
-export async function extractCnpjFromPdfBase64(base64: string): Promise<string | null> {
+export async function extractCnpjFromPdfBase64(
+  base64: string,
+  options?: ExtractCnpjOptions,
+): Promise<string | null> {
   if (!base64 || typeof base64 !== "string") return null;
   let parser: any = null;
   try {
@@ -177,7 +232,7 @@ export async function extractCnpjFromPdfBase64(base64: string): Promise<string |
       .trim();
 
     if (!cleaned) return null;
-    return extractValidCnpjFromDocumentText(cleaned);
+    return extractValidCnpjFromDocumentText(cleaned, options);
   } catch {
     return null;
   } finally {

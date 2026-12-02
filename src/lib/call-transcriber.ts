@@ -11,6 +11,98 @@ import { and, eq } from "drizzle-orm";
 
 const inFlightTranscriptions = new Map<string, Promise<string | null>>();
 
+export const INAUDIBLE_AUDIO_TRANSCRIPTION_MARKER =
+  "[Áudio inaudível ou com falha na transcrição]";
+
+/**
+ * Detecta loops degenerativos de transcrição de áudio (alucinação do modelo ASR/Gemini em áudios
+ * ruidosos ou cortados, ex.: `"não é, não é, não é..."` repetido 10-30 vezes seguidas).
+ */
+export function isDegenerativeAudioTranscription(raw?: string | null): boolean {
+  if (!raw || typeof raw !== "string") return false;
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+
+  const tokens = trimmed
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]+/g, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+
+  if (tokens.length < 8) return false;
+
+  // 1. Repetição consecutiva de qualquer n-grama (1..5 palavras) >= 5 vezes seguidas
+  for (let n = 1; n <= 5; n++) {
+    if (tokens.length < n * 5) continue;
+    let streak = 1;
+    let prev = tokens.slice(0, n).join(" ");
+    for (let i = n; i + n <= tokens.length; i += n) {
+      const cur = tokens.slice(i, i + n).join(" ");
+      if (cur === prev) {
+        streak += 1;
+        if (streak >= 5) return true;
+      } else {
+        streak = 1;
+        prev = cur;
+      }
+    }
+    // Verifica também com passo 1 para pegar repetições deslocadas (ex.: "é, não é, não é, não é...")
+    for (let start = 0; start < Math.min(n, tokens.length - n * 5); start++) {
+      let shiftedStreak = 1;
+      let shiftedPrev = tokens.slice(start, start + n).join(" ");
+      for (let i = start + n; i + n <= tokens.length; i += n) {
+        const cur = tokens.slice(i, i + n).join(" ");
+        if (cur === shiftedPrev) {
+          shiftedStreak += 1;
+          if (shiftedStreak >= 5) return true;
+        } else {
+          shiftedStreak = 1;
+          shiftedPrev = cur;
+        }
+      }
+    }
+  }
+
+  // 2. Dominância extrema: texto longo (>= 12 palavras) dominado >= 60% por 1 único n-grama curto (1..4 palavras)
+  if (tokens.length >= 12) {
+    for (let n = 1; n <= 4; n++) {
+      const counts = new Map<string, number>();
+      let i = 0;
+      while (i + n <= tokens.length) {
+        const gram = tokens.slice(i, i + n).join(" ");
+        counts.set(gram, (counts.get(gram) || 0) + 1);
+        i += n;
+      }
+      for (const count of counts.values()) {
+        if (count >= 5 && (count * n) / tokens.length >= 0.6) {
+          return true;
+        }
+      }
+    }
+  }
+
+  return false;
+}
+
+export function isUnusableAudioTranscription(raw?: string | null): boolean {
+  if (!raw || typeof raw !== "string") return false;
+  const norm = raw
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+  if (
+    norm.includes("audio inaudivel") ||
+    norm.includes("audio sem fala identificavel") ||
+    norm === "[inaudivel]"
+  ) {
+    return true;
+  }
+  return isDegenerativeAudioTranscription(raw);
+}
+
 /**
  * Normaliza o MIME type de áudio para um formato base aceito pelo Vertex AI Gemini Multimodal.
  */
@@ -80,7 +172,7 @@ export async function transcribeAudio(
         },
       },
       {
-        text: `Transcreva de forma exata e fiel a gravação de áudio em Português do Brasil. Retorne EXCLUSIVAMENTE o texto transcrito, sem introduções, sem aspas e sem explicações. Se o áudio estiver em silêncio ou sem fala compreensível, retorne apenas: [Áudio sem fala identificável]`,
+        text: `Transcreva de forma exata e fiel a gravação de áudio em Português do Brasil. Retorne EXCLUSIVAMENTE o texto transcrito, sem introduções, sem aspas e sem explicações. Nunca repita palavras ou frases em loop. Se o áudio estiver em silêncio, muito ruidoso, cortado ou sem fala compreensível, retorne apenas: [Áudio sem fala identificável]`,
       },
     ];
 
@@ -91,8 +183,10 @@ export async function transcribeAudio(
       {
         tenantId,
         feature: "call_transcription",
-        thinkingBudget: 0,
-        temperature: 0.1,
+        generationConfig: {
+          thinkingBudget: 0,
+          temperature: 0.1,
+        },
         metadata: {
           filename,
           mimeType: resolvedMime,
@@ -102,9 +196,24 @@ export async function transcribeAudio(
       },
     );
 
-    if (!transcription) {
+    const flashWasDegenerative = Boolean(
+      transcription && isDegenerativeAudioTranscription(transcription),
+    );
+    if (flashWasDegenerative) {
+      console.warn(
+        `[Transcriber VertexAI] ⚠️ Loop degenerativo detectado no gemini-2.5-flash (${transcription?.slice(0, 80)}...) — tentando fallback com gemini-2.5-pro.`,
+      );
+    }
+
+    if (!transcription || flashWasDegenerative) {
+      const retryParts: MultimodalPart[] = [
+        multimodalParts[0],
+        {
+          text: `Transcreva fielmente a fala em Português do Brasil. PROIBIDO repetir palavras ou sílabas em loop (como "não é, não é, não é"). Se o áudio estiver inaudível, abafado ou sem fala inteligível, responda EXATAMENTE: ${INAUDIBLE_AUDIO_TRANSCRIPTION_MARKER}`,
+        },
+      ];
       transcription = await vertexAi.generateText(
-        multimodalParts,
+        retryParts,
         "gemini-2.5-pro",
         undefined,
         {
@@ -115,6 +224,7 @@ export async function transcribeAudio(
             mimeType: resolvedMime,
             sizeKb: (audioBuffer.length / 1024).toFixed(1),
             fallbackModel: true,
+            degenerativeRetry: flashWasDegenerative,
             ...(metadata || {}),
           },
         },
@@ -124,8 +234,15 @@ export async function transcribeAudio(
     if (!transcription) return null;
 
     const cleaned = transcription.trim().replace(/^["“”]+|["“”]+$/g, "").trim();
+    if (!cleaned) return null;
+    if (isDegenerativeAudioTranscription(cleaned)) {
+      console.warn(
+        `[Transcriber VertexAI] ⚠️ Transcrição permaneceu degenerativa após fallback — substituindo por marcador inaudível.`,
+      );
+      return INAUDIBLE_AUDIO_TRANSCRIPTION_MARKER;
+    }
     console.log(`[Transcriber VertexAI] Transcrição concluída: ${cleaned.substring(0, 80)}...`);
-    return cleaned || null;
+    return cleaned;
   } catch (err: any) {
     console.error("[Transcriber VertexAI] Erro ao transcrever áudio (stack/detail):", JSON.stringify(err, null, 2));
     console.error("[Transcriber VertexAI] Erro ao transcrever áudio (message):", err?.message ?? err);

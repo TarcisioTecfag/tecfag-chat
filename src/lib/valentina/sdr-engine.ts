@@ -35,7 +35,13 @@ import {
   evaluateIndustrialMachineSuggestionGate,
   formatSdrDateTimeBrt,
   formatSdrMessageTimestampTag,
+  hasExplicitMachineModelCode,
 } from "./sdr-tecfag-prompt";
+import {
+  INAUDIBLE_AUDIO_TRANSCRIPTION_MARKER,
+  isDegenerativeAudioTranscription,
+  isUnusableAudioTranscription,
+} from "../call-transcriber";
 import { resolveLegacySdrStageAndFunnel } from "./legacy-sdr-routing";
 import {
   INDUSTRIAL_CURRICULUM_SOLIDES_URL,
@@ -74,6 +80,7 @@ import {
   extractThirdPartyContactReferral,
   claimsBotWillContactThirdParty,
   isAskingOnlyUnrequiredDocumentInAt,
+  shouldPreserveRichMultiMachineInterest,
   type ThirdPartyContactReferral,
   type PendingDirectOperatorOffer,
   type SystemOperatorCandidate,
@@ -86,6 +93,7 @@ import {
   applyValidatedCnpjToCollectedData,
   buildKnownClientPromptDirective,
   doesExtractedCompanyMatchKnownClient,
+  formatCompanyNameForCustomerSpeech,
   isValidKnownCompanyName,
   sanitizeKnownCompanyName,
   type KnownClientProfile,
@@ -168,7 +176,13 @@ import {
   resetMetaTypingThrottle,
   sendSdrChannelText,
 } from "./sdr-channel-sender";
-import { getAiPersona, isSdrTenant } from "../ai-persona";
+import {
+  getAiPersona,
+  getTenantOwnCnpjs,
+  isSdrTenant,
+  isTenantOwnCnpj,
+  isTenantOwnCompanyName,
+} from "../ai-persona";
 import {
   buildSiteCatalogMediaUrl,
   formatBrPhoneForDisplay,
@@ -835,7 +849,9 @@ export class SdrEngine {
                         String(m.content || ""),
                       )),
                 );
-                const detectedPostBridgeCnpj = extractCnpjFromText(latestClientMessage);
+                const detectedPostBridgeCnpj = extractCnpjFromText(latestClientMessage, {
+                  excludeCleanCnpjs: getTenantOwnCnpjs(tenantId),
+                });
                 const detectedPostBridgeCpfMatch = !detectedPostBridgeCnpj
                   ? latestClientMessage.match(/\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/)
                   : null;
@@ -1286,20 +1302,31 @@ export class SdrEngine {
               ? `${aiPersona.name} (SDR)`
               : `Operador (${m.senderName || "Equipe"})`;
 
+        const safeAudioTranscriptForPrompt = (rawInterp: unknown): string | null => {
+          const text = typeof rawInterp === "string" ? rawInterp.trim() : "";
+          if (!text) return null;
+          if (isUnusableAudioTranscription(text)) {
+            return "[Áudio inaudível ou com falha de transcrição — NÃO adivinhe números, prazos nem respostas; peça educadamente ao cliente para repetir o áudio ou digitar por texto]";
+          }
+          return text;
+        };
+
         let contentText = m.content || "";
         if (typeof contentText === "string" && contentText.startsWith("[MEDIA:audio]")) {
           if (m.senderType === "bot") hasPreviousAudio = true;
-          contentText = m.mediaInterpretation
-            ? `🎤 [ÁUDIO DE VOZ (${sender.toUpperCase()})]: "${m.mediaInterpretation}"`
+          const safeAudioText = safeAudioTranscriptForPrompt(m.mediaInterpretation);
+          contentText = safeAudioText
+            ? `🎤 [ÁUDIO DE VOZ (${sender.toUpperCase()})]: "${safeAudioText}"`
             : "🎤 [ÁUDIO DE VOZ]";
         }
         if (maxLen && contentText.length > maxLen) {
           contentText = `${contentText.slice(0, maxLen)}…`;
         }
 
+        const safeMediaCtxText = safeAudioTranscriptForPrompt(m.mediaInterpretation);
         const mediaCtx =
-          m.senderType === "client" && m.mediaInterpretation
-            ? ` [MÍDIA RECEBIDA DO CLIENTE — O QUE FOI VISTO/OUVIDO: "${m.mediaInterpretation}"]`
+          m.senderType === "client" && safeMediaCtxText
+            ? ` [MÍDIA RECEBIDA DO CLIENTE — O QUE FOI VISTO/OUVIDO: "${safeMediaCtxText}"]`
             : "";
         const timeTag = includeTimestamp
           ? `[${formatSdrMessageTimestampTag(m.sentAt, promptNow)}] `
@@ -1353,12 +1380,18 @@ export class SdrEngine {
                       ? `${aiPersona.name} (SDR)`
                       : `Operador (${m.senderName || "Equipe"})`;
                 let contentText = String(m.content || "").trim();
+                const safePriorInterp =
+                  typeof m.mediaInterpretation === "string" && m.mediaInterpretation.trim()
+                    ? isUnusableAudioTranscription(m.mediaInterpretation)
+                      ? INAUDIBLE_AUDIO_TRANSCRIPTION_MARKER
+                      : m.mediaInterpretation.trim()
+                    : "";
                 if (contentText.startsWith("[MEDIA:audio]")) {
-                  contentText = m.mediaInterpretation
-                    ? `🎤 [ÁUDIO]: "${m.mediaInterpretation}"`
+                  contentText = safePriorInterp
+                    ? `🎤 [ÁUDIO]: "${safePriorInterp}"`
                     : "🎤 [ÁUDIO]";
-                } else if (m.mediaInterpretation && contentText.startsWith("[MEDIA:")) {
-                  contentText = `${contentText.slice(0, 140)} [Mídia: "${String(m.mediaInterpretation).slice(0, 200)}"]`;
+                } else if (safePriorInterp && contentText.startsWith("[MEDIA:")) {
+                  contentText = `${contentText.slice(0, 140)} [Mídia: "${safePriorInterp.slice(0, 200)}"]`;
                 }
                 if (contentText.length > 400) {
                   contentText = `${contentText.slice(0, 400)}…`;
@@ -1599,8 +1632,9 @@ export class SdrEngine {
       if (signal?.aborted) return false;
 
       // 5.1 Verificar se o lote (texto ou PDF anexado) contém algum CNPJ para validação matemática e consulta à API (cnpj.ws)
+      const tenantOwnCnpjOptions = { excludeCleanCnpjs: getTenantOwnCnpjs(tenantId) };
       let cnpjDirective = "";
-      let detectedCnpjCandidate = extractCnpjFromText(combinedBatchText);
+      let detectedCnpjCandidate = extractCnpjFromText(combinedBatchText, tenantOwnCnpjOptions);
       if (!detectedCnpjCandidate && industrialTriage) {
         const pdfCandidates = [
           ...batchItems
@@ -1611,7 +1645,7 @@ export class SdrEngine {
             .map((a) => a.mediaBase64),
         ];
         for (const pdfB64 of pdfCandidates) {
-          const pdfCnpj = await extractCnpjFromPdfBase64(pdfB64);
+          const pdfCnpj = await extractCnpjFromPdfBase64(pdfB64, tenantOwnCnpjOptions);
           if (pdfCnpj) {
             detectedCnpjCandidate = pdfCnpj;
             console.log(`[SdrEngine] 📄 CNPJ extraído diretamente de PDF anexado: ${pdfCnpj}`);
@@ -1667,20 +1701,28 @@ export class SdrEngine {
 - NÃO inclua 'CNPJ OU CPF' nem 'EMPRESA' em \`extractedData\`.
 - Informe o cliente com extrema simpatia humana que o CNPJ parece ter algum dígito faltando ou incorreto e peça a gentileza de conferir e enviar novamente.`;
         } else if (cnpjInfo.razaoSocial) {
+          const cleanFiscalCompany =
+            sanitizeKnownCompanyName(cnpjInfo.razaoSocial) || cnpjInfo.razaoSocial.trim();
+          const speechCompany =
+            formatCompanyNameForCustomerSpeech(
+              cleanFiscalCompany,
+              cnpjInfo.nomeFantasia || cnpjInfo.details?.nomeFantasia,
+            ) || cleanFiscalCompany;
           cnpjDirective = industrialTriage
             ? `\n🟢 CNPJ VÁLIDO ENCONTRADO NA RECEITA FEDERAL (ENVIADO PELO PRÓPRIO CLIENTE):
 - CNPJ: ${cnpjInfo.cnpjFormatted}
-- Razão Social/Empresa: "${cnpjInfo.razaoSocial}" ${cnpjInfo.nomeFantasia ? `(Fantasia: ${cnpjInfo.nomeFantasia})` : ""}
+- Razão Social Fiscal (para \`extractedData["EMPRESA"]\`): "${cleanFiscalCompany}" ${cnpjInfo.nomeFantasia ? `(Fantasia: ${cnpjInfo.nomeFantasia})` : ""}
+- Nome limpo para falar com o cliente: "${speechCompany}"
 INSTRUÇÕES OBRIGATÓRIAS:
-1. Defina em \`extractedData\` o CNPJ OU CPF como "${cnpjInfo.cnpjFormatted}" e EMPRESA como "${cnpjInfo.razaoSocial}".
-2. Apenas confirme de forma afirmativa e natural que localizou o cadastro ("Cadastro localizado: ${cnpjInfo.razaoSocial}") — NÃO trave o atendimento esperando um novo "Sim" de confirmação quando o próprio cliente acabou de enviar o CNPJ.
+1. Defina em \`extractedData\` o CNPJ OU CPF como "${cnpjInfo.cnpjFormatted}" e EMPRESA como "${cleanFiscalCompany}".
+2. Ao confirmar o cadastro na sua mensagem para o cliente, use o nome natural "${speechCompany}" (NUNCA pronuncie/escreva prefixos numéricos de MEI como "32.070.743 ..." ou "+ CNPJ" no nome da empresa!) — e NÃO trave o atendimento esperando um novo "Sim" de confirmação quando o próprio cliente acabou de enviar o CNPJ.
 3. Se todos os demais campos do setor já estiverem preenchidos, conclua a triagem agora com \`isCompleted: true\` sem fazer novas perguntas. Se ainda faltar algum campo do setor, pergunte apenas o dado faltante.`
             : `\n🟢 CNPJ VÁLIDO ENCONTRADO:
 - CNPJ: ${cnpjInfo.cnpjFormatted}
-- Razão Social/Empresa: "${cnpjInfo.razaoSocial}" ${cnpjInfo.nomeFantasia ? `(Fantasia: ${cnpjInfo.nomeFantasia})` : ""}
+- Razão Social/Empresa: "${cleanFiscalCompany}" ${cnpjInfo.nomeFantasia ? `(Fantasia: ${cnpjInfo.nomeFantasia})` : ""}
 INSTRUÇÕES OBRIGATÓRIAS:
-1. Defina em \`extractedData\` o CNPJ OU CPF como "${cnpjInfo.cnpjFormatted}" e EMPRESA como "${cnpjInfo.razaoSocial}".
-2. Pergunte ao cliente para confirmar: "Sua empresa é a ${cnpjInfo.razaoSocial}, certo?"`;
+1. Defina em \`extractedData\` o CNPJ OU CPF como "${cnpjInfo.cnpjFormatted}" e EMPRESA como "${cleanFiscalCompany}".
+2. Pergunte ao cliente para confirmar: "Sua empresa é a ${speechCompany}, certo?"`;
         } else {
           cnpjDirective = `\n🟢 CNPJ VÁLIDO (${cnpjInfo.cnpjFormatted}): Os dígitos verificadores estão matematicamente corretos. Defina em \`extractedData\` o CNPJ OU CPF como "${cnpjInfo.cnpjFormatted}".`;
         }
@@ -2700,6 +2742,21 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
             continue;
           }
           if (
+            (k === "CNPJ" || k === "CNPJ OU CPF") &&
+            isTenantOwnCnpj(tenantId, v)
+          ) {
+            console.log(
+              `[SdrEngine] 🛡️ Bloqueado salvamento do CNPJ próprio do tenant (${tenantId}) em ${k}: "${v}"`,
+            );
+            continue;
+          }
+          if (k === "EMPRESA" && isTenantOwnCompanyName(tenantId, v)) {
+            console.log(
+              `[SdrEngine] 🛡️ Bloqueado salvamento da razão social própria do tenant (${tenantId}) em EMPRESA: "${v}"`,
+            );
+            continue;
+          }
+          if (
             industrialTriage &&
             (k === "MÁQUINA / PEÇA / INTERESSE" ||
               k === "SOLICITAÇÃO" ||
@@ -2707,6 +2764,20 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
             isNonDemandInterestPlaceholder(v)
           ) {
             console.log(`[SdrEngine] 🛡️ Ignorado meta-rótulo de recusa/engano em ${k}: "${v}"`);
+            continue;
+          }
+          if (
+            industrialTriage &&
+            k === "MÁQUINA / PEÇA / INTERESSE" &&
+            shouldPreserveRichMultiMachineInterest(
+              updatedCollectedData[k]?.value,
+              v,
+              combinedBatchText,
+            )
+          ) {
+            console.log(
+              `[SdrEngine] 🛡️ Preservado interesse multi-máquina/linha integrada ("${updatedCollectedData[k]?.value}") contra truncamento para "${v}".`,
+            );
             continue;
           }
           if (
@@ -2793,7 +2864,10 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
         ).trim();
         let extractedDocDigits = extractedDocRaw.replace(/\D/g, "");
         if (industrialTriage && extractedDocDigits.length !== 14 && aiResult.mediaDescription) {
-          const descCnpj = extractValidCnpjFromDocumentText(aiResult.mediaDescription);
+          const descCnpj = extractValidCnpjFromDocumentText(
+            aiResult.mediaDescription,
+            tenantOwnCnpjOptions,
+          );
           if (descCnpj) {
             extractedDocRaw = descCnpj;
             extractedDocDigits = descCnpj.replace(/\D/g, "");
@@ -2808,7 +2882,11 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
             String(updatedCollectedData["EMPRESA"].value).trim() !== "" &&
             !String(updatedCollectedData["EMPRESA"].value).toLowerCase().includes("aguardando"),
         );
-        if (extractedDocDigits.length === 14 && (!hasCompanyAlready || !fetchedCnpjInfo)) {
+        if (
+          extractedDocDigits.length === 14 &&
+          !isTenantOwnCnpj(tenantId, extractedDocDigits) &&
+          (!hasCompanyAlready || !fetchedCnpjInfo)
+        ) {
           try {
             const audioCnpjInfo = await fetchCnpjInfo(extractedDocDigits);
             fetchedCnpjInfo = audioCnpjInfo;
@@ -2819,9 +2897,14 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
                   status: "filled",
                 };
               }
-              if (audioCnpjInfo.razaoSocial && !hasCompanyAlready) {
+              const cleanAudioCompany = sanitizeKnownCompanyName(audioCnpjInfo.razaoSocial);
+              if (
+                cleanAudioCompany &&
+                !hasCompanyAlready &&
+                !isTenantOwnCompanyName(tenantId, cleanAudioCompany)
+              ) {
                 updatedCollectedData["EMPRESA"] = {
-                  value: audioCnpjInfo.razaoSocial,
+                  value: cleanAudioCompany,
                   status: "filled",
                 };
               }
@@ -3450,6 +3533,7 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
         } else {
           isCompleted =
             !useVtexDirectReply &&
+            !clientRescheduledNow &&
             canFinishIndustrialTriage({
               route: industrialRoute,
               data: updatedCollectedData,
@@ -4434,12 +4518,15 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
       // sem precisar reenviar o binário da imagem/áudio/PDF.
       const mediaTargetMessageId = mediaItem?.messageId || hydratedDbAttachments[0]?.messageId || "";
       if (aiResult.mediaDescription && mediaTargetMessageId) {
+        const sanitizedMediaDesc = isDegenerativeAudioTranscription(aiResult.mediaDescription)
+          ? INAUDIBLE_AUDIO_TRANSCRIPTION_MARKER
+          : aiResult.mediaDescription;
         try {
           await db
             .update(messages)
-            .set({ mediaInterpretation: aiResult.mediaDescription } as any)
+            .set({ mediaInterpretation: sanitizedMediaDesc } as any)
             .where(and(eq(messages.id, mediaTargetMessageId), eq(messages.tenantId, tenantId)));
-          console.log(`[SdrEngine] 📸 Interpretação de mídia salva na mensagem ${mediaTargetMessageId}: "${aiResult.mediaDescription.slice(0, 60)}..."`);
+          console.log(`[SdrEngine] 📸 Interpretação de mídia salva na mensagem ${mediaTargetMessageId}: "${sanitizedMediaDesc.slice(0, 60)}..."`);
         } catch (mediaErr: any) {
           // Não é crítico — falha silenciosa para não bloquear o fluxo
           console.warn("[SdrEngine] Aviso: não foi possível salvar mediaInterpretation:", mediaErr?.message);
@@ -4714,7 +4801,15 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
         }).filter(Boolean);
 
         // ── Controle de Fotos na Janela de 24h + Pareamento de Catálogo ───────
-        const isExplicitClientPhotoReq = isExplicitMachinePhotoRequest(combinedBatchText);
+        const effectivePhotoQueryText = [combinedBatchText, aiResult.mediaDescription || ""]
+          .map((s) => String(s || "").trim())
+          .filter(Boolean)
+          .join("\n");
+        const isExplicitClientPhotoReq = isExplicitMachinePhotoRequest(effectivePhotoQueryText);
+        const explicitModelMentionedForPhoto =
+          hasExplicitMachineModelCode(effectivePhotoQueryText) ||
+          hasExplicitMachineModelCode(updatedCollectedData["MÁQUINA / PEÇA / INTERESSE"]?.value || "") ||
+          hasExplicitMachineModelCode(conversationHistoryText);
         const nowMs = Date.now();
         const todayStartMs = new Date(
           new Date().getFullYear(),
@@ -4755,7 +4850,7 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
         const industrialPhotoAllowed =
           isExplicitClientPhotoReq &&
           !isIndustrialClosingOrHandoffTurn &&
-          !industrialMachineSuggestionGate?.suppressModelListing;
+          (!industrialMachineSuggestionGate?.suppressModelListing || explicitModelMentionedForPhoto);
 
         let imageUrlsToSend = Array.from(new Set(rawImageUrlsToSend)).filter((imgUrl) => {
           // No modo industrial (Fagner): NUNCA envia fotos proativamente ou durante a triagem sem
@@ -4781,7 +4876,7 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
         }
 
         if (imageUrlsToSend.length === 0) {
-          const combinedTurnText = `${combinedBatchText}\n${aiResult.messagesToSend.join("\n")}`;
+          const combinedTurnText = `${effectivePhotoQueryText}\n${aiResult.messagesToSend.join("\n")}`;
           const allowProactivePhotoFallback = industrialTriage
             ? industrialPhotoAllowed
             : isExplicitClientPhotoReq ||
@@ -4790,8 +4885,8 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
               );
           if (allowProactivePhotoFallback) {
             try {
-              const pairedPhotos = await resolveMatchingCatalogPhotos(tenantId, {
-                userText: combinedBatchText,
+              let pairedPhotos = await resolveMatchingCatalogPhotos(tenantId, {
+                userText: effectivePhotoQueryText,
                 aiReplyText: aiResult.messagesToSend.join("\n"),
                 allowedContextText: industrialTriage ? knowledgeContext : undefined,
                 recentHistoryMessages: [...historyMsgs]
@@ -4801,10 +4896,30 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
                 alreadySentPhotoKeysInWindow: alreadySentUrlsAndKeysIn24h,
                 isExplicitRequest: isExplicitClientPhotoReq,
                 maxPhotos:
-                  industrialTriage && isExplicitClientPhotoReq && isMultiOrFamilyMachinePhotoRequest(combinedBatchText)
+                  industrialTriage && isExplicitClientPhotoReq && isMultiOrFamilyMachinePhotoRequest(effectivePhotoQueryText)
                     ? 3
                     : 1,
               });
+              if (
+                pairedPhotos.length === 0 &&
+                industrialTriage &&
+                isExplicitClientPhotoReq &&
+                aiResult.mediaDescription &&
+                hasExplicitMachineModelCode(aiResult.mediaDescription)
+              ) {
+                pairedPhotos = await resolveMatchingCatalogPhotos(tenantId, {
+                  userText: aiResult.mediaDescription,
+                  aiReplyText: aiResult.messagesToSend.join("\n"),
+                  allowedContextText: aiResult.mediaDescription,
+                  recentHistoryMessages: [...historyMsgs]
+                    .reverse()
+                    .slice(0, 8)
+                    .map((m: any) => String(m.content || "")),
+                  alreadySentPhotoKeysInWindow: alreadySentUrlsAndKeysIn24h,
+                  isExplicitRequest: true,
+                  maxPhotos: 1,
+                });
+              }
               for (const p of pairedPhotos) {
                 if (p.mediaUrl) imageUrlsToSend.push(p.mediaUrl);
               }
