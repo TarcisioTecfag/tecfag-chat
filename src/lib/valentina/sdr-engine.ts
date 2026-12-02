@@ -80,6 +80,7 @@ import {
   isValidTriageDocument,
   extractThirdPartyContactReferral,
   claimsBotWillContactThirdParty,
+  hasVisitSchedulingOrAvailabilityViolation,
   isAskingOnlyUnrequiredDocumentInAt,
   shouldPreserveRichMultiMachineInterest,
   type ThirdPartyContactReferral,
@@ -3032,14 +3033,20 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
       // Validação semântica final no fechamento (Decisão 1):
       // antes de abrir Aprovação SDR ou rodar o Decisor de Catálogo, audita o diálogo completo
       // para corrigir desvios clássicos (cotação c/ PIX -> Financeiro, esteira transportadora -> Pós-Venda,
-      // "embalar peças de carro" -> Peças, defeito técnico -> Peças, manutenção de terceiros -> 3_AT_TERCEIROS).
+      // "embalar peças de carro" -> Peças, defeito técnico -> Peças, manutenção de terceiros -> 3_AT_TERCEIROS,
+      // fornecedor/prestador/parceria -> 5C_COMPRAS, currículo -> 5B_CURRICULO).
+      // Também audita imediatamente se a resposta do LLM tentou agendar/anotar visita ou prometer
+      // verificar disponibilidade de agenda (pegando parcerias/fornecedores disfarçados já no 1º turno).
+      const hasVisitViolationInTurn =
+        industrialTriage && hasVisitSchedulingOrAvailabilityViolation(aiResult.messagesToSend);
       if (
         industrialTriage &&
         industrialRoute &&
-        assessIndustrialReadiness(industrialRoute, updatedCollectedData).ready &&
-        aiResult.isCompleted === true &&
-        !hasPendingTriageQuestion(aiResult.messagesToSend) &&
-        !signal?.aborted
+        !signal?.aborted &&
+        ((assessIndustrialReadiness(industrialRoute, updatedCollectedData).ready &&
+          aiResult.isCompleted === true &&
+          !hasPendingTriageQuestion(aiResult.messagesToSend)) ||
+          (hasVisitViolationInTurn && !isIndustrialInformativeSubflow(industrialRoute.subflow)))
       ) {
         const excerptLines = [
           ...historyMsgs
@@ -3068,6 +3075,9 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
             `[SdrEngine] 🛡️ Auditoria final corrigiu setor (${conversationId}): ${finalAudit.validation.originalSubflow} -> ${finalAudit.validation.validatedSubflow} (conf=${finalAudit.validation.confidence}, motivo=${finalAudit.validation.reason})`,
           );
           industrialRoute = finalAudit.route;
+          if (isIndustrialInformativeSubflow(finalAudit.route.subflow)) {
+            aiResult.isCompleted = true;
+          }
         }
       }
 
@@ -4255,7 +4265,7 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
               industrialRoute.subflow === "5C_COMPRAS"
             ) {
               aiResult.messagesToSend = [
-                `Para envio de propostas de produtos, parcerias, serviços de transportadora ou venda de insumos, pedimos gentilmente que encaminhe as informações para o e-mail do nosso setor responsável: ${INDUSTRIAL_SUPPLIERS_EMAIL}.`,
+                `Não realizamos agendamento ou anotação de visitas por aqui. Para propostas de parceria, fornecimento ou apresentação de produtos e serviços, pedimos gentilmente que encaminhe as informações para o e-mail do nosso setor responsável: ${INDUSTRIAL_SUPPLIERS_EMAIL}.`,
               ];
             } else if (
               evaluated.rewriteMode === "resolved" &&

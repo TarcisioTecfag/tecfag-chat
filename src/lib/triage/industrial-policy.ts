@@ -451,6 +451,18 @@ function isExplicitOrderTrackingContext(text: string): boolean {
 }
 
 function isSupplierOrPartnershipOffer(text: string): boolean {
+  const hasCommercialBuyingAsk =
+    /\b(?:quero\s+comprar|gostaria\s+de\s+comprar|quero\s+adquirir|preciso\s+de\s+(?:uma?\s+)?(?:maquina|seladora|envasadora|empacotadora|dosadora|rotuladora|datador\w*|tunel|esteira|fechadora|rosqueadeira|arqueadora|peca\s+de\s+reposicao)|orcamento\s+de\s+(?:uma?\s+)?(?:maquina|seladora|envasadora|empacotadora|dosadora|rotuladora|peca)|cotacao\s+de\s+(?:uma?\s+)?(?:maquina|seladora|envasadora|empacotadora|dosadora|rotuladora|peca))\b/.test(
+      text,
+    );
+  const hasOwnMachineFailureAsk =
+    /\b(?:minha\s+maquina|nossa\s+maquina|minha\s+seladora|nossa\s+seladora|parou\s+de\s+(?:funcionar|esquentar|selar|ligar)|esta\s+com\s+defeito|quebrou|queimou|nao\s+liga|nao\s+esquenta|garantia)\b/.test(
+      text,
+    );
+  const hasShowroomOrDemoVisitAsk =
+    /\b(?:showroom|demonstracao|testar\s+(?:a\s+|o\s+|uma\s+|meu\s+|nosso\s+)?(?:maquina|equipamento|produto|embalagem|seladora|envasadora)|conhecer\s+(?:as\s+|a\s+|os\s+|o\s+|uma\s+)?(?:maquinas?|seladoras?|envasadoras?|equipamentos?|linha|showroom)|ver\s+(?:a\s+|as\s+|uma\s+)?(?:maquina|maquinas|seladora|envasadora|equipamento)\s+(?:funcionando|pessoalmente|de\s+perto))\b/.test(
+      text,
+    );
   if (
     /\b(?:sou fornecedor|somos fornecedores|cadastrar como fornecedor|cadastro de fornecedor|nos cadastrar como fornecedor|fornecer para voces|fornecer pra voces|fornecer para a empresa|fornecer produtos|fornecer insumos|fornecer materiais)\b/.test(
       text,
@@ -459,9 +471,12 @@ function isSupplierOrPartnershipOffer(text: string): boolean {
     return true;
   }
   if (
-    /\b(?:oferecer|ofertar|apresentar|divulgar)\s+(?:os\s+|as\s+|nossos?\s+|nossas?\s+|meus?\s+|minhas?\s+|uns?\s+|umas?\s+)?(?:produtos?|servicos?|insumos?|materiais?|materia[\s-]?prima|embalagens?|frete|fretes|transporte|logistica|solucoes|catalogo|portfolio|tabela(?:\s+de\s+frete)?)\b/.test(
+    /\b(?:oferecer|ofertar|apresentar|divulgar)\s+(?:os\s+|as\s+|nossos?\s+|nossas?\s+|meus?\s+|minhas?\s+|uns?\s+|umas?\s+|a\s+nossa\s+|a\s+minha\s+)?(?:produtos?|servicos?|insumos?|materiais?|materia[\s-]?prima|embalagens?|frete|fretes|transporte|logistica|solucoes|catalogo|portfolio|tabela(?:\s+de\s+frete)?|empresa|trabalho)\b/.test(
       text,
-    )
+    ) &&
+    !hasCommercialBuyingAsk &&
+    !hasOwnMachineFailureAsk &&
+    !hasShowroomOrDemoVisitAsk
   ) {
     return true;
   }
@@ -472,14 +487,28 @@ function isSupplierOrPartnershipOffer(text: string): boolean {
     !/\b(?:eu\s+vendo|a\s+gente\s+vende|nos\s+vendemos|vendo\s+(?:bolos?|salgados?|doces?|marmitas?|queijos?|cafe|mel|temperos?|suplementos?|cosmeticos?|roupas?|alimentos?))\b/.test(
       text,
     ) &&
-    !/\b(?:preciso\s+de\s+(?:uma?\s+)?(?:maquina|seladora|envasadora|empacotadora|dosadora|rotuladora)|quero\s+comprar|orcamento\s+de\s+(?:uma?\s+)?(?:maquina|seladora|envasadora|empacotadora))\b/.test(
+    !hasCommercialBuyingAsk
+  ) {
+    return true;
+  }
+  if (
+    /\b(?:(?:fazer|propor|fechar|firmar|buscar|ver|conversar\s+sobre|falar\s+(?:de|sobre)|tratar\s+(?:de|sobre)|apresentar|oferecer|discutir)\s+(?:uma\s+)?(?:possivel\s+)?parceria|proposta\s+de\s+parceria|parceria\s+(?:comercial|tecnica|de\s+engenharia|de\s+manutencao|de\s+assistencia|de\s+servicos?|de\s+representacao|logistica|de\s+frete|de\s+transporte|de\s+negocios|estrategica|com\s+voces)|(?:ser|tornar[\s-]?se|virar)\s+(?:um\s+)?parceiro|parceiros?\s+de\s+voces)\b/.test(
       text,
     )
   ) {
     return true;
   }
+  // Prestador de serviços / fornecedor B2B (ex.: engenharia, painéis elétricos, CLP/IHM, NR-12,
+  // automação, manutenção terceirizada) pedindo contato do responsável técnico/engenharia/compras
+  // ou visita para apresentar serviços/empresa, sem busca por compra de máquina/peça nem defeito próprio.
   if (
-    /\b(?:(?:fazer|propor|fechar|firmar|buscar|ver|conversar\s+sobre|falar\s+(?:de|sobre))\s+(?:uma\s+)?parceria|proposta\s+de\s+parceria|parceria\s+(?:comercial|logistica|de\s+frete|de\s+transporte|de\s+negocios|estrategica|com\s+voces)|(?:ser|tornar[\s-]?se|virar)\s+(?:um\s+)?parceiro|parceiros?\s+de\s+voces)\b/.test(
+    !hasCommercialBuyingAsk &&
+    !hasOwnMachineFailureAsk &&
+    !hasShowroomOrDemoVisitAsk &&
+    /\b(?:prestamos\s+servicos?|oferecemos\s+servicos?|trabalhamos\s+com\s+(?:paineis\s+eletricos|automacao|programacao\s+de\s+clp|clp|ihm|adequacao\s+nr\s*12|nr\s*12|engenharia|manutencao\s+industrial|usinagem|caldeiraria|terceirizacao|consultoria|transporte|frete|logistica|marketing|software)|somos\s+(?:uma\s+empresa\s+de\s+(?:engenharia|automacao|servicos|consultoria|manutencao)|representantes?\s+(?:comerciais?|de)))\b/.test(
+      text,
+    ) &&
+    /\b(?:contato\s+do\s+responsavel\s+(?:tecnico|da\s+engenharia|de\s+engenharia|de\s+compras|de\s+manutencao)|falar\s+com\s+(?:o\s+|a\s+)?responsavel\s+(?:tecnico|da\s+engenharia|de\s+engenharia|de\s+compras)|(?:fazer|agendar|marcar)\s+uma\s+visita(?:\s+(?:rapida|tecnica|comercial|de\s+apresentacao))?|visita\s+(?:rapida|comercial|de\s+apresentacao)\b|nos\s+credenciar|credenciamento\s+de\s+fornecedor)\b/.test(
       text,
     )
   ) {
@@ -2667,6 +2696,99 @@ export function claimsBotWillContactThirdParty(messages: readonly string[]): boo
       joined,
     ) && !/\b(?:nossa\s+equipe|nosso\s+especialista|nosso\s+consultor|time\s+comercial)\s+(?:vai|ira|entrara|entrara\s+em\s+contato)\b/.test(joined)
   );
+}
+
+const VISIT_NEGATION_DISCLAIMER_RE =
+  /\b(?:nao\s+(?:agendo|agendamos|anoto|anotamos|marco|marcamos|reservo|reservamos|realizo|realizamos|faco|fazemos|tenho\s+acesso|tenho\s+conhecimento|consigo\s+(?:agendar|anotar|marcar|reservar|confirmar|verificar|checar|consultar)|posso\s+(?:agendar|anotar|marcar|reservar|confirmar|verificar|checar|consultar))|sem\s+acesso\s+a\s+(?:agenda|disponibilidade))\b/;
+
+const HUMAN_TEAM_SUBJECT_AVAILABILITY_RE =
+  /\b(?:(?:nossa|a)\s+equipe(?:\s+(?:comercial|tecnica|de\s+engenharia|responsavel))?|(?:nosso|o)\s+(?:especialista|consultor|time|setor(?:\s+responsavel)?|responsavel(?:\s+tecnico)?|comercial|suporte)|a\s+(?:engenharia|assistencia\s+tecnica))\s+(?:vai|ira|pode|podera|consegue|verifica|verificara|confirma|confirmara|alinha|alinhara|combina|combinara|agenda|agendara|avalia|avaliara)\b/;
+
+/**
+ * Detecta quando a resposta do assistente virtual tenta pedir horário de visita, anotar/agendar/
+ * confirmar uma visita ou prometer em 1ª pessoa verificar disponibilidade de agenda/responsável/
+ * engenharia — ações vedadas porque o assistente não anota visitas e não tem acesso à agenda.
+ */
+export function claimsVisitSchedulingOrAvailability(raw: string): boolean {
+  const clean = String(raw || "").trim();
+  if (!clean) return false;
+
+  const clauses = clean
+    .split(/(?<=[.!?])\s+|\n+/)
+    .map((part) => normalizeTriageText(part))
+    .filter(Boolean);
+
+  for (const clause of clauses) {
+    const isNegatedDisclaimer = VISIT_NEGATION_DISCLAIMER_RE.test(clause);
+    const isHumanTeamSubject = HUMAN_TEAM_SUBJECT_AVAILABILITY_RE.test(clause);
+
+    // 1. Perguntando melhor horário / dia / data para realizar visita
+    if (
+      !isNegatedDisclaimer &&
+      (/\b(?:qual\s+(?:o\s+|seria\s+o\s+)?(?:melhor\s+)?(?:horario|dia|data)|me\s+(?:inform\w*|pass\w*|diz\w*|confirm\w*)\s+(?:o\s+|qual\s+(?:o\s+|seria\s+o\s+)?)?(?:melhor\s+)?(?:horario|dia|data)|poderia\s+(?:me\s+)?(?:informar|passar|dizer)\s+(?:o\s+|qual\s+(?:o\s+|seria\s+o\s+)?)?(?:melhor\s+)?(?:horario|dia|data)|que\s+(?:horas?|horario|dia)\s+(?:fica\s+melhor|seria\s+melhor|prefere|pode|vem|viria))\b[^.!?]{0,80}\bvisita\b/.test(
+        clause,
+      ) ||
+        /\bvisita\b[^.!?]{0,70}\b(?:qual\s+(?:o\s+|seria\s+o\s+)?(?:melhor\s+)?(?:horario|dia|data)|melhor\s+horario|que\s+(?:horas?|horario|dia))\b/.test(
+          clause,
+        ))
+    ) {
+      return true;
+    }
+
+    // 2. Anotando, agendando, marcando, reservando ou confirmando visita (mencionando "visita")
+    if (
+      !isNegatedDisclaimer &&
+      !isHumanTeamSubject &&
+      (/\b(?:anotad[oa]|anotei|vou\s+anotar|deixei\s+anotad[oa]|fica\s+anotad[oa]|agendad[oa]|agendei|vou\s+agendar|posso\s+agendar|vamos\s+agendar|deixei\s+agendad[oa]|fica\s+agendad[oa]|marcad[oa]|marquei|vou\s+marcar|posso\s+marcar|vamos\s+marcar|fica\s+marcad[oa]|reservad[oa]|reservei|vou\s+reservar|confirmad[oa]|confirmei|registrad[oa]|registrei)\b[^.!?]{0,65}\b(?:a\s+|sua\s+|essa\s+|esta\s+|uma\s+)?visita\b/.test(
+        clause,
+      ) ||
+        (/\bvisita\b[^.!?]{0,50}\b(?:esta\s+|foi\s+|fica\s+)?(?:anotad[oa]|agendad[oa]|marcad[oa]|reservad[oa]|confirmad[oa]|registrad[oa])\b/.test(
+          clause,
+        ) &&
+          !/\bnao\s+(?:esta\s+|foi\s+|fica\s+)?(?:anotad[oa]|agendad[oa]|marcad[oa]|reservad[oa]|confirmad[oa]|registrad[oa])\b/.test(
+            clause,
+          )))
+    ) {
+      return true;
+    }
+
+    // 3. Anotação/confirmação de dia da semana ou data + horário específico (ex.: "Anotado: segunda-feira (07/12), às 11h.")
+    if (
+      !isNegatedDisclaimer &&
+      (/\b(?:anotad[oa]|anotei|deixei\s+anotad[oa]|fica\s+anotad[oa]|agendad[oa]|agendei|marcad[oa]|marquei|reservad[oa]|reservei|confirmad[oa]|confirmei)\b[^.!?]{0,40}\b(?:segunda(?:\s+feira)?|terca(?:\s+feira)?|quarta(?:\s+feira)?|quinta(?:\s+feira)?|sexta(?:\s+feira)?|sabado|amanha|dia\s+\d{1,2}|\d{1,2}\/\d{1,2})\b[^.!?]{0,35}\b(?:as\s+\d{1,2}(?:h\d{0,2}|:\d{2})?|\d{1,2}h(?:\d{2})?|\d{1,2}:\d{2})\b/.test(
+        clause,
+      ) ||
+        /\b(?:anotei|deixei\s+anotad[oa]|agendei|marquei|reservei)\s+(?:o\s+|a\s+|seu\s+|sua\s+)?(?:horario|data\s+e\s+horario)\b/.test(
+          clause,
+        ) ||
+        (/\bhorario\s+(?:anotado|agendado|marcado|reservado|confirmado)\b/.test(clause) &&
+          !/\bnao\s+(?:esta\s+|foi\s+|fica\s+)?(?:anotado|agendado|marcado|reservado|confirmado)\b/.test(
+            clause,
+          )))
+    ) {
+      return true;
+    }
+
+    // 4. Prometendo em 1ª pessoa verificar/checar/consultar disponibilidade de agenda/responsável/engenharia
+    if (
+      !isNegatedDisclaimer &&
+      (/\b(?:consigo|vou|irei|posso|para\s+eu|pra\s+eu)\s+(?:verificar|checar|consultar|conferir|ver|confirmar|olhar)\s+(?:a\s+|se\s+ha\s+|se\s+tem\s+)?(?:disponibilidade|agenda|horarios?\s+disponive(?:l|is)|quem\s+(?:pode|vai|ira|estara\s+disponivel\s+para)\s+(?:te\s+|lhe\s+)?receber)\b/.test(
+        clause,
+      ) ||
+        (!isHumanTeamSubject &&
+          /\b(?:verificar|checar|consultar|conferir|confirmar)\s+a\s+disponibilidade\s+(?:d[ao]s?\s+|de\s+(?:noss[oa]s?\s+)?)?(?:responsavel|engenharia|engenheir[oa]|tecnic[oa]|equipe|consultor\w*|vendedor\w*|especialista|gerente|diretor\w*|agenda|showroom|visita)\b/.test(
+            clause,
+          )))
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+export function hasVisitSchedulingOrAvailabilityViolation(messages: readonly string[]): boolean {
+  return messages.some((m) => claimsVisitSchedulingOrAvailability(String(m || "")));
 }
 
 /**

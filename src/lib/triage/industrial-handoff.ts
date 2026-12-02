@@ -1,7 +1,9 @@
 import {
   assessIndustrialReadiness,
   claimsSendingDocumentFile,
+  claimsVisitSchedulingOrAvailability,
   hasPendingTriageQuestion,
+  hasVisitSchedulingOrAvailabilityViolation,
   INDUSTRIAL_CURRICULUM_SOLIDES_URL,
   INDUSTRIAL_REVIEW_FUNNEL,
   INDUSTRIAL_SUPPLIERS_EMAIL,
@@ -259,15 +261,25 @@ export function evaluateIndustrialClientMessages(params: {
     params.route.reason === "direct_operator_not_found" ||
     params.route.reason === "direct_operator_out_of_flow";
 
-  // Proteção anti-anexo falso em texto puro (ex.: "📄 Documento: AS323 - MANUAL.pdf"):
-  // remove SEMPRE balões que simulam arquivo anexado ou prometem envio de PDF sem anexo real.
+  // Proteção anti-anexo falso em texto puro (ex.: "📄 Documento: AS323 - MANUAL.pdf") e
+  // proteção anti-agendamento/anotação de visita ou verificação de disponibilidade de agenda:
+  // remove SEMPRE balões que simulam arquivo anexado, prometem PDF sem anexo, pedem horário de
+  // visita, anotam visita ou prometem verificar disponibilidade de agenda/responsável.
   const hadFakeDocumentAttachment = params.messages.some(
     (m) => isFakeDocumentAttachmentBubble(String(m || "")) || claimsSendingDocumentFile(String(m || "")),
   );
-  const sanitizedInputMessages = hadFakeDocumentAttachment
+  const hadVisitSchedulingViolation = hasVisitSchedulingOrAvailabilityViolation(params.messages);
+  const hadDisallowedContent = hadFakeDocumentAttachment || hadVisitSchedulingViolation;
+  const sanitizedInputMessages = hadDisallowedContent
     ? params.messages
         .map((m) => String(m || "").trim())
-        .filter((m) => Boolean(m) && !isFakeDocumentAttachmentBubble(m) && !claimsSendingDocumentFile(m))
+        .filter(
+          (m) =>
+            Boolean(m) &&
+            !isFakeDocumentAttachmentBubble(m) &&
+            !claimsSendingDocumentFile(m) &&
+            !claimsVisitSchedulingOrAvailability(m),
+        )
     : params.messages;
   const effectiveMessages = sanitizedInputMessages;
 
@@ -341,7 +353,7 @@ export function evaluateIndustrialClientMessages(params: {
       (isThirdPartyMaintenance && !hasThirdPartyMaintenanceExplanation(joinedCleaned));
 
     const needsRewrite =
-      cleaned.length === 0 || missingRequiredInformativeTarget || hadFakeDocumentAttachment;
+      cleaned.length === 0 || missingRequiredInformativeTarget || hadDisallowedContent;
 
     return {
       messages: cleaned,
@@ -372,7 +384,7 @@ export function evaluateIndustrialClientMessages(params: {
       params.businessHours,
     );
     const needsRewrite =
-      cleanedReplies.length === 0 || !coversBusinessHours || hadFakeDocumentAttachment;
+      cleanedReplies.length === 0 || !coversBusinessHours || hadDisallowedContent;
     return {
       messages: cleanedReplies,
       needsGeminiRewrite: needsRewrite,
@@ -392,7 +404,7 @@ export function evaluateIndustrialClientMessages(params: {
     // colado pelo servidor). Se o próprio Gemini já citou o consultor e explicou o expediente
     // sem contradição, preserva; caso contrário solicita reescrita contextual via Gemini.
     const operatorFirstName = params.result.operator.name.trim().split(/\s+/)[0] || "";
-    const cleanedDirect = params.messages
+    const cleanedDirect = effectiveMessages
       .map((m) => String(m || "").trim())
       .filter(
         (m) =>
@@ -412,7 +424,8 @@ export function evaluateIndustrialClientMessages(params: {
       cleanedDirect,
       params.businessHours,
     );
-    const needsRewrite = cleanedDirect.length === 0 || !mentionsOperator || !coversBusinessHours;
+    const needsRewrite =
+      cleanedDirect.length === 0 || !mentionsOperator || !coversBusinessHours || hadDisallowedContent;
     return {
       messages: cleanedDirect,
       needsGeminiRewrite: needsRewrite,
@@ -427,7 +440,7 @@ export function evaluateIndustrialClientMessages(params: {
       // Preserva balões informativos gerados pelo modelo para responder perguntas finais do cliente
       // (ex.: cidade da empresa, origem da máquina, garantia), descartando promessas falsas de transferência,
       // agradecimentos/despedidas redundantes (fim da despedida dupla) ou novas perguntas de coleta.
-      const informativeReplies = params.messages
+      const informativeReplies = effectiveMessages
         .map((m) => String(m || "").trim())
         .filter(
           (m) =>
@@ -461,7 +474,7 @@ export function evaluateIndustrialClientMessages(params: {
     const missingFields = assessIndustrialReadiness(params.route, params.data).missing;
     const hasQuestion = hasPendingTriageQuestion(cleanMessages);
     if (
-      hadFakeDocumentAttachment ||
+      hadDisallowedContent ||
       (cleanMessages.length > 0 &&
         (startsWithOrphanAnaphoricConnector(cleanMessages[0]) ||
           (!hasQuestion && !params.clientRescheduled && missingFields.length > 0)))
@@ -496,7 +509,7 @@ export function evaluateIndustrialClientMessages(params: {
   const firstBubbleIsOrphan =
     safeBubbles.length > 0 && startsWithOrphanAnaphoricConnector(safeBubbles[0]);
   if (
-    !hadFakeDocumentAttachment &&
+    !hadDisallowedContent &&
     safeBubbles.length > 0 &&
     alreadyAsksQuestion &&
     !firstBubbleIsOrphan

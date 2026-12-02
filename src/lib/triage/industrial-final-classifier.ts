@@ -41,6 +41,8 @@ const VALIDATABLE_FINAL_SUBFLOWS = new Set<IndustrialSubflow>([
   "4B_NF",
   "POS_VENDA",
   "5A_CLIENTE",
+  "5B_CURRICULO",
+  "5C_COMPRAS",
 ]);
 
 /**
@@ -116,7 +118,9 @@ SUBFLUXOS PERMITIDOS:
 - "4A_RASTREAR": rastreamento/status de entrega de um pedido JÁ COMPRADO. NUNCA use para "esteira transportadora", "prazo de entrega" em cotação, nem para "não recebi" referindo-se a retorno de orçamento comercial.
 - "4B_NF": nota fiscal vinculada à entrega de pedido já comprado.
 - "POS_VENDA": devolução, cancelamento ou acompanhamento pós-compra de pedido já efetuado.
-- "5A_CLIENTE": proposta comercial já emitida sem necessidade de triagem, assunto fora das áreas acima ou revisão humana explícita.
+- "5B_CURRICULO": envio de currículo, candidatura a vagas ou contato buscando emprego/RH (NÃO é lead comercial — encerramento informativo com link oficial do Sólides).
+- "5C_COMPRAS": fornecedor, prestador de serviços (ex.: engenharia, painéis elétricos, CLP/IHM, adequação NR-12, manutenção terceirizada, consultoria, frete/transportadora), representante ou pessoa/empresa oferecendo produtos, serviços, insumos ou propondo parceria / visita para apresentar empresa ou falar de parceria (NÃO é lead comercial nem assistência técnica — encerramento informativo direcionando exclusivamente para adm@tecfag.com.br).
+- "5A_CLIENTE": proposta comercial já emitida sem necessidade de triagem, assunto fora das áreas acima (quando NÃO for currículo nem fornecedor/parceria) ou revisão humana explícita.
 
 DADOS COLETADOS:
 ${JSON.stringify(compactData)}

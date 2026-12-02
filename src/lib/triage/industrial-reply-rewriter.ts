@@ -9,6 +9,7 @@ import {
 import {
   claimsBotWillContactThirdParty,
   claimsSendingDocumentFile,
+  claimsVisitSchedulingOrAvailability,
   INDUSTRIAL_CURRICULUM_SOLIDES_URL,
   INDUSTRIAL_SUPPLIERS_EMAIL,
   isFakeDocumentAttachmentBubble,
@@ -205,11 +206,11 @@ export function buildIndustrialReplyRewritePrompt(input: RewriteIndustrialReplyI
 - OBRIGATÓRIO incluir exatamente o link ${INDUSTRIAL_CURRICULUM_SOLIDES_URL} no texto.
 - PROIBIDO pedir CNPJ, CPF, nome completo ou outros dados, PROIBIDO fazer perguntas ("?") e PROIBIDO dizer que vai transferir pelo chat.`;
       } else if (input.subflow === "5C_COMPRAS") {
-        objectiveBlock = `OBJETIVO DESTE TURNO (FORNECEDORES, PARCERIAS, TRANSPORTADORAS OU VENDA DE INSUMOS — ENCERRAMENTO INFORMATIVO):
-- A pessoa quer oferecer produtos, propor parcerias, oferecer serviços de transportadora ou vender insumos.
-- Explique gentilmente em 1 balão curto e natural que ela deve enviar a apresentação/proposta para o e-mail do nosso setor responsável por isso: ${INDUSTRIAL_SUPPLIERS_EMAIL}.
+        objectiveBlock = `OBJETIVO DESTE TURNO (FORNECEDORES, PRESTADORES DE SERVIÇO, PARCERIAS, TRANSPORTADORAS OU VENDA DE INSUMOS — ENCERRAMENTO INFORMATIVO):
+- A pessoa quer oferecer produtos ou serviços (ex.: engenharia, painéis elétricos, CLP, NR-12, manutenção), propor parcerias, agendar visita para falar de parceria/apresentar empresa, oferecer serviços de transportadora ou vender insumos.
+- Explique gentilmente em 1 balão curto e natural que não realizamos agendamento ou anotação de visitas por aqui (nem temos acesso à agenda/disponibilidade dos responsáveis) e que a apresentação ou proposta deve ser enviada diretamente para o e-mail do nosso setor responsável: ${INDUSTRIAL_SUPPLIERS_EMAIL}.
 - OBRIGATÓRIO incluir exatamente o e-mail ${INDUSTRIAL_SUPPLIERS_EMAIL} no texto.
-- PROIBIDO pedir CNPJ, CPF, nome completo ou outros dados, PROIBIDO fazer perguntas ("?") e PROIBIDO dizer que vai transferir pelo chat.`;
+- PROIBIDO anotar visita/horário, PROIBIDO prometer verificar disponibilidade, PROIBIDO pedir CNPJ, CPF, nome completo ou outros dados, PROIBIDO fazer perguntas ("?") e PROIBIDO dizer que vai transferir pelo chat.`;
       } else if (input.subflow === "3_AT_TERCEIROS") {
         objectiveBlock = `OBJETIVO DESTE TURNO (MANUTENÇÃO / SUPORTE DE EQUIPAMENTO DE TERCEIRO — ENCERRAMENTO CORDIAL E EDUCADO):
 - O cliente busca manutenção, reparo, diagnóstico ou suporte técnico para um equipamento de outro fabricante/terceiro (não fornecido por ${input.aiPersona.company}).
@@ -269,6 +270,7 @@ export function buildIndustrialReplyRewritePrompt(input: RewriteIndustrialReplyI
   return `Você é ${input.aiPersona.name}, assistente virtual de ${input.aiPersona.company}. Tom: ${input.aiPersona.tone}.
 Escreva respostas 100% naturais, curtas e humanas em português (estilo WhatsApp profissional, sem clichês robóticos, sem repetir "Entendido, [Nome]." e sem se reapresentar).
 REGRA INVIOLÁVEL DE MÍDIA: Você NÃO consegue anexar/enviar arquivos PDF, manuais ou catálogos em anexo por texto. NUNCA escreva "📄 Documento: ...", "[MEDIA:document]..." nem diga "estou enviando o manual em PDF" / "segue o arquivo em anexo" — se o assunto envolver manual em PDF, informe com transparência que nossa equipe envia o arquivo PDF completo e ajude no texto com as informações disponíveis.
+REGRA INVIOLÁVEL DE VISITAS E DISPONIBILIDADE: Você NÃO agenda, NÃO anota e NÃO combina visitas (presenciais, técnicas, comerciais ou de parceria) e NÃO tem acesso à agenda nem conhecimento sobre a disponibilidade de nenhum colaborador, responsável técnico, engenharia ou showroom. NUNCA pergunte melhor horário para visita, NUNCA diga "Anotado: [dia/horário]" e NUNCA diga "vou verificar a disponibilidade". Se for fornecedor, prestador de serviço ou parceria (5C_COMPRAS), direcione sempre para ${INDUSTRIAL_SUPPLIERS_EMAIL}; se for cliente real, deixe claro que você não anota visitas nem acessa a disponibilidade da agenda (somente a equipe humana verifica disponibilidade e combina visitas) e prossiga a triagem/encaminhamento normalmente.
 REGRA DE CLAREZA: NUNCA inicie uma frase com pronome solto sem sujeito (ex.: "Ele dará andamento...") sem antes citar quem é ("nosso especialista comercial dará andamento...").
 
 ${objectiveBlock}
@@ -297,7 +299,13 @@ export function sanitizeRewrittenIndustrialMessages(
 ): string[] {
   const cleaned = rawMessages
     .map((m) => String(m || "").trim())
-    .filter((m) => Boolean(m) && !isFakeDocumentAttachmentBubble(m) && !claimsSendingDocumentFile(m));
+    .filter(
+      (m) =>
+        Boolean(m) &&
+        !isFakeDocumentAttachmentBubble(m) &&
+        !claimsSendingDocumentFile(m) &&
+        !claimsVisitSchedulingOrAvailability(m),
+    );
 
   const isCurriculum = subflow === "5B_CURRICULO";
   const isSuppliers = subflow === "5C_COMPRAS";
