@@ -1859,6 +1859,108 @@ export async function matchDelayedRdWebhookToWhatsApp(
         afterDeal = appliedDeal.afterDeal;
       }
 
+      const delayMatchSignals: Record<string, unknown> = {
+        reason: "rd_delayed_auto_merged",
+        waDdd: rdDdd,
+        rdFlowId: capture.flowId,
+        rdFlowName: capture.flowName,
+        deltaSeconds: winner.deltaSeconds,
+        nameSimilarity: winner.nameSimilarity,
+        conversionTimestampSource: capture.conversionTimestampSource,
+        webhookDelaySeconds: Math.round(
+          (capture.webhookReceivedAt.getTime() - capture.conversionOccurredAt.getTime()) / 1000,
+        ),
+        skipDealCreation: Boolean(enrichedDealId),
+      };
+
+      const delayCandidates = [
+        {
+          waCaptureId: waCap.id,
+          conversationId: waCap.conversationId,
+          contactId: waCap.contactId,
+          phone: waCap.phone,
+          pushName: waCap.pushName,
+          messageOccurredAt: waCap.messageOccurredAt.toISOString(),
+          deltaSeconds: winner.deltaSeconds,
+          nameSimilarity: winner.nameSimilarity,
+          confidence: winner.confidence,
+        },
+      ];
+
+      const delayAfterSnapshot = {
+        contact: {
+          id: waContact.id,
+          name: nextName,
+          phone: waContact.phone,
+          addedSecondaryPhone: rdPhoneCanonical,
+          email: mergedEmails.primaryEmail,
+        },
+        deal: afterDeal,
+      };
+
+      // Se havia auditoria anterior pendente/phrase_only para essa waCapture, atualiza-a in-place
+      // para evitar duplicar linhas no histórico e remover reason obsoleto ("phrase_only_no_rd_match_yet").
+      let effectiveAuditId = auditId;
+      let updatedPriorAudit = false;
+
+      if (waCap.matchedAuditId) {
+        const updatedRows = await tx
+          .update(marketingAttributionAudits)
+          .set({
+            status: "auto_merged",
+            direction: "rd_to_wa",
+            confidenceScore: winner.confidence,
+            matchSignals: delayMatchSignals,
+            candidateCaptures: delayCandidates,
+            rdCaptureId: capture.id,
+            winnerContactId: waContact.id,
+            winnerDealId: enrichedDealId,
+            beforeSnapshot: { contact: beforeContact, deal: beforeDeal },
+            afterSnapshot: delayAfterSnapshot,
+            appliedAttribution: fullAttr as Record<string, unknown>,
+            reviewNote: "Atualizado automaticamente quando o webhook RD atrasado chegou.",
+            updatedAt: now,
+          })
+          .where(
+            and(
+              eq(marketingAttributionAudits.tenantId, tenantId),
+              eq(marketingAttributionAudits.id, waCap.matchedAuditId),
+              inArray(marketingAttributionAudits.status, ["phrase_only_applied", "pending_review"]),
+            ),
+          )
+          .returning({ id: marketingAttributionAudits.id });
+
+        if (updatedRows.length > 0) {
+          effectiveAuditId = updatedRows[0].id;
+          updatedPriorAudit = true;
+        }
+      }
+
+      if (!updatedPriorAudit) {
+        await tx.insert(marketingAttributionAudits).values({
+          id: effectiveAuditId,
+          tenantId,
+          status: "auto_merged",
+          direction: "rd_to_wa",
+          confidenceScore: winner.confidence,
+          matchSignals: delayMatchSignals,
+          candidateCaptures: delayCandidates,
+          ruleId: waCap.matchedRuleId,
+          waCaptureId: waCap.id,
+          rdCaptureId: capture.id,
+          conversationId: waCap.conversationId,
+          winnerContactId: waContact.id,
+          loserContactId: null,
+          winnerDealId: enrichedDealId,
+          loserDealId: null,
+          beforeSnapshot: { contact: beforeContact, deal: beforeDeal },
+          afterSnapshot: delayAfterSnapshot,
+          appliedAttribution: fullAttr as Record<string, unknown>,
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+
       await tx
         .update(rdMarketingConversionCaptures)
         .set({
@@ -1866,7 +1968,7 @@ export async function matchDelayedRdWebhookToWhatsApp(
           dealId: enrichedDealId,
           matchStatus: "auto_merged",
           matchedConversationId: waCap.conversationId,
-          matchedAuditId: auditId,
+          matchedAuditId: effectiveAuditId,
         })
         .where(
           and(
@@ -1880,7 +1982,7 @@ export async function matchDelayedRdWebhookToWhatsApp(
         .set({
           matchStatus: "auto_merged",
           matchedCaptureId: capture.id,
-          matchedAuditId: auditId,
+          matchedAuditId: effectiveAuditId,
         })
         .where(
           and(
@@ -1889,94 +1991,18 @@ export async function matchDelayedRdWebhookToWhatsApp(
           ),
         );
 
-      // Se havia auditoria anterior pendente/phrase_only para essa waCapture, marca como substituída/aprovada
-      if (waCap.matchedAuditId) {
-        await tx
-          .update(marketingAttributionAudits)
-          .set({
-            status: "auto_merged",
-            rdCaptureId: capture.id,
-            winnerDealId: enrichedDealId,
-            appliedAttribution: fullAttr as Record<string, unknown>,
-            reviewNote: `Atualizado automaticamente por webhook RD atrasado (${auditId}).`,
-            updatedAt: now,
-          })
-          .where(
-            and(
-              eq(marketingAttributionAudits.tenantId, tenantId),
-              eq(marketingAttributionAudits.id, waCap.matchedAuditId),
-              inArray(marketingAttributionAudits.status, ["phrase_only_applied", "pending_review"]),
-            ),
-          );
-      }
-
-      await tx.insert(marketingAttributionAudits).values({
-        id: auditId,
-        tenantId,
-        status: "auto_merged",
-        direction: "rd_to_wa",
-        confidenceScore: winner.confidence,
-        matchSignals: {
-          waDdd: rdDdd,
-          rdFlowId: capture.flowId,
-          rdFlowName: capture.flowName,
-          deltaSeconds: winner.deltaSeconds,
-          nameSimilarity: winner.nameSimilarity,
-          conversionTimestampSource: capture.conversionTimestampSource,
-          webhookDelaySeconds: Math.round(
-            (capture.webhookReceivedAt.getTime() - capture.conversionOccurredAt.getTime()) / 1000,
-          ),
-          skipDealCreation: Boolean(enrichedDealId),
-        },
-        candidateCaptures: [
-          {
-            waCaptureId: waCap.id,
-            conversationId: waCap.conversationId,
-            contactId: waCap.contactId,
-            phone: waCap.phone,
-            pushName: waCap.pushName,
-            messageOccurredAt: waCap.messageOccurredAt.toISOString(),
-            deltaSeconds: winner.deltaSeconds,
-            nameSimilarity: winner.nameSimilarity,
-            confidence: winner.confidence,
-          },
-        ],
-        ruleId: waCap.matchedRuleId,
-        waCaptureId: waCap.id,
-        rdCaptureId: capture.id,
-        conversationId: waCap.conversationId,
-        winnerContactId: waContact.id,
-        loserContactId: null,
-        winnerDealId: enrichedDealId,
-        loserDealId: null,
-        beforeSnapshot: { contact: beforeContact, deal: beforeDeal },
-        afterSnapshot: {
-          contact: {
-            id: waContact.id,
-            name: nextName,
-            phone: waContact.phone,
-            addedSecondaryPhone: rdPhoneCanonical,
-            email: mergedEmails.primaryEmail,
-          },
-          deal: afterDeal,
-        },
-        appliedAttribution: fullAttr as Record<string, unknown>,
-        createdAt: now,
-        updatedAt: now,
-      });
-
       return {
         result: {
           matched: true,
           contactId: waContact.id,
           dealId: enrichedDealId,
           conversationId: waCap.conversationId,
-          auditId,
+          auditId: effectiveAuditId,
           skipDealCreation: Boolean(enrichedDealId),
           skipScheduledTemplate: true,
         },
         webhookPayload: {
-          auditId,
+          auditId: effectiveAuditId,
           status: "auto_merged",
           direction: "rd_to_wa",
           confidenceScore: winner.confidence,
@@ -2074,6 +2100,178 @@ export async function matchDelayedRdWebhookToWhatsApp(
 /**
  * Resolução manual de um item da fila de revisão (`pending_review`) no painel Auditoria MKT.
  */
+/**
+ * Reconcilia auditorias WhatsApp recentes (`pending_review` / `phrase_only_applied`)
+ * quando o webhook do RD Marketing chega segundos/minutos depois para o MESMO contato
+ * (casado por telefone exato em `receiveLeads`), eliminando falsos pendentes como
+ * `ambiguous_rule_no_rd_match_yet`.
+ */
+export async function reconcileExactContactDelayedRdCapture(
+  params: {
+    tenantId: string;
+    contactId: string;
+    dealId: string | null;
+    capture: RdMarketingConversionCapture;
+    attribution: FullAttributionPayload;
+    lookbackMinutes?: number;
+  },
+  executor: AttributionDbExecutor = db,
+): Promise<{ reconciledAuditId: string | null; reconciledWaCaptureId: string | null }> {
+  const { tenantId, contactId, dealId, capture, attribution } = params;
+  const lookbackMin = Math.max(5, Number(params.lookbackMinutes ?? 60));
+  const now = new Date();
+  const since = new Date(now.getTime() - lookbackMin * 60_000);
+
+  const recentWaCaptures = await executor
+    .select()
+    .from(waInboundPhraseCaptures)
+    .where(
+      and(
+        eq(waInboundPhraseCaptures.tenantId, tenantId),
+        eq(waInboundPhraseCaptures.contactId, contactId),
+        inArray(waInboundPhraseCaptures.matchStatus, ["unmatched", "phrase_only", "ambiguous"]),
+        gte(waInboundPhraseCaptures.createdAt, since),
+      ),
+    )
+    .orderBy(desc(waInboundPhraseCaptures.messageOccurredAt))
+    .limit(10);
+
+  if (recentWaCaptures.length === 0) {
+    return { reconciledAuditId: null, reconciledWaCaptureId: null };
+  }
+
+  // Prioriza captura cuja regra já inclui o flowId do RD; caso contrário pega a mais recente do mesmo contato
+  const matchedWa =
+    recentWaCaptures.find((wa) => {
+      const flowIds = Array.isArray(wa.candidateFlowIds) ? wa.candidateFlowIds : [];
+      return flowIds.includes(capture.flowId);
+    }) || recentWaCaptures[0];
+
+  if (!matchedWa) {
+    return { reconciledAuditId: null, reconciledWaCaptureId: null };
+  }
+
+  const deltaSeconds = Math.round(
+    (matchedWa.messageOccurredAt.getTime() - capture.conversionOccurredAt.getTime()) / 1000,
+  );
+  const webhookDelaySeconds = Math.round(
+    (capture.webhookReceivedAt.getTime() - capture.conversionOccurredAt.getTime()) / 1000,
+  );
+  const nameSimilarity = computeLeadNameSimilarity(matchedWa.pushName, capture.leadName);
+
+  const reconciledSignals: Record<string, unknown> = {
+    reason: "exact_phone_rd_confirmed",
+    waDdd: matchedWa.ddd || capture.ddd || null,
+    rdFlowId: capture.flowId,
+    rdFlowName: capture.flowName,
+    deltaSeconds,
+    nameSimilarity,
+    conversionTimestampSource: capture.conversionTimestampSource,
+    webhookDelaySeconds,
+    exactPhoneMatch: true,
+  };
+
+  let reconciledAuditId: string | null = null;
+
+  if (matchedWa.matchedAuditId) {
+    const updated = await executor
+      .update(marketingAttributionAudits)
+      .set({
+        status: "auto_merged",
+        confidenceScore: 1,
+        matchSignals: reconciledSignals,
+        rdCaptureId: capture.id,
+        winnerContactId: contactId,
+        winnerDealId: dealId,
+        appliedAttribution: attribution as Record<string, unknown>,
+        reviewNote:
+          "Confirmado automaticamente: webhook do RD Marketing chegou com o mesmo telefone exato.",
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(marketingAttributionAudits.tenantId, tenantId),
+          eq(marketingAttributionAudits.id, matchedWa.matchedAuditId),
+          inArray(marketingAttributionAudits.status, ["pending_review", "phrase_only_applied"]),
+        ),
+      )
+      .returning({ id: marketingAttributionAudits.id });
+
+    if (updated.length > 0) {
+      reconciledAuditId = updated[0].id;
+    }
+  }
+
+  if (!reconciledAuditId) {
+    const [priorAudit] = await executor
+      .select({ id: marketingAttributionAudits.id })
+      .from(marketingAttributionAudits)
+      .where(
+        and(
+          eq(marketingAttributionAudits.tenantId, tenantId),
+          eq(marketingAttributionAudits.winnerContactId, contactId),
+          inArray(marketingAttributionAudits.status, ["pending_review", "phrase_only_applied"]),
+          gte(marketingAttributionAudits.createdAt, since),
+        ),
+      )
+      .orderBy(desc(marketingAttributionAudits.createdAt))
+      .limit(1);
+
+    if (priorAudit) {
+      await executor
+        .update(marketingAttributionAudits)
+        .set({
+          status: "auto_merged",
+          confidenceScore: 1,
+          matchSignals: reconciledSignals,
+          rdCaptureId: capture.id,
+          winnerDealId: dealId,
+          appliedAttribution: attribution as Record<string, unknown>,
+          reviewNote:
+            "Confirmado automaticamente: webhook do RD Marketing chegou com o mesmo telefone exato.",
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(marketingAttributionAudits.tenantId, tenantId),
+            eq(marketingAttributionAudits.id, priorAudit.id),
+          ),
+        );
+      reconciledAuditId = priorAudit.id;
+    }
+  }
+
+  await executor
+    .update(waInboundPhraseCaptures)
+    .set({
+      matchStatus: "auto_merged",
+      matchedCaptureId: capture.id,
+      ...(reconciledAuditId ? { matchedAuditId: reconciledAuditId } : {}),
+    })
+    .where(
+      and(
+        eq(waInboundPhraseCaptures.tenantId, tenantId),
+        eq(waInboundPhraseCaptures.id, matchedWa.id),
+      ),
+    );
+
+  await executor
+    .update(rdMarketingConversionCaptures)
+    .set({
+      matchStatus: "auto_merged",
+      matchedConversationId: matchedWa.conversationId,
+      ...(reconciledAuditId ? { matchedAuditId: reconciledAuditId } : {}),
+    })
+    .where(
+      and(
+        eq(rdMarketingConversionCaptures.tenantId, tenantId),
+        eq(rdMarketingConversionCaptures.id, capture.id),
+      ),
+    );
+
+  return { reconciledAuditId, reconciledWaCaptureId: matchedWa.id };
+}
+
 export async function resolveAttributionAudit(
   tenantId: string,
   auditId: string,
@@ -2083,6 +2281,7 @@ export async function resolveAttributionAudit(
     selectedRdCaptureId?: string;
     selectedWaCaptureId?: string;
     selectedWinnerDealId?: string;
+    selectedCampaign?: string;
     note?: string;
     operatorName?: string;
   },
@@ -2166,13 +2365,15 @@ export async function resolveAttributionAudit(
         throw new Error("Contato da conversa não encontrado na auditoria.");
       }
 
+      const chosenCampaign = cleanStr(opts?.selectedCampaign) || rule.primaryCampaign;
+
       const appliedAttr: FullAttributionPayload =
         rule.ruleType === "fixed_source"
           ? {
               source: canonicalizeDeparaFixedSource(rule.fixedSource) || rule.fixedSource,
-              campaign: rule.primaryCampaign,
+              campaign: chosenCampaign,
             }
-          : { campaign: rule.primaryCampaign };
+          : { campaign: chosenCampaign };
 
       const applied = await applyAttributionToContactAndDealInTx(tx, cleanTenant, {
         contactId: targetContactId,
@@ -2249,6 +2450,15 @@ export async function resolveAttributionAudit(
           )
           .limit(1)
       : [];
+
+    if (
+      !rdCap &&
+      (!audit.appliedAttribution || Object.keys(audit.appliedAttribution).length === 0)
+    ) {
+      throw new Error(
+        "Nenhuma conversão do RD Marketing foi selecionada para unificação. Escolha um lead RD na lista ou aplique uma das campanhas da frase.",
+      );
+    }
 
     const [waCap] = waCaptureId
       ? await tx

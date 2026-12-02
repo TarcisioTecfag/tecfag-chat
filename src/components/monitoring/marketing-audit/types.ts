@@ -233,7 +233,9 @@ export interface AttributionAuditItemDto {
   loserContactName?: string | null;
   loserContactPhone?: string | null;
   rulePhrase?: string | null;
+  ruleType?: string | null;
   rulePrimaryCampaign?: string | null;
+  ruleSecondaryCampaign?: string | null;
   waRawText?: string | null;
   waPhone?: string | null;
   waDdd?: string | null;
@@ -370,6 +372,238 @@ export interface MarketingBackfillJobDetailResponse {
   items: MarketingBackfillJobItemDto[];
   totalItems: number;
   statusCounts: Record<string, number>;
+}
+
+export type InspectChecklistState = "ok" | "warn" | "miss" | "info";
+
+export interface InspectChecklistItemDto {
+  label: string;
+  detail: string;
+  state: InspectChecklistState;
+}
+
+export interface InspectExplanationDto {
+  headline: string;
+  summary: string;
+  nextStepHint: string;
+  reasonCode: string | null;
+  checklist: InspectChecklistItemDto[];
+}
+
+export interface InspectDealSummaryDto {
+  id: string;
+  title: string;
+  status: string;
+  pipelineId: string | null;
+  pipelineName: string | null;
+  stageId: string | null;
+  stageName: string | null;
+  operatorId: string | null;
+  operatorName: string | null;
+  value: number;
+  source: string | null;
+  campaign: string | null;
+  utmSource: string | null;
+  utmMedium: string | null;
+  utmCampaign: string | null;
+  utmContent: string | null;
+  utmTerm: string | null;
+  landingPage: string | null;
+  entryChannel: string | null;
+  createdAt: string;
+  updatedAt: string;
+  isArchived: boolean;
+  pausedReason: string | null;
+}
+
+export interface InspectMessageItemDto {
+  id: string;
+  senderType: string;
+  senderName: string;
+  content: string;
+  isInternalNote: boolean;
+  sentAt: string;
+  provider: string | null;
+  isCapturedPhrase: boolean;
+}
+
+export interface InspectRdCandidateItemDto {
+  rdCaptureId: string;
+  flowId: string;
+  flowName: string | null;
+  leadName: string | null;
+  phone: string | null;
+  ddd: string | null;
+  email: string | null;
+  source: string | null;
+  campaign: string | null;
+  utmSource: string | null;
+  utmMedium: string | null;
+  utmCampaign: string | null;
+  utmContent: string | null;
+  utmTerm: string | null;
+  landingPage: string | null;
+  conversionOccurredAt: string;
+  deltaSeconds: number | null;
+  nameSimilarity: number | null;
+  withinStrictWindow: boolean;
+  sameDdd: boolean;
+  sameContact: boolean;
+  matchStatus: string;
+  contactId: string | null;
+  deal: InspectDealSummaryDto | null;
+}
+
+export interface AttributionInspectResponseDto {
+  type: "attribution";
+  audit: {
+    id: string;
+    status: string;
+    direction: string;
+    confidenceScore: number | null;
+    conversationId: string | null;
+    winnerContactId: string | null;
+    loserContactId: string | null;
+    winnerDealId: string | null;
+    loserDealId: string | null;
+    waCaptureId: string | null;
+    rdCaptureId: string | null;
+    reviewedByName: string | null;
+    reviewedAt: string | null;
+    reviewNote: string | null;
+    createdAt: string;
+    updatedAt: string;
+  };
+  rule: {
+    id: string;
+    phrase: string;
+    ruleType: string;
+    primaryCampaign: string;
+    secondaryCampaign: string | null;
+    fixedSource: string | null;
+    ambiguousRequiresReview: boolean;
+    rdFlowIds: string[];
+  } | null;
+  explanation: InspectExplanationDto;
+  whatsappContext: {
+    contact: {
+      id: string;
+      name: string;
+      phone: string | null;
+      email: string | null;
+      secondaryPhones: Array<{ phone: string; label: string | null; type: string }>;
+      firstSource: string | null;
+      firstCampaign: string | null;
+      utmSource: string | null;
+      utmMedium: string | null;
+      utmCampaign: string | null;
+      utmContent: string | null;
+      utmTerm: string | null;
+    } | null;
+    capture: {
+      id: string;
+      rawText: string;
+      phone: string | null;
+      ddd: string | null;
+      pushName: string | null;
+      messageOccurredAt: string;
+      messageId: string | null;
+    } | null;
+    deal: InspectDealSummaryDto | null;
+    messages: InspectMessageItemDto[];
+  };
+  rdContext: {
+    capture: {
+      id: string;
+      flowId: string;
+      flowName: string | null;
+      leadName: string | null;
+      phone: string | null;
+      ddd: string | null;
+      email: string | null;
+      conversionOccurredAt: string;
+      webhookReceivedAt: string;
+      conversionTimestampSource: string;
+      deltaSeconds: number | null;
+      nameSimilarity: number | null;
+      source: string | null;
+      campaign: string | null;
+      utmSource: string | null;
+      utmMedium: string | null;
+      utmCampaign: string | null;
+      utmContent: string | null;
+      utmTerm: string | null;
+      landingPage: string | null;
+      matchStatus: string;
+    } | null;
+    loserContact: {
+      id: string;
+      name: string;
+      phone: string | null;
+      email: string | null;
+    } | null;
+    deal: InspectDealSummaryDto | null;
+    appliedAttribution: {
+      source: string | null;
+      campaign: string | null;
+      utmSource: string | null;
+      utmMedium: string | null;
+      utmCampaign: string | null;
+      utmContent: string | null;
+      utmTerm: string | null;
+      landingPage: string | null;
+      entryChannel: string | null;
+    };
+  };
+  candidates: InspectRdCandidateItemDto[];
+  windowConfig: {
+    beforeSeconds: number;
+    afterSeconds: number;
+    nearbySearchHours: number;
+  };
+}
+
+export interface ClassificationInspectResponseDto {
+  type: "classification";
+  audit: {
+    id: string;
+    dealId: string;
+    conversationId: string | null;
+    triggerType: string;
+    status: string;
+    previousLine: string | null;
+    newLine: string | null;
+    previousMachine: string | null;
+    newMachine: string | null;
+    catalogMachineId: string | null;
+    confidence: number | null;
+    rationale: string | null;
+    method: string;
+    aiModel: string | null;
+    aiTokensIn: number | null;
+    aiTokensOut: number | null;
+    reviewedByName: string | null;
+    reviewedAt: string | null;
+    reviewNote: string | null;
+    createdAt: string;
+  };
+  explanation: InspectExplanationDto;
+  deal:
+    | (InspectDealSummaryDto & {
+        currentLine: string | null;
+        currentMachine: string | null;
+        manualLocked: boolean;
+        lockReason: string | null;
+        products: Array<{
+          id: string;
+          name: string;
+          quantity: number;
+          unitPrice: number;
+          totalPrice: number;
+        }>;
+      })
+    | null;
+  messages: InspectMessageItemDto[];
 }
 
 export interface NormalizedCwrDistribution {

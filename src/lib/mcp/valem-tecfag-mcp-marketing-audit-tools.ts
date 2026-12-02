@@ -269,6 +269,11 @@ export const MCP_MARKETING_AUDIT_TOOLS: McpToolDefinition[] = [
           type: "string",
           description: "ID do deal sobrevivente escolhido (opcional).",
         },
+        selectedCampaign: {
+          type: "string",
+          description:
+            "Campanha explícita escolhida quando action='apply_phrase_only' em regra ambígua (ex.: primária ou secundária).",
+        },
         note: {
           type: "string",
           description: "Nota/justificativa opcional registrada na auditoria.",
@@ -885,6 +890,10 @@ export async function executeMarketingAuditMcpTool(
         selectedWinnerDealId:
           typeof args.selectedWinnerDealId === "string" && args.selectedWinnerDealId.trim()
             ? args.selectedWinnerDealId.trim()
+            : undefined,
+        selectedCampaign:
+          typeof args.selectedCampaign === "string" && args.selectedCampaign.trim()
+            ? args.selectedCampaign.trim()
             : undefined,
         note: typeof args.note === "string" ? args.note : undefined,
         operatorName: actorName,

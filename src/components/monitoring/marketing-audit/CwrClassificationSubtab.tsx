@@ -3,10 +3,8 @@ import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
-  ChevronUp,
   Cpu,
   Eye,
   HelpCircle,
@@ -30,14 +28,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { AuditInvestigationModal } from "./AuditInvestigationModal";
 import {
   CWR_LINE_OPTIONS,
   formatConfidencePct,
@@ -94,13 +85,7 @@ export function CwrClassificationSubtab({
   const [offset, setOffset] = useState(0);
 
   const [busyDealIds, setBusyDealIds] = useState<Record<string, boolean>>({});
-  const [detailRow, setDetailRow] = useState<CwrClassificationAuditItemDto | null>(null);
-  const [showRawEvidence, setShowRawEvidence] = useState(false);
-  const [detailLineOverride, setDetailLineOverride] = useState("");
-  const [detailMachineOverride, setDetailMachineOverride] = useState("");
-  const [detailLockAfter, setDetailLockAfter] = useState(false);
-  const [detailNote, setDetailNote] = useState("");
-  const [resolvingDetail, setResolvingDetail] = useState(false);
+  const [inspectAuditId, setInspectAuditId] = useState<string | null>(null);
 
   const fetchPending = useCallback(async () => {
     setLoadingPending(true);
@@ -297,56 +282,6 @@ export function CwrClassificationSubtab({
       toast.error("Erro de conexão ao atualizar trava manual.");
     } finally {
       setBusyDealIds((prev) => ({ ...prev, [row.dealId]: false }));
-    }
-  };
-
-  const openDetail = (row: CwrClassificationAuditItemDto) => {
-    setDetailRow(row);
-    setShowRawEvidence(false);
-    setDetailLineOverride(row.newLine || row.currentLine || "");
-    setDetailMachineOverride(row.newMachine || row.currentMachine || "");
-    setDetailLockAfter(false);
-    setDetailNote("");
-  };
-
-  const handleResolveDetail = async (decision: "approve" | "reject") => {
-    if (!detailRow || !canManage) return;
-    setResolvingDetail(true);
-    try {
-      const res = await fetch("/api/gestao/marketing-audit/classification", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({
-          action: "resolve",
-          auditId: detailRow.id,
-          decision,
-          ...(decision === "approve" && detailLineOverride
-            ? { overrideLine: detailLineOverride }
-            : {}),
-          ...(decision === "approve"
-            ? { overrideMachine: detailMachineOverride.trim() || null, lockAfter: detailLockAfter }
-            : {}),
-          ...(detailNote.trim() ? { note: detailNote.trim() } : {}),
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        toast.error(data?.error || "Erro ao resolver classificação.");
-        return;
-      }
-      toast.success(
-        decision === "approve"
-          ? "Classificação CWR aprovada e aplicada."
-          : "Sugestão de classificação rejeitada.",
-      );
-      setDetailRow(null);
-      await Promise.all([fetchPending(), fetchAudits()]);
-      onRefreshOverview();
-    } catch {
-      toast.error("Erro de conexão ao resolver classificação.");
-    } finally {
-      setResolvingDetail(false);
     }
   };
 
@@ -664,7 +599,18 @@ export function CwrClassificationSubtab({
                         </span>
                       </label>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <SystemTooltip content="Abrir análise completa lado a lado com a conversa do WhatsApp, produtos do card e justificativa antes de aprovar">
+                          <button
+                            type="button"
+                            onClick={() => setInspectAuditId(item.id)}
+                            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl border border-border bg-card hover:bg-muted text-foreground text-xs font-bold transition cursor-pointer"
+                          >
+                            <Eye className="h-3.5 w-3.5 text-primary" />
+                            <span>Analisar (Chat + Card)</span>
+                          </button>
+                        </SystemTooltip>
+
                         <SystemTooltip
                           content={
                             canManage
@@ -775,8 +721,8 @@ export function CwrClassificationSubtab({
               </span>
             </h4>
             <p className="text-[11px] text-muted-foreground mt-0.5">
-              Todas as mudanças em SEMI - PERSONNALITÉ e MÁQUINA DE INTERESSE com justificativa e
-              trava individual
+              Todas as mudanças em SEMI - PERSONNALITÉ e MÁQUINA DE INTERESSE — clique em
+              &quot;Analisar&quot; para ver a conversa, produtos do card e justificativa
             </p>
           </div>
 
@@ -1040,14 +986,14 @@ export function CwrClassificationSubtab({
                             </button>
                           </SystemTooltip>
 
-                          <SystemTooltip content="Ver justificativa completa e detalhes desta classificação">
+                          <SystemTooltip content="Abrir análise completa lado a lado: conversa do WhatsApp, produtos do card e justificativa">
                             <button
                               type="button"
-                              onClick={() => openDetail(row)}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-border bg-card hover:bg-muted text-[11px] font-bold text-foreground transition cursor-pointer"
+                              onClick={() => setInspectAuditId(row.id)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-border bg-card hover:bg-muted text-[11px] font-bold text-foreground transition cursor-pointer"
                             >
                               <Eye className="h-3 w-3 text-muted-foreground" />
-                              <span>Ver</span>
+                              <span>Analisar</span>
                             </button>
                           </SystemTooltip>
                         </div>
@@ -1089,179 +1035,19 @@ export function CwrClassificationSubtab({
         )}
       </div>
 
-      {/* Modal Detalhes / Revisão */}
-      <Dialog open={Boolean(detailRow)} onOpenChange={(open) => !open && setDetailRow(null)}>
-        <DialogContent className="max-w-2xl rounded-2xl">
-          {detailRow && (
-            <>
-              <DialogHeader>
-                <DialogTitle className="text-sm font-extrabold">
-                  {detailRow.dealTitle || detailRow.dealId}
-                </DialogTitle>
-                <DialogDescription className="text-xs">
-                  {formatCwrTriggerLabel(detailRow.triggerType)} ·{" "}
-                  {formatDateTimeBr(detailRow.createdAt)} · Confiança{" "}
-                  {formatConfidencePct(detailRow.confidence)}
-                </DialogDescription>
-              </DialogHeader>
-
-              <div className="space-y-3 max-h-[65vh] overflow-y-auto scrollbar-none pr-0.5 text-xs">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <div className="rounded-xl border border-border bg-muted/25 p-3 space-y-1">
-                    <p className="text-[10px] font-bold uppercase text-muted-foreground">Antes</p>
-                    <p className="font-bold text-foreground">
-                      Linha: {detailRow.previousLine || "Vazio"}
-                    </p>
-                    <p className="text-muted-foreground">
-                      Máquina: {detailRow.previousMachine || "Vazio"}
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-border bg-muted/25 p-3 space-y-1">
-                    <p className="text-[10px] font-bold uppercase text-muted-foreground">
-                      Depois / Proposto
-                    </p>
-                    <p className="font-bold text-foreground">
-                      Linha: {detailRow.newLine || "Vazio"}
-                    </p>
-                    <p className="text-muted-foreground">
-                      Máquina: {detailRow.newMachine || "Vazio"}
-                    </p>
-                  </div>
-                </div>
-
-                {detailRow.rationale && (
-                  <div className="rounded-xl border border-border bg-card p-3 space-y-1">
-                    <p className="text-[10px] font-bold uppercase text-muted-foreground">
-                      Justificativa (
-                      {isVertexMethod(null, detailRow.aiModel, detailRow.evidence)
-                        ? `IA · ${detailRow.aiModel || "gemini-2.5-flash"}`
-                        : "Catálogo determinístico · R$ 0"}
-                      )
-                    </p>
-                    <p className="text-xs text-foreground leading-relaxed">{detailRow.rationale}</p>
-                    {(detailRow.aiTokensIn || detailRow.aiTokensOut) && (
-                      <p className="text-[10px] text-muted-foreground pt-1 font-mono">
-                        Tokens: {detailRow.aiTokensIn ?? 0} entrada / {detailRow.aiTokensOut ?? 0}{" "}
-                        saída
-                      </p>
-                    )}
-                  </div>
-                )}
-
-                {detailRow.status === "pending_review" && canManage && (
-                  <div className="rounded-xl border border-warning/35 bg-muted/25 p-3 space-y-2.5">
-                    <p className="text-[11px] font-extrabold text-foreground">
-                      Resolver Revisão Pendente
-                    </p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      <div className="space-y-1">
-                        <label className="text-[10px] font-bold text-muted-foreground uppercase">
-                          SEMI - PERSONNALITÉ
-                        </label>
-                        <Select
-                          value={detailLineOverride || "__none__"}
-                          onValueChange={(v) => setDetailLineOverride(v === "__none__" ? "" : v)}
-                        >
-                          <SelectTrigger className="h-8 text-xs rounded-xl">
-                            <SelectValue placeholder="Selecione..." />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {CWR_LINE_OPTIONS.map((opt) => (
-                              <SelectItem key={opt} value={opt} className="text-xs">
-                                {opt}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                      <div className="space-y-1">
-                        <label className="text-[10px] font-bold text-muted-foreground uppercase">
-                          MÁQUINA DE INTERESSE
-                        </label>
-                        <input
-                          type="text"
-                          value={detailMachineOverride}
-                          onChange={(e) => setDetailMachineOverride(e.target.value)}
-                          className="w-full h-8 rounded-xl border border-border bg-card px-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-primary/30"
-                        />
-                      </div>
-                    </div>
-                    <input
-                      type="text"
-                      value={detailNote}
-                      onChange={(e) => setDetailNote(e.target.value)}
-                      placeholder="Observação opcional..."
-                      className="w-full h-8 rounded-xl border border-border bg-card px-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-primary/30"
-                    />
-                    <label className="inline-flex items-center gap-2 text-[11px] text-foreground cursor-pointer">
-                      <Checkbox
-                        checked={detailLockAfter}
-                        onCheckedChange={(v) => setDetailLockAfter(v === true)}
-                      />
-                      <span>Travar classificação manual após aprovar</span>
-                    </label>
-                  </div>
-                )}
-
-                {/* Evidências técnicas recolhíveis */}
-                <div className="rounded-xl border border-border bg-muted/15 overflow-hidden">
-                  <button
-                    type="button"
-                    onClick={() => setShowRawEvidence((prev) => !prev)}
-                    className="w-full px-3 py-2 flex items-center justify-between text-[11px] font-bold text-muted-foreground hover:text-foreground hover:bg-muted/30 transition cursor-pointer"
-                  >
-                    <span>Evidências técnicas (JSON)</span>
-                    {showRawEvidence ? (
-                      <ChevronUp className="h-3.5 w-3.5" />
-                    ) : (
-                      <ChevronDown className="h-3.5 w-3.5" />
-                    )}
-                  </button>
-                  {showRawEvidence && (
-                    <div className="p-3 border-t border-line">
-                      <pre className="text-[10px] font-mono whitespace-pre-wrap break-all text-muted-foreground">
-                        {JSON.stringify(detailRow.evidence || {}, null, 2)}
-                      </pre>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              <DialogFooter className="gap-2">
-                {detailRow.status === "pending_review" && canManage && (
-                  <>
-                    <button
-                      type="button"
-                      disabled={resolvingDetail}
-                      onClick={() => void handleResolveDetail("approve")}
-                      className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold cursor-pointer disabled:opacity-50"
-                    >
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      <span>Aprovar e Aplicar</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={resolvingDetail}
-                      onClick={() => void handleResolveDetail("reject")}
-                      className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl border border-border bg-card hover:border-destructive/40 hover:bg-destructive/10 text-muted-foreground hover:text-destructive text-xs font-bold cursor-pointer disabled:opacity-50"
-                    >
-                      <XCircle className="h-3.5 w-3.5" />
-                      <span>Rejeitar</span>
-                    </button>
-                  </>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setDetailRow(null)}
-                  className="h-8 px-3 rounded-xl border border-border bg-card hover:bg-muted text-xs font-bold text-foreground cursor-pointer"
-                >
-                  Fechar
-                </button>
-              </DialogFooter>
-            </>
-          )}
-        </DialogContent>
-      </Dialog>
+      <AuditInvestigationModal
+        open={Boolean(inspectAuditId)}
+        type="classification"
+        auditId={inspectAuditId}
+        canManage={canManage}
+        aiPersonaName={aiPersonaName}
+        onClose={() => setInspectAuditId(null)}
+        onResolved={() => {
+          void fetchPending();
+          void fetchAudits();
+          onRefreshOverview();
+        }}
+      />
     </div>
   );
 }

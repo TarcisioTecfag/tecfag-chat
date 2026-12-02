@@ -3,6 +3,7 @@ import { and, desc, eq, ilike, inArray, or, sql, type SQL } from "drizzle-orm";
 import { db } from "../../../../db";
 import {
   contacts,
+  crmConversationDeals,
   crmDeals,
   marketingAttributionAudits,
   marketingPhraseDeparaRules,
@@ -180,7 +181,9 @@ export const Route = createFileRoute("/api/gestao/marketing-audit/attribution")(
                     .select({
                       id: marketingPhraseDeparaRules.id,
                       phrase: marketingPhraseDeparaRules.phrase,
+                      ruleType: marketingPhraseDeparaRules.ruleType,
                       primaryCampaign: marketingPhraseDeparaRules.primaryCampaign,
+                      secondaryCampaign: marketingPhraseDeparaRules.secondaryCampaign,
                     })
                     .from(marketingPhraseDeparaRules)
                     .where(
@@ -233,6 +236,41 @@ export const Route = createFileRoute("/api/gestao/marketing-audit/attribution")(
                 : Promise.resolve([]),
             ]);
 
+          // Para auditorias ainda sem winnerDealId salvo, resolve eventual card já vinculado à conversa
+          const convIdsMissingDeal = Array.from(
+            new Set(
+              rows
+                .filter((r) => !r.winnerDealId && Boolean(r.conversationId))
+                .map((r) => r.conversationId as string),
+            ),
+          );
+          const convDealFallbackMap = new Map<string, { id: string; title: string }>();
+          if (convIdsMissingDeal.length > 0) {
+            const linkedRows = await db
+              .select({
+                conversationId: crmConversationDeals.conversationId,
+                dealId: crmDeals.id,
+                title: crmDeals.title,
+              })
+              .from(crmConversationDeals)
+              .innerJoin(
+                crmDeals,
+                and(eq(crmDeals.id, crmConversationDeals.dealId), eq(crmDeals.tenantId, tenantId)),
+              )
+              .where(
+                and(
+                  eq(crmConversationDeals.tenantId, tenantId),
+                  inArray(crmConversationDeals.conversationId, convIdsMissingDeal),
+                ),
+              )
+              .orderBy(desc(crmConversationDeals.isActive), desc(crmDeals.updatedAt));
+            for (const lr of linkedRows) {
+              if (!convDealFallbackMap.has(lr.conversationId)) {
+                convDealFallbackMap.set(lr.conversationId, { id: lr.dealId, title: lr.title });
+              }
+            }
+          }
+
           const dealMap = new Map(dealRows.map((d) => [d.id, d.title]));
           const contactMap = new Map(contactRows.map((c) => [c.id, c]));
           const ruleMap = new Map(ruleRows.map((r) => [r.id, r]));
@@ -250,17 +288,26 @@ export const Route = createFileRoute("/api/gestao/marketing-audit/attribution")(
             const rule = row.ruleId ? ruleMap.get(row.ruleId) : undefined;
             const waCap = row.waCaptureId ? waCapMap.get(row.waCaptureId) : undefined;
             const rdCap = row.rdCaptureId ? rdCapMap.get(row.rdCaptureId) : undefined;
+            const convFallbackDeal =
+              !row.winnerDealId && row.conversationId
+                ? convDealFallbackMap.get(row.conversationId)
+                : undefined;
 
             return {
               ...row,
-              winnerDealTitle: row.winnerDealId ? (dealMap.get(row.winnerDealId) ?? null) : null,
+              winnerDealId: row.winnerDealId ?? convFallbackDeal?.id ?? null,
+              winnerDealTitle: row.winnerDealId
+                ? (dealMap.get(row.winnerDealId) ?? null)
+                : (convFallbackDeal?.title ?? null),
               loserDealTitle: row.loserDealId ? (dealMap.get(row.loserDealId) ?? null) : null,
               winnerContactName: winnerContact?.name ?? null,
               winnerContactPhone: winnerContact?.phone ?? null,
               loserContactName: loserContact?.name ?? null,
               loserContactPhone: loserContact?.phone ?? null,
               rulePhrase: rule?.phrase ?? null,
+              ruleType: rule?.ruleType ?? null,
               rulePrimaryCampaign: rule?.primaryCampaign ?? null,
+              ruleSecondaryCampaign: rule?.secondaryCampaign ?? null,
               waRawText: waCap?.rawText ?? null,
               waPhone: waCap?.phone ?? null,
               waDdd: waCap?.ddd ?? null,
@@ -364,6 +411,10 @@ export const Route = createFileRoute("/api/gestao/marketing-audit/attribution")(
               selectedWinnerDealId:
                 typeof body.selectedWinnerDealId === "string" && body.selectedWinnerDealId.trim()
                   ? body.selectedWinnerDealId.trim()
+                  : undefined,
+              selectedCampaign:
+                typeof body.selectedCampaign === "string" && body.selectedCampaign.trim()
+                  ? body.selectedCampaign.trim()
                   : undefined,
               note: typeof body.note === "string" ? body.note : undefined,
               operatorName: session.operator.name,

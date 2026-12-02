@@ -182,6 +182,7 @@ import { Route as ApiSettingsMcpDocsExportRouteImport } from './routes/api/setti
 import { Route as ApiLivechatVisitorVisitorIdRouteImport } from './routes/api/livechat/visitor/$visitorId'
 import { Route as ApiGestaoMarketingAuditSettingsRouteImport } from './routes/api/gestao/marketing-audit/settings'
 import { Route as ApiGestaoMarketingAuditOverviewRouteImport } from './routes/api/gestao/marketing-audit/overview'
+import { Route as ApiGestaoMarketingAuditInspectRouteImport } from './routes/api/gestao/marketing-audit/inspect'
 import { Route as ApiGestaoMarketingAuditDeparaRulesRouteImport } from './routes/api/gestao/marketing-audit/depara-rules'
 import { Route as ApiGestaoMarketingAuditClassificationRouteImport } from './routes/api/gestao/marketing-audit/classification'
 import { Route as ApiGestaoMarketingAuditBackfillRouteImport } from './routes/api/gestao/marketing-audit/backfill'
@@ -1131,6 +1132,12 @@ const ApiGestaoMarketingAuditOverviewRoute =
     path: '/api/gestao/marketing-audit/overview',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiGestaoMarketingAuditInspectRoute =
+  ApiGestaoMarketingAuditInspectRouteImport.update({
+    id: '/api/gestao/marketing-audit/inspect',
+    path: '/api/gestao/marketing-audit/inspect',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiGestaoMarketingAuditDeparaRulesRoute =
   ApiGestaoMarketingAuditDeparaRulesRouteImport.update({
     id: '/api/gestao/marketing-audit/depara-rules',
@@ -1551,6 +1558,7 @@ export interface FileRoutesByFullPath {
   '/api/gestao/marketing-audit/backfill': typeof ApiGestaoMarketingAuditBackfillRoute
   '/api/gestao/marketing-audit/classification': typeof ApiGestaoMarketingAuditClassificationRoute
   '/api/gestao/marketing-audit/depara-rules': typeof ApiGestaoMarketingAuditDeparaRulesRoute
+  '/api/gestao/marketing-audit/inspect': typeof ApiGestaoMarketingAuditInspectRoute
   '/api/gestao/marketing-audit/overview': typeof ApiGestaoMarketingAuditOverviewRoute
   '/api/gestao/marketing-audit/settings': typeof ApiGestaoMarketingAuditSettingsRoute
   '/api/livechat/visitor/$visitorId': typeof ApiLivechatVisitorVisitorIdRoute
@@ -1770,6 +1778,7 @@ export interface FileRoutesByTo {
   '/api/gestao/marketing-audit/backfill': typeof ApiGestaoMarketingAuditBackfillRoute
   '/api/gestao/marketing-audit/classification': typeof ApiGestaoMarketingAuditClassificationRoute
   '/api/gestao/marketing-audit/depara-rules': typeof ApiGestaoMarketingAuditDeparaRulesRoute
+  '/api/gestao/marketing-audit/inspect': typeof ApiGestaoMarketingAuditInspectRoute
   '/api/gestao/marketing-audit/overview': typeof ApiGestaoMarketingAuditOverviewRoute
   '/api/gestao/marketing-audit/settings': typeof ApiGestaoMarketingAuditSettingsRoute
   '/api/livechat/visitor/$visitorId': typeof ApiLivechatVisitorVisitorIdRoute
@@ -1990,6 +1999,7 @@ export interface FileRoutesById {
   '/api/gestao/marketing-audit/backfill': typeof ApiGestaoMarketingAuditBackfillRoute
   '/api/gestao/marketing-audit/classification': typeof ApiGestaoMarketingAuditClassificationRoute
   '/api/gestao/marketing-audit/depara-rules': typeof ApiGestaoMarketingAuditDeparaRulesRoute
+  '/api/gestao/marketing-audit/inspect': typeof ApiGestaoMarketingAuditInspectRoute
   '/api/gestao/marketing-audit/overview': typeof ApiGestaoMarketingAuditOverviewRoute
   '/api/gestao/marketing-audit/settings': typeof ApiGestaoMarketingAuditSettingsRoute
   '/api/livechat/visitor/$visitorId': typeof ApiLivechatVisitorVisitorIdRoute
@@ -2211,6 +2221,7 @@ export interface FileRouteTypes {
     | '/api/gestao/marketing-audit/backfill'
     | '/api/gestao/marketing-audit/classification'
     | '/api/gestao/marketing-audit/depara-rules'
+    | '/api/gestao/marketing-audit/inspect'
     | '/api/gestao/marketing-audit/overview'
     | '/api/gestao/marketing-audit/settings'
     | '/api/livechat/visitor/$visitorId'
@@ -2430,6 +2441,7 @@ export interface FileRouteTypes {
     | '/api/gestao/marketing-audit/backfill'
     | '/api/gestao/marketing-audit/classification'
     | '/api/gestao/marketing-audit/depara-rules'
+    | '/api/gestao/marketing-audit/inspect'
     | '/api/gestao/marketing-audit/overview'
     | '/api/gestao/marketing-audit/settings'
     | '/api/livechat/visitor/$visitorId'
@@ -2649,6 +2661,7 @@ export interface FileRouteTypes {
     | '/api/gestao/marketing-audit/backfill'
     | '/api/gestao/marketing-audit/classification'
     | '/api/gestao/marketing-audit/depara-rules'
+    | '/api/gestao/marketing-audit/inspect'
     | '/api/gestao/marketing-audit/overview'
     | '/api/gestao/marketing-audit/settings'
     | '/api/livechat/visitor/$visitorId'
@@ -2842,6 +2855,7 @@ export interface RootRouteChildren {
   ApiGestaoMarketingAuditBackfillRoute: typeof ApiGestaoMarketingAuditBackfillRoute
   ApiGestaoMarketingAuditClassificationRoute: typeof ApiGestaoMarketingAuditClassificationRoute
   ApiGestaoMarketingAuditDeparaRulesRoute: typeof ApiGestaoMarketingAuditDeparaRulesRoute
+  ApiGestaoMarketingAuditInspectRoute: typeof ApiGestaoMarketingAuditInspectRoute
   ApiGestaoMarketingAuditOverviewRoute: typeof ApiGestaoMarketingAuditOverviewRoute
   ApiGestaoMarketingAuditSettingsRoute: typeof ApiGestaoMarketingAuditSettingsRoute
   ApiLivechatVisitorVisitorIdRoute: typeof ApiLivechatVisitorVisitorIdRoute
@@ -4077,6 +4091,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiGestaoMarketingAuditOverviewRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/gestao/marketing-audit/inspect': {
+      id: '/api/gestao/marketing-audit/inspect'
+      path: '/api/gestao/marketing-audit/inspect'
+      fullPath: '/api/gestao/marketing-audit/inspect'
+      preLoaderRoute: typeof ApiGestaoMarketingAuditInspectRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/gestao/marketing-audit/depara-rules': {
       id: '/api/gestao/marketing-audit/depara-rules'
       path: '/api/gestao/marketing-audit/depara-rules'
@@ -4887,6 +4908,7 @@ const rootRouteChildren: RootRouteChildren = {
     ApiGestaoMarketingAuditClassificationRoute,
   ApiGestaoMarketingAuditDeparaRulesRoute:
     ApiGestaoMarketingAuditDeparaRulesRoute,
+  ApiGestaoMarketingAuditInspectRoute: ApiGestaoMarketingAuditInspectRoute,
   ApiGestaoMarketingAuditOverviewRoute: ApiGestaoMarketingAuditOverviewRoute,
   ApiGestaoMarketingAuditSettingsRoute: ApiGestaoMarketingAuditSettingsRoute,
   ApiLivechatVisitorVisitorIdRoute: ApiLivechatVisitorVisitorIdRoute,

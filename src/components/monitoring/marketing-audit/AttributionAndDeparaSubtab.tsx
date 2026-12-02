@@ -2,10 +2,8 @@ import React, { useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
-  ChevronUp,
   Eye,
   GitMerge,
   HelpCircle,
@@ -26,14 +24,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { AuditInvestigationModal } from "./AuditInvestigationModal";
+import { formatAttributionReason } from "./reason-formatter";
 import {
   formatAttributionDirectionLabel,
   formatAttributionStatusMeta,
@@ -45,6 +37,7 @@ import {
 
 interface AttributionAndDeparaSubtabProps {
   canManage: boolean;
+  aiPersonaName: string;
   onRefreshOverview: () => void;
   onOpenSettings: () => void;
 }
@@ -57,6 +50,7 @@ function extractCandidateId(cand: AttributionCandidateCapture, index: number): s
 
 export function AttributionAndDeparaSubtab({
   canManage,
+  aiPersonaName,
   onRefreshOverview,
   onOpenSettings,
 }: AttributionAndDeparaSubtabProps) {
@@ -76,10 +70,8 @@ export function AttributionAndDeparaSubtab({
   const [auditSearch, setAuditSearch] = useState("");
   const [auditOffset, setAuditOffset] = useState(0);
 
-  // Modal de detalhes
-  const [detailAudit, setDetailAudit] = useState<AttributionAuditItemDto | null>(null);
-  const [showRawJson, setShowRawJson] = useState(false);
-  const [resolvingDetail, setResolvingDetail] = useState(false);
+  // Modal unificado de análise lado a lado (Conversa + Cards + Leads RD)
+  const [inspectAuditId, setInspectAuditId] = useState<string | null>(null);
 
   const fetchPending = useCallback(async () => {
     setLoadingPending(true);
@@ -187,43 +179,6 @@ export function AttributionAndDeparaSubtab({
     } finally {
       setBusyIds((prev) => ({ ...prev, [item.id]: false }));
     }
-  };
-
-  const handleDetailResolve = async (action: "approve" | "reject" | "apply_phrase_only") => {
-    if (!detailAudit || !canManage) return;
-    setResolvingDetail(true);
-    try {
-      const res = await fetch("/api/gestao/marketing-audit/attribution", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({
-          auditId: detailAudit.id,
-          action,
-          ...(action === "approve" && detailAudit.rdCaptureId
-            ? { selectedRdCaptureId: detailAudit.rdCaptureId }
-            : {}),
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        toast.error(data?.error || "Erro ao resolver auditoria.");
-        return;
-      }
-      toast.success("Auditoria de atribuição atualizada.");
-      setDetailAudit(null);
-      await Promise.all([fetchPending(), fetchAudits()]);
-      onRefreshOverview();
-    } catch {
-      toast.error("Erro de conexão ao resolver auditoria.");
-    } finally {
-      setResolvingDetail(false);
-    }
-  };
-
-  const openDetailModal = (row: AttributionAuditItemDto) => {
-    setDetailAudit(row);
-    setShowRawJson(false);
   };
 
   const totalPages = Math.max(1, Math.ceil(auditsTotal / AUDIT_PAGE_SIZE));
@@ -350,13 +305,22 @@ export function AttributionAndDeparaSubtab({
                     : typeof item.matchSignals?.conflictReason === "string"
                       ? item.matchSignals.conflictReason
                       : null;
+                const formattedReason = formatAttributionReason(signalReason, {
+                  primaryCampaign: item.rulePrimaryCampaign,
+                  secondaryCampaign: item.ruleSecondaryCampaign,
+                  candidateCount: candidates.length,
+                });
+                const hasRdCandidate = candidates.length > 0 || Boolean(item.rdCaptureId);
+                const isAmbiguousPair = Boolean(
+                  item.rulePrimaryCampaign && item.ruleSecondaryCampaign,
+                );
 
                 return (
                   <div
                     key={item.id}
                     className="rounded-xl border border-warning/35 bg-muted/20 p-3.5 space-y-3"
                   >
-                    <div className="space-y-1">
+                    <div className="space-y-1.5">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="px-2 py-0.5 rounded-md bg-warning/15 text-warning border border-warning/35 text-[10px] font-bold">
                           Aguardando Revisão
@@ -395,10 +359,16 @@ export function AttributionAndDeparaSubtab({
                           {item.waRawText || item.rulePhrase}
                         </p>
                       )}
-                      {signalReason && (
-                        <p className="text-[11px] text-warning">
-                          <strong>Por que veio para revisão:</strong> {signalReason}
-                        </p>
+
+                      {formattedReason && (
+                        <div className="rounded-lg border border-warning/30 bg-card/90 px-3 py-2 space-y-0.5">
+                          <p className="text-[11px] font-bold text-foreground">
+                            {formattedReason.title}
+                          </p>
+                          <p className="text-[11px] text-muted-foreground leading-relaxed">
+                            {formattedReason.description}
+                          </p>
+                        </div>
                       )}
                     </div>
 
@@ -476,6 +446,21 @@ export function AttributionAndDeparaSubtab({
                     )}
 
                     <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <SystemTooltip content="Abre a tela lado a lado com a conversa do WhatsApp, o card do CRM, os leads RD próximos (±2h) e as opções de campanha para decidir sem sair deste painel">
+                        <button
+                          type="button"
+                          onClick={() => setInspectAuditId(item.id)}
+                          className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold shadow-xs transition cursor-pointer"
+                        >
+                          <Eye className="h-3.5 w-3.5" />
+                          <span>
+                            {hasRdCandidate
+                              ? "Analisar Caso (Chat + Card)"
+                              : "Analisar (Chat + Leads RD)"}
+                          </span>
+                        </button>
+                      </SystemTooltip>
+
                       <input
                         type="text"
                         disabled={!canManage || busy}
@@ -483,54 +468,58 @@ export function AttributionAndDeparaSubtab({
                         onChange={(e) =>
                           setReviewNotes((prev) => ({ ...prev, [item.id]: e.target.value }))
                         }
-                        placeholder="Observação opcional desta decisão..."
-                        className="flex-1 min-w-[200px] h-8 rounded-xl border border-border bg-card px-3 text-xs text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-60"
+                        placeholder="Observação opcional..."
+                        className="flex-1 min-w-[180px] h-8 rounded-xl border border-border bg-card px-3 text-xs text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-60"
                       />
 
-                      <SystemTooltip
-                        content={
-                          canManage
-                            ? "Confirma o lead RD selecionado, mescla os dois contatos preservando telefones/e-mails e carimba campanha/fonte"
-                            : "Somente gestores autorizados podem aprovar"
-                        }
-                      >
-                        <button
-                          type="button"
-                          disabled={!canManage || busy}
-                          onClick={() => void handleResolvePending(item, "approve")}
-                          className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold transition cursor-pointer disabled:opacity-50"
+                      {hasRdCandidate && (
+                        <SystemTooltip
+                          content={
+                            canManage
+                              ? "Confirma o lead RD selecionado acima, mescla os dois contatos preservando telefones/e-mails e carimba campanha/fonte"
+                              : "Somente gestores autorizados podem aprovar"
+                          }
                         >
-                          {busy ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                          )}
-                          <span>Aprovar e Unificar</span>
-                        </button>
-                      </SystemTooltip>
+                          <button
+                            type="button"
+                            disabled={!canManage || busy}
+                            onClick={() => void handleResolvePending(item, "approve")}
+                            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl border border-primary/35 bg-primary/10 hover:bg-primary/15 text-primary text-xs font-bold transition cursor-pointer disabled:opacity-50"
+                          >
+                            {busy ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                            )}
+                            <span>Aprovar e Unificar</span>
+                          </button>
+                        </SystemTooltip>
+                      )}
+
+                      {!isAmbiguousPair && (
+                        <SystemTooltip
+                          content={
+                            canManage
+                              ? "Aplica apenas a campanha mapeada pela frase do WhatsApp, sem mesclar com nenhum lead do RD"
+                              : "Somente gestores autorizados podem executar esta ação"
+                          }
+                        >
+                          <button
+                            type="button"
+                            disabled={!canManage || busy}
+                            onClick={() => void handleResolvePending(item, "apply_phrase_only")}
+                            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl border border-border bg-card hover:bg-muted text-foreground text-xs font-bold transition cursor-pointer disabled:opacity-50"
+                          >
+                            <Tag className="h-3.5 w-3.5 text-muted-foreground" />
+                            <span>Só Campanha da Frase</span>
+                          </button>
+                        </SystemTooltip>
+                      )}
 
                       <SystemTooltip
                         content={
                           canManage
-                            ? "Aplica apenas a campanha mapeada pela frase do WhatsApp, sem mesclar com nenhum lead do RD"
-                            : "Somente gestores autorizados podem executar esta ação"
-                        }
-                      >
-                        <button
-                          type="button"
-                          disabled={!canManage || busy}
-                          onClick={() => void handleResolvePending(item, "apply_phrase_only")}
-                          className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl border border-border bg-card hover:bg-muted text-foreground text-xs font-bold transition cursor-pointer disabled:opacity-50"
-                        >
-                          <Tag className="h-3.5 w-3.5 text-muted-foreground" />
-                          <span>Só Campanha da Frase</span>
-                        </button>
-                      </SystemTooltip>
-
-                      <SystemTooltip
-                        content={
-                          canManage
-                            ? "Descarta esta sugestão e remove da fila sem alterar o contato"
+                            ? "Descarta esta pendência e remove da fila sem alterar o contato"
                             : "Somente gestores autorizados podem descartar"
                         }
                       >
@@ -564,7 +553,8 @@ export function AttributionAndDeparaSubtab({
               </span>
             </h4>
             <p className="text-[11px] text-muted-foreground mt-0.5">
-              Clique em &quot;Detalhes&quot; em qualquer linha para ver o que mudou antes e depois
+              Clique em &quot;Analisar&quot; em qualquer linha para ver a conversa do WhatsApp, os
+              cards do CRM e o motivo completo do cruzamento
             </p>
           </div>
 
@@ -735,14 +725,14 @@ export function AttributionAndDeparaSubtab({
                         {formatConfidencePct(row.confidenceScore)}
                       </td>
                       <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
-                        <SystemTooltip content="Abrir resumo completo do que foi identificado e aplicado">
+                        <SystemTooltip content="Abrir análise completa lado a lado: conversa do WhatsApp, cards do CRM, UTMs e justificativa do match">
                           <button
                             type="button"
-                            onClick={() => openDetailModal(row)}
+                            onClick={() => setInspectAuditId(row.id)}
                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-border bg-card hover:bg-muted text-[11px] font-bold text-foreground transition cursor-pointer"
                           >
                             <Eye className="h-3 w-3 text-muted-foreground" />
-                            <span>Detalhes</span>
+                            <span>Analisar</span>
                           </button>
                         </SystemTooltip>
                       </td>
@@ -783,205 +773,19 @@ export function AttributionAndDeparaSubtab({
         )}
       </div>
 
-      {/* Modal Legível de Detalhes */}
-      <Dialog open={Boolean(detailAudit)} onOpenChange={(open) => !open && setDetailAudit(null)}>
-        <DialogContent className="max-w-2xl rounded-2xl">
-          {detailAudit && (
-            <>
-              <DialogHeader>
-                <DialogTitle className="text-sm font-extrabold flex items-center gap-2">
-                  <GitMerge className="h-4 w-4 text-primary" />
-                  <span>
-                    {detailAudit.winnerContactName ||
-                      detailAudit.waPushName ||
-                      "Detalhes da Atribuição"}
-                  </span>
-                </DialogTitle>
-                <DialogDescription className="text-xs">
-                  {formatAttributionDirectionLabel(detailAudit.direction)} ·{" "}
-                  {formatDateTimeBr(detailAudit.createdAt)} · Confiança{" "}
-                  {formatConfidencePct(detailAudit.confidenceScore)}
-                </DialogDescription>
-              </DialogHeader>
-
-              <div className="space-y-3 max-h-[65vh] overflow-y-auto scrollbar-none pr-0.5 text-xs">
-                {/* Resumo humano */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <div className="rounded-xl border border-border bg-muted/25 p-3 space-y-1">
-                    <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
-                      Contato &amp; Card Mantidos
-                    </p>
-                    <p className="font-bold text-foreground">
-                      {detailAudit.winnerContactName || detailAudit.waPushName || "—"}
-                    </p>
-                    {(detailAudit.winnerContactPhone || detailAudit.waPhone) && (
-                      <p className="text-[11px] font-mono text-muted-foreground">
-                        {detailAudit.winnerContactPhone || detailAudit.waPhone}
-                      </p>
-                    )}
-                    <p className="text-[11px] text-muted-foreground">
-                      Card:{" "}
-                      {detailAudit.winnerDealTitle ||
-                        detailAudit.winnerDealId ||
-                        "Ainda não vinculado"}
-                    </p>
-                    {detailAudit.loserContactId && (
-                      <p className="text-[11px] text-primary font-semibold">
-                        Unificou duplicata:{" "}
-                        {detailAudit.loserContactName || detailAudit.loserContactId}
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="rounded-xl border border-border bg-muted/25 p-3 space-y-1">
-                    <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
-                      Campanha &amp; Fonte Aplicadas
-                    </p>
-                    <p className="font-bold text-foreground">
-                      {String(
-                        detailAudit.appliedAttribution?.campaign ||
-                          detailAudit.appliedAttribution?.utmCampaign ||
-                          detailAudit.rulePrimaryCampaign ||
-                          "—",
-                      )}
-                    </p>
-                    <p className="text-[11px] text-muted-foreground">
-                      Fonte:{" "}
-                      <strong className="text-foreground">
-                        {String(
-                          detailAudit.appliedAttribution?.source ||
-                            detailAudit.appliedAttribution?.utmSource ||
-                            "—",
-                        )}
-                      </strong>
-                    </p>
-                    {detailAudit.rdFlowName && (
-                      <p className="text-[11px] text-muted-foreground">
-                        Fluxo RD: {detailAudit.rdFlowName}
-                      </p>
-                    )}
-                  </div>
-                </div>
-
-                {(detailAudit.waRawText || detailAudit.rulePhrase) && (
-                  <div className="rounded-xl border border-border bg-card p-3 space-y-1">
-                    <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
-                      Mensagem inicial capturada no WhatsApp
-                    </p>
-                    <p className="text-xs text-foreground leading-relaxed">
-                      {detailAudit.waRawText || detailAudit.rulePhrase}
-                    </p>
-                  </div>
-                )}
-
-                {detailAudit.reviewNote && (
-                  <div className="rounded-xl border border-border bg-muted/20 p-3 space-y-1">
-                    <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
-                      Observação da Revisão
-                    </p>
-                    <p className="text-xs text-foreground">{detailAudit.reviewNote}</p>
-                  </div>
-                )}
-
-                {/* Bloco técnico recolhível */}
-                <div className="rounded-xl border border-border bg-muted/15 overflow-hidden">
-                  <button
-                    type="button"
-                    onClick={() => setShowRawJson((prev) => !prev)}
-                    className="w-full px-3 py-2 flex items-center justify-between text-[11px] font-bold text-muted-foreground hover:text-foreground hover:bg-muted/30 transition cursor-pointer"
-                  >
-                    <span>Detalhes técnicos (sinais de match e snapshots antes/depois)</span>
-                    {showRawJson ? (
-                      <ChevronUp className="h-3.5 w-3.5" />
-                    ) : (
-                      <ChevronDown className="h-3.5 w-3.5" />
-                    )}
-                  </button>
-                  {showRawJson && (
-                    <div className="p-3 border-t border-line space-y-2.5">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        <div className="rounded-lg border border-border bg-card p-2.5 space-y-1">
-                          <p className="text-[10px] font-bold uppercase text-muted-foreground">
-                            Sinais de Match
-                          </p>
-                          <pre className="text-[10px] font-mono whitespace-pre-wrap break-all text-foreground">
-                            {JSON.stringify(detailAudit.matchSignals || {}, null, 2)}
-                          </pre>
-                        </div>
-                        <div className="rounded-lg border border-border bg-card p-2.5 space-y-1">
-                          <p className="text-[10px] font-bold uppercase text-muted-foreground">
-                            Atribuição Aplicada
-                          </p>
-                          <pre className="text-[10px] font-mono whitespace-pre-wrap break-all text-foreground">
-                            {JSON.stringify(detailAudit.appliedAttribution || {}, null, 2)}
-                          </pre>
-                        </div>
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        <div className="rounded-lg border border-border bg-card p-2.5 space-y-1">
-                          <p className="text-[10px] font-bold uppercase text-muted-foreground">
-                            Antes
-                          </p>
-                          <pre className="text-[10px] font-mono whitespace-pre-wrap break-all text-muted-foreground">
-                            {JSON.stringify(detailAudit.beforeSnapshot || {}, null, 2)}
-                          </pre>
-                        </div>
-                        <div className="rounded-lg border border-border bg-card p-2.5 space-y-1">
-                          <p className="text-[10px] font-bold uppercase text-muted-foreground">
-                            Depois
-                          </p>
-                          <pre className="text-[10px] font-mono whitespace-pre-wrap break-all text-foreground">
-                            {JSON.stringify(detailAudit.afterSnapshot || {}, null, 2)}
-                          </pre>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              <DialogFooter className="gap-2">
-                {detailAudit.status === "pending_review" && canManage && (
-                  <>
-                    <button
-                      type="button"
-                      disabled={resolvingDetail}
-                      onClick={() => void handleDetailResolve("approve")}
-                      className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold cursor-pointer disabled:opacity-50"
-                    >
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      <span>Aprovar e Unificar</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={resolvingDetail}
-                      onClick={() => void handleDetailResolve("apply_phrase_only")}
-                      className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl border border-border bg-card hover:bg-muted text-foreground text-xs font-bold cursor-pointer disabled:opacity-50"
-                    >
-                      <span>Só Frase</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={resolvingDetail}
-                      onClick={() => void handleDetailResolve("reject")}
-                      className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl border border-border bg-card hover:border-destructive/40 hover:bg-destructive/10 text-muted-foreground hover:text-destructive text-xs font-bold cursor-pointer disabled:opacity-50"
-                    >
-                      <span>Descartar</span>
-                    </button>
-                  </>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setDetailAudit(null)}
-                  className="h-8 px-3 rounded-xl border border-border bg-card hover:bg-muted text-xs font-bold text-foreground cursor-pointer"
-                >
-                  Fechar
-                </button>
-              </DialogFooter>
-            </>
-          )}
-        </DialogContent>
-      </Dialog>
+      <AuditInvestigationModal
+        open={Boolean(inspectAuditId)}
+        type="attribution"
+        auditId={inspectAuditId}
+        canManage={canManage}
+        aiPersonaName={aiPersonaName}
+        onClose={() => setInspectAuditId(null)}
+        onResolved={() => {
+          void fetchPending();
+          void fetchAudits();
+          onRefreshOverview();
+        }}
+      />
     </div>
   );
 }

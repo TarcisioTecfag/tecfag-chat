@@ -67,6 +67,7 @@ import { isTestEntityTitle, normalizeRdDealSource } from "../marketing/crm-attri
 import { getMarketingAuditSettings } from "../marketing/marketing-audit-settings";
 import {
   matchDelayedRdWebhookToWhatsApp,
+  reconcileExactContactDelayedRdCapture,
   recordRdConversionCapture,
   updateRdConversionCaptureLink,
   type MatchDelayedRdWebhookResult,
@@ -1159,14 +1160,40 @@ export async function receiveLeads(flow: Flow, payload: unknown) {
                 },
                 sp,
               );
-              // Se já deduplicou por telefone exato com card SDR ativo, marca como casado para evitar falso match com outro DDD igual
-              if (recorded && existingSdrDealRow?.deal) {
-                await updateRdConversionCaptureLink(
-                  tenantId,
-                  recorded.id,
-                  { matchStatus: "auto_merged" },
+              if (recorded) {
+                // Reconcilia eventual auditoria WhatsApp pendente/phrase_only (ex.: frase ambígua Personnalité
+                // que chegou segundos antes do webhook RD para este mesmo contato)
+                const reconciled = await reconcileExactContactDelayedRdCapture(
+                  {
+                    tenantId,
+                    contactId: contact.id,
+                    dealId: deal.id,
+                    capture: recorded,
+                    attribution: {
+                      entryChannel: "rd_webhook",
+                      source: rdCaptureSource,
+                      campaign: rdCaptureCampaign,
+                      utmSource: detailedUtm.utmSource,
+                      utmMedium: detailedUtm.utmMedium,
+                      utmCampaign: detailedUtm.utmCampaign,
+                      utmContent: detailedUtm.utmContent,
+                      utmTerm: detailedUtm.utmTerm,
+                      clickId: detailedUtm.clickId,
+                      landingPage: detailedUtm.landingPage,
+                    },
+                    lookbackMinutes: auditSettings.delayedRdLookbackMinutes,
+                  },
                   sp,
                 );
+                // Se já deduplicou por telefone exato com card SDR ativo e ainda não foi marcado, marca como casado
+                if (!reconciled.reconciledWaCaptureId && existingSdrDealRow?.deal) {
+                  await updateRdConversionCaptureLink(
+                    tenantId,
+                    recorded.id,
+                    { matchStatus: "auto_merged" },
+                    sp,
+                  );
+                }
               }
             }
           }

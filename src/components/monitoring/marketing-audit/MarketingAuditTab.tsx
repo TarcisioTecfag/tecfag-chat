@@ -471,6 +471,7 @@ export function MarketingAuditTab() {
         {activeSubtab === "attribution" && (
           <AttributionAndDeparaSubtab
             canManage={canManageMarketingAudit}
+            aiPersonaName={aiPersonaName}
             onRefreshOverview={() => void fetchAll(true)}
             onOpenSettings={() => navigateToSettings("attribution_depara")}
           />
