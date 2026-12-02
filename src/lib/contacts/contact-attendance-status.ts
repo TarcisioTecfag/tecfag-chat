@@ -6,9 +6,11 @@ import {
   type ConversationPrincipal,
 } from "../access-control/conversation-policy";
 
-export type ContactAttendanceTone = "operator" | "awaiting_approval" | "automation" | "queue";
+export type ContactAttendanceTone =
+  "operator" | "awaiting_approval" | "automation" | "queue" | "unassigned";
 
-export type ContactAttendanceStatus = "operator" | "awaiting_sdr_approval" | "automation" | "queue";
+export type ContactAttendanceStatus =
+  "operator" | "awaiting_sdr_approval" | "automation" | "queue" | "unassigned";
 
 export interface ContactAttendanceDisplay {
   status: ContactAttendanceStatus;
@@ -38,18 +40,46 @@ function getPersonaWithArticle(tenantId?: string | null) {
   return { name: persona.name, article };
 }
 
+function normalizeLabelForComparison(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+}
+
+function isNonHumanResponsiblePlaceholder(value: string, aiName: string): boolean {
+  const normalized = normalizeLabelForComparison(value);
+  if (!normalized) return true;
+  const aiLower = normalizeLabelForComparison(aiName);
+  return (
+    normalized === "na fila" ||
+    normalized === "na fila de espera" ||
+    normalized === "na fila do chat" ||
+    normalized === "sem responsavel" ||
+    normalized === "sem consultor" ||
+    normalized === "finalizado" ||
+    normalized === "automacao" ||
+    normalized === "fagner ia" ||
+    normalized === "valentina ia" ||
+    (aiLower.length > 0 && (normalized === aiLower || normalized === `${aiLower} ia`))
+  );
+}
+
 /**
  * Resolve como o status/responsável do contato deve ser exibido na Base de Clientes,
  * diferenciando explicitamente:
  * 1. Aguardando aprovação SDR (triagem concluída pela IA, parada esperando SDR liberar)
  * 2. Em atendimento na automação com a IA do tenant (Fagner / Valentina)
- * 3. Operador humano atribuído
- * 4. Na Fila (sem responsável atribuído)
+ * 3. Na Fila do Chat (conversa aberta em queueState='fila' aguardando captura sem operador)
+ * 4. Operador humano atribuído (conversa ativa, carteira fixa ou último responsável humano)
+ * 5. Sem responsável (cadastro/RD/CRM sem chat ativo, carteira limpa ou atendimento finalizado sem dono)
  */
 export function resolveContactAttendanceDisplay(params: {
   tenantId?: string | null;
   operatorId?: string | null;
   operatorName?: string | null;
+  walletOperatorName?: string | null;
   responsibleName?: string | null;
   latestQueueState?: string | null;
   latestTriageState?: string | null;
@@ -60,6 +90,7 @@ export function resolveContactAttendanceDisplay(params: {
     tenantId,
     operatorId,
     operatorName,
+    walletOperatorName,
     responsibleName,
     latestQueueState,
     latestTriageState,
@@ -103,28 +134,58 @@ export function resolveContactAttendanceDisplay(params: {
     };
   }
 
+  // Conversa realmente aberta na fila de espera do chat aguardando captura por um operador.
+  if (latestQueueState === "fila" && !operatorId) {
+    return {
+      status: "queue",
+      tone: "queue",
+      label: "Na Fila do Chat",
+      mobileLabel: "Na Fila do Chat",
+      tooltip: "Conversa aberta na fila de espera do chat aguardando captura por um operador.",
+    };
+  }
+
+  const trimmedOperatorName =
+    typeof operatorName === "string" && operatorName.trim() ? operatorName.trim() : null;
+  const trimmedWalletOperatorName =
+    typeof walletOperatorName === "string" && walletOperatorName.trim()
+      ? walletOperatorName.trim()
+      : null;
   const normalizedResp =
     typeof responsibleName === "string" && responsibleName.trim() ? responsibleName.trim() : null;
+  const humanResponsibleName =
+    normalizedResp && !isNonHumanResponsiblePlaceholder(normalizedResp, aiName)
+      ? normalizedResp
+      : null;
+
   const resolvedOperatorName =
-    (typeof operatorName === "string" && operatorName.trim() ? operatorName.trim() : null) ||
-    (normalizedResp && normalizedResp.toLowerCase() !== "na fila" ? normalizedResp : null);
+    trimmedOperatorName || trimmedWalletOperatorName || humanResponsibleName;
 
   if (resolvedOperatorName) {
+    const isWalletOnlyClosed =
+      !trimmedOperatorName &&
+      Boolean(trimmedWalletOperatorName) &&
+      latestQueueState === "finalizados";
     return {
       status: "operator",
       tone: "operator",
       label: resolvedOperatorName,
       mobileLabel: resolvedOperatorName,
-      tooltip: null,
+      tooltip: isWalletOnlyClosed
+        ? `Carteira fixa de ${resolvedOperatorName} (último atendimento finalizado).`
+        : null,
     };
   }
 
   return {
-    status: "queue",
-    tone: "queue",
-    label: "Na Fila",
-    mobileLabel: "Na Fila de Espera",
-    tooltip: "Contato sem responsável atribuído.",
+    status: "unassigned",
+    tone: "unassigned",
+    label: "Sem responsável",
+    mobileLabel: "Sem responsável",
+    tooltip:
+      latestQueueState === "finalizados"
+        ? "Contato sem responsável atribuído. Último atendimento já foi finalizado."
+        : "Contato sem responsável atribuído e sem conversa ativa na fila do chat.",
   };
 }
 

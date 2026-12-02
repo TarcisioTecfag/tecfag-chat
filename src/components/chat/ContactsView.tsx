@@ -1552,10 +1552,12 @@ export function ContactsView() {
                       <td className="py-3.5 px-4">
                         {(() => {
                           const opName = c.operatorId ? operators.find(o => o.id === c.operatorId)?.name : null;
+                          const walletOpName = c.walletOperatorId ? operators.find(o => o.id === c.walletOperatorId)?.name : null;
                           const attendance = resolveContactAttendanceDisplay({
                             tenantId: tenant,
                             operatorId: c.operatorId,
                             operatorName: opName,
+                            walletOperatorName: walletOpName,
                             responsibleName: c.responsibleName,
                             latestQueueState: c.latestQueueState,
                             latestTriageState: c.latestTriageState,
@@ -1587,19 +1589,39 @@ export function ContactsView() {
 
                           if (attendance.tone === "queue") {
                             return (
-                              <SystemTooltip content={attendance.tooltip || "Contato sem responsável atribuído"}>
-                                <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide bg-amber-500/10 text-amber-600 dark:bg-amber-500/20 dark:text-amber-400">
+                              <SystemTooltip content={attendance.tooltip || "Conversa aberta na fila de espera do chat aguardando captura por um operador."}>
+                                <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-amber-700 dark:text-amber-300">
+                                  <MessagesSquare className="h-3 w-3 shrink-0" />
                                   {attendance.label}
                                 </span>
                               </SystemTooltip>
                             );
                           }
 
-                          return (
+                          if (attendance.tone === "unassigned") {
+                            return (
+                              <SystemTooltip content={attendance.tooltip || "Contato sem responsável atribuído."}>
+                                <span className="inline-flex items-center gap-1.5 rounded-full border border-border/70 bg-muted/50 px-2.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                                  <User className="h-3 w-3 shrink-0 opacity-70" />
+                                  {attendance.label}
+                                </span>
+                              </SystemTooltip>
+                            );
+                          }
+
+                          const operatorBadge = (
                             <span className="inline-flex items-center gap-1.5 font-bold text-foreground">
                               <span className="h-2 w-2 rounded-full bg-emerald-500 shrink-0" />
                               {attendance.label}
                             </span>
+                          );
+
+                          return attendance.tooltip ? (
+                            <SystemTooltip content={attendance.tooltip}>
+                              {operatorBadge}
+                            </SystemTooltip>
+                          ) : (
+                            operatorBadge
                           );
                         })()}
                       </td>
@@ -1751,10 +1773,12 @@ export function ContactsView() {
         ) : filteredContacts.length > 0 ? (
           filteredContacts.map((c) => {
             const opName = c.operatorId ? operators.find(o => o.id === c.operatorId)?.name : null;
+            const walletOpName = c.walletOperatorId ? operators.find(o => o.id === c.walletOperatorId)?.name : null;
             const attendance = resolveContactAttendanceDisplay({
               tenantId: tenant,
               operatorId: c.operatorId,
               operatorName: opName,
+              walletOperatorName: walletOpName,
               responsibleName: c.responsibleName,
               latestQueueState: c.latestQueueState,
               latestTriageState: c.latestTriageState,
@@ -1768,13 +1792,24 @@ export function ContactsView() {
                   ? "bg-sky-500"
                   : attendance.tone === "queue"
                     ? "bg-amber-500"
-                    : "bg-emerald-500";
+                    : attendance.tone === "unassigned"
+                      ? "bg-muted-foreground/50"
+                      : "bg-emerald-500";
             const statusTextClass =
               attendance.tone === "awaiting_approval"
                 ? "text-orange-600 dark:text-orange-400 font-semibold"
                 : attendance.tone === "automation"
                   ? "text-sky-600 dark:text-sky-400 font-semibold"
-                  : "text-muted-foreground font-medium";
+                  : attendance.tone === "queue"
+                    ? "text-amber-600 dark:text-amber-400 font-semibold"
+                    : "text-muted-foreground font-medium";
+
+            const mobileStatusLabel = (
+              <span className={`inline-flex items-center gap-1.5 text-[10px] ${statusTextClass}`}>
+                <span className={`h-1.5 w-1.5 rounded-full ${dotClass}`} />
+                {attendance.mobileLabel}
+              </span>
+            );
 
             return (
               <div key={c.id} className="bg-card rounded-2xl p-4 border border-border shadow-soft flex flex-col gap-3">
@@ -1784,10 +1819,13 @@ export function ContactsView() {
                     <ContactAvatar avatar={c.avatar} name={c.name} initials={c.initials} initialsBg={c.initialsBg} size="h-10 w-10" />
                     <div>
                       <span className="block font-bold text-sm text-foreground leading-tight">{c.name}</span>
-                      <span className={`inline-flex items-center gap-1.5 text-[10px] ${statusTextClass}`}>
-                        <span className={`h-1.5 w-1.5 rounded-full ${dotClass}`} />
-                        {attendance.mobileLabel}
-                      </span>
+                      {attendance.tooltip ? (
+                        <SystemTooltip content={attendance.tooltip}>
+                          {mobileStatusLabel}
+                        </SystemTooltip>
+                      ) : (
+                        mobileStatusLabel
+                      )}
                     </div>
                   </div>
                   <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold text-white ${c.channel === "whatsapp" ? "bg-emerald-500" : c.channel === "instagram" ? "bg-gradient-to-tr from-yellow-500 to-purple-600" : c.channel === "livechat" ? "bg-sky-500" : "bg-blue-600"}`}>

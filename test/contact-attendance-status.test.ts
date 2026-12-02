@@ -102,7 +102,7 @@ describe("resolveContactAttendanceDisplay: Base de Clientes", () => {
     expect(valemDisplay.tooltip).toBe("Atendimento na automação com a Valentina IA.");
   });
 
-  test("preserva nome do operador quando há operador atribuído e 'Na Fila' quando sem operador fora da automação", () => {
+  test("diferencia 'Na Fila do Chat' (queueState='fila' sem operador) de 'Sem responsável' (sem conversa ativa, finalizados ou placeholders)", () => {
     const assigned = resolveContactAttendanceDisplay({
       tenantId: "tecfag",
       operatorId: "op-lucimara",
@@ -118,17 +118,83 @@ describe("resolveContactAttendanceDisplay: Base de Clientes", () => {
       tooltip: null,
     });
 
-    const queue = resolveContactAttendanceDisplay({
+    const liveQueue = resolveContactAttendanceDisplay({
       tenantId: "tecfag",
       operatorId: null,
       operatorName: null,
       responsibleName: "Na Fila",
       latestQueueState: "fila",
     });
-    expect(queue.status).toBe("queue");
-    expect(queue.tone).toBe("queue");
-    expect(queue.label).toBe("Na Fila");
-    expect(queue.mobileLabel).toBe("Na Fila de Espera");
+    expect(liveQueue.status).toBe("queue");
+    expect(liveQueue.tone).toBe("queue");
+    expect(liveQueue.label).toBe("Na Fila do Chat");
+    expect(liveQueue.mobileLabel).toBe("Na Fila do Chat");
+    expect(liveQueue.tooltip).toContain("fila de espera do chat");
+
+    // Mesmo que o cadastro tenha responsibleName antigo, conversa aberta em 'fila' sem operador prevalece
+    const liveQueueStaleResp = resolveContactAttendanceDisplay({
+      tenantId: "tecfag",
+      operatorId: null,
+      operatorName: null,
+      walletOperatorName: "Adriano Ordonho",
+      responsibleName: "Adriano Ordonho",
+      latestQueueState: "fila",
+    });
+    expect(liveQueueStaleResp.status).toBe("queue");
+    expect(liveQueueStaleResp.label).toBe("Na Fila do Chat");
+
+    // Contato novo/RD/carteira limpa sem conversa aberta -> Sem responsável
+    const noConv = resolveContactAttendanceDisplay({
+      tenantId: "tecfag",
+      operatorId: null,
+      operatorName: null,
+      walletOperatorName: null,
+      responsibleName: "Na Fila",
+      latestQueueState: null,
+    });
+    expect(noConv.status).toBe("unassigned");
+    expect(noConv.tone).toBe("unassigned");
+    expect(noConv.label).toBe("Sem responsável");
+    expect(noConv.mobileLabel).toBe("Sem responsável");
+    expect(noConv.tooltip).toContain("sem conversa ativa na fila do chat");
+
+    // Atendimento finalizado sem carteira fixa (com responsibleName='Na Fila', 'Finalizado' ou 'Fagner IA'/'Valentina IA') -> Sem responsável
+    for (const placeholder of ["Na Fila", "Finalizado", "Fagner IA", "Valentina IA", "Automação"]) {
+      const closedNoOwner = resolveContactAttendanceDisplay({
+        tenantId: "tecfag",
+        operatorId: null,
+        operatorName: null,
+        walletOperatorName: null,
+        responsibleName: placeholder,
+        latestQueueState: "finalizados",
+      });
+      expect(closedNoOwner.status).toBe("unassigned");
+      expect(closedNoOwner.tone).toBe("unassigned");
+      expect(closedNoOwner.label).toBe("Sem responsável");
+      expect(closedNoOwner.tooltip).toContain("Último atendimento já foi finalizado");
+    }
+
+    // Atendimento finalizado COM carteira fixa -> preserva consultor dono da carteira (em vez de exibir 'Finalizado')
+    const closedWithWallet = resolveContactAttendanceDisplay({
+      tenantId: "tecfag",
+      operatorId: null,
+      operatorName: null,
+      walletOperatorName: "Raiane Aguiar",
+      responsibleName: "Finalizado",
+      latestQueueState: "finalizados",
+    });
+    expect(closedWithWallet.status).toBe("operator");
+    expect(closedWithWallet.tone).toBe("operator");
+    expect(closedWithWallet.label).toBe("Raiane Aguiar");
+    expect(closedWithWallet.tooltip).toContain("Carteira fixa de Raiane Aguiar");
+  });
+
+  test("garante renderização distinta na ContactsView (desktop + mobile) com SystemTooltip e sem title nativo", () => {
+    const contactsView = read("src/components/chat/ContactsView.tsx");
+    expect(contactsView).toContain('attendance.tone === "queue"');
+    expect(contactsView).toContain('attendance.tone === "unassigned"');
+    expect(contactsView).toContain("walletOperatorName: walletOpName");
+    expect(contactsView).toContain("SystemTooltip");
   });
 });
 
