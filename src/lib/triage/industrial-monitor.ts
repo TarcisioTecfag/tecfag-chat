@@ -49,7 +49,9 @@ export function projectIndustrialMonitoring(
   const continuedTo = link(meta.continuedTo);
   const subflowText = text(meta.subflow);
   const isInformativeSubflow =
-    subflowText === "5B_CURRICULO" || subflowText === "5C_COMPRAS";
+    subflowText === "5B_CURRICULO" ||
+    subflowText === "5C_COMPRAS" ||
+    subflowText === "3_AT_TERCEIROS";
   const informativeAutoClosed = Boolean(
     meta.informativeAutoClosed === true ||
       (isInformativeSubflow &&
@@ -65,7 +67,9 @@ export function projectIndustrialMonitoring(
       ? "Encerrado · Currículos (Sólides)"
       : subflowText === "5C_COMPRAS"
         ? "Encerrado · Fornecedores / Parcerias"
-        : "Ciclo encerrado";
+        : subflowText === "3_AT_TERCEIROS"
+          ? "Encerrado · Equipamento de Terceiros"
+          : "Ciclo encerrado";
   let state = "collecting",
     label = "Em triagem";
   if (continuedTo) {

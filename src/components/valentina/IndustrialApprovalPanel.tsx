@@ -586,10 +586,13 @@ export const IndustrialApprovalPanel = React.memo(function IndustrialApprovalPan
 
   if (isInformativeClosure) {
     if (!isUnhiddenInformative) return null;
-    const isCurriculum = String(session.subflow || "").toUpperCase() === "5B_CURRICULO";
-    const infoSubtitle = isCurriculum
-      ? "Currículos direcionado ao Sólides · Não é lead"
-      : "Fornecedores / Parcerias direcionado a adm@tecfag.com.br · Não é lead";
+    const upperSubflow = String(session.subflow || "").toUpperCase();
+    const infoSubtitle =
+      upperSubflow === "5B_CURRICULO"
+        ? "Currículos direcionado ao Sólides · Não é lead"
+        : upperSubflow === "3_AT_TERCEIROS"
+          ? "Equipamento de terceiros · Manutenção exclusiva Tecfag · Não é lead"
+          : "Fornecedores / Parcerias direcionado a adm@tecfag.com.br · Não é lead";
     return (
       <section
         className={`rounded-2xl border border-border bg-muted/30 p-3 sm:p-3.5 space-y-2.5 ${className ?? ""}`}

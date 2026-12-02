@@ -442,6 +442,7 @@ export function isClientReschedulingTurn(raw: string): boolean {
 const NON_COMMERCIAL_SILENCE_EXEMPT_SUBFLOWS = new Set([
   "5B_CURRICULO",
   "5C_COMPRAS",
+  "3_AT_TERCEIROS",
 ]);
 
 const NON_COMMERCIAL_SILENCE_EXEMPT_STEPS = new Set([

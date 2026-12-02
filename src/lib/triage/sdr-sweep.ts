@@ -52,7 +52,8 @@ export function classifySweepPendingBucket(params: {
   const isInformativeOrClosed =
     SWEEP_CLOSED_INFORMATIVE_STEPS.has(stepNorm) ||
     subflowCode === "5B_CURRICULO" ||
-    subflowCode === "5C_COMPRAS";
+    subflowCode === "5C_COMPRAS" ||
+    subflowCode === "3_AT_TERCEIROS";
 
   if (isInformativeOrClosed) {
     if (
@@ -510,6 +511,7 @@ export async function runSdrSweep(
       !resolvedOp.id &&
       (subflowCodeUpper === "5B_CURRICULO" ||
         subflowCodeUpper === "5C_COMPRAS" ||
+        subflowCodeUpper === "3_AT_TERCEIROS" ||
         meta?.informativeAutoClosed === true) &&
       (fs.outcome === "completed" || meta?.handoffStatus === "resolved");
 

@@ -201,6 +201,10 @@ export function buildIndustrialPostCloseReopenPatch(input: {
 
   // Nunca gravar null literal em JSONB para handoffRequest/pendingApproval (em PostgreSQL 'null'::jsonb IS NULL é FALSE).
   delete nextMetadata.ignoredReason;
+  delete nextMetadata.informativeAutoClosed;
+  delete nextMetadata.informativeAutoClosedAt;
+  delete nextMetadata.sdrHidden;
+  delete nextMetadata.sdrHiddenBy;
   delete nextMetadata.handoffRequest;
   delete nextMetadata.handoffReceipt;
   delete nextMetadata.handoffOutbox;

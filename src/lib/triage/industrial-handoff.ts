@@ -282,10 +282,26 @@ export function evaluateIndustrialClientMessages(params: {
     const subflow = params.route.subflow;
     const isCurriculum = subflow === "5B_CURRICULO";
     const isSuppliers = subflow === "5C_COMPRAS";
+    const isThirdPartyMaintenance = subflow === "3_AT_TERCEIROS";
     const curriculumHost = INDUSTRIAL_CURRICULUM_SOLIDES_URL.replace(/^https?:\/\//i, "").toLowerCase();
     const suppliersEmail = INDUSTRIAL_SUPPLIERS_EMAIL.toLowerCase();
     const hasCurriculumLink = (text: string) => text.toLowerCase().includes(curriculumHost);
     const hasSuppliersEmail = (text: string) => text.toLowerCase().includes(suppliersEmail);
+    const hasThirdPartyMaintenanceExplanation = (text: string) => {
+      const norm = text
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "");
+      const explainsLimitation =
+        /\b(?:nao\s+(?:fazemos|realizamos|prestamos|oferecemos|efetuamos|atendemos|conseguimos\s+(?:realizar|fazer|prestar|atender))|exclusiv(?:o|a|os|as|amente)|somente\s+(?:para\s+|em\s+|nos?\s+|nas?\s+)?(?:equipamentos?|maquinas?)|apenas\s+(?:para\s+|em\s+|nos?\s+|nas?\s+)?(?:equipamentos?|maquinas?))\b/.test(
+          norm,
+        );
+      const mentionsScope =
+        /\b(?:manutencao|manutencoes|assistencia|suporte\s+tecnico|reparo|conserto|outros?\s+fabricantes?|outras?\s+marcas?|terceiros?|tecfag)\b/.test(
+          norm,
+        );
+      return explainsLimitation && mentionsScope;
+    };
 
     const cleaned = effectiveMessages
       .map((m) => String(m || "").trim())
@@ -296,6 +312,10 @@ export function evaluateIndustrialClientMessages(params: {
           m === INDUSTRIAL_HUMAN_REQUEST_APPROVAL_MESSAGE ||
           INDUSTRIAL_FALSE_SYSTEM_CLAIM_PATTERN.test(m)
         ) {
+          return false;
+        }
+        // Em 3_AT_TERCEIROS nunca manter perguntas de coleta ("qual seu nome?") nem promessa de encaminhar ao suporte
+        if (isThirdPartyMaintenance && isPendingTriageQuestionBubble(m)) {
           return false;
         }
         // Em 5B_CURRICULO / 5C_COMPRAS, balões que entregam o link oficial do Sólides ou o e-mail
@@ -317,7 +337,8 @@ export function evaluateIndustrialClientMessages(params: {
     const joinedCleaned = cleaned.join("\n");
     const missingRequiredInformativeTarget =
       (isCurriculum && !hasCurriculumLink(joinedCleaned)) ||
-      (isSuppliers && !hasSuppliersEmail(joinedCleaned));
+      (isSuppliers && !hasSuppliersEmail(joinedCleaned)) ||
+      (isThirdPartyMaintenance && !hasThirdPartyMaintenanceExplanation(joinedCleaned));
 
     const needsRewrite =
       cleaned.length === 0 || missingRequiredInformativeTarget || hadFakeDocumentAttachment;

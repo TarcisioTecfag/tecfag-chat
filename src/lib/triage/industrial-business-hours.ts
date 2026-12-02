@@ -705,7 +705,7 @@ export function buildBusinessHoursPromptSection(
     return `EXPEDIENTE HUMANO DA EQUIPE (STATUS ATUAL: ÚLTIMOS ${mins} MIN DE EXPEDIENTE — TRANSIÇÃO):
 - Nosso horário comercial humano é ${evaluation.scheduleSummaryLabel} (Horário de Brasília). Agora são ${evaluation.currentTimeLabel} BRT (faltam ${mins} min para encerrar às ${evaluation.endTimeLabel}).
 - Próximo expediente útil: ${evaluation.nextOpen.label}${skippedHolidayNote}.${collectionRule}
-- NA CONCLUSÃO / ENCAMINHAMENTO (\`isCompleted: true\`, EXCETO desistência, \`5B_CURRICULO\` e \`5C_COMPRAS\`):
+- NA CONCLUSÃO / ENCAMINHAMENTO (\`isCompleted: true\`, EXCETO desistência, \`5B_CURRICULO\`, \`5C_COMPRAS\` e \`3_AT_TERCEIROS\`):
   * Agradeça naturalmente, confirme que já está direcionando o atendimento para ${targetPerson} e dê um aviso suave e elegante de que nosso expediente comercial vai até as ${evaluation.endTimeLabel} — então, caso não consigam retornar ainda hoje, o atendimento terá continuidade ${evaluation.nextOpen.label}.
   * Redija de forma humana, natural e fluida (sem texto robótico colado).`;
   }
@@ -726,7 +726,7 @@ export function buildBusinessHoursPromptSection(
   return `EXPEDIENTE HUMANO DA EQUIPE (STATUS ATUAL: FORA DO HORÁRIO COMERCIAL — ${closedReasonPt.toUpperCase()}):
 - Nosso horário comercial humano é ${evaluation.scheduleSummaryLabel} (Horário de Brasília). Agora é ${evaluation.currentWeekdayName}, ${evaluation.currentTimeLabel} BRT (${closedReasonPt}).
 - Próximo retorno humano real: **${evaluation.nextOpen.label}**${skippedHolidayNote}.${collectionRule}
-- NA CONCLUSÃO / ENCAMINHAMENTO (\`isCompleted: true\` — ANTES DA APROVAÇÃO SDR OU NA TRANSFERÊNCIA DIRETA; EXCETO desistência, \`5B_CURRICULO\` e \`5C_COMPRAS\`):
+- NA CONCLUSÃO / ENCAMINHAMENTO (\`isCompleted: true\` — ANTES DA APROVAÇÃO SDR OU NA TRANSFERÊNCIA DIRETA; EXCETO desistência, \`5B_CURRICULO\`, \`5C_COMPRAS\` e \`3_AT_TERCEIROS\`):
   * OBRIGATÓRIO avisar claramente ao cliente, em tom cordial, natural e elegante (1 a 2 balões curtos), que você já está deixando o atendimento encaminhado para ${targetPerson} e que, como estamos fora do nosso horário comercial, o atendimento humano terá continuidade **${evaluation.nextOpen.label}**.${directNote}
   * PROIBIDO contradizer o horário fechado: NUNCA escreva "agora mesmo", "em instantes", "dentro de instantes", "já vai falar com você agora" ou "dará continuidade em breve" sem deixar explícito o retorno ${evaluation.nextOpen.label}.`;
 }

@@ -220,11 +220,12 @@ export function getSessionActivityTimestamp(session: SdrTriageSession): number {
   return 0;
 }
 
-/** Identifica atendimentos informativos encerrados automaticamente (Currículos / Fornecedores — não são leads). */
+/** Identifica atendimentos informativos encerrados automaticamente (Currículos / Fornecedores / Manutenção de terceiros — não são leads). */
 export function isInformativeClosureSession(session: SdrTriageSession): boolean {
   if (session.isInformativeClosure === true) return true;
   const subflow = String(session.subflow || "").trim().toUpperCase();
-  const isInfoSubflow = subflow === "5B_CURRICULO" || subflow === "5C_COMPRAS";
+  const isInfoSubflow =
+    subflow === "5B_CURRICULO" || subflow === "5C_COMPRAS" || subflow === "3_AT_TERCEIROS";
   return (
     isInfoSubflow &&
     (session.status === "completed" ||
@@ -540,7 +541,8 @@ export function classifySessionToColumn(session: SdrTriageSession): KanbanColumn
   if (
     isInformativeClosureSession(session) ||
     upperSubflow === "5B_CURRICULO" ||
-    upperSubflow === "5C_COMPRAS"
+    upperSubflow === "5C_COMPRAS" ||
+    upperSubflow === "3_AT_TERCEIROS"
   ) {
     return "outros";
   }

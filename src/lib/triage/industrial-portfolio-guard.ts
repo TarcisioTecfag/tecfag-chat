@@ -13,6 +13,7 @@ import {
 const NON_COMMERCIAL_PORTFOLIO_SUBFLOWS = new Set([
   "5B_CURRICULO",
   "5C_COMPRAS",
+  "3_AT_TERCEIROS",
   "2A_BOLETO",
   "2B_NF",
   "2C_OUTROS",

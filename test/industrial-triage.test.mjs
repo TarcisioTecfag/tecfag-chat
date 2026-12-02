@@ -59,8 +59,8 @@ const complete = fields({
 const route = (text, extra = {}) => resolveIndustrialRoute({ text, collectedData: {}, ...extra });
 
 describe("roteamento industrial: regressões observadas no porte", () => {
-  it("mantém 13 subfluxos explícitos", () =>
-    assert.equal(Object.keys(INDUSTRIAL_ROUTES).length, 13));
+  it("mantém 14 subfluxos explícitos", () =>
+    assert.equal(Object.keys(INDUSTRIAL_ROUTES).length, 14));
   for (const sample of baseline.scenarios) {
     it(sample.id, () => {
       const result = resolveTecfagStageAndFunnel({

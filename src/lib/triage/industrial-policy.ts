@@ -65,6 +65,13 @@ export const INDUSTRIAL_ROUTES = {
     action: "handoff",
     fields: ["name", "request"],
   },
+  "3_AT_TERCEIROS": {
+    stage: "outros",
+    funnel: "Assistência Técnica (Terceiros)",
+    createsDeal: false,
+    action: "inform",
+    fields: [],
+  },
   "4A_RASTREAR": {
     stage: "pos_venda",
     funnel: "Pós-Venda",
@@ -248,10 +255,10 @@ export function isIndustrialSubflow(value: unknown): value is IndustrialSubflow 
   return typeof value === "string" && Object.hasOwn(INDUSTRIAL_ROUTES, value);
 }
 
-/** Identifica subfluxos puramente informativos/não-lead (currículos e fornecedores/parcerias). */
+/** Identifica subfluxos puramente informativos/não-lead (currículos, fornecedores/parcerias e manutenção de equipamentos de terceiros). */
 export function isIndustrialInformativeSubflow(value?: string | null): boolean {
   const code = typeof value === "string" ? value.trim().toUpperCase() : "";
-  return code === "5B_CURRICULO" || code === "5C_COMPRAS";
+  return code === "5B_CURRICULO" || code === "5C_COMPRAS" || code === "3_AT_TERCEIROS";
 }
 
 function declaredSubflow(value?: string | null): IndustrialSubflow | null {
@@ -532,6 +539,172 @@ function isCurriculumOrJobIntent(text: string): boolean {
   return false;
 }
 
+/**
+ * Marcas concorrentes / fabricantes terceiros de máquinas de embalagem, envase e alimentação
+ * (zero colisão com o catálogo Tecfag e sem incluir fabricantes de componentes internos como
+ * WEG, Delta, Schneider, Autonics, Omron, SMC ou Festo).
+ */
+const THIRD_PARTY_EQUIPMENT_BRANDS_RE =
+  /\b(?:cetro|registron|sulpack|selovac|polivac|r\.?\s*baiao|kawamac|indumak|masipack|henkelman|multivac|orved|skymsen|gastromaq|g\.?\s*paniz|vevor|imeco|fastpack|ulma|fabrima|delgo|profills|packmaq|barbi|bermar|progas|metvisa|braesi|nagano|jhm)\b/;
+
+const INTERNAL_COMPONENT_BRANDS = new Set([
+  "tecfag",
+  "grupo",
+  "personnalite",
+  "personalite",
+  "weg",
+  "delta",
+  "schneider",
+  "omron",
+  "autonics",
+  "festo",
+  "smc",
+  "siemens",
+  "chint",
+  "abb",
+  "mitsubishi",
+  "allen",
+  "danfoss",
+  "sick",
+  "keyence",
+  "balluff",
+  "novas",
+  "novus",
+  "coel",
+  "full",
+  "ageon",
+  "nao",
+  "desconhecido",
+  "desconhecida",
+  "ilegivel",
+  "proprio",
+  "outro",
+  "outra",
+  "nacional",
+  "importado",
+  "importada",
+  "china",
+  "chinesa",
+]);
+
+const EXPLICIT_THIRD_PARTY_EQUIPMENT_DECLARATION_RE =
+  /\b(?:(?:maquina|equipamento|seladora|envasadora|dosadora|empacotadora|rotuladora|datador\w*|embaladora|tunel|arqueadora|fechadora)\s+(?:e\s+|eh\s+)?(?:d[ae]\s+)?(?:outra\s+marca|outro\s+fabricante|terceiros?|outra\s+empresa|concorrente)|(?:manutencao|assistencia|suporte|conserto|reparo)\s+(?:em|de|para|pra)\s+(?:maquinas?|equipamentos?)\s+(?:de\s+)?(?:outra\s+marca|outro\s+fabricante|terceiros?|outras?\s+marcas?|outros?\s+fabricantes?)|nao\s+(?:e|eh)\s+(?:da\s+|de\s+)?tecfag|nao\s+foi\s+(?:comprad[ao]|adquirid[ao]|fabricad[ao])\s+(?:na|com\s+a|pela|com\s+voces)\s*(?:tecfag)?|comprei\s+(?:de|em|com)\s+(?:outra\s+marca|outro\s+fabricante|outra\s+empresa|terceiros?)|(?:maquina|equipamento)\s+nao\s+(?:e|eh)\s+(?:de\s+voces|da\s+tecfag))\b/;
+
+const MACHINE_NAMEPLATE_MANUFACTURER_RE =
+  /\b(?:etiqueta|placa|foto)\b[^.\n]{0,90}\b(?:seladora|maquina|equipamento|envasadora|dosadora|empacotadora|rotuladora|datador\w*|embaladora|tunel|arqueadora|fechadora)\b[^.\n]{0,70}\b(?:da\s+marca|marca|do\s+fabricante|fabricante)\s+([a-z][a-z0-9]{2,})\b/;
+
+const MAINTENANCE_OR_SUPPORT_CONTEXT_RE =
+  /\b(?:defeito|conserto|consertar|arrumar|reparo|reparar|garantia|assistencia(?:\s+tecnica)?|suporte\s+(?:tecnico|para|pra|de|em)|(?:dao|da|damos|dar|faz(?:em)?|fazer|prestam?|prestar|oferecem?|oferecer)\s+suporte|manutencao|nao\s+(?:liga|funciona|sela|corta|esquenta|aquece|puxa|vacuo)|parou\s+de\s+(?:funcionar|esquentar|aquecer|selar|ligar)|maquina\s+parada|quebrou|queimou|fita\s+(?:arrebenta|rompendo|quebrando)|(?:embalagen?s?|solda|saco|pacote)\b.{0,28}\bestourando\b|como\s+(?:faco|fazer)\s+(?:para|pra)\s+(?:testar|trocar|regular|ajustar|consertar|arrumar|instalar)|test(?:ar|e\s+d[ae])\s+(?:a\s+|o\s+)?(?:resistencia|sensor|termostato|placa|motor|bomba|seladora|maquina)|falar\s+com\s+(?:o\s+|a\s+|um\s+|uma\s+)?tecnic[oa]|preciso\s+de\s+(?:um\s+|uma\s+)?tecnic[oa]|regulagem)\b/;
+
+const NEW_MACHINE_PURCHASE_INTENT_RE =
+  /\b(?:quero\s+comprar|gostaria\s+de\s+comprar|quero\s+adquirir|orcamento\s+de\s+(?:uma?\s+)?(?:maquina|seladora|envasadora|dosadora|empacotadora|rotuladora|datador\w*|embaladora|tunel|arqueadora|fechadora)|cotacao\s+de\s+(?:uma?\s+)?(?:maquina|seladora|envasadora|dosadora|empacotadora|rotuladora)|(?:parecid[ao]|similar|equivalente)\s+(?:com\s+a|a)\b|quero\s+(?:uma?\s+)?(?:maquina|seladora|envasadora)\s+(?:nova|da\s+tecfag|de\s+voces)|substituir\s+(?:a\s+minha\s+)?(?:maquina|seladora))\b/;
+
+const PARTS_PURCHASE_INTENT_RE =
+  /\b(?:comprar|adquirir|cotar|cotacao|orcamento|preco|valor|quanto\s+(?:custa|fica|sai|e|eh)|voces\s+vendem|vcs\s+vendem|tem\s+(?:para|pra)\s+vender|venda\s+de|preciso\s+de\s+(?:uma?\s+|umas?\s+|\d+\s+)?(?:pecas?|resistencias?|teflon|correias?|ribbons?|sensores?|borrachas?|vedacoes?|pistoes?|molas?))\b/;
+
+/**
+ * Identifica se o texto (ou descrição multimodal de foto/etiqueta) evidencia claramente que o
+ * EQUIPAMENTO/MÁQUINA pertence a outro fabricante / terceiro (ex.: Cetro, Registron, Sulpack,
+ * Selovac ou declaração explícita "não é da Tecfag" / "outra marca"), sem confundir marcas de
+ * componentes internos (WEG, Delta, Autonics, Schneider, Omron, SMC, Festo) nem máquinas Tecfag.
+ */
+export function detectThirdPartyEquipmentOrigin(raw: string): {
+  isThirdParty: boolean;
+  brand: string | null;
+} {
+  const text = normalizeTriageText(String(raw || ""));
+  if (!text) return { isThirdParty: false, brand: null };
+
+  const brandMatch = text.match(THIRD_PARTY_EQUIPMENT_BRANDS_RE);
+  if (brandMatch) {
+    const brand = brandMatch[0].trim();
+    const negatedRe = new RegExp(`\\bnao\\s+(?:e|eh)\\s+(?:da\\s+|de\\s+)?${brand.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`);
+    if (!negatedRe.test(text)) {
+      return { isThirdParty: true, brand };
+    }
+  }
+
+  if (EXPLICIT_THIRD_PARTY_EQUIPMENT_DECLARATION_RE.test(text)) {
+    return { isThirdParty: true, brand: null };
+  }
+
+  const nameplateMatch = text.match(MACHINE_NAMEPLATE_MANUFACTURER_RE);
+  if (nameplateMatch && nameplateMatch[1]) {
+    const candidate = nameplateMatch[1].trim().toLowerCase();
+    if (candidate.length >= 3 && !INTERNAL_COMPONENT_BRANDS.has(candidate)) {
+      return { isThirdParty: true, brand: candidate };
+    }
+  }
+
+  return { isThirdParty: false, brand: null };
+}
+
+/**
+ * Indica se a demanda atual é de manutenção / assistência técnica / suporte / manual para
+ * equipamento claramente de terceiro (outro fabricante), devendo encerrar de forma cordial
+ * em `3_AT_TERCEIROS` sem direcionar ao Suporte Técnico — preservando 100% compras de
+ * máquinas novas (`MAQUINAS`) e compras/orçamentos de peças de reposição (`PECAS`).
+ */
+export function isThirdPartyEquipmentMaintenanceIntent(params: {
+  text?: string | null;
+  mediaDescription?: string | null;
+  interest?: string | null;
+  existingSubflow?: IndustrialSubflow | null;
+  aiSubflow?: IndustrialSubflow | null;
+}): boolean {
+  const currentText = normalizeTriageText(String(params.text || ""));
+  const combinedOrigin = [params.text, params.mediaDescription, params.interest]
+    .filter((v) => typeof v === "string" && v.trim())
+    .join(" ");
+  const normalizedCombined = normalizeTriageText(combinedOrigin);
+
+  // Nunca bloqueia compra de máquina nova (ex.: "quero uma seladora parecida com a Cetro SA1000")
+  if (currentText && NEW_MACHINE_PURCHASE_INTENT_RE.test(currentText)) {
+    return false;
+  }
+
+  // Nunca bloqueia compra/cotação de peça de reposição (ex.: "quero comprar resistência pra seladora Cetro")
+  const hasCurrentPartsPurchase =
+    Boolean(currentText) &&
+    PARTS_PURCHASE_INTENT_RE.test(currentText) &&
+    isReplacementPartsIntent(currentText) &&
+    !MAINTENANCE_OR_SUPPORT_CONTEXT_RE.test(currentText);
+  if (hasCurrentPartsPurchase) {
+    return false;
+  }
+
+  if (params.aiSubflow === "3_AT_TERCEIROS") {
+    return true;
+  }
+
+  const origin = detectThirdPartyEquipmentOrigin(combinedOrigin);
+  if (!origin.isThirdParty) {
+    return false;
+  }
+
+  // Só dispara em contexto real de assistência técnica / manutenção / suporte / manual
+  const hasSupportContext =
+    params.existingSubflow === "3_AT" ||
+    params.aiSubflow === "3_AT" ||
+    isTechnicalDocument(normalizedCombined) ||
+    MAINTENANCE_OR_SUPPORT_CONTEXT_RE.test(normalizedCombined);
+
+  if (!hasSupportContext) {
+    return false;
+  }
+
+  // Se o cliente pivotou explicitamente para compra de peça de reposição ou máquina nova, respeita o pivot
+  if (
+    params.aiSubflow === "PECAS" ||
+    params.aiSubflow === "MAQUINAS" ||
+    params.aiSubflow === "PERSONNALITE"
+  ) {
+    return false;
+  }
+
+  return true;
+}
+
 function textSubflow(raw: string): IndustrialSubflow | null {
   const withoutEmails = String(raw || "").replace(
     /\b[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}\b/gi,
@@ -560,9 +733,11 @@ function textSubflow(raw: string): IndustrialSubflow | null {
     return /\b(?:pedido|compra|entrega|rastre\w*)\b/.test(text) ? "4B_NF" : "2B_NF";
   }
   if (isExplicitFinancialOtherIntent(text)) return "2C_OUTROS";
-  if (isTechnicalDocument(text)) return "3_AT";
+  if (isTechnicalDocument(text)) {
+    return detectThirdPartyEquipmentOrigin(text).isThirdParty ? "3_AT_TERCEIROS" : "3_AT";
+  }
   const hasExplicitFailureOrSupport =
-    /\b(?:defeito|conserto|garantia|assistencia|suporte tecnico|nao (?:liga|funciona|sela|corta)|maquina parada|fita (?:arrebenta|rompendo|quebrando)|(?:embalagen?s?|solda|saco|pacote)\b.{0,28}\bestourando\b|\bfalar\s+com\s+(?:o\s+|a\s+|um\s+|uma\s+)?tecnic[oa]\b|\bpreciso\s+de\s+(?:um\s+|uma\s+)?tecnic[oa]\b)\b/.test(
+    /\b(?:defeito|conserto|consertar|arrumar|reparo|reparar|garantia|assistencia|suporte\s+(?:tecnico|para|pra|de|em)|(?:dao|da|damos|dar|faz(?:em)?|fazer|prestam?|prestar|oferecem?|oferecer)\s+suporte|nao (?:liga|funciona|sela|corta|esquenta|aquece|puxa)|parou de (?:funcionar|esquentar|aquecer|selar|ligar)|maquina parada|quebrou|queimou|fita (?:arrebenta|rompendo|quebrando)|(?:embalagen?s?|solda|saco|pacote)\b.{0,28}\bestourando\b|como (?:faco|fazer) (?:para|pra) (?:testar|trocar|regular|ajustar|consertar|arrumar|instalar)|test(?:ar|e d[ae]) (?:a |o )?(?:resistencia|sensor|termostato|placa|motor|bomba|seladora|maquina)|\bfalar\s+com\s+(?:o\s+|a\s+|um\s+|uma\s+)?tecnic[oa]\b|\bpreciso\s+de\s+(?:um\s+|uma\s+)?tecnic[oa]\b)\b/.test(
       text,
     );
   const mentionsMaintenanceOnlyAsRecipient =
@@ -584,7 +759,9 @@ function textSubflow(raw: string): IndustrialSubflow | null {
     (hasExplicitFailureOrSupport || /\bmanutencao\b/.test(text)) &&
     !mentionsMaintenanceOnlyAsRecipient
   ) {
-    if (!/\b(?:quero comprar|gostaria de comprar|quero adquirir)\b/.test(text)) return "3_AT";
+    if (!/\b(?:quero comprar|gostaria de comprar|quero adquirir)\b/.test(text)) {
+      return detectThirdPartyEquipmentOrigin(text).isThirdParty ? "3_AT_TERCEIROS" : "3_AT";
+    }
   }
   if (isExplicitOrderTrackingContext(text)) return "4A_RASTREAR";
   if (isExistingCommercialProposalInquiry(text)) {
@@ -648,9 +825,11 @@ function strictHardOverrideSubflow(
     return /\b(?:pedido|compra|entrega|rastre\w*)\b/.test(text) ? "4B_NF" : "2B_NF";
   }
   if (isExplicitFinancialOtherIntent(text)) return "2C_OUTROS";
-  if (isTechnicalDocument(text)) return "3_AT";
+  if (isTechnicalDocument(text)) {
+    return detectThirdPartyEquipmentOrigin(text).isThirdParty ? "3_AT_TERCEIROS" : "3_AT";
+  }
   const hasExplicitFailureOrSupport =
-    /\b(?:defeito|conserto|garantia|assistencia tecnica|suporte tecnico|nao (?:liga|funciona|sela|corta)|maquina parada|fita (?:arrebenta|rompendo|quebrando))\b/.test(
+    /\b(?:defeito|conserto|consertar|arrumar|reparo|reparar|garantia|assistencia tecnica|suporte\s+(?:tecnico|para|pra|de|em)|(?:dao|da|damos|dar|faz(?:em)?|fazer|prestam?|prestar|oferecem?|oferecer)\s+suporte|nao (?:liga|funciona|sela|corta|esquenta|aquece|puxa)|parou de (?:funcionar|esquentar|aquecer|selar|ligar)|maquina parada|quebrou|queimou|fita (?:arrebenta|rompendo|quebrando)|como (?:faco|fazer) (?:para|pra) (?:testar|trocar|regular|ajustar|consertar|arrumar|instalar)|test(?:ar|e d[ae]) (?:a |o )?(?:resistencia|sensor|termostato|placa|motor|bomba|seladora|maquina))\b/.test(
       text,
     );
   const mentionsMaintenanceOnlyAsRecipient =
@@ -673,7 +852,7 @@ function strictHardOverrideSubflow(
     !mentionsMaintenanceOnlyAsRecipient &&
     !/\b(?:quero comprar|gostaria de comprar|quero adquirir)\b/.test(text)
   ) {
-    return "3_AT";
+    return detectThirdPartyEquipmentOrigin(text).isThirdParty ? "3_AT_TERCEIROS" : "3_AT";
   }
   if (isExplicitOrderTrackingContext(text)) return "4A_RASTREAR";
   if (isExistingCommercialProposalInquiry(text)) return "5A_CLIENTE";
@@ -1061,6 +1240,8 @@ export function isEligibleIndustrialOperator(
 
 export interface ResolveIndustrialRouteInput {
   text?: string;
+  /** Descrição multimodal (ex.: etiqueta/foto de máquina lida pelo Gemini neste turno). */
+  mediaDescription?: string | null;
   aiSubflow?: string | null;
   aiFunnelStage?: string | null;
   aiTargetFunnel?: string | null;
@@ -1159,6 +1340,21 @@ export function resolveIndustrialRoute(input: ResolveIndustrialRouteInput): Indu
     ) {
       effectiveDeclared = "MAQUINAS";
     }
+  }
+
+  // Manutenção / assistência técnica / suporte / manual para equipamento claramente de terceiro
+  // (identificado por texto, áudio ou foto/etiqueta em mediaDescription/interesse):
+  // encerra cordialmente em 3_AT_TERCEIROS sem abrir Aprovação SDR nem direcionar ao Suporte Técnico.
+  if (
+    isThirdPartyEquipmentMaintenanceIntent({
+      text: input.text,
+      mediaDescription: input.mediaDescription,
+      interest,
+      existingSubflow: existing,
+      aiSubflow: declared,
+    })
+  ) {
+    return routeFor("3_AT_TERCEIROS", declared === "3_AT_TERCEIROS" ? "declared_route" : "intent");
   }
 
   // Nova hierarquia de autoridade (Decisão 1):

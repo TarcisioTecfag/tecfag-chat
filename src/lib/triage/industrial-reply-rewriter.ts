@@ -204,6 +204,14 @@ export function buildIndustrialReplyRewritePrompt(input: RewriteIndustrialReplyI
 - Explique gentilmente em 1 balão curto e natural que ela deve enviar a apresentação/proposta para o e-mail do nosso setor responsável por isso: ${INDUSTRIAL_SUPPLIERS_EMAIL}.
 - OBRIGATÓRIO incluir exatamente o e-mail ${INDUSTRIAL_SUPPLIERS_EMAIL} no texto.
 - PROIBIDO pedir CNPJ, CPF, nome completo ou outros dados, PROIBIDO fazer perguntas ("?") e PROIBIDO dizer que vai transferir pelo chat.`;
+      } else if (input.subflow === "3_AT_TERCEIROS") {
+        objectiveBlock = `OBJETIVO DESTE TURNO (MANUTENÇÃO / SUPORTE DE EQUIPAMENTO DE TERCEIRO — ENCERRAMENTO CORDIAL E EDUCADO):
+- O cliente busca manutenção, reparo, diagnóstico ou suporte técnico para um equipamento de outro fabricante/terceiro (não fornecido por ${input.aiPersona.company}).
+- Escreva 1 a 2 balões curtos, **muito educados, acolhedores, empáticos e leves (NUNCA grosseiro, seco ou ríspido)**:
+  1) Agradeça cordialmente pelo contato (ou pela foto da etiqueta enviada, se houver);
+  2) Explique com gentileza que a nossa Assistência Técnica e os serviços de manutenção atendem exclusivamente equipamentos fornecidos pela ${input.aiPersona.company}, por isso infelizmente não conseguimos prestar suporte técnico ou manutenção em equipamentos de outros fabricantes;
+  3) Deixe a porta cordialmente aberta: mencione com leveza que, caso precise consultar alguma peça de reposição/consumível (para verificarmos compatibilidade) ou conhecer uma máquina da ${input.aiPersona.company} no futuro, será um prazer ajudar.
+- PROIBIDO pedir nome completo, CNPJ, CPF ou outros dados, PROIBIDO fazer perguntas ("?") e PROIBIDO dizer que vai encaminhar ou transferir para técnicos/Assistência Técnica.`;
       } else {
         objectiveBlock = `OBJETIVO DESTE TURNO (ENCERRAMENTO LIMPO SEM TRANSFERÊNCIA):
 - O cliente encerrou, desistiu, informou que já comprou ou tratou de assunto informativo (currículo/fornecedor).
@@ -275,6 +283,7 @@ export function sanitizeRewrittenIndustrialMessages(
 
   const isCurriculum = subflow === "5B_CURRICULO";
   const isSuppliers = subflow === "5C_COMPRAS";
+  const isThirdPartyMaintenance = subflow === "3_AT_TERCEIROS";
 
   const sanitized =
     rewriteMode === "collecting_missing_fields" && !shouldEscalateToReview
@@ -296,6 +305,7 @@ export function sanitizeRewrittenIndustrialMessages(
           : rewriteMode === "resolved"
             ? cleaned.filter((m) => {
                 if (INDUSTRIAL_FALSE_SYSTEM_CLAIM_PATTERN.test(m)) return false;
+                if (isThirdPartyMaintenance && isPendingTriageQuestionBubble(m)) return false;
                 if (isCurriculum && /grupotecfag\.vagas\.solides\.com\.br/i.test(m)) return true;
                 if (isSuppliers && /adm@tecfag\.com\.br/i.test(m)) return true;
                 return !isPrematureIndustrialHandoffBubble(m);

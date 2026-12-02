@@ -2909,8 +2909,18 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
       ).length || [hasName, hasCompany || hasCnpj, hasProduct].filter(Boolean).length;
 
       // Resolver estágio do Kanban SDR (9 colunas) e Sub-Funil de Fluxos (9 sub-funis)
+      const cycleMediaDescription = [
+        ...historyMsgs
+          .filter((m) => m.senderType === "client" && m.mediaInterpretation)
+          .slice(-4)
+          .map((m) => String(m.mediaInterpretation || "").trim()),
+        aiResult.mediaDescription ? String(aiResult.mediaDescription).trim() : "",
+      ]
+        .filter(Boolean)
+        .join("\n") || null;
       const routeInput = {
         text: combinedBatchText,
+        mediaDescription: cycleMediaDescription,
         aiSubflow: aiResult.subflow,
         aiFunnelStage: aiResult.funnelStage,
         aiTargetFunnel: aiResult.targetFunnel,
@@ -2927,7 +2937,7 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
       // Validação semântica final no fechamento (Decisão 1):
       // antes de abrir Aprovação SDR ou rodar o Decisor de Catálogo, audita o diálogo completo
       // para corrigir desvios clássicos (cotação c/ PIX -> Financeiro, esteira transportadora -> Pós-Venda,
-      // "embalar peças de carro" -> Peças, defeito técnico -> Peças).
+      // "embalar peças de carro" -> Peças, defeito técnico -> Peças, manutenção de terceiros -> 3_AT_TERCEIROS).
       if (
         industrialTriage &&
         industrialRoute &&
@@ -2939,8 +2949,15 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
         const excerptLines = [
           ...historyMsgs
             .slice(-14)
-            .map((m) => `${m.senderType === "client" ? "Cliente" : aiPersona.name}: ${String(m.content || "").slice(0, 350)}`),
-          `Cliente: ${combinedBatchText.slice(0, 600)}`,
+            .map((m) => {
+              const base = String(m.content || "").slice(0, 350);
+              const mediaNote =
+                m.senderType === "client" && m.mediaInterpretation
+                  ? ` [Mídia: ${String(m.mediaInterpretation).slice(0, 220)}]`
+                  : "";
+              return `${m.senderType === "client" ? "Cliente" : aiPersona.name}: ${base}${mediaNote}`;
+            }),
+          `Cliente: ${combinedBatchText.slice(0, 600)}${aiResult.mediaDescription ? ` [Mídia: ${String(aiResult.mediaDescription).slice(0, 220)}]` : ""}`,
         ].join("\n");
         const finalAudit = await validateFinalIndustrialSubflow({
           tenantId,
@@ -4016,6 +4033,14 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
                 `Para envio de propostas de produtos, parcerias, serviços de transportadora ou venda de insumos, pedimos gentilmente que encaminhe as informações para o e-mail do nosso setor responsável: ${INDUSTRIAL_SUPPLIERS_EMAIL}.`,
               ];
             } else if (
+              evaluated.rewriteMode === "resolved" &&
+              industrialRoute.subflow === "3_AT_TERCEIROS"
+            ) {
+              aiResult.messagesToSend = [
+                `Agradeço pelo contato! Nossa Assistência Técnica e os serviços de manutenção atendem exclusivamente equipamentos fornecidos pela ${aiPersona.company}, então infelizmente não conseguimos prestar suporte técnico ou manutenção em equipamentos de outros fabricantes.`,
+                `Caso precise consultar alguma peça de reposição ou queira conhecer uma opção de máquina da ${aiPersona.company} no futuro, fico totalmente à disposição por aqui!`,
+              ];
+            } else if (
               evaluated.rewriteMode === "awaiting_approval" &&
               industrialBusinessHours?.enabled &&
               industrialBusinessHours.status !== "open"
@@ -4831,7 +4856,7 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
           );
 
           // Encerramento definitivo (Site e WhatsApp) para atendimentos informativos não-lead
-          // (5B_CURRICULO → Sólides / 5C_COMPRAS → adm@tecfag.com.br):
+          // (5B_CURRICULO → Sólides / 5C_COMPRAS → adm@tecfag.com.br / 3_AT_TERCEIROS → manutenção exclusiva Tecfag):
           // após enviar a orientação, finaliza e encerra a conversa sem criar lead nem pedir aprovação SDR.
           if (isInformativeNonLeadClosure && !signal?.aborted) {
             try {
@@ -4840,7 +4865,9 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
               const closeNoteText =
                 subflowCode === "5B_CURRICULO"
                   ? `Atendimento informativo encerrado automaticamente por ${aiPersona.name} (Currículos — direcionado ao Sólides: ${INDUSTRIAL_CURRICULUM_SOLIDES_URL}).`
-                  : `Atendimento informativo encerrado automaticamente por ${aiPersona.name} (Fornecedores / Parcerias — direcionado ao e-mail ${INDUSTRIAL_SUPPLIERS_EMAIL}).`;
+                  : subflowCode === "3_AT_TERCEIROS"
+                    ? `Atendimento informativo encerrado automaticamente por ${aiPersona.name} (Assistência Técnica — equipamento de terceiro/outro fabricante não atendido em manutenção).`
+                    : `Atendimento informativo encerrado automaticamente por ${aiPersona.name} (Fornecedores / Parcerias — direcionado ao e-mail ${INDUSTRIAL_SUPPLIERS_EMAIL}).`;
 
               const closedResult = await db.transaction(async (tx) => {
                 const [lockedConv] = await tx
@@ -4943,7 +4970,9 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
                 const lossReason =
                   subflowCode === "5B_CURRICULO"
                     ? "Não é lead — Currículos (Sólides)"
-                    : "Não é lead — Fornecedores / Parcerias (adm@tecfag.com.br)";
+                    : subflowCode === "3_AT_TERCEIROS"
+                      ? "Não é lead — Manutenção de equipamento de terceiros"
+                      : "Não é lead — Fornecedores / Parcerias (adm@tecfag.com.br)";
                 void import("../triage/industrial-cwr-crm")
                   .then(({ closeAutoCreatedCwrDealForNonLead }) =>
                     closeAutoCreatedCwrDealForNonLead(db, {
@@ -5061,8 +5090,7 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
             isClientDeclinedTurn ||
             isCordialBotClosingTurn ||
             industrialReadiness?.action === "inform" ||
-            industrialRoute?.subflow === "5B_CURRICULO" ||
-            industrialRoute?.subflow === "5C_COMPRAS";
+            isIndustrialInformativeSubflow(industrialRoute?.subflow);
           if (
             industrialTriage &&
             !isSiteConversationId(conversationId) &&

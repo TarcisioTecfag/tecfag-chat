@@ -926,7 +926,9 @@ const SdrLiveSessionItem = React.memo(function SdrLiveSessionItem({
       ? "Currículos · Sólides"
       : String(session.subflow || "").toUpperCase() === "5C_COMPRAS"
         ? "Fornecedores · adm@tecfag.com.br"
-        : session.targetFunnel || "Atendimento informativo";
+        : String(session.subflow || "").toUpperCase() === "3_AT_TERCEIROS"
+          ? "Terceiros · Sem manutenção"
+          : session.targetFunnel || "Atendimento informativo";
   const hasPreviousCycles =
     (session.previousTriages?.length || 0) > 0 || Boolean(session.knownClient?.companyName);
 

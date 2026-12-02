@@ -949,7 +949,9 @@ export const Route = createFileRoute("/api/valentina/sdr")({
             const status = resolveFaithfulSdrStatus(fs.outcome, monitoring?.state);
             const rawSubflowCode = String(meta.subflow || "").trim().toUpperCase();
             const isInformativeSubflowMeta =
-              rawSubflowCode === "5B_CURRICULO" || rawSubflowCode === "5C_COMPRAS";
+              rawSubflowCode === "5B_CURRICULO" ||
+              rawSubflowCode === "5C_COMPRAS" ||
+              rawSubflowCode === "3_AT_TERCEIROS";
             const isInformativeClosure = Boolean(
               isIndustrial &&
                 isInformativeSubflowMeta &&
@@ -964,7 +966,9 @@ export const Route = createFileRoute("/api/valentina/sdr")({
               responsibleName =
                 rawSubflowCode === "5B_CURRICULO"
                   ? "Currículos · Sólides"
-                  : "Fornecedores · adm@tecfag.com.br";
+                  : rawSubflowCode === "3_AT_TERCEIROS"
+                    ? "Terceiros · Sem manutenção"
+                    : "Fornecedores · adm@tecfag.com.br";
             } else if (status === "awaiting_approval") {
               responsibleName =
                 monitoring?.pendingApproval?.suggestedOperatorName
