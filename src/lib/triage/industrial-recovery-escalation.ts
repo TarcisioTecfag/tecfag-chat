@@ -2,14 +2,23 @@ import crypto from "node:crypto";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { agentFlowStates, contacts, conversations, messages } from "../../db/schema";
 import { getAiPersona } from "../ai-persona";
-import { INDUSTRIAL_REVIEW_FUNNEL, type CollectedFields, type IndustrialRoute } from "./industrial-policy";
+import {
+  INDUSTRIAL_REVIEW_FUNNEL,
+  INDUSTRIAL_ROUTES,
+  isIndustrialInformativeSubflow,
+  isIndustrialSubflow,
+  type CollectedFields,
+  type IndustrialRoute,
+} from "./industrial-policy";
 import type { IndustrialDatabase } from "./industrial-rodizio-store";
 import type { PendingApprovalSuggestion } from "./industrial-approval-store";
 
 export type IndustrialRecoveryEscalationReason =
   | "max_attempts_reached"
   | "delivery_failed_or_unknown"
-  | "meta_24h_window_closed";
+  | "meta_24h_window_closed"
+  | "stuck_ready_without_approval"
+  | "third_party_contact_referral";
 
 export interface EscalateIndustrialFlowInput {
   tenantId: string;
@@ -37,6 +46,10 @@ function buildEscalationInternalNoteContent(
       return `⚠️ Janela de 24h da Meta encerrada — ${personaName} bloqueou o envio livre para evitar falha de entrega e escalou automaticamente para Análise e revisão humana. Envie um Template Meta oficial aprovado para retomar o atendimento.${cleanDetail}`;
     case "delivery_failed_or_unknown":
       return `⚠️ Falha ou status incerto na entrega da resposta automática do ${personaName} — atendimento escalado automaticamente para Análise e revisão humana para verificação.${cleanDetail}`;
+    case "stuck_ready_without_approval":
+      return `⚠️ Triagem estava pronta para encaminhamento ('ready') sem card de aprovação SDR — promovida automaticamente para Aguardando Aprovação SDR para evitar cliente no limbo.${cleanDetail}`;
+    case "third_party_contact_referral":
+      return `⚠️ Cliente encaminhou contato de terceiro/comprador para continuidade — atendimento promovido automaticamente para Aguardando Aprovação SDR para que a equipe faça contato ativo.${cleanDetail}`;
     case "max_attempts_reached":
     default:
       return `⚠️ Recuperação automática esgotou as tentativas sem conseguir responder ao cliente — atendimento escalado automaticamente para Análise e revisão humana para evitar cliente sem retorno.${cleanDetail}`;
@@ -156,13 +169,32 @@ export async function escalateIndustrialFlowToHumanReview(
     collectedData["NOME COMPLETO"]?.value || contact?.name || "Cliente WhatsApp";
   const companyName = collectedData["EMPRESA"]?.value || "Empresa não informada";
 
-  const reviewRoute: IndustrialRoute = {
-    subflow: "5A_CLIENTE",
-    funnelStage: "outros",
-    targetFunnel: INDUSTRIAL_REVIEW_FUNNEL,
-    needsReview: true,
-    reason: "specialist_review",
-  };
+  const savedSubflow = typeof meta.subflow === "string" ? meta.subflow.trim() : "";
+  const canPreserveReadyRoute =
+    reason === "stuck_ready_without_approval" &&
+    isIndustrialSubflow(savedSubflow) &&
+    !isIndustrialInformativeSubflow(savedSubflow) &&
+    savedSubflow !== "5A_CLIENTE" &&
+    meta.needsReview !== true;
+  const preservedPolicy = canPreserveReadyRoute ? INDUSTRIAL_ROUTES[savedSubflow] : null;
+  const reviewRoute: IndustrialRoute = preservedPolicy
+    ? {
+        subflow: savedSubflow,
+        funnelStage: preservedPolicy.stage,
+        targetFunnel: preservedPolicy.funnel,
+        needsReview: false,
+        reason: "declared_route",
+      }
+    : {
+        subflow: "5A_CLIENTE",
+        funnelStage: "outros",
+        targetFunnel: INDUSTRIAL_REVIEW_FUNNEL,
+        needsReview: true,
+        reason:
+          reason === "third_party_contact_referral"
+            ? "third_party_contact_referral"
+            : "specialist_review",
+      };
 
   const { prepareIndustrialApproval, notifySdrTeamApprovalPending } = await import(
     "./industrial-approval-store"
@@ -249,11 +281,11 @@ export async function escalateIndustrialFlowToHumanReview(
     SessionManager.getInstance().notifyPublic(tenantId, {
       type: "sdr_flow_updated",
       conversationId,
-      funnelStage: "outros",
-      targetFunnel: INDUSTRIAL_REVIEW_FUNNEL,
+      funnelStage: reviewRoute.funnelStage,
+      targetFunnel: reviewRoute.targetFunnel,
       outcome: "in_progress",
       handoffStatus: "awaiting_approval",
-      subflow: "5A_CLIENTE",
+      subflow: reviewRoute.subflow,
     });
   } catch {
     // SSE não crítico em contextos headless/teste

@@ -875,6 +875,44 @@ export class SdrFollowupEngine {
         }
 
         if (decision.action === "mark_no_response") {
+          const { extractThirdPartyContactReferral } = await import("../triage/industrial-policy");
+          const storedReferral =
+            meta.thirdPartyContactReferral && typeof meta.thirdPartyContactReferral === "object"
+              ? (meta.thirdPartyContactReferral as { summary?: string; phone?: string })
+              : null;
+          const cycleReferral =
+            storedReferral?.summary || storedReferral?.phone
+              ? { summary: String(storedReferral.summary || storedReferral.phone) }
+              : cycleMsgs
+                  .filter((m) => m.senderType === "client")
+                  .map((m) => extractThirdPartyContactReferral(String(m.content || "")))
+                  .find((ref): ref is NonNullable<typeof ref> => Boolean(ref)) || null;
+
+          if (meta.readyForHandoff === true || cycleReferral) {
+            const { escalateIndustrialFlowToHumanReview } = await import(
+              "../triage/industrial-recovery-escalation"
+            );
+            const escReason = cycleReferral
+              ? "third_party_contact_referral"
+              : "stuck_ready_without_approval";
+            const escDetail = cycleReferral
+              ? `Contato indicado: ${cycleReferral.summary}`
+              : `subflow=${typeof meta.subflow === "string" ? meta.subflow : "triagem"}`;
+            const escRes = await escalateIndustrialFlowToHumanReview(db, {
+              tenantId,
+              conversationId: flow.conversationId,
+              reason: escReason,
+              detail: escDetail,
+              now,
+            });
+            if (escRes.escalated) {
+              console.log(
+                `[SdrFollowupEngine] 🛟 Encerramento silencioso bloqueado (${escReason}) — conversa ${flow.conversationId} promovida para Aprovação SDR (${escDetail}).`,
+              );
+              continue;
+            }
+          }
+
           const updatedAbandoned = await markIndustrialNoResponse(db, tenantId, flow.conversationId, {
             flowId: flow.id, cycle: flow.startedAt.toISOString(), expectedInteraction: flow.lastInteractionAt.toISOString(), at: now, reason: decision.reason, partialLeadRescuedAt,
           });

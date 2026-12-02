@@ -15,6 +15,7 @@ import {
   evaluateIndustrialTurnRecovery,
   selectRecentCycleMessages,
   shouldEscalateExhaustedIndustrialTurnRecovery,
+  shouldEscalateStuckReadyFlow,
 } from "../triage/industrial-silence-policy";
 
 // Janela de recuperacao: so reativa conversas interrompidas nas ultimas 24 horas.
@@ -204,6 +205,42 @@ export async function recoverIndustrialInterruptedTurns(nowOverride?: Date): Pro
               continue;
             }
           }
+          if (
+            flow &&
+            shouldEscalateStuckReadyFlow({
+              now,
+              conversation: {
+                queueState: conv.queueState,
+                operatorId: conv.operatorId,
+              },
+              flow: {
+                outcome: flow.outcome,
+                completedAt: flow.completedAt,
+                startedAt: flow.startedAt,
+                lastInteractionAt: flow.lastInteractionAt,
+                metadata: (flow.metadata as Record<string, unknown>) || {},
+              },
+            })
+          ) {
+            const stuckMeta = (flow.metadata as Record<string, unknown>) || {};
+            const stuckSubflow = typeof stuckMeta.subflow === "string" ? stuckMeta.subflow : "triagem";
+            const escRes = await escalateIndustrialFlowToHumanReview(db, {
+              tenantId,
+              conversationId: conv.id,
+              triggerMessageId: latestClient?.id || null,
+              reason: "stuck_ready_without_approval",
+              detail: `subflow=${stuckSubflow}`,
+              now,
+            });
+            if (escRes.escalated) {
+              recoveredCount++;
+              console.log(
+                `[SdrRecovery][${tenantId}] 🛟 Fluxo preso em 'ready' sem pendingApproval promovido automaticamente para Aprovação SDR (${conv.id}, subflow=${stuckSubflow}).`,
+              );
+            }
+            continue;
+          }
+
           const cycleMsgs = selectRecentCycleMessages(rawRecentMsgs, flow?.startedAt || null, 20);
 
           const decision = evaluateIndustrialTurnRecovery({

@@ -1101,6 +1101,62 @@ export function shouldEscalateExhaustedIndustrialTurnRecovery(
   return true;
 }
 
+export const DEFAULT_STUCK_READY_ESCALATION_MS = 15 * 60_000;
+
+/**
+ * Detecta fluxos industriais presos no limbo `ready` (`readyForHandoff === true`,
+ * `outcome === "in_progress"`, sem `pendingApproval` nem `handoffRequest/handoffReceipt`)
+ * após o prazo de tolerância (`minStuckMs`, padrão 15 min). Garante que nenhum cliente
+ * com coleta pronta fique invisível na aba `Automação` sem cair na Aprovação SDR.
+ */
+export function shouldEscalateStuckReadyFlow(params: {
+  now: Date;
+  conversation: {
+    queueState: string;
+    operatorId: string | null;
+  } | null;
+  flow: {
+    outcome: string | null;
+    completedAt?: Date | string | null;
+    startedAt?: Date | string | null;
+    lastInteractionAt?: Date | string | null;
+    metadata?: Record<string, unknown> | null;
+  } | null;
+  minStuckMs?: number;
+}): boolean {
+  const { now, conversation, flow } = params;
+  if (!conversation || Boolean(conversation.operatorId) || conversation.queueState !== "automacao") {
+    return false;
+  }
+  if (!flow || flow.outcome !== "in_progress" || Boolean(flow.completedAt)) {
+    return false;
+  }
+  const meta = (flow.metadata || {}) as Record<string, unknown>;
+  if (meta.readyForHandoff !== true) {
+    return false;
+  }
+  if (
+    meta.handoffStatus === "awaiting_approval" ||
+    meta.handoffStatus === "resolved" ||
+    meta.informativeAutoClosed === true ||
+    Boolean(meta.pendingApproval) ||
+    Boolean(meta.handoffRequest) ||
+    Boolean(meta.handoffReceipt)
+  ) {
+    return false;
+  }
+  const refTs = flow.lastInteractionAt || flow.startedAt;
+  const refMs =
+    refTs instanceof Date
+      ? refTs.getTime()
+      : typeof refTs === "string"
+        ? Date.parse(refTs)
+        : NaN;
+  if (!Number.isFinite(refMs)) return false;
+  const minStuckMs = params.minStuckMs ?? DEFAULT_STUCK_READY_ESCALATION_MS;
+  return now.getTime() - refMs >= minStuckMs;
+}
+
 /**
  * Hard guard pré-IA para a janela de atendimento de 24h da Meta Cloud API.
  * Bloqueia apenas canais WhatsApp Meta em tenants industriais (`triagePolicy === "industrial"`),

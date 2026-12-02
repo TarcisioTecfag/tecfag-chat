@@ -220,6 +220,7 @@ export interface IndustrialRoute {
     | "direct_operator_out_of_flow"
     | "specialist_review"
     | "site_partial_abandonment"
+    | "third_party_contact_referral"
     | "classification_pending";
   targetOperator?: DirectOperatorTarget | null;
 }
@@ -1783,6 +1784,7 @@ export function assessIndustrialReadiness(
   if (
     route.reason === "human_requested" ||
     route.reason === "specialist_review" ||
+    route.reason === "third_party_contact_referral" ||
     route.reason === "direct_operator_not_found" ||
     route.reason === "direct_operator_out_of_flow"
   )
@@ -1806,6 +1808,7 @@ export function canFinishIndustrialTriage(params: {
   if (
     params.route.reason === "human_requested" ||
     params.route.reason === "specialist_review" ||
+    params.route.reason === "third_party_contact_referral" ||
     params.route.reason === "direct_operator_not_found" ||
     params.route.reason === "direct_operator_out_of_flow" ||
     (params.route.reason === "direct_operator_requested" && Boolean(params.route.targetOperator?.id))
@@ -2525,4 +2528,118 @@ export function isPendingTriageQuestionBubble(message: string): boolean {
 
 export function hasPendingTriageQuestion(messages: readonly string[]): boolean {
   return messages.some((message) => isPendingTriageQuestionBubble(message));
+}
+
+export interface ThirdPartyContactReferral {
+  contactName: string | null;
+  phone: string;
+  summary: string;
+  source: "vcard" | "text_referral";
+}
+
+const THIRD_PARTY_REFERRAL_CUE_RE =
+  /\b(?:comprador(?:a)?|setor\s+de\s+compras|departamento\s+de\s+compras|compras\b|responsavel|encarregad[oa]|gerente|diretor(?:a)?|socio|socia|supervis(?:or|ora)|coordenador(?:a)?|engenharia|manutencao|tecnic[oa]|financeiro|encaminh\w*\s+(?:o\s+)?contato|passa\w*\s+(?:o\s+)?(?:contato|numero|whats\w*)\s+d[eo]|fala\w*\s+(?:direto\s+)?com\s+(?:o|a)\s+|entra\w*\s+em\s+contato\s+com\s+(?:o|a)\s+|chama\w*\s+(?:o|a)\s+(?:meu|minha|nosso|nossa)?\s*(?:comprador|responsavel|gerente|socio|diretor))\b/;
+
+const OWN_PHONE_CUE_RE =
+  /\b(?:meu\s+(?:numero|telefone|celular|whats\w*|zap)|pode\s+me\s+(?:chamar|ligar)|me\s+(?:chama|liga)\s+no|esse\s+(?:e|eh)\s+meu)\b/;
+
+function extractFirstValidPhone(raw: string): string | null {
+  const matches = raw.match(/(?:\+?\d[\d\s().-]{8,18}\d)/g) || [];
+  for (const candidate of matches) {
+    const digits = candidate.replace(/\D/g, "");
+    if (digits.length < 10 || digits.length > 14) continue;
+    // Ignora CNPJ (14 dígitos sem +55) e CPF puro sem separador de telefone (11 dígitos sem DDD/prefixo)
+    if (digits.length === 14 && !candidate.trim().startsWith("+")) continue;
+    if (/^\d{3}\.\d{3}\.\d{3}-\d{2}$/.test(candidate.trim())) continue;
+    if (/^\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}$/.test(candidate.trim())) continue;
+    if (isTollFree0800Phone(candidate)) continue;
+    return candidate.trim();
+  }
+  return null;
+}
+
+/**
+ * Detecta quando o cliente encaminha o contato (vCard `👤 Nome — +55 ...` ou texto indicando
+ * comprador/responsável/setor + telefone) de um terceiro para que a equipe entre em contato.
+ * Evita que o bot prometa iniciar conversa com outro número (ação impossível) ou enterre o lead em `no_response`.
+ */
+export function extractThirdPartyContactReferral(raw: string): ThirdPartyContactReferral | null {
+  const sourceText = String(raw || "").trim();
+  if (!sourceText) return null;
+
+  // Caso 1: vCard nativo do WhatsApp formatado pelo inbound (`👤 Nome — +55 19 97403-6492`)
+  const vcardMatch = sourceText.match(/👤\s*([^\n—–-]{1,80}?)\s*[—–-]\s*([^\n]{8,40})/);
+  if (vcardMatch) {
+    const rawName = vcardMatch[1].trim();
+    const phone = extractFirstValidPhone(vcardMatch[2]);
+    if (phone) {
+      const contactName =
+        rawName && !/^contato\s+compartilhado$/i.test(rawName) ? rawName : null;
+      return {
+        contactName,
+        phone,
+        summary: contactName ? `${contactName} (${phone})` : phone,
+        source: "vcard",
+      };
+    }
+  }
+
+  // Caso 2: texto explícito indicando comprador/responsável/setor + telefone válido
+  const normalized = normalizeTriageText(sourceText);
+  if (
+    !THIRD_PARTY_REFERRAL_CUE_RE.test(normalized) ||
+    OWN_PHONE_CUE_RE.test(normalized)
+  ) {
+    return null;
+  }
+
+  const phone = extractFirstValidPhone(sourceText);
+  if (!phone) return null;
+
+  const nameMatch = sourceText.match(
+    /(?:comprador(?:a)?|respons[áa]vel|gerente|diretor(?:a)?|s[óo]ci[oa]|falar\s+(?:direto\s+)?com\s+(?:o|a)|chamar\s+(?:o|a)|contato\s+d[oa])\s+([A-ZÀ-Ý][a-zà-ÿ]{1,24}(?:\s+[A-ZÀ-Ý][a-zà-ÿ]{1,24})?)/,
+  );
+  const contactName = nameMatch?.[1]?.trim() || null;
+  return {
+    contactName,
+    phone,
+    summary: contactName ? `${contactName} (${phone})` : phone,
+    source: "text_referral",
+  };
+}
+
+/**
+ * Detecta quando a resposta da IA promete indevidamente que o próprio assistente virtual
+ * vai iniciar contato/chamar um terceiro em outro número de WhatsApp (ação impossível para o bot).
+ */
+export function claimsBotWillContactThirdParty(messages: readonly string[]): boolean {
+  const joined = normalizeTriageText(messages.join(" "));
+  if (!joined) return false;
+  return (
+    /\b(?:vou\s+(?:entrar\s+em\s+contato|chamar|falar|mandar\s+mensagem)\s+(?:diretamente\s+)?com\s+(?:o|a|ele|ela)\b|posso\s+entrar\s+em\s+contato\s+diretamente\s+com\b|entrarei\s+em\s+contato\s+com\s+(?:o|a|ele|ela)\b|ja\s+estou\s+(?:entrando\s+em\s+contato|chamando)\s+(?:o|a)\b)/.test(
+      joined,
+    ) && !/\b(?:nossa\s+equipe|nosso\s+especialista|nosso\s+consultor|time\s+comercial)\s+(?:vai|ira|entrara|entrara\s+em\s+contato)\b/.test(joined)
+  );
+}
+
+/**
+ * Detecta quando o bot, em um turno de `3_AT` (Assistência Técnica) já pronto (`missingFields: []`),
+ * apenas fez uma pergunta exigindo CNPJ/CPF/documento (que `3_AT` nunca deve exigir).
+ */
+export function isAskingOnlyUnrequiredDocumentInAt(messages: readonly string[]): boolean {
+  const declarativeDocAskRe =
+    /\b(?:so\s+preciso|preciso\s+(?:apenas|so|somente)|falta\s+(?:apenas|so|somente)|me\s+(?:informa|passa|envia|manda)|poderia\s+(?:me\s+)?(?:informar|passar|enviar))\s+(?:o\s+|do\s+|da\s+|seu\s+|sua\s+)?(?:numero\s+d[eo]\s+)?(?:cnpj|cpf|documento)\b/;
+  const docOrPendingBubbles = messages.filter(
+    (m) => isPendingTriageQuestionBubble(m) || declarativeDocAskRe.test(normalizeTriageText(m)),
+  );
+  if (docOrPendingBubbles.length === 0) return false;
+  return docOrPendingBubbles.every((bubble) => {
+    const norm = normalizeTriageText(bubble);
+    const asksDoc = /\b(?:cnpj|cpf|documento)\b/.test(norm);
+    const asksTechOrName =
+      /\b(?:qual\s+(?:e|eh|seria)\s+(?:o\s+)?(?:modelo|problema|defeito|erro|seu\s+nome|nome\s+completo)|me\s+(?:diga|informe|conte)\s+(?:o\s+)?(?:modelo|problema|defeito|erro|seu\s+nome))\b/.test(
+        norm,
+      );
+    return asksDoc && !asksTechOrName;
+  });
 }

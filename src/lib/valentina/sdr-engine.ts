@@ -71,6 +71,10 @@ import {
   isAutomatedBotOrUraMessage,
   isTollFree0800Phone,
   isValidTriageDocument,
+  extractThirdPartyContactReferral,
+  claimsBotWillContactThirdParty,
+  isAskingOnlyUnrequiredDocumentInAt,
+  type ThirdPartyContactReferral,
   type PendingDirectOperatorOffer,
   type SystemOperatorCandidate,
   type DirectOperatorAiDecision,
@@ -3111,7 +3115,9 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
       // Escalonamento garantido para Análise e revisão humana (fim do loop/purgatório):
       // Aciona sempre que o cliente recusa/não consegue informar dados, é recorrente pedindo preço/proposta/Pix,
       // pede ligação/contato por celular (no WhatsApp, ou no Site após insistir em ligação recusando WhatsApp),
-      // Gemini sinaliza `escalateToHumanReview`, ou o bot tenta encerrar um lead comercial substancial sem pergunta.
+      // encaminha contato/vCard de comprador ou terceiro, Gemini sinaliza `escalateToHumanReview`, ou o bot tenta
+      // encerrar um lead comercial substancial sem pergunta.
+      let detectedThirdPartyReferral: ThirdPartyContactReferral | null = null;
       if (
         industrialTriage &&
         industrialRoute &&
@@ -3121,6 +3127,21 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
         !isIndustrialInformativeSubflow(industrialRoute.subflow) &&
         industrialRoute.reason !== "direct_operator_requested"
       ) {
+        const directBatchReferral = extractThirdPartyContactReferral(combinedBatchText);
+        const priorCycleReferral =
+          !directBatchReferral &&
+          allCycleClientMessages.length >= 2 &&
+          /^(?:sim|pode\s+seguir|pode\s+chamar|pode\s+sim|ok|combinado|claro|beleza|fale\s+com\s+el[ea]|entra\s+em\s+contato)[!.\s]*$/i.test(
+            combinedBatchText.trim(),
+          )
+            ? allCycleClientMessages
+                .slice(0, -1)
+                .reverse()
+                .map((m) => extractThirdPartyContactReferral(m))
+                .find((r): r is ThirdPartyContactReferral => Boolean(r)) || null
+            : null;
+        detectedThirdPartyReferral = directBatchReferral || priorCycleReferral;
+
         const llmRequestedEscalation =
           aiResult.escalateToHumanReview === true || siteMigrationAction === "insist_phone_call";
         const clientRefusedOrRequestedCallback =
@@ -3160,6 +3181,7 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
         );
 
         if (
+          detectedThirdPartyReferral ||
           llmRequestedEscalation ||
           clientRefusedOrRequestedCallback ||
           terseProductionFrustration ||
@@ -3167,6 +3189,7 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
           blockedSilentDeclineAfterPortfolioDenial
         ) {
           const escalationCause = [
+            detectedThirdPartyReferral ? `third_party_contact_referral:${detectedThirdPartyReferral.summary}` : null,
             llmRequestedEscalation ? `llm:${aiResult.escalationReason || "true"}` : null,
             clientRefusedOrRequestedCallback ? "refused_or_callback_or_pix" : null,
             terseProductionFrustration ? "terse_production_frustration" : null,
@@ -3178,6 +3201,62 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
           console.log(
             `[SdrEngine] 🛟 Escalonamento garantido para Análise e revisão humana (${conversationId}): ${escalationCause}`,
           );
+          if (detectedThirdPartyReferral) {
+            const existingInterest = String(
+              updatedCollectedData["MÁQUINA / PEÇA / INTERESSE"]?.value || "",
+            ).trim();
+            const referralTag = `Contato indicado pelo cliente: ${detectedThirdPartyReferral.summary}`;
+            const alreadyTagged = existingInterest.includes(detectedThirdPartyReferral.phone);
+            updatedCollectedData["MÁQUINA / PEÇA / INTERESSE"] = {
+              value: existingInterest
+                ? alreadyTagged
+                  ? existingInterest
+                  : `${existingInterest} | ${referralTag}`
+                : referralTag,
+              status: "filled",
+            };
+            aiResult.isCompleted = true;
+            const needsThirdPartyRewrite =
+              hasPendingTriageQuestion(aiResult.messagesToSend) ||
+              claimsBotWillContactThirdParty(aiResult.messagesToSend) ||
+              !messagesCoverIndustrialBusinessHoursNotice(
+                aiResult.messagesToSend,
+                industrialBusinessHours,
+              ) ||
+              aiResult.messagesToSend.length === 0;
+            if (needsThirdPartyRewrite) {
+              const rewritten = await rewriteIndustrialReplyWithGemini({
+                tenantId,
+                conversationId,
+                aiPersona,
+                rewriteMode: "third_party_contact_referral",
+                conversationHistoryText,
+                batchSummary,
+                collectedData: updatedCollectedData,
+                businessHours: industrialBusinessHours,
+                thirdPartyContactContext: {
+                  contactName: detectedThirdPartyReferral.contactName,
+                  phone: detectedThirdPartyReferral.phone,
+                },
+                signal,
+              });
+              if (rewritten?.messagesToSend.length) {
+                aiResult.messagesToSend = rewritten.messagesToSend;
+                aiResult.messageQuotes = [];
+                aiResult.quoteMessageId = null;
+                industrialReplyWasRewritten = true;
+              } else {
+                const safeRemaining = aiResult.messagesToSend.filter(
+                  (m) => !hasPendingTriageQuestion([m]) && !claimsBotWillContactThirdParty([m]),
+                );
+                if (safeRemaining.length > 0) {
+                  aiResult.messagesToSend = safeRemaining;
+                  aiResult.messageQuotes = [];
+                  aiResult.quoteMessageId = null;
+                }
+              }
+            }
+          }
           if (blockedSilentDeclineAfterPortfolioDenial) {
             aiResult.isCompleted = true;
             aiResult.messagesToSend = [
@@ -3201,7 +3280,7 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
             funnelStage: "outros",
             targetFunnel: INDUSTRIAL_REVIEW_FUNNEL,
             needsReview: true,
-            reason: "specialist_review",
+            reason: detectedThirdPartyReferral ? "third_party_contact_referral" : "specialist_review",
           };
           stageAndFunnel = industrialRoute;
           industrialReadiness = assessIndustrialReadiness(industrialRoute, updatedCollectedData);
@@ -3292,6 +3371,48 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
         // nunca para encerramento cordial nem para awaiting_approval prematuro!
         isCompleted = false;
       } else if (industrialRoute) {
+        // Guarda anti-limbo em 3_AT: se Assistência Técnica já tem todos os campos obrigatórios
+        // (`industrialReadiness.ready === true`) mas o Gemini pediu apenas CNPJ/CPF (proibido em 3_AT),
+        // reescreve para encerramento limpo e conclui imediatamente sem prender o cliente em estado 'ready'.
+        if (
+          industrialRoute.subflow === "3_AT" &&
+          industrialReadiness?.ready &&
+          !useVtexDirectReply &&
+          !clientRescheduledNow &&
+          isAskingOnlyUnrequiredDocumentInAt(aiResult.messagesToSend)
+        ) {
+          console.log(
+            `[SdrEngine] 🛡️ Bloqueada pergunta indevida de CNPJ/CPF em 3_AT já pronto (${conversationId}) — concluindo triagem para Aprovação SDR.`,
+          );
+          aiResult.isCompleted = true;
+          const rewrittenAt = await rewriteIndustrialReplyWithGemini({
+            tenantId,
+            conversationId,
+            aiPersona,
+            rewriteMode: "awaiting_approval",
+            subflow: "3_AT",
+            conversationHistoryText,
+            batchSummary,
+            collectedData: updatedCollectedData,
+            businessHours: industrialBusinessHours,
+            signal,
+          });
+          if (rewrittenAt?.messagesToSend.length) {
+            aiResult.messagesToSend = rewrittenAt.messagesToSend;
+            aiResult.messageQuotes = [];
+            aiResult.quoteMessageId = null;
+            industrialReplyWasRewritten = true;
+          } else {
+            const safeAtRemaining = aiResult.messagesToSend.filter(
+              (m) => !hasPendingTriageQuestion([m]),
+            );
+            if (safeAtRemaining.length > 0) {
+              aiResult.messagesToSend = safeAtRemaining;
+              aiResult.messageQuotes = [];
+              aiResult.quoteMessageId = null;
+            }
+          }
+        }
         const hasPendingQuestion = hasPendingTriageQuestion(aiResult.messagesToSend);
         const isInformativeResolution = industrialReadiness?.action === "inform";
         const cordialClosingFromBot =
@@ -4157,6 +4278,14 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
             turnRecoveryNextAttemptAt: null,
             ...(machineDecision ? { machineDecision } : {}),
             ...(finalSubflowValidation ? { finalSubflowValidation } : {}),
+            ...(detectedThirdPartyReferral
+              ? {
+                  thirdPartyContactReferral: {
+                    ...detectedThirdPartyReferral,
+                    detectedAt: now.toISOString(),
+                  },
+                }
+              : {}),
             pendingDirectOperatorOffer:
               (resolvedDirectOperator?.status === "offer_transfer" ||
                 resolvedDirectOperator?.status === "operator_absent") &&

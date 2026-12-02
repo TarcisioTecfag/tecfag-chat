@@ -7,6 +7,7 @@ import {
   stripLeadingOrphanAnaphoricConnector,
 } from "./industrial-handoff.ts";
 import {
+  claimsBotWillContactThirdParty,
   claimsSendingDocumentFile,
   INDUSTRIAL_CURRICULUM_SOLIDES_URL,
   INDUSTRIAL_SUPPLIERS_EMAIL,
@@ -26,6 +27,7 @@ export type IndustrialReplyRewriteMode =
   | "collecting_missing_fields"
   | "awaiting_approval"
   | "resolved"
+  | "third_party_contact_referral"
   | "direct_operator_transferred"
   | "direct_operator_absent"
   | "direct_operator_offer"
@@ -52,6 +54,10 @@ export interface RewriteIndustrialReplyInput {
     operatorName?: string | null;
     isOperatorAbsent?: boolean;
     homonymNames?: readonly string[];
+  };
+  thirdPartyContactContext?: {
+    contactName?: string | null;
+    phone: string;
   };
   signal?: AbortSignal;
 }
@@ -246,6 +252,18 @@ export function buildIndustrialReplyRewritePrompt(input: RewriteIndustrialReplyI
 - Há mais de uma pessoa com o nome citado na equipe: ${(input.directOperatorContext?.homonymNames || []).join(", ") || "mais de um atendente"}.
 - Escreva 1 a 2 balões curtos e naturais perguntando com qual deles o cliente gostaria de falar.`;
       break;
+    case "third_party_contact_referral": {
+      const refName = input.thirdPartyContactContext?.contactName;
+      const refPhone = input.thirdPartyContactContext?.phone || "";
+      const refLabel = refName ? `${refName} (${refPhone})` : refPhone || "o contato informado";
+      objectiveBlock = `OBJETIVO DESTE TURNO (CONTATO DE TERCEIRO / COMPRADOR INDICADO):
+- O cliente encaminhou o contato de outra pessoa/comprador para prosseguir com o atendimento: ${refLabel}.
+- Escreva 1 a 2 balões curtos, educados e naturais agradecendo pelo contato enviado e informando com transparência que já encaminhou os dados para a nossa equipe comercial entrar em contato diretamente com ${refName || "essa pessoa"}.
+- Se o bloco **EXPEDIENTE HUMANO DA EQUIPE** abaixo indicar FORA DO HORÁRIO COMERCIAL ou ÚLTIMOS MINUTOS DE EXPEDIENTE, mencione o horário de retorno de forma natural.
+- PROIBIDO prometer que VOCÊ ("eu vou entrar em contato / vou chamar") vai chamar esse número — diga sempre que **nossa equipe / nosso especialista** entrará em contato.
+- PROIBIDO pedir nome, empresa ou CNPJ de quem encaminhou o contato e PROIBIDO fazer perguntas pendentes (não use "?").`;
+      break;
+    }
   }
 
   return `Você é ${input.aiPersona.name}, assistente virtual de ${input.aiPersona.company}. Tom: ${input.aiPersona.tone}.
@@ -290,11 +308,13 @@ export function sanitizeRewrittenIndustrialMessages(
       ? cleaned.filter((m) => !isPrematureIndustrialHandoffBubble(m))
       : rewriteMode === "awaiting_approval" ||
           rewriteMode === "direct_operator_not_found" ||
-          rewriteMode === "direct_operator_out_of_flow"
+          rewriteMode === "direct_operator_out_of_flow" ||
+          rewriteMode === "third_party_contact_referral"
         ? cleaned.filter(
             (m) =>
               !isPendingTriageQuestionBubble(m) &&
-              !INDUSTRIAL_FALSE_SYSTEM_CLAIM_PATTERN.test(m),
+              !INDUSTRIAL_FALSE_SYSTEM_CLAIM_PATTERN.test(m) &&
+              (rewriteMode !== "third_party_contact_referral" || !claimsBotWillContactThirdParty([m])),
           )
         : rewriteMode === "direct_operator_transferred"
           ? cleaned.filter(
