@@ -973,18 +973,6 @@ export function searchIndustrialCatalogEntries(
     }),
   );
 
-  if (options?.suppressModelListingUntilQualified) {
-    sections.push(
-      `🏭 CATÁLOGO OFICIAL — LINHA CONFIRMADA SEM LISTAGEM DE MODELOS NESTE TURNO (${top.length} referência(s) compatível(is) encontrada(s) entre ${activeCatalog.length} ativas):\n` +
-        (topHasManufacturingEquipment
-          ? `• Trabalhamos SIM com equipamentos industriais nessa categoria/linha (incluindo linhas de fabricação e processamento na divisão Personnalité). NUNCA diga que não trabalhamos com fabricação/processamento nem restrinja a empresa a "somente embalagem".\n`
-          : `• Trabalhamos com equipamentos nessa categoria/linha. NUNCA diga que não trabalhamos com essa categoria.\n`) +
-        `• 🔒 TRAVA DE QUALIFICAÇÃO ATIVA: os modelos específicos foram intencionalmente ocultados neste turno porque a coleta completa ainda não terminou.\n` +
-        `• NÃO ofereça, recomende nem cite nenhum modelo específico agora — confirme de forma breve que trabalhamos com a linha e colete primeiro todos os dados pendentes (nome, empresa/CNPJ, aplicação detalhada e produtividade aproximada). Somente depois disso (e sempre como uma possível sugestão inicial sujeita à validação do especialista) um modelo poderá ser mencionado.`,
-    );
-    return sections.join("\n\n");
-  }
-
   const formatCatalogLine = ({
     item,
     mappedModel,
@@ -1018,6 +1006,30 @@ export function searchIndustrialCatalogEntries(
     }
     return parts.join(" | ");
   };
+
+  if (options?.suppressModelListingUntilQualified) {
+    // Mesmo sob trava de qualificação, sempre preserve a ficha factual dos modelos EXPLICITAMENTE
+    // citados na conversa/campanha (ex.: TDM100P -> TDM-P para PÓS, HZK160 -> líquidos) para evitar
+    // que o modelo alucine a aplicação de um equipamento já citado no histórico (caso Mauricio / TDM100P).
+    const explicitHistoryMatches = scored
+      .filter((entry) => entry.explicitMatch)
+      .slice(0, Math.min(maxItems, 3));
+    if (explicitHistoryMatches.length > 0) {
+      const refLines = explicitHistoryMatches.map(formatCatalogLine);
+      sections.push(
+        `📌 REFERÊNCIA FACTUAL DOS MODELOS JÁ CITADOS NESTA CONVERSA (${explicitHistoryMatches.length} ficha(s) oficial(is) — use APENAS para não errar a aplicação dos modelos já mencionados):\n${refLines.join("\n")}\n⚠️ REGRA: NUNCA afirme de memória que um modelo acima serve para outra categoria diferente da sua Descrição Técnica oficial (ex.: TDM-P/TDM100P é dosadora para PÓS, não líquidos/pastosos). Continue sem oferecer modelos novos fora dos já citados até concluir a coleta.`,
+      );
+    }
+    sections.push(
+      `🏭 CATÁLOGO OFICIAL — LINHA CONFIRMADA SEM LISTAGEM DE MODELOS NESTE TURNO (${top.length} referência(s) compatível(is) encontrada(s) entre ${activeCatalog.length} ativas):\n` +
+        (topHasManufacturingEquipment
+          ? `• Trabalhamos SIM com equipamentos industriais nessa categoria/linha (incluindo linhas de fabricação e processamento na divisão Personnalité). NUNCA diga que não trabalhamos com fabricação/processamento nem restrinja a empresa a "somente embalagem".\n`
+          : `• Trabalhamos com equipamentos nessa categoria/linha. NUNCA diga que não trabalhamos com essa categoria.\n`) +
+        `• 🔒 TRAVA DE QUALIFICAÇÃO ATIVA: demais modelos específicos foram intencionalmente ocultados neste turno porque a coleta completa ainda não terminou.\n` +
+        `• NÃO ofereça, recomende nem cite nenhum modelo novo agora — confirme de forma breve que trabalhamos com a linha e colete primeiro todos os dados pendentes (nome, empresa/CNPJ, aplicação detalhada e produtividade aproximada). Somente depois disso (e sempre como uma possível sugestão inicial sujeita à validação do especialista) um modelo poderá ser mencionado.`,
+    );
+    return sections.join("\n\n");
+  }
 
   if (options?.onlyExplicitMatchedModels) {
     const explicitOnly = scored.filter((entry) => entry.explicitMatch).slice(0, Math.min(maxItems, 4));

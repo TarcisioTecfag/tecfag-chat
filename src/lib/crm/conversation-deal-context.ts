@@ -367,6 +367,7 @@ export async function selectDealContext(
     senderName: "Sistema",
     metaDetails: { attendanceActor: { name: actor?.name || "Operador", operatorId }, attendanceEventType: "attendance.context_selected" },
     isInternalNote: true,
+    provider: "system",
     direction: "outbound",
     status: "accepted",
     content: dealId

@@ -109,6 +109,7 @@ export function mergeIndustrialOperatorSettings(
     // Alterações de contagem e saldo usam ações explícitas calculadas sob lock.
     leadsReceivedCount: current.leadsReceivedCount,
     recentLeads: current.recentLeads,
+    recentSkippedAt: current.recentSkippedAt,
     compensation: current.compensation,
   };
 }

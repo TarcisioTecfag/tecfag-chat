@@ -10,6 +10,7 @@ import {
   isFakeDocumentAttachmentBubble,
   isPendingTriageQuestionBubble,
   normalizeIndustrialFunnel,
+  promisesBotWillSendVideo,
   type CollectedFields,
   type IndustrialRoute,
 } from "./industrial-policy.ts";
@@ -266,7 +267,10 @@ export function evaluateIndustrialClientMessages(params: {
   // remove SEMPRE balões que simulam arquivo anexado, prometem PDF sem anexo, pedem horário de
   // visita, anotam visita ou prometem verificar disponibilidade de agenda/responsável.
   const hadFakeDocumentAttachment = params.messages.some(
-    (m) => isFakeDocumentAttachmentBubble(String(m || "")) || claimsSendingDocumentFile(String(m || "")),
+    (m) =>
+      isFakeDocumentAttachmentBubble(String(m || "")) ||
+      claimsSendingDocumentFile(String(m || "")) ||
+      promisesBotWillSendVideo(String(m || "")),
   );
   const hadVisitSchedulingViolation = hasVisitSchedulingOrAvailabilityViolation(params.messages);
   const hadDisallowedContent = hadFakeDocumentAttachment || hadVisitSchedulingViolation;
@@ -278,6 +282,7 @@ export function evaluateIndustrialClientMessages(params: {
             Boolean(m) &&
             !isFakeDocumentAttachmentBubble(m) &&
             !claimsSendingDocumentFile(m) &&
+            !promisesBotWillSendVideo(m) &&
             !claimsVisitSchedulingOrAvailability(m),
         )
     : params.messages;

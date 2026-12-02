@@ -1903,9 +1903,13 @@ const INVALID_PERSON_NAME_EXACT = new Set([
 const INVALID_PERSON_NAME_MOTTO_PATTERN =
   /\b(?:deus\s+no\s+controle|fe\s+em\s+deus|jesus\s+e\s+fiel|so\s+deus|abencoad[oa]\s+por\s+deus|gratidao\s+a\s+deus)\b/i;
 
+const CRM_DIRTY_CONTACT_TAG_PATTERN =
+  /(?:^(?:fagner|valentina|sdr|lead|triagem|atendimento)\s*[|\-–—:]|\b0\d{4,}\b|\b\d{5,}\b|\s[-–—|]\s*(?:pecas|maquinas|suporte|vendas|pos[\s-]?venda|venda\s+site|financeiro|personnalite|personalite|sdr|compras|atendimento|cliente)\b)/i;
+
 /**
  * Valida se um valor representa um nome humano plausível (impedindo que apelidos/status
- * de perfil do WhatsApp como "Em Reuniao", ".", "DEUS NO CONTROLE 😎", e-mails ou telefones virem NOME COMPLETO).
+ * de perfil do WhatsApp como "Em Reuniao", ".", "DEUS NO CONTROLE 😎", rótulos sujos de
+ * agenda/CRM como "Sergio - 0022085 - PEÇAS - KLF", e-mails ou telefones virem NOME COMPLETO).
  */
 export function isValidIndustrialPersonName(raw?: string | null): boolean {
   const clean = String(raw || "").trim();
@@ -1919,6 +1923,9 @@ export function isValidIndustrialPersonName(raw?: string | null): boolean {
   if (!normalized || normalized.length < 2) return false;
   if (INVALID_PERSON_NAME_EXACT.has(normalized)) return false;
   if (INVALID_PERSON_NAME_MOTTO_PATTERN.test(normalized)) return false;
+  if (CRM_DIRTY_CONTACT_TAG_PATTERN.test(normalized)) return false;
+  // Rejeita nomes de contato com múltiplos separadores de etiqueta ("Nome - Código - Empresa")
+  if ((clean.match(/\s+[-–—|]\s+/g) || []).length >= 2) return false;
   // Rejeita apenas pontuação/símbolos/emojis sem ao menos 2 letras reais
   const lettersOnly = clean.replace(/[^\p{L}]/gu, "");
   if (lettersOnly.length < 2) return false;
@@ -2150,6 +2157,42 @@ export function isNonDemandInterestPlaceholder(raw?: string | null): boolean {
 }
 
 /**
+ * Detecta meta-rótulos operacionais de conversa ("Vídeo de máquina e análise de desconto",
+ * "Reenvio de vídeo", "Análise de desconto") que não identificam o equipamento real e NÃO
+ * devem sobrescrever `MÁQUINA / PEÇA / INTERESSE` nem poluir `MÁQUINA DE INTERESSE` (caso PORTARIA).
+ */
+export function isMetaOperationalInterestPlaceholder(raw?: string | null): boolean {
+  const text = normalizeTriageText(String(raw || ""));
+  if (!text) return false;
+  const hasConcreteEquipment =
+    /\b(?:seladora|envasadora|dosadora|empacotadora|rotuladora|datador|tunel|esteira|rosqueadeira|arqueadora|fechadora|termoformadora|encapsuladora|prensa|misturador|peneira|forno|extrusora|laminadora|cobrideira|drageadora|frd|frp|dz\d|hzk|tdm|dgf|fx\d|hp\d|sbv|bsf|vsf|as\d)\b/.test(
+      text,
+    );
+  if (hasConcreteEquipment) return false;
+  return (
+    /^(?:reenvio|envio|pedido|solicitacao)\s+de\s+videos?\b/.test(text) ||
+    /\b(?:video\s+de\s+maquina|reenvio\s+de\s+video|arquivo\s+nao\s+abre|video\s+nao\s+abre|analise\s+de\s+desconto)\b/.test(
+      text,
+    )
+  );
+}
+
+/**
+ * Detecta quando o cliente está apenas pedindo reenvio de vídeo/mídia que não abriu no celular,
+ * sem indicar troca de equipamento nem de setor comercial.
+ */
+export function isVideoResendOrMediaNotOpeningRequest(raw: string): boolean {
+  const text = normalizeTriageText(raw);
+  if (!text || text.length > 260) return false;
+  return (
+    /\b(?:video|arquivo|foto|pdf|audio)\b/.test(text) &&
+    /\b(?:enviar\s+de\s+novo|mandar\s+de\s+novo|reenviar|reenvia|nao\s+(?:esta\s+)?abrindo|nao\s+abre|nao\s+consegui\s+abrir|nao\s+carregou)\b/.test(
+      text,
+    )
+  );
+}
+
+/**
  * Detecta mensagens de número errado / cobrança de terceiros (ex.: assessorias de cobrança
  * procurando outro titular de contrato/financiamento/veículo) para encerramento limpo sem
  * poluir a fila de aprovação SDR.
@@ -2202,6 +2245,43 @@ export function hasClientFactualQuestionInDecline(raw: string): boolean {
 }
 
 /**
+ * Detecta relato ativo de defeito, falha ou necessidade de Assistência Técnica / suporte em equipamento
+ * (ex.: "a seladora parou de fazer vaco com pouco tempo de uso e não consegui arrumar"),
+ * excluindo casos em que o cliente informa que JÁ resolveu/consertou o problema ("consegui consertar os meus").
+ */
+export function hasActiveTechnicalSupportComplaint(raw: string): boolean {
+  const text = stripCourtesyAssistancePhrases(normalizeTriageText(raw));
+  if (!text) return false;
+  const alreadyResolvedOwnEquipment =
+    /(?<!\bnao\s)\b(?:ja\s+)?(?:consegui|conseguimos)\s+(?:arrumar|consertar|resolver)\b/.test(
+      text,
+    ) || /\b(?:ja\s+resolvi(?:do)?|ja\s+foi\s+resolvido|ja\s+consert(?:ei|amos))\b/.test(text);
+  if (alreadyResolvedOwnEquipment) return false;
+  return /\b(?:parou\s+de\s+(?:fazer|funcionar|selar|ligar|esquentar|envasar|dosar|puxar|trabalhar|rodar)|nao\s+(?:esta\s+)?(?:fazendo|faz)\s+vacu?o|nao\s+consegui\s+(?:arrumar|consertar|resolver|fazer\s+funcionar)|nao\s+funciona|nao\s+liga|com\s+defeito|apresentou\s+(?:um\s+)?(?:defeito|problema)|quebrou|estragou|queimou|vazando|precis(?:o|amos)\s+de\s+(?:assistencia|suporte|manutencao|conserto)|assistencia\s+tecnica|suporte\s+tecnico|chamado\s+de\s+suporte)\b/.test(
+    text,
+  );
+}
+
+/**
+ * Detecta adiamento sazonal/futuro distante sem pedido de orçamento/preço agora
+ * (ex.: "Logo logo no início do ano faremos contato pois é um produto usado nas festas juninas"),
+ * evitando loops de cobrança/follow-up para quem só vai retomar meses depois.
+ */
+export function isFutureSeasonalDeferredContact(raw: string): boolean {
+  const text = normalizeTriageText(raw);
+  if (!text || text.length > 260) return false;
+  if (hasActiveTechnicalSupportComplaint(raw)) return false;
+  const asksForCurrentQuote =
+    /\b(?:orcamento|cotacao|preco|valor|quanto\s+custa|me\s+passa|manda\s+os?\s+(?:valores?|precos?|videos?|fotos?)|quero\s+(?:ver|saber|comprar)|para\s+(?:me\s+)?planejar)\b/.test(
+      text,
+    );
+  if (asksForCurrentQuote) return false;
+  return /\b(?:(?:no\s+)?inicio\s+do\s+ano\s+(?:faremos|faco|fazemos|entraremos|entro)\s+contato|(?:em\s+(?:janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)|(?:no\s+)?ano\s+que\s+vem|(?:no\s+)?proximo\s+ano|mais\s+pra\s+frente)\s+(?:faremos|faco|fazemos|entraremos|entro|retomamos|retomo)\s+(?:o\s+)?contato|(?:faremos|entraremos|entro|retomo)\s+(?:o\s+)?contato\s+(?:no\s+inicio\s+do\s+ano|no\s+ano\s+que\s+vem|no\s+proximo\s+ano|em\s+(?:janeiro|fevereiro|marco|abril|maio|junho)))\b/.test(
+    text,
+  );
+}
+
+/**
  * Detecta desistência/recusa educada explícita do cliente (ex.: "Não, agradeço", "Não tenho interesse",
  * "deixa quieto", "já comprei na Shopee", "já fui atendido e já comprei", "no momento não")
  * sem nova demanda comercial/suporte na mesma mensagem.
@@ -2209,6 +2289,13 @@ export function hasClientFactualQuestionInDecline(raw: string): boolean {
 export function isClientDecliningTriage(raw: string): boolean {
   const text = normalizeTriageText(raw);
   if (!text || text.length > 320) return false;
+
+  // Se o cliente relatou defeito/falha técnica ativa (ex.: "seladora parou de fazer vácuo e não consegui arrumar"
+  // + "mas no momento não tenho interesse em outra"), NUNCA encerrar como "Sem interesse" — é caso de 3_AT!
+  if (hasActiveTechnicalSupportComplaint(raw)) return false;
+
+  // Retorno futuro distante sem pedido de orçamento/preço agora (ex.: "no início do ano faremos contato")
+  if (isFutureSeasonalDeferredContact(raw)) return true;
 
   // Recusa específica de compartilhar CPF/CNPJ/dados ("não tenho interesse em compartilhar o cpf")
   // ou planejamento de compra futura mantendo interesse no orçamento NÃO é desistência da triagem.
@@ -2302,6 +2389,43 @@ export function isPurePoliteClosingReply(raw: string): boolean {
   if (!text || text.length > 80) return false;
   if (ACTIVE_DEMAND_CUE_PATTERN.test(stripCourtesyAssistancePhrases(text))) return false;
   return /^(?:(?:muito\s+)?(?:obrigad[oa]|agradeco|valeu|obg|bgd|igualmente|para\s+v(?:oce|c)\s+tambem|pra\s+v(?:oce|c)\s+tambem|tenha\s+um[a]?\s+(?:otim[oa]|bom|boa)\s+(?:dia|tarde|noite|semana|trabalho)|bom\s+trabalho|otim[oa]\s+(?:dia|tarde|noite|semana)|certo|beleza|blz|combinado|ok|perfeito|disponha|imagina|tudo\s+bem|amem|abraco|abracos)(?:[\s,!.]*)){1,4}$/.test(
+    text,
+  );
+}
+
+/**
+ * Detecta quando o próprio bot acabou de instruir o cliente a anexar/enviar um arquivo no chat
+ * (ex.: "Agora é só anexar o arquivo do pedido de compra aqui no chat") SEM que a mídia ainda
+ * tenha sido recebida neste turno — impedindo escalação prematura antes da chegada/leitura do anexo (caso Maiara).
+ */
+export function isAwaitingPromisedClientAttachment(params: {
+  botMessages: readonly string[];
+  hasMediaInBatch: boolean;
+}): boolean {
+  if (params.hasMediaInBatch) return false;
+  const joined = normalizeTriageText((params.botMessages || []).join(" "));
+  if (!joined) return false;
+  return /\b(?:agora\s+e\s+so\s+(?:anexar|enviar|mandar)|pode\s+(?:anexar|enviar|mandar)\s+(?:o\s+|a\s+|os\s+|as\s+)?(?:arquivo|pdf|documento|pedido(?:\s+de\s+compra)?|comprovante|foto|nota|nf)\s+(?:diretamente\s+)?aqui|anexe\s+(?:o\s+|a\s+)?(?:arquivo|pdf|documento|pedido(?:\s+de\s+compra)?|comprovante|foto)\s+(?:diretamente\s+)?aqui|assim\s+que\s+(?:voce\s+)?(?:enviar|anexar|mandar|recebermos)\s+(?:o\s+|a\s+)?(?:arquivo|pdf|documento|pedido|comprovante|foto))\b/.test(
+    joined,
+  );
+}
+
+/**
+ * Detecta promessa vaga/indevida do bot de enviar ou "verificar" vídeos diretamente no chat
+ * sem informar que vídeos são enviados pelo especialista comercial (caso Nelson Filho).
+ */
+export function promisesBotWillSendVideo(raw: string): boolean {
+  const text = normalizeTriageText(raw);
+  if (!text || !/\bvideos?\b/.test(text)) return false;
+  // Se já explica de forma transparente que não envia vídeos ou que o especialista enviará, está correto!
+  if (
+    /\b(?:nao\s+(?:consigo|posso|tenho\s+como)\s+(?:enviar|mandar|reenviar)|especialista|equipe|consultor|vendedor)\b/.test(
+      text,
+    )
+  ) {
+    return false;
+  }
+  return /\b(?:posso\s+(?:verificar|ver|checar|conferir|mandar|enviar)\s+(?:os?\s+)?videos?|(?:vou|ja\s+vou|posso)\s+(?:te\s+)?(?:enviar|mandar|passar)\s+(?:os?\s+)?videos?|segue(?:m)?\s+(?:o\s+|os\s+)?videos?)\b/.test(
     text,
   );
 }

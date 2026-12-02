@@ -90,6 +90,19 @@ async function getClientCredentials(tenantId: string): Promise<{ clientId: strin
   }
 }
 
+export async function hasRdCrmOAuthConfigured(tenantId: string): Promise<boolean> {
+  const current = await loadTokenFromDb(tenantId).catch(() => null);
+  if (!current) return false;
+  if (current.refreshToken) return true;
+  if (current.accessToken && current.expiresAt > Date.now() + 60_000) return true;
+  return false;
+}
+
+export function isRdCrmUnconfiguredError(err: unknown): boolean {
+  const msg = String((err as { message?: unknown } | null)?.message || err || "");
+  return /Nenhum refresh_token disponível|Credenciais OAuth2 não configuradas/i.test(msg);
+}
+
 async function refreshAccessToken(tenantId: string): Promise<RdToken> {
   const current = await loadTokenFromDb(tenantId);
   const creds = await getClientCredentials(tenantId);

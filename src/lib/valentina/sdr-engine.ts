@@ -70,6 +70,10 @@ import {
   botAlreadyAskedMissingField,
   botAlreadyAskedExplicitDocumentNumber,
   isNonDemandInterestPlaceholder,
+  isMetaOperationalInterestPlaceholder,
+  isVideoResendOrMediaNotOpeningRequest,
+  isAwaitingPromisedClientAttachment,
+  hasActiveTechnicalSupportComplaint,
   isThirdPartyWrongNumberOrDebtCollection,
   isResaleOrTenderCommercialRequest,
   resolvePendingDirectOperatorOfferReply,
@@ -1219,10 +1223,15 @@ export class SdrEngine {
         (flowState.outcome === "abandoned" ||
           Number((flowState.metadata as Record<string, unknown>)?.followUpStage || 0) > 0)
       ) {
+        const reactivationNow = new Date();
         const reactivation = buildIndustrialReactivationPatch({
           outcome: flowState.outcome,
           followUpStage: Number((flowState.metadata as Record<string, unknown>)?.followUpStage || 0),
           metadata: (flowState.metadata as Record<string, unknown>) || {},
+          collectedData: (flowState.collectedData as Record<string, unknown>) || {},
+          completedAt: flowState.completedAt,
+          clientMessage: incomingBatchText,
+          now: reactivationNow,
         });
         const reactivatedRows = await db
           .update(agentFlowStates)
@@ -1231,12 +1240,26 @@ export class SdrEngine {
             completedAt: null,
             currentStep: "Em Qualificação",
             metadata: reactivation.metadata,
-            lastInteractionAt: new Date(),
+            ...(reactivation.demandReset && reactivation.collectedData
+              ? {
+                  collectedData: reactivation.collectedData,
+                  startedAt: computeIndustrialReopenStartedAt({
+                    batchEarliestMs: Math.min(...batchItems.map((i) => i.receivedAt || reactivationNow.getTime())),
+                    previousCompletedAt: flowState.completedAt,
+                  }),
+                }
+              : {}),
+            lastInteractionAt: reactivationNow,
           })
           .where(and(eq(agentFlowStates.id, flowState.id), eq(agentFlowStates.tenantId, tenantId)))
           .returning();
         if (reactivatedRows[0]) {
           flowState = reactivatedRows[0];
+          if (reactivation.demandReset) {
+            console.log(
+              `[SdrEngine] 🔄 Ciclo abandonado reaberto com limpeza de demanda antiga (identidade preservada) em ${conversationId}.`,
+            );
+          }
         }
       }
 
@@ -1787,7 +1810,7 @@ INSTRUÇÕES OBRIGATÓRIAS:
           );
         }
       }
-      const isClientDeclinedTurn =
+      let isClientDeclinedTurn =
         rawClientDeclinedTurn && !blockedSilentDeclineAfterPortfolioDenial;
       const clientDeclinedWithFactualQuestion =
         isClientDeclinedTurn && hasClientFactualQuestionInDecline(combinedBatchText);
@@ -2379,6 +2402,20 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
       let industrialReplyWasRewritten = Boolean(useVtexDirectReply);
       let industrialIsGenericGreetingOnly = false;
 
+      // Defesa em profundidade (caso Roberto): nunca encerrar como "Sem interesse" quando o cliente
+      // relatou defeito técnico ativo OU o próprio LLM redirecionou para 3_AT com pergunta de suporte aberta.
+      if (
+        industrialTriage &&
+        isClientDeclinedTurn &&
+        (hasActiveTechnicalSupportComplaint(combinedBatchText) ||
+          (aiResult.subflow === "3_AT" && hasPendingTriageQuestion(aiResult.messagesToSend)))
+      ) {
+        console.log(
+          `[SdrEngine] 🛡️ Bloqueado encerramento "Sem interesse" em demanda ativa de Assistência Técnica (${conversationId}).`,
+        );
+        isClientDeclinedTurn = false;
+      }
+
       // Garantias de roteamento do servidor mantendo 100% a redação natural do Gemini:
       if (isClientDeclinedTurn && !clientDeclinedWithFactualQuestion) {
         aiResult.isCompleted = true;
@@ -2768,11 +2805,12 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
           if (
             industrialTriage &&
             (k === "MÁQUINA / PEÇA / INTERESSE" ||
+              k === "MÁQUINA DE INTERESSE" ||
               k === "SOLICITAÇÃO" ||
               k === "PRODUTO DE INTERESSE") &&
-            isNonDemandInterestPlaceholder(v)
+            (isNonDemandInterestPlaceholder(v) || isMetaOperationalInterestPlaceholder(v))
           ) {
-            console.log(`[SdrEngine] 🛡️ Ignorado meta-rótulo de recusa/engano em ${k}: "${v}"`);
+            console.log(`[SdrEngine] 🛡️ Ignorado meta-rótulo de recusa/operacional em ${k}: "${v}"`);
             continue;
           }
           if (
@@ -3027,6 +3065,41 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
         directOperator: resolvedDirectOperator,
       };
       let industrialRoute = industrialTriage ? resolveIndustrialRoute(routeInput) : null;
+      // Preserva setor comercial já conhecido quando o cliente apenas pede reenvio de vídeo/mídia que não abriu (caso PORTARIA)
+      if (
+        industrialTriage &&
+        industrialRoute &&
+        industrialRoute.targetFunnel === INDUSTRIAL_REVIEW_FUNNEL &&
+        isVideoResendOrMediaNotOpeningRequest(combinedBatchText)
+      ) {
+        const priorKnownFunnel = normalizeIndustrialFunnel(
+          metaState.targetFunnel || knownClient?.lastSector || "",
+        );
+        if (
+          priorKnownFunnel &&
+          priorKnownFunnel !== INDUSTRIAL_REVIEW_FUNNEL &&
+          ["Máquinas", "Personnalité", "Peças", "Assistência Técnica", "Pós-Venda"].includes(priorKnownFunnel)
+        ) {
+          const preservedMap = {
+            Personnalité: { subflow: "PERSONNALITE" as const, stage: "personalite" as const },
+            Máquinas: { subflow: "MAQUINAS" as const, stage: "maquinas" as const },
+            Peças: { subflow: "PECAS" as const, stage: "pecas" as const },
+            "Assistência Técnica": { subflow: "3_AT" as const, stage: "assistencia_tecnica" as const },
+            "Pós-Venda": { subflow: "4A_RASTREAR" as const, stage: "pos_venda" as const },
+          } as const;
+          const preserved = preservedMap[priorKnownFunnel as keyof typeof preservedMap];
+          if (preserved) {
+            industrialRoute = {
+              ...industrialRoute,
+              subflow: preserved.subflow,
+              funnelStage: preserved.stage,
+              targetFunnel: priorKnownFunnel as IndustrialRoute["targetFunnel"],
+              needsReview: false,
+              reason: "previous_route",
+            };
+          }
+        }
+      }
       let machineDecision: MachineDecision | undefined;
       let finalSubflowValidation: FinalSubflowValidationResult | undefined;
 
@@ -3515,10 +3588,20 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
           }
         }
         const hasPendingQuestion = hasPendingTriageQuestion(aiResult.messagesToSend);
+        const botAwaitingClientAttachment = isAwaitingPromisedClientAttachment({
+          botMessages: aiResult.messagesToSend,
+          hasMediaInBatch,
+        });
+        if (botAwaitingClientAttachment) {
+          console.log(
+            `[SdrEngine] 📎 Bot solicitou envio de anexo neste turno (${conversationId}) — mantendo coleta aberta até o arquivo chegar.`,
+          );
+        }
         const isInformativeResolution = industrialReadiness?.action === "inform";
         const cordialClosingFromBot =
           !isInformativeResolution &&
           !hasPendingQuestion &&
+          !botAwaitingClientAttachment &&
           !clientRescheduledNow &&
           !useVtexDirectReply &&
           isBotClosingOrInformativeMessage(aiResult.messagesToSend.join(" "));
@@ -3532,6 +3615,7 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
           isPurePoliteClosingReply(combinedBatchText) &&
           (!hasActiveCommercialLead || industrialRoute.reason === "unknown");
         const implicitReadyHandoff =
+          !botAwaitingClientAttachment &&
           Boolean(industrialReadiness?.ready) &&
           (claimsIndustrialHandoffEffect(aiResult.messagesToSend) ||
             (industrialRoute.subflow === "5A_CLIENTE" &&
@@ -3564,6 +3648,7 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
           isCompleted =
             !useVtexDirectReply &&
             !clientRescheduledNow &&
+            !botAwaitingClientAttachment &&
             canFinishIndustrialTriage({
               route: industrialRoute,
               data: updatedCollectedData,

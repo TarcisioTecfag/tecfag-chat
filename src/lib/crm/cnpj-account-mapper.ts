@@ -150,6 +150,9 @@ export function buildAccountAddressFromCnpjDetails(
   };
 }
 
+const DIRTY_ACCOUNT_NAME_PREFIX_PATTERN =
+  /^(?:fagner|valentina|sdr|lead|triagem|atendimento)\s*[|\-–—:]\s*/i;
+
 /**
  * Monta o payload seguro para `PATCH /api/crm/accounts/:accountId` a partir dos Dados da Receita Federal.
  */
@@ -170,6 +173,12 @@ export function buildAccountUpdatePayloadFromCnpjDetails(
 
   if (details.nomeFantasia !== undefined) {
     payload.tradeName = details.nomeFantasia.trim() || null;
+  } else if (
+    currentAccount?.tradeName &&
+    DIRTY_ACCOUNT_NAME_PREFIX_PATTERN.test(currentAccount.tradeName.trim())
+  ) {
+    // Higieniza tradeName poluído herdado de importação ("FAGNER | ...") quando a Receita não traz nome fantasia.
+    payload.tradeName = null;
   }
 
   const candidateDoc = (details.cleanCnpj || details.cnpjFormatted || "").replace(/\D/g, "");

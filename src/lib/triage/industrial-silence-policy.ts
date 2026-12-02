@@ -800,23 +800,129 @@ export function evaluateIndustrialSilence(
   return { action: "none", reason: "waiting_followup_2_window", rescuePartialLead };
 }
 
+const STABLE_CLIENT_IDENTITY_KEYS = new Set([
+  "NOME COMPLETO",
+  "EMPRESA",
+  "CNPJ OU CPF",
+  "CNPJ",
+  "EMAIL",
+  "TELEFONE",
+  "_RECEITA_FEDERAL",
+  "_KNOWN_COMPANY_CONFIRMED",
+]);
+
+const ABANDONED_DEMAND_STALE_MS = 12 * 60 * 60 * 1000;
+
+const NEW_DEMAND_EQUIPMENT_PATTERN =
+  /\b(?:orcamento|cotacao|preciso\s+de|quero\s+(?:comprar|cotar|orcamento)|datador\w*|hot\s*stamp\w*|seladora\w*|envasadora\w*|dosadora\w*|empacotadora\w*|rotuladora\w*|tunel|esteira|rosqueadeira|arqueadora|fechadora|peca\w*|manutencao|assistencia\s+tecnica|defeito|quebrou)\b/i;
+
+function extractCollectedTextValue(data: Record<string, unknown>, key: string): string {
+  const entry = data[key];
+  if (typeof entry === "string") return entry.trim();
+  if (entry && typeof entry === "object" && "value" in entry) {
+    return String((entry as { value?: unknown }).value || "").trim();
+  }
+  return "";
+}
+
+function shouldResetAbandonedDemandOnReactivation(input: {
+  outcome?: string | null;
+  completedAt?: Date | string | null;
+  noResponseAt?: unknown;
+  now?: Date;
+  collectedData?: Record<string, unknown> | null;
+  clientMessage?: string | null;
+}): boolean {
+  if (input.outcome !== "abandoned") return false;
+  if (!input.collectedData || typeof input.collectedData !== "object") return false;
+  const oldInterest =
+    extractCollectedTextValue(input.collectedData, "MÁQUINA / PEÇA / INTERESSE") ||
+    extractCollectedTextValue(input.collectedData, "MÁQUINA DE INTERESSE");
+  const oldVolume = extractCollectedTextValue(input.collectedData, "VOLUME / PRODUÇÃO");
+  const oldSector = extractCollectedTextValue(input.collectedData, "SETOR / FUNIL DE DESTINO");
+  if (!oldInterest && !oldVolume && !oldSector) return false;
+
+  const nowMs = (input.now || new Date()).getTime();
+  const closedRaw = input.completedAt || input.noResponseAt;
+  const closedMs =
+    closedRaw instanceof Date
+      ? closedRaw.getTime()
+      : typeof closedRaw === "string" && closedRaw.trim()
+        ? new Date(closedRaw).getTime()
+        : NaN;
+  const isStaleAbandoned = Number.isFinite(closedMs) && nowMs - closedMs >= ABANDONED_DEMAND_STALE_MS;
+
+  const normMsg = normalizeSilenceText(input.clientMessage || "");
+  if (isStaleAbandoned) {
+    // Se o ciclo abandonado tem >= 12h e o cliente volta com saudação/nova demanda de equipamento
+    // (ex.: Pedro Salvador / BRF S.A. voltando dias depois pedindo 2 datadores hot stamping em vez da seladora antiga),
+    // limpa os campos voláteis de demanda mantendo apenas a identidade cadastral do cliente.
+    return NEW_DEMAND_EQUIPMENT_PATTERN.test(normMsg) || normMsg.length >= 25;
+  }
+
+  // Mesmo abaixo de 12h, se o cliente trouxer explicitamente outro equipamento distinto do ciclo abandonado, limpa.
+  if (oldInterest && NEW_DEMAND_EQUIPMENT_PATTERN.test(normMsg)) {
+    const oldNorm = normalizeSilenceText(oldInterest);
+    const equipmentFamilies = [
+      "datador",
+      "seladora",
+      "envasadora",
+      "dosadora",
+      "empacotadora",
+      "rotuladora",
+      "tunel",
+      "esteira",
+      "rosqueadeira",
+      "arqueadora",
+      "fechadora",
+    ];
+    const msgFamilies = equipmentFamilies.filter((fam) => normMsg.includes(fam));
+    const oldFamilies = equipmentFamilies.filter((fam) => oldNorm.includes(fam));
+    if (
+      msgFamilies.length > 0 &&
+      oldFamilies.length > 0 &&
+      msgFamilies.every((fam) => !oldFamilies.includes(fam))
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 /**
  * Quando o cliente volta a responder após follow-up ou após o ciclo ter ido para Sem Resposta
- * (`abandoned`), restaura o estágio anterior à inatividade e zera os contadores de cobrança
- * sem apagar dados coletados nem abrir outro ciclo.
+ * (`abandoned`), restaura o estágio anterior à inatividade e zera os contadores de cobrança.
+ * Quando um ciclo `abandoned` antigo (>= 12h) ou com equipamento distinto é retomado, preserva
+ * a identidade cadastral do cliente e limpa os campos voláteis de demanda antiga (ex.: BRF S.A.).
  */
 export function buildIndustrialReactivationPatch(input: {
   outcome?: string | null;
   followUpStage?: number | null;
   metadata?: Record<string, unknown> | null;
+  collectedData?: Record<string, unknown> | null;
+  completedAt?: Date | string | null;
+  clientMessage?: string | null;
+  now?: Date;
 }): {
   shouldReactivate: boolean;
+  demandReset: boolean;
   outcome: "in_progress";
   followUpStage: 0;
+  collectedData?: Record<string, unknown>;
   metadata: Record<string, unknown>;
 } {
   const currentMeta = input.metadata || {};
-  const restoredFunnelStage = resolvePreSilenceStage(currentMeta);
+  const now = input.now || new Date();
+  const demandReset = shouldResetAbandonedDemandOnReactivation({
+    outcome: input.outcome,
+    completedAt: input.completedAt,
+    noResponseAt: currentMeta.noResponseAt,
+    now,
+    collectedData: input.collectedData,
+    clientMessage: input.clientMessage,
+  });
+  const restoredFunnelStage = demandReset ? "triagem" : resolvePreSilenceStage(currentMeta);
   const shouldReactivate =
     input.outcome === "abandoned" ||
     Number(input.followUpStage || 0) > 0 ||
@@ -825,12 +931,54 @@ export function buildIndustrialReactivationPatch(input: {
     Boolean(currentMeta.followUpSuppressedCycle) ||
     Boolean(currentMeta.followUpDeferredUntil);
 
+  let nextCollectedData: Record<string, unknown> | undefined;
+  const nextPreviousTriages = Array.isArray(currentMeta.previousTriages)
+    ? [...currentMeta.previousTriages]
+    : [];
+
+  if (demandReset && input.collectedData && typeof input.collectedData === "object") {
+    nextPreviousTriages.push({
+      completedAt:
+        input.completedAt instanceof Date
+          ? input.completedAt.toISOString()
+          : input.completedAt || currentMeta.noResponseAt || now.toISOString(),
+      outcome: "abandoned",
+      currentStep: "Sem Resposta",
+      targetFunnel: currentMeta.targetFunnel || null,
+      reopenedAt: now.toISOString(),
+      reopenReason: "client_new_demand_after_abandoned",
+    });
+    const preserved: Record<string, unknown> = {};
+    for (const [key, val] of Object.entries(input.collectedData)) {
+      if (STABLE_CLIENT_IDENTITY_KEYS.has(key)) {
+        preserved[key] = val;
+      }
+    }
+    nextCollectedData = preserved;
+  }
+
   return {
     shouldReactivate,
+    demandReset,
     outcome: "in_progress",
     followUpStage: 0,
+    ...(nextCollectedData ? { collectedData: nextCollectedData } : {}),
     metadata: {
       ...currentMeta,
+      ...(demandReset
+        ? {
+            previousTriages: nextPreviousTriages.slice(-10),
+            targetFunnel: null,
+            subflow: null,
+            needsReview: false,
+            routeReason: null,
+            missingFields: [],
+            handoffStatus: "collecting",
+            readyForHandoff: false,
+            machineDecision: null,
+            reopenedFromAbandonedAt: now.toISOString(),
+          }
+        : {}),
       funnelStage: restoredFunnelStage,
       followUpStage: 0,
       noResponseAt: null,

@@ -140,27 +140,80 @@ function assertApprovalPermission(actor: ApprovalActor) {
   }
 }
 
+const RODIZIO_SKIP_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+export function countRecentRodizioSkips(
+  recentSkippedAt: readonly string[] | null | undefined,
+  nowMs: number = Date.now(),
+): number {
+  if (!Array.isArray(recentSkippedAt) || recentSkippedAt.length === 0) return 0;
+  let count = 0;
+  for (const raw of recentSkippedAt) {
+    const ms = new Date(raw).getTime();
+    if (Number.isFinite(ms) && nowMs - ms <= RODIZIO_SKIP_WINDOW_MS && nowMs - ms >= -60_000) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+function resolveLastRodizioTouchMs(op: {
+  recentLeads?: ReadonlyArray<{ receivedAt?: string | null }>;
+  recentSkippedAt?: readonly string[] | null;
+}): number {
+  let latest = 0;
+  if (Array.isArray(op.recentLeads)) {
+    for (const lead of op.recentLeads) {
+      const ms = lead?.receivedAt ? new Date(lead.receivedAt).getTime() : NaN;
+      if (Number.isFinite(ms) && ms > latest) latest = ms;
+    }
+  }
+  if (Array.isArray(op.recentSkippedAt)) {
+    for (const raw of op.recentSkippedAt) {
+      const ms = raw ? new Date(raw).getTime() : NaN;
+      if (Number.isFinite(ms) && ms > latest) latest = ms;
+    }
+  }
+  return latest;
+}
+
 /**
- * Ordena candidatos elegíveis do rodízio considerando tanto o saldo real
- * (`leadsReceivedCount - compensation`) quanto a carga virtual de aprovações pendentes
- * (`pendingCountByOperatorId`) já atribuídas a cada operador no mesmo tenant.
- * Mantém a pré-seleção 100% somente leitura sem empilhar vários leads na mesma pessoa.
+ * Ordena candidatos elegíveis do rodízio considerando:
+ * 1) saldo real (`leadsReceivedCount - compensation`),
+ * 2) carga virtual de aprovações pendentes (`pendingCountByOperatorId`),
+ * 3) overrides recentes no mesmo setor nas últimas 24h (`recentSkippedAt`, evitando que um operador
+ *    seja sugerido 10/10 vezes seguidas quando repetidamente reatribuído na aprovação sem alterar `leadsReceivedCount`),
+ * 4) desempate justo LRU (`lastTouchMs` mais antigo primeiro) antes do fallback determinístico por `id`.
  */
 export function sortIndustrialRodizioCandidatesWithPendingLoad<
-  T extends { id: string; leadsReceivedCount?: number; compensation?: number },
->(candidates: readonly T[], pendingCountByOperatorId: ReadonlyMap<string, number>): T[] {
+  T extends {
+    id: string;
+    leadsReceivedCount?: number;
+    compensation?: number;
+    recentLeads?: ReadonlyArray<{ receivedAt?: string | null }>;
+    recentSkippedAt?: readonly string[] | null;
+  },
+>(
+  candidates: readonly T[],
+  pendingCountByOperatorId: ReadonlyMap<string, number>,
+  nowMs: number = Date.now(),
+): T[] {
   return [...candidates].sort((a, b) => {
     const aReal = (a.leadsReceivedCount || 0) - (a.compensation || 0);
     const bReal = (b.leadsReceivedCount || 0) - (b.compensation || 0);
     const aPending = pendingCountByOperatorId.get(a.id) || 0;
     const bPending = pendingCountByOperatorId.get(b.id) || 0;
-    const aVirtual = aReal + aPending;
-    const bVirtual = bReal + bPending;
+    const aSkips = countRecentRodizioSkips(a.recentSkippedAt, nowMs);
+    const bSkips = countRecentRodizioSkips(b.recentSkippedAt, nowMs);
+    const aVirtual = aReal + aPending + aSkips;
+    const bVirtual = bReal + bPending + bSkips;
     return (
       aVirtual - bVirtual ||
       aPending - bPending ||
+      aSkips - bSkips ||
       aReal - bReal ||
       (a.leadsReceivedCount || 0) - (b.leadsReceivedCount || 0) ||
+      resolveLastRodizioTouchMs(a) - resolveLastRodizioTouchMs(b) ||
       a.id.localeCompare(b.id)
     );
   });
@@ -430,6 +483,8 @@ export async function computePendingApprovalSuggestion(
             name: op.name,
             leadsReceivedCount: Number(fOp?.leadsReceivedCount || 0),
             compensation: Number(fOp?.compensation || 0),
+            recentLeads: Array.isArray(fOp?.recentLeads) ? fOp.recentLeads : [],
+            recentSkippedAt: Array.isArray(fOp?.recentSkippedAt) ? fOp.recentSkippedAt : [],
           };
         });
       const fallbackSorted = sortIndustrialRodizioCandidatesWithPendingLoad(
@@ -1855,23 +1910,43 @@ export async function approveIndustrialTriage(
     );
 
     if (rodizioRow && matchedFlowOp) {
-      const nextOps = allFlowOps.map((op) =>
-        op.id !== targetOp.id
-          ? op
-          : {
-              ...op,
-              compensation: Math.max(0, Number(op.compensation || 0) - 1),
-              leadsReceivedCount: Number(op.leadsReceivedCount || 0) + 1,
-              recentLeads: [
-                {
-                  chatId: updatedConv.id,
-                  clientName,
-                  receivedAt: now.toISOString(),
-                },
-                ...(Array.isArray(op.recentLeads) ? op.recentLeads : []).slice(0, 9),
-              ],
-            },
-      );
+      const skippedSuggestedOpId =
+        pending?.suggestedOperatorId &&
+        pending.suggestedOperatorId !== targetOp.id &&
+        pending?.targetFunnel &&
+        normalizeTriageText(normalizeIndustrialFunnel(pending.targetFunnel)) ===
+          normalizeTriageText(normalizeIndustrialFunnel(targetFunnel))
+          ? pending.suggestedOperatorId
+          : null;
+      const nowMs = now.getTime();
+      const nextOps = allFlowOps.map((op) => {
+        if (op.id === targetOp.id) {
+          return {
+            ...op,
+            compensation: Math.max(0, Number(op.compensation || 0) - 1),
+            leadsReceivedCount: Number(op.leadsReceivedCount || 0) + 1,
+            recentLeads: [
+              {
+                chatId: updatedConv.id,
+                clientName,
+                receivedAt: now.toISOString(),
+              },
+              ...(Array.isArray(op.recentLeads) ? op.recentLeads : []).slice(0, 9),
+            ],
+          };
+        }
+        if (skippedSuggestedOpId && op.id === skippedSuggestedOpId) {
+          const pruned = (Array.isArray(op.recentSkippedAt) ? op.recentSkippedAt : []).filter((ts) => {
+            const ms = new Date(ts).getTime();
+            return Number.isFinite(ms) && nowMs - ms <= RODIZIO_SKIP_WINDOW_MS;
+          });
+          return {
+            ...op,
+            recentSkippedAt: [now.toISOString(), ...pruned].slice(0, 10),
+          };
+        }
+        return op;
+      });
       await writeIndustrialRodizio(tx, tenantId, rodizioRow.id, {
         ...rodizioConfig,
         flowOperators: nextOps,

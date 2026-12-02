@@ -2,7 +2,7 @@ import { requireCrmDealAccess, requireCrmTransitionAccess } from "../../../../li
 import { createFileRoute } from "@tanstack/react-router";
 import { requireSession } from "../../../../lib/auth-session";
 import { getAllowedPipelineIds, requireCrmPermission } from "../../../../lib/rbac";
-import { crmService, handleCrmError } from "../../../../lib/crm/crm-service";
+import { CrmConcurrencyError, crmService, handleCrmError } from "../../../../lib/crm/crm-service";
 import {
   DealClosedAtValidationError,
   isExplicitClosedAtRequest,
@@ -189,7 +189,11 @@ export const Route = createFileRoute("/api/crm/deals/$dealId")({
             headers: { ...corsHeaders, "Content-Type": "application/json" },
           });
         } catch (err: any) {
-          console.error("[CRM Deal Detail API] Erro no PATCH:", err);
+          if (err instanceof CrmConcurrencyError) {
+            console.warn(`[CRM Deal Detail API] Conflito otimista 409 no PATCH (${dealId}): ${err.message}`);
+          } else {
+            console.error("[CRM Deal Detail API] Erro no PATCH:", err);
+          }
           return handleCrmError(err, corsHeaders);
         }
       },

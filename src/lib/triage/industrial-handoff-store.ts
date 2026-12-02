@@ -458,6 +458,8 @@ export function createIndustrialHandoffStore(
                 senderName: personaName,
                 content: `${personaName} transferiu o atendimento diretamente para ${operator.name} (solicitação nominal do cliente).`,
                 type: "text",
+                provider: "system",
+                direction: "outbound",
                 status: "delivered",
                 isInternalNote: false,
                 sentAt: new Date(),

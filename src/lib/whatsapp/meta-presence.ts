@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, gte } from "drizzle-orm";
 import { db } from "../../db";
 import { messages } from "../../db/schema";
 import { metaAdapter } from "./adapters/meta";
@@ -20,10 +20,19 @@ export type MetaPresenceAction = "read" | "typing";
 
 /** A Meta encerra o indicador em 25s; renovamos com folga, sem martelar a API a cada tecla. */
 const TYPING_REFRESH_MS = 20_000;
+/** Mensagens recebidas há mais de 14 dias costumam ter wamid expirado na API da Meta (#100). */
+export const MAX_META_READ_WAMID_AGE_MS = 14 * 24 * 60 * 60 * 1000;
 const MAX_TRACKED = 5_000;
 
 const lastReadWamid = new Map<string, string>();
+const invalidReadWamids = new Map<string, true>();
 const lastTypingAt = new Map<string, number>();
+
+export function isNonRetryableMetaPresenceError(error?: string | null): boolean {
+  return /(?:#100|invalid\s+parameter|message\s+not\s+found|expired|does\s+not\s+exist)/i.test(
+    String(error || ""),
+  );
+}
 
 function remember<T>(map: Map<string, T>, key: string, value: T) {
   if (map.size >= MAX_TRACKED) {
@@ -34,8 +43,9 @@ function remember<T>(map: Map<string, T>, key: string, value: T) {
   map.set(key, value);
 }
 
-/** Último wamid recebido do cliente nesta conversa (inbound gravado como `meta:<tenant>:<wamid>`). */
+/** Último wamid recente recebido do cliente nesta conversa (inbound gravado como `meta:<tenant>:<wamid>`). */
 export async function findLastInboundWamid(tenantId: string, conversationId: string): Promise<string | null> {
+  const cutoffDate = new Date(Date.now() - MAX_META_READ_WAMID_AGE_MS);
   const recentInbounds = await db
     .select({
       externalId: messages.externalId,
@@ -48,7 +58,8 @@ export async function findLastInboundWamid(tenantId: string, conversationId: str
         eq(messages.tenantId, tenantId),
         eq(messages.conversationId, conversationId),
         eq(messages.direction, "inbound"),
-        eq(messages.provider, "meta")
+        eq(messages.provider, "meta"),
+        gte(messages.sentAt, cutoffDate),
       )
     )
     .orderBy(desc(messages.sentAt), desc(messages.id))
@@ -63,7 +74,8 @@ export async function findLastInboundWamid(tenantId: string, conversationId: str
     const externalId = row.externalId;
     if (!externalId || !externalId.startsWith(prefix)) continue;
     const wamid = externalId.slice(prefix.length);
-    if (wamid) return wamid;
+    if (!wamid || invalidReadWamids.has(`${tenantId}:${wamid}`)) continue;
+    return wamid;
   }
 
   return null;
@@ -92,6 +104,12 @@ export async function sendMetaConversationPresence(
   const result = await metaAdapter.markInboundRead(tenantId, wamid, action === "typing");
   if (!result.ok) {
     if (action === "typing") lastTypingAt.delete(key);
+    if (isNonRetryableMetaPresenceError(result.error)) {
+      // Cacheia o wamid rejeitado pela Meta (#100 / expirado) para eliminar loops de erro ao reabrir a conversa.
+      remember(invalidReadWamids, `${tenantId}:${wamid}`, true);
+      remember(lastReadWamid, key, wamid);
+      return { sent: false, reason: "invalid_wamid_cached" };
+    }
     console.warn(`[MetaPresence] Falha em '${action}' (tenant: ${tenantId}, conversa: ${conversationId}): ${result.error}`);
     return { sent: false, reason: result.error };
   }

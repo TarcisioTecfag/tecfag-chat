@@ -983,10 +983,20 @@ export class SdrFollowupEngine {
           );
 
         if (!conv || conv.operatorId || conv.queueState === "meus" || conv.queueState === "finalizados") {
+          const isMigratedToWhatsapp =
+            meta.handoffStatus === "continued_to_whatsapp" ||
+            meta.siteMigratedToWhatsapp === true ||
+            Boolean(meta.whatsappConversationId) ||
+            /whatsapp/i.test(String(flow.currentStep || ""));
+          const resolvedOutcome =
+            conv?.queueState === "meus" || isMigratedToWhatsapp ? "transferred" : "abandoned";
           await db
             .update(agentFlowStates)
             .set({
-              outcome: conv?.queueState === "meus" ? "transferred" : "abandoned",
+              outcome: resolvedOutcome,
+              ...(isMigratedToWhatsapp && !/whatsapp/i.test(String(flow.currentStep || ""))
+                ? { currentStep: "Em Atendimento no WhatsApp" }
+                : {}),
               completedAt: new Date(),
             })
             .where(and(eq(agentFlowStates.id, flow.id), eq(agentFlowStates.tenantId, tenantId)));

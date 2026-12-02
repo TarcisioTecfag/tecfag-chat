@@ -475,6 +475,10 @@ export const Route = createFileRoute("/api/chats")({
           if (isInternalNote && selectedRdDealId) {
             (async () => {
               try {
+                const { hasRdCrmOAuthConfigured, isRdCrmUnconfiguredError, rdRequest, getCachedUsers } = await import("../../lib/rdCrmService");
+                if (!(await hasRdCrmOAuthConfigured(session.tenantId))) {
+                  return;
+                }
                 let noteUserId: string | undefined;
                 if (senderEmail) {
                   try {
@@ -500,7 +504,9 @@ export const Route = createFileRoute("/api/chats")({
                   }
                 );
               } catch (err: any) {
-                console.error("[api/chats] Erro ao enviar nota para RD CRM:", err.message);
+                if (!isRdCrmUnconfiguredError(err)) {
+                  console.error("[api/chats] Erro ao enviar nota para RD CRM:", err.message);
+                }
               }
             })();
           }

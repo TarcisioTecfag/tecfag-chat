@@ -406,6 +406,7 @@ export function detectTriageQualityFlags(input: {
   fieldsPercentage: number;
   linkedDealsCount: number;
   hasTargetFunnel: boolean;
+  isDirectOperatorTransfer?: boolean;
 }): string[] {
   const flags: string[] = [];
 
@@ -444,7 +445,8 @@ export function detectTriageQualityFlags(input: {
   }
   if (
     (input.monitoringState === "transferred" || input.monitoringState === "awaiting_approval") &&
-    input.fieldsPercentage < 50
+    input.fieldsPercentage < 50 &&
+    !input.isDirectOperatorTransfer
   ) {
     flags.push("low_field_completion");
   }
@@ -960,6 +962,12 @@ export async function executeTriageAuditMcpTool(
           (monitoring as any)?.handoffIssue?.message ||
           null;
 
+        const isDirectOperatorTransfer = Boolean(
+          meta?.routeReason === "direct_operator_requested" ||
+            meta?.handoffRequest?.reason === "direct_operator_requested" ||
+            /solicitou\s+falar\s+diretamente\s+com/i.test(compactCollected["SOLICITAÇÃO"] || ""),
+        );
+
         const qualityFlags = detectTriageQualityFlags({
           monitoringState: monitoring.state,
           handoffIssue: handoffIssue ? String(handoffIssue) : null,
@@ -969,6 +977,7 @@ export async function executeTriageAuditMcpTool(
           fieldsPercentage: progress.percentage,
           linkedDealsCount: linkedDeals.length,
           hasTargetFunnel: Boolean(targetFunnel),
+          isDirectOperatorTransfer,
         });
 
         const transcript =

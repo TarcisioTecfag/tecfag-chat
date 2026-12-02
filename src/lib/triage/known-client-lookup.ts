@@ -138,6 +138,8 @@ export function isValidKnownContactName(value?: string | null): boolean {
   if (typeof value !== "string") return false;
   const trimmed = value.trim();
   if (trimmed.length < 2) return false;
+  if (/\p{Extended_Pictographic}/u.test(trimmed)) return false;
+  if (INTERNAL_DEAL_TITLE_PREFIX_PATTERN.test(trimmed)) return false;
   const normalized = normalizeTriageText(trimmed);
   if (
     !normalized ||
@@ -148,6 +150,16 @@ export function isValidKnownContactName(value?: string | null): boolean {
     return false;
   }
   if (/^\+?\d[\d\s().-]{6,}$/.test(trimmed)) return false;
+  // Evita propagar etiquetas sujas de agenda/CRM ("Sergio - 0022085 - PEÇAS - KLF", "Daniela - Audaxco 0023660")
+  if (/\b0\d{4,}\b|\b\d{5,}\b/.test(trimmed)) return false;
+  if ((trimmed.match(/\s+[-–—|]\s+/g) || []).length >= 2) return false;
+  if (
+    /\s[-–—|]\s*(?:pecas|maquinas|suporte|vendas|pos[\s-]?venda|venda\s+site|financeiro|personnalite|personalite|sdr|compras)\b/i.test(
+      normalized,
+    )
+  ) {
+    return false;
+  }
   return true;
 }
 

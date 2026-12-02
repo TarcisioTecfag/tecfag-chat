@@ -107,11 +107,17 @@ export async function lookupKnownClientByPhoneOrContact(
         : [];
 
     for (const acc of linkedAccounts) {
+      const receitaRazao =
+        typeof (acc.address as Record<string, any> | null)?.razaoSocial === "string"
+          ? String((acc.address as Record<string, any>).razaoSocial).trim()
+          : null;
       const companyName = isValidKnownCompanyName(acc.name)
         ? acc.name
         : isValidKnownCompanyName(acc.tradeName)
           ? acc.tradeName!
-          : null;
+          : isValidKnownCompanyName(receitaRazao)
+            ? receitaRazao!
+            : null;
       if (companyName) {
         const primaryContact =
           validContacts.find((c) => c.accountId === acc.id) || validContacts[0];

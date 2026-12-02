@@ -2719,10 +2719,10 @@ export function DealDetailModal({
     }
   };
 
-  // Atualização com concorrência otimista
+  // Atualização com concorrência otimista (com 1 retry automático seguro se a mudança concorrente foi em outros campos)
   const updateDeal = async (
     patch: Record<string, any>,
-    options?: { silent?: boolean; skipVersionCheck?: boolean }
+    options?: { silent?: boolean; skipVersionCheck?: boolean; _retriedOnConflict?: boolean }
   ): Promise<boolean> => {
     const activeDeal = dealRef.current || deal;
     if (!activeDeal) return false;
@@ -2745,6 +2745,26 @@ export function DealDetailModal({
           setEditingContactIdForDrawer(null);
           setIsAddContactDrawerOpen(true);
           return false;
+        }
+        if (!options?._retriedOnConflict) {
+          try {
+            const freshRes = await fetch(`/api/crm/deals/${activeDeal.id}`);
+            if (freshRes.ok) {
+              const freshData = await freshRes.json().catch(() => null);
+              const freshDeal = freshData?.deal;
+              if (freshDeal && freshDeal.version !== undefined && freshDeal.version !== activeDeal.version) {
+                const patchedKeys = Object.keys(patch).filter((k) => k !== "expectedVersion");
+                const hasSameFieldConflict = patchedKeys.some(
+                  (key) => JSON.stringify(freshDeal[key] ?? null) !== JSON.stringify(activeDeal[key] ?? null),
+                );
+                setDeal((prev: any) => ({ ...prev, ...freshDeal }));
+                dealRef.current = { ...(dealRef.current || {}), ...freshDeal };
+                if (!hasSameFieldConflict) {
+                  return await updateDeal(patch, { ...options, _retriedOnConflict: true });
+                }
+              }
+            }
+          } catch {}
         }
         toast.error("Esta negociação foi alterada por outro operador. Os dados foram atualizados.");
         loadDealDetail();
@@ -2879,8 +2899,22 @@ export function DealDetailModal({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
+      let effectiveRes = res;
+      if (res.status === 409) {
+        const freshRes = await fetch(`/api/crm/deals/${deal.id}`).catch(() => null);
+        if (freshRes?.ok) {
+          const freshData = await freshRes.json().catch(() => null);
+          if (freshData?.deal?.version !== undefined) {
+            effectiveRes = await fetch(`/api/crm/deals/${deal.id}`, {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ ...payload, expectedVersion: freshData.deal.version }),
+            });
+          }
+        }
+      }
+      const data = await effectiveRes.json().catch(() => ({}));
+      if (!effectiveRes.ok) {
         throw new Error(data.error || "Não foi possível transferir a negociação.");
       }
 

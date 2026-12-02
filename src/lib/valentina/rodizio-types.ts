@@ -43,6 +43,8 @@ export interface FlowOperator {
     clientName: string;
     receivedAt: string;
   }>;
+  /** Timestamps ISO de overrides no mesmo setor (últimas 24h) para rotacionar a pré-sugestão sem alterar `leadsReceivedCount`. */
+  recentSkippedAt?: string[];
   addedAt?: string;
 }
 
