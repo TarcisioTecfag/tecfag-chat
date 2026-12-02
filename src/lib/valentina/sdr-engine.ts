@@ -4036,10 +4036,10 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
               evaluated.rewriteMode === "resolved" &&
               industrialRoute.subflow === "3_AT_TERCEIROS"
             ) {
-              aiResult.messagesToSend = [
-                `Agradeço pelo contato! Nossa Assistência Técnica e os serviços de manutenção atendem exclusivamente equipamentos fornecidos pela ${aiPersona.company}, então infelizmente não conseguimos prestar suporte técnico ou manutenção em equipamentos de outros fabricantes.`,
-                `Caso precise consultar alguma peça de reposição ou queira conhecer uma opção de máquina da ${aiPersona.company} no futuro, fico totalmente à disposição por aqui!`,
-              ];
+              console.warn(
+                `[SdrEngine] ⚠️ Rewrite Gemini (resolved / 3_AT_TERCEIROS) indisponível para ${conversationId}; silenciando sem fallback pronto.`,
+              );
+              return false;
             } else if (
               evaluated.rewriteMode === "awaiting_approval" &&
               industrialBusinessHours?.enabled &&

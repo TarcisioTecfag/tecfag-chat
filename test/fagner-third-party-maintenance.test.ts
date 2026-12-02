@@ -360,10 +360,14 @@ describe("Fagner — Manutenção de equipamentos de terceiros (3_AT_TERCEIROS, 
     expect(reopenPatch.metadata.informativeAutoClosed).toBeUndefined();
     expect(reopenPatch.metadata.sdrHidden).toBeUndefined();
 
-    // Valem/Valentina 100% preservada
+    // Valem/Valentina 100% preservada e 100% Gemini (zero fallback pronto para 3_AT_TERCEIROS)
     expect(getAiPersona("valem").triagePolicy).toBeUndefined();
     const sdrEngineSrc = readRepoFile("src/lib/valentina/sdr-engine.ts");
     expect(sdrEngineSrc).toContain("3_AT_TERCEIROS");
     expect(sdrEngineSrc).toContain("mediaDescription: cycleMediaDescription");
+    expect(sdrEngineSrc).not.toContain(
+      "Agradeço pelo contato! Nossa Assistência Técnica e os serviços de manutenção atendem exclusivamente",
+    );
+    expect(sdrEngineSrc).toContain("Rewrite Gemini (resolved / 3_AT_TERCEIROS) indisponível");
   });
 });
