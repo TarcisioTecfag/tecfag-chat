@@ -111,38 +111,32 @@ export const Route = createFileRoute("/api/chats/update-queue")({
             }
           }
           const isOwner = conv.operatorId === session.operator.id;
+          const isActiveOtherOwner =
+            conv.queueState !== "finalizados" && Boolean(conv.operatorId) && !isOwner;
           const isOverride = permissions.canOverrideChat === true;
           const can = (permission: boolean) => permission === true;
           const forbidden = () => Response.json({ error: "Permissão insuficiente para alterar este atendimento.", code: "FORBIDDEN" }, { status: 403 });
 
-          let isOwnWalletClosedHistory = false;
-          if (conv.queueState === "finalizados" && conv.operatorId && !isOwner && !can(isOverride)) {
-            const [contactWallet] = await db
-              .select({ walletOperatorId: contacts.walletOperatorId })
-              .from(contacts)
-              .where(and(eq(contacts.id, conv.contactId), eq(contacts.tenantId, session.tenantId)))
-              .limit(1);
-            isOwnWalletClosedHistory = contactWallet?.walletOperatorId === session.operator.id;
-          }
-
           // Captura, tomada de controle e transferência são ações distintas. O operador
           // de destino só pode ser escolhido quando há permissão de transferência.
+          // Atendimentos já finalizados não têm dono ativo: podem ser reativados por quem tem
+          // canCaptureChat ou transferidos por quem tem canTransferChat (canOverrideChat vale para ativos).
           if (queueState === "meus") {
             if (!operatorId) return Response.json({ error: "Informe o responsável pelo atendimento." }, { status: 400 });
             if (operatorId === session.operator.id) {
-              if (conv.operatorId && !isOwner) {
-                if (!can(isOverride) && !(isOwnWalletClosedHistory && can(permissions.canCaptureChat === true))) return forbidden();
+              if (isActiveOtherOwner) {
+                if (!can(isOverride)) return forbidden();
               } else if (!isOwner && !can(permissions.canCaptureChat === true)) {
                 return forbidden();
               }
             } else if (!can(permissions.canTransferChat === true) ||
-                       (conv.operatorId && !isOwner && !can(isOverride) && !isOwnWalletClosedHistory)) {
+                       (isActiveOtherOwner && !can(isOverride))) {
               return forbidden();
             }
           } else if (queueState === "finalizados") {
             if (!can(permissions.canFinishChat === true) || !isOwner) return forbidden();
           } else if (!can(permissions.canTransferChat === true) ||
-                     (conv.operatorId && !isOwner && !can(isOverride))) {
+                     (isActiveOtherOwner && !can(isOverride))) {
             return forbidden();
           }
 

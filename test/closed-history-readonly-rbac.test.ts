@@ -158,26 +158,34 @@ describe("RBAC: Histórico finalizado somente leitura complementa restrictToOwnC
     expect(validatePermissionPatch({ chat: { canReadAllClosedHistory: false } })).toBeNull();
     expect(validatePermissionPatch({ chat: { canReadAllClosedHistory: "true" } })).not.toBeNull();
 
-    const normalized = normalizeGroupPermissions({ permissions: ROLE_PRESETS.vendedor.permissions });
+    const normalized = normalizeGroupPermissions({
+      permissions: ROLE_PRESETS.vendedor.permissions,
+    });
     expect(normalized.chat.canReadAllClosedHistory).toBe(true);
     expect(normalized.chat.restrictToOwnChats).toBe(true);
     expect(normalized.chat.canViewQueueClosed).toBe(false);
   });
 
-  test("UI, API e migração idempotente preservam modo somente leitura, não desativam a trava restrictToOwnChats e isolam tenant valem", () => {
+  test("UI, API e migração idempotente liberam reativação de finalizados para canCaptureChat, protegem ativos de terceiros e isolam tenant valem", () => {
     const groupsView = read("src/components/chat/GroupsView.tsx");
     expect(groupsView).toContain('key: "canReadAllClosedHistory"');
     expect(groupsView).toContain('else if (key === "canReadAllClosedHistory" && value === true)');
 
     const chatPanel = read("src/components/chat/ChatPanel.tsx");
+    expect(chatPanel).toContain("const canReactivateClosed = isOwner || canCapture;");
     expect(chatPanel).toContain("Histórico Finalizado (Somente Leitura)");
-    expect(chatPanel).toContain("canReactivateClosed");
+
+    const updateQueueApi = read("src/routes/api/chats/update-queue.ts");
+    expect(updateQueueApi).toContain(
+      'conv.queueState !== "finalizados" && Boolean(conv.operatorId) && !isOwner',
+    );
+
+    const chatStateHook = read("src/hooks/useChatState.tsx");
+    expect(chatStateHook).toContain('previousState?.queue !== "finalizados" &&');
+    expect(chatStateHook).toContain('previousState.queue !== "finalizados" &&');
 
     const chatsApi = read("src/routes/api/chats.ts");
     expect(chatsApi).toContain('queueFilter === "finalizados"');
-
-    const contactConvsApi = read("src/routes/api/contacts/$contactId/conversations.ts");
-    expect(contactConvsApi).toContain("isReadOnlyClosedHistoryOfOther");
 
     const migration = read("scripts/apply-platform-access-migration.mjs");
     expect(migration).toContain("enable_tecfag_vendedor_closed_history_2026_12_03_v1");

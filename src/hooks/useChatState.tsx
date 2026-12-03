@@ -4226,7 +4226,10 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const captureChat = async (id: string) => {
     const previousState = conversationsRef.current.find((c) => c.id === id);
-    const isTakingFromAnother = !!previousState?.operatorId && previousState.operatorId !== currentOperatorId;
+    const isTakingFromAnother =
+      previousState?.queue !== "finalizados" &&
+      !!previousState?.operatorId &&
+      previousState.operatorId !== currentOperatorId;
     if (!previousState || (isTakingFromAnother
       ? sessionRole !== "admin" && !sessionPermissions?.chat.canOverrideChat
       : sessionRole !== "admin" && !sessionPermissions?.chat.canCaptureChat)) {
@@ -4330,7 +4333,11 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     const canTransfer = sessionRole === "admin" || sessionPermissions?.chat.canTransferChat === true;
     const canOverride = sessionRole === "admin" || sessionPermissions?.chat.canOverrideChat === true;
-    if (!canTransfer || (previousState.operatorId && previousState.operatorId !== currentOperatorId && !canOverride)) {
+    const isActiveOtherOwner =
+      previousState.queue !== "finalizados" &&
+      Boolean(previousState.operatorId) &&
+      previousState.operatorId !== currentOperatorId;
+    if (!canTransfer || (isActiveOtherOwner && !canOverride)) {
       toast.error("Sem permissão para transferir este atendimento.");
       return false;
     }

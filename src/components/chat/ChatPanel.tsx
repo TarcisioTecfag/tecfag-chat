@@ -3821,10 +3821,7 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                 ))) &&
             (sessionRole === "admin" ||
               isOwner ||
-              ((!activeChat.operatorId ||
-                (activeChat.queue === "finalizados" &&
-                  (canOverride || activeChat.walletOperatorId === currentOperatorId))) &&
-                canCapture)) && (
+              ((!activeChat.operatorId || activeChat.queue === "finalizados") && canCapture)) && (
               <WhatsappNumberPicker
                 key={activeChat.id}
                 conversationId={activeChat.id}
@@ -6123,19 +6120,9 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
           )}
         </div>
       ) : (() => {
-        const isClosedByOther =
-          Boolean(activeChat.operatorId) && activeChat.operatorId !== currentOperatorId;
-        const isOwnWalletClosed =
-          Boolean(activeChat.walletOperatorId) && activeChat.walletOperatorId === currentOperatorId;
-        const canReactivateClosed = !isClosedByOther
-          ? isOwner || canCapture
-          : canOverride || (isOwnWalletClosed && canCapture);
-        const canTransferClosed =
-          canTransfer && (!isClosedByOther || canOverride || isOwnWalletClosed);
-        const canAnnotateClosed =
-          canSendInternalNotes &&
-          activeChat.id !== "valentina" &&
-          (!isClosedByOther || canOverride || isOwnWalletClosed);
+        const canReactivateClosed = isOwner || canCapture;
+        const canTransferClosed = canTransfer;
+        const canAnnotateClosed = canSendInternalNotes && activeChat.id !== "valentina";
         return (
         <div className="px-2.5 pb-2.5 md:px-5 md:pb-5">
           <div className="mx-auto max-w-2xl space-y-2.5">
@@ -6160,7 +6147,7 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                     <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                       {canReactivateClosed
                         ? "Este atendimento foi encerrado. Você pode reiniciar uma nova conversa com o cliente ou transferir este contato para outro operador ou setor."
-                        : "Este atendimento foi encerrado por outro operador. Você está visualizando o histórico completo em modo somente leitura."}
+                        : "Este atendimento foi encerrado. Seu grupo possui acesso somente leitura a este histórico."}
                     </p>
                   </div>
                   {(canReactivateClosed || canAnnotateClosed || canTransferClosed) && (
