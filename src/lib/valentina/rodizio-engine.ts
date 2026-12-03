@@ -6,6 +6,7 @@ import { db } from "../../db";
 import {
   operators,
   sectors,
+  accessGroups,
   conversations,
   contacts,
   agentConfigs,
@@ -21,6 +22,13 @@ import { eq, and, asc, desc, inArray, gte, isNull, ne, sql } from "drizzle-orm";
 import { getAiPersona } from "../ai-persona";
 import { isEligibleIndustrialOperator, normalizeIndustrialFunnel, normalizeIndustrialFunnels } from "../triage/industrial-policy";
 import { mutateIndustrialRodizio, mergeIndustrialOperatorSettings } from "../triage/industrial-rodizio-store";
+import {
+  buildSdrOperatorIdSet,
+  isEligibleDealTransferForRodizio,
+  isEligibleCreatedDealForRodizio,
+  isEligibleAttendanceTransferForRodizio,
+  resolveFlowStateHandoffForRodizio,
+} from "./rodizio-transfer-policy";
 import {
   RodizioOperatorConfig,
   FlowOperator,
@@ -891,8 +899,9 @@ export class RodizioEngine {
         return [];
       };
 
-      // 1. Buscar operadores reais do tenant, setores e escala atual
-      const [dbOps, dbSectors, flowOps, configRow] = await Promise.all([
+      // 1. Buscar operadores reais do tenant, setores, grupos de acesso e escala atual
+      const strictSdrOnly = persona.triagePolicy === "industrial";
+      const [dbOps, dbSectors, dbAccessGroups, flowOps, configRow] = await Promise.all([
         db
           .select()
           .from(operators)
@@ -902,6 +911,10 @@ export class RodizioEngine {
           .select()
           .from(sectors)
           .where(eq(sectors.tenantId, tenantId)),
+        db
+          .select({ id: accessGroups.id, name: accessGroups.name })
+          .from(accessGroups)
+          .where(eq(accessGroups.tenantId, tenantId)),
         this.getRodizioState(tenantId),
         db.query.agentConfigs.findFirst({
           where: (t, { eq: dEq, and: dAnd }) =>
@@ -1044,6 +1057,15 @@ export class RodizioEngine {
         );
       }
 
+      const sdrOperatorIds = buildSdrOperatorIdSet({
+        dbOps,
+        dbSectors,
+        dbAccessGroups,
+        flowOps,
+        opSectorById,
+        resolveOpId,
+      });
+
       // Cutoffs para buscar os deals de Visão Geral + janela de operadores sem truncamento prematuro
       const dealsFetchStartDate =
         opStartDate === null
@@ -1056,16 +1078,19 @@ export class RodizioEngine {
       const dealsFetchStartIso = dealsFetchStartDate ? dealsFetchStartDate.toISOString() : null;
 
       // 2. Consultas parametrizadas por tenantId para capturar APENAS leads alocados/transferidos
-      // (excluindo aberturas manuais próprias e negociações legadas importadas do RD Station CRM `deal-rd-*`)
-      const [transferredDealsRes, createdDealsRes, attendanceTransfersRes, realFlowStates] = await Promise.all([
+      // (no modo industrial/estrito: somente transferências feitas por SDR ou aprovações do painel SDR;
+      // sempre excluindo aberturas manuais próprias e negociações legadas importadas do RD Station CRM `deal-rd-*`)
+      const [transferredDealsRes, createdDealsRes, attendanceTransfersRes, realFlowStates, approvedFlowStates] = await Promise.all([
         // 2A. Negociações transferidas/alocadas para um operador na janela (owner_changed / operator_changed)
         db.execute(sql`
-          SELECT DISTINCT ON (ev.deal_id, COALESCE(ev.metadata->>'toOperatorId', ''))
+          SELECT
             ev.id AS event_id,
             ev.deal_id,
             ev.operator_id AS actor_operator_id,
             ev.metadata->>'fromOperatorId' AS from_operator_id,
             ev.metadata->>'toOperatorId' AS to_operator_id,
+            ev.metadata->>'origin' AS event_origin,
+            ev.metadata->>'source' AS event_source,
             ev.created_at AS allocated_at,
             d.title,
             d.operator_id AS current_deal_operator_id,
@@ -1114,8 +1139,8 @@ export class RodizioEngine {
             AND COALESCE(ev.metadata->>'toOperatorId', '') <> ''
             AND (${opStartIso}::timestamptz IS NULL OR ev.created_at >= ${opStartIso}::timestamptz)
             AND (${opEndIso}::timestamptz IS NULL OR ev.created_at <= ${opEndIso}::timestamptz)
-          ORDER BY ev.deal_id, COALESCE(ev.metadata->>'toOperatorId', ''), ev.created_at DESC
-          LIMIT 2000
+          ORDER BY ev.created_at DESC
+          LIMIT 2500
         `),
 
         // 2B. Negociações criadas no CRM Local (excluindo importações `deal-rd-*`)
@@ -1209,9 +1234,12 @@ export class RodizioEngine {
         db.execute(sql`
           SELECT
             ae.id AS event_id,
+            ae.event_type,
+            ae.actor_name,
             ae.conversation_id,
             ae.operator_id AS actor_operator_id,
             ae.metadata->>'operatorId' AS to_operator_id,
+            ae.metadata->>'queueState' AS event_queue_state,
             ae.deal_id AS event_deal_id,
             ae.created_at AS transferred_at,
             conv.contact_id,
@@ -1233,16 +1261,27 @@ export class RodizioEngine {
           LEFT JOIN conversation_deal_contexts ctx
             ON ctx.tenant_id = ae.tenant_id AND ctx.conversation_id = ae.conversation_id
           WHERE ae.tenant_id = ${tenantId}
-            AND ae.event_type = 'attendance.transferred'
+            ${
+              strictSdrOnly
+                ? sql`AND ae.event_type IN ('attendance.transferred', 'attendance.started', 'attendance.reopened', 'attendance.created')
             AND COALESCE(ae.metadata->>'operatorId', '') <> ''
-            AND COALESCE(ae.operator_id, '') <> COALESCE(ae.metadata->>'operatorId', '')
+            AND COALESCE(NULLIF(ae.metadata->>'queueState', ''), 'meus') = 'meus'
+            AND (
+              COALESCE(ae.operator_id, '') <> COALESCE(ae.metadata->>'operatorId', '')
+              OR COALESCE(ae.actor_name, '') ILIKE '%(Aprovação %'
+              OR COALESCE(ae.actor_name, '') ILIKE '%(Aprovacao %'
+            )`
+                : sql`AND ae.event_type = 'attendance.transferred'
+            AND COALESCE(ae.metadata->>'operatorId', '') <> ''
+            AND COALESCE(ae.operator_id, '') <> COALESCE(ae.metadata->>'operatorId', '')`
+            }
             AND (${opStartIso}::timestamptz IS NULL OR ae.created_at >= ${opStartIso}::timestamptz)
             AND (${opEndIso}::timestamptz IS NULL OR ae.created_at <= ${opEndIso}::timestamptz)
           ORDER BY ae.created_at DESC
-          LIMIT 2000
+          LIMIT 2500
         `),
 
-        // 3. Sessões reais de triagem da IA em agentFlowStates
+        // 3. Sessões reais de triagem da IA em agentFlowStates (ativas + estatísticas recentes)
         db
           .select({
             id: agentFlowStates.id,
@@ -1281,11 +1320,84 @@ export class RodizioEngine {
           .where(eq(agentFlowStates.tenantId, tenantId))
           .orderBy(desc(agentFlowStates.lastInteractionAt))
           .limit(500),
+
+        // 3B. Sessões explicitamente aprovadas no Painel SDR na janela de operadores
+        // (consulta dedicada para jamais sofrer truncamento por disparos outbound frios em automacao)
+        strictSdrOnly
+          ? db
+              .select({
+                id: agentFlowStates.id,
+                conversationId: agentFlowStates.conversationId,
+                currentStep: agentFlowStates.currentStep,
+                collectedData: agentFlowStates.collectedData,
+                metadata: agentFlowStates.metadata,
+                startedAt: agentFlowStates.startedAt,
+                lastInteractionAt: agentFlowStates.lastInteractionAt,
+                completedAt: agentFlowStates.completedAt,
+                outcome: agentFlowStates.outcome,
+                convOperatorId: conversations.operatorId,
+                convQueueState: conversations.queueState,
+                contactId: conversations.contactId,
+                contactName: contacts.name,
+                contactPhone: contacts.phone,
+                contactCnpj: contacts.cnpj,
+                contactCpf: contacts.cpf,
+                contactCnpjDetails: contacts.cnpjDetails,
+              })
+              .from(agentFlowStates)
+              .leftJoin(
+                conversations,
+                and(
+                  eq(agentFlowStates.conversationId, conversations.id),
+                  eq(conversations.tenantId, tenantId),
+                ),
+              )
+              .leftJoin(
+                contacts,
+                and(
+                  eq(conversations.contactId, contacts.id),
+                  eq(contacts.tenantId, tenantId),
+                ),
+              )
+              .where(
+                and(
+                  eq(agentFlowStates.tenantId, tenantId),
+                  sql`(
+                    jsonb_typeof(${agentFlowStates.metadata}->'approvedBy') = 'object'
+                    OR jsonb_typeof(${agentFlowStates.metadata}->'triageAccuracy'->'approvedOutcome') = 'object'
+                  )`,
+                  ...(opStartIso
+                    ? [
+                        sql`COALESCE(${agentFlowStates.completedAt}, ${agentFlowStates.lastInteractionAt}, ${agentFlowStates.startedAt}) >= ${opStartIso}::timestamptz`,
+                      ]
+                    : []),
+                  ...(opEndIso
+                    ? [
+                        sql`COALESCE(${agentFlowStates.completedAt}, ${agentFlowStates.lastInteractionAt}, ${agentFlowStates.startedAt}) <= ${opEndIso}::timestamptz`,
+                      ]
+                    : []),
+                ),
+              )
+              .orderBy(desc(agentFlowStates.completedAt), desc(agentFlowStates.lastInteractionAt))
+              .limit(2000)
+          : Promise.resolve([]),
       ]);
 
       const transferredDealsRows = extractQueryRows(transferredDealsRes);
       const createdDealsRows = extractQueryRows(createdDealsRes);
       const attendanceTransferRows = extractQueryRows(attendanceTransfersRes);
+
+      // Unificar sessões de triagem (aprovadas da janela + recentes), sem duplicatas por id
+      const mergedFlowStatesById = new Map<string, (typeof realFlowStates)[number]>();
+      for (const fs of approvedFlowStates) {
+        mergedFlowStatesById.set(fs.id, fs);
+      }
+      for (const fs of realFlowStates) {
+        if (!mergedFlowStatesById.has(fs.id)) {
+          mergedFlowStatesById.set(fs.id, fs);
+        }
+      }
+      const mergedFlowStates = Array.from(mergedFlowStatesById.values());
 
       // 4. Processar cards alocados por operador (deduplicados por dealId / conversationId / contactId)
       const realCardsByOpId = new Map<string, any[]>();
@@ -1296,7 +1408,12 @@ export class RodizioEngine {
       const addCardToOperator = (
         targetOpId: string,
         card: any,
-        dedup: { dealId?: string | null; conversationId?: string | null; contactId?: string | null },
+        dedup: {
+          dealId?: string | null;
+          conversationId?: string | null;
+          extraConversationId?: string | null;
+          contactId?: string | null;
+        },
       ): boolean => {
         if (!targetOpId) return false;
         const targetOp = canonicalOpsMap.get(targetOpId);
@@ -1320,10 +1437,12 @@ export class RodizioEngine {
 
         if (dedup.dealId && dealSet.has(dedup.dealId)) return false;
         if (dedup.conversationId && convSet.has(dedup.conversationId)) return false;
+        if (dedup.extraConversationId && convSet.has(dedup.extraConversationId)) return false;
         if (dedup.contactId && contactSet.has(dedup.contactId)) return false;
 
         if (dedup.dealId) dealSet.add(dedup.dealId);
         if (dedup.conversationId) convSet.add(dedup.conversationId);
+        if (dedup.extraConversationId) convSet.add(dedup.extraConversationId);
         if (dedup.contactId) contactSet.add(dedup.contactId);
 
         const list = realCardsByOpId.get(targetOpId) || [];
@@ -1348,7 +1467,161 @@ export class RodizioEngine {
         }
       >();
 
-      // 4A. Processar transferências de negociações (SDR / Operador / Rodízio -> Operador de destino)
+      // No modo estrito (industrial), rastrear o último destinatário VÁLIDO (SDR ou Painel SDR)
+      // por entidade e setor comercial, para que correções feitas pelo próprio SDR na mesma área
+      // substituam o destino anterior sem deixar um não-SDR apagar um lead entregue pelo SDR.
+      const latestValidOpByEntityAndSector = new Map<string, { opId: string; atMs: number }>();
+      const registerValidTransferTarget = (
+        keys: Array<string | null | undefined>,
+        opId: string,
+        atDate: Date,
+      ) => {
+        if (!strictSdrOnly || !opId) return;
+        const sec = opSectorById.get(opId);
+        if (!sec || sec === "sdr") return;
+        const atMs = atDate.getTime();
+        if (!Number.isFinite(atMs)) return;
+        for (const key of keys) {
+          if (!key) continue;
+          const composite = `${key}::${sec}`;
+          const prev = latestValidOpByEntityAndSector.get(composite);
+          if (!prev || atMs >= prev.atMs) {
+            latestValidOpByEntityAndSector.set(composite, { opId, atMs });
+          }
+        }
+      };
+      const isSupersededInSameSectorByLaterValidTransfer = (
+        keys: Array<string | null | undefined>,
+        opId: string,
+      ): boolean => {
+        if (!strictSdrOnly || !opId) return false;
+        const sec = opSectorById.get(opId);
+        if (!sec || sec === "sdr") return false;
+        for (const key of keys) {
+          if (!key) continue;
+          const latest = latestValidOpByEntityAndSector.get(`${key}::${sec}`);
+          if (latest && latest.opId !== opId) {
+            return true;
+          }
+        }
+        return false;
+      };
+
+      // Pré-indexação das transferências elegíveis na janela (modo estrito) para resolver correções na mesma área
+      if (strictSdrOnly) {
+        for (const row of transferredDealsRows) {
+          const dealId = String(row.deal_id || "");
+          const convId = row.conversation_id ? String(row.conversation_id) : undefined;
+          const rawToOp = resolveOpId(row.to_operator_id);
+          const actorOp = resolveOpId(row.actor_operator_id);
+          const fromOp = resolveOpId(row.from_operator_id);
+          const allocatedAtDate = row.allocated_at ? new Date(row.allocated_at) : now;
+          if (!isWithinOpWindow(allocatedAtDate)) continue;
+          const check = isEligibleDealTransferForRodizio({
+            strictSdrOnly: true,
+            dealId,
+            toOperatorId: rawToOp,
+            actorOperatorId: actorOp,
+            fromOperatorId: fromOp,
+            eventOrigin: row.event_origin,
+            sdrOperatorIds,
+          });
+          if (!check.eligible) continue;
+          const reassigned = reassignMap.get(dealId) || (convId ? reassignMap.get(convId) : undefined);
+          const effectiveOpId =
+            reassigned && opSectorById.get(rawToOp) !== "sdr"
+              ? resolveOpId(reassigned.toOperatorId) || rawToOp
+              : rawToOp;
+          registerValidTransferTarget(
+            [dealId ? `deal:${dealId}` : null, convId ? `conv:${convId}` : null],
+            effectiveOpId,
+            allocatedAtDate,
+          );
+        }
+
+        for (const row of attendanceTransferRows) {
+          const convId = String(row.conversation_id || "");
+          if (!convId) continue;
+          const rawDealId = String(row.event_deal_id || row.current_deal_id || "");
+          const validDealId = rawDealId && !rawDealId.startsWith("deal-rd-") ? rawDealId : undefined;
+          const rawToOp = resolveOpId(row.to_operator_id);
+          const actorOp = resolveOpId(row.actor_operator_id);
+          const transferredAtDate = row.transferred_at ? new Date(row.transferred_at) : now;
+          if (!isWithinOpWindow(transferredAtDate)) continue;
+          const check = isEligibleAttendanceTransferForRodizio({
+            strictSdrOnly: true,
+            eventType: row.event_type,
+            queueState: row.event_queue_state,
+            toOperatorId: rawToOp,
+            actorOperatorId: actorOp,
+            actorName: row.actor_name,
+            sdrOperatorIds,
+          });
+          if (!check.eligible) continue;
+          const reassigned =
+            (validDealId ? reassignMap.get(validDealId) : undefined) || reassignMap.get(convId);
+          const effectiveOpId =
+            reassigned && opSectorById.get(rawToOp) !== "sdr"
+              ? resolveOpId(reassigned.toOperatorId) || rawToOp
+              : rawToOp;
+          registerValidTransferTarget(
+            [validDealId ? `deal:${validDealId}` : null, `conv:${convId}`],
+            effectiveOpId,
+            transferredAtDate,
+          );
+        }
+
+        for (const fs of mergedFlowStates) {
+          const meta = (fs.metadata as Record<string, any>) || {};
+          const resolvedHandoff = resolveFlowStateHandoffForRodizio({
+            strictSdrOnly: true,
+            outcome: fs.outcome,
+            convOperatorId: fs.convOperatorId,
+            metadata: meta,
+          });
+          if (!resolvedHandoff.eligible) continue;
+          const refDateRaw =
+            resolvedHandoff.approvedAtIso ||
+            fs.completedAt ||
+            fs.lastInteractionAt ||
+            fs.startedAt ||
+            now;
+          const refDateObj = refDateRaw instanceof Date ? refDateRaw : new Date(refDateRaw);
+          if (!isWithinOpWindow(refDateObj)) continue;
+          const rawDealIdFromMeta = String(
+            meta.localCrmDealId ||
+              meta.handoffReceipt?.result?.deal?.dealId ||
+              meta.dealId ||
+              "",
+          );
+          const validDealId =
+            rawDealIdFromMeta && !rawDealIdFromMeta.startsWith("deal-rd-")
+              ? rawDealIdFromMeta
+              : undefined;
+          const baseOpId = resolveOpId(resolvedHandoff.operatorId);
+          const reassigned =
+            reassignMap.get(fs.conversationId) ||
+            (resolvedHandoff.targetConversationId
+              ? reassignMap.get(resolvedHandoff.targetConversationId)
+              : undefined) ||
+            (validDealId ? reassignMap.get(validDealId) : undefined);
+          const effectiveOpId =
+            reassigned && opSectorById.get(baseOpId) !== "sdr"
+              ? resolveOpId(reassigned.toOperatorId) || baseOpId
+              : baseOpId;
+          registerValidTransferTarget(
+            [
+              validDealId ? `deal:${validDealId}` : null,
+              `conv:${fs.conversationId}`,
+              resolvedHandoff.targetConversationId ? `conv:${resolvedHandoff.targetConversationId}` : null,
+            ],
+            effectiveOpId,
+            refDateObj,
+          );
+        }
+      }
+
+      // 4A. Processar transferências de negociações (no modo estrito: apenas SDR ou Aprovação Painel SDR)
       for (const row of transferredDealsRows) {
         const dealId = String(row.deal_id || "");
         if (!dealId || dealId.startsWith("deal-rd-")) continue;
@@ -1360,19 +1633,40 @@ export class RodizioEngine {
         if (isCardRemoved) continue;
 
         const rawToOp = resolveOpId(row.to_operator_id);
-        const actorOp = resolveOpId(row.actor_operator_id || row.from_operator_id);
-        if (!rawToOp || actorOp === rawToOp) continue;
+        const actorOp = resolveOpId(row.actor_operator_id);
+        const fromOp = resolveOpId(row.from_operator_id);
+        const eligibility = isEligibleDealTransferForRodizio({
+          strictSdrOnly,
+          dealId,
+          toOperatorId: rawToOp,
+          actorOperatorId: actorOp,
+          fromOperatorId: fromOp,
+          eventOrigin: row.event_origin,
+          sdrOperatorIds,
+        });
+        if (!eligibility.eligible) continue;
 
         const reassigned = reassignMap.get(dealId) || (convId ? reassignMap.get(convId) : undefined);
         const toOpSector = opSectorById.get(rawToOp);
         const currentDealOp = resolveOpId(row.current_deal_operator_id);
 
-        // Se houve reatribuição manual no rodízio ou transferência corretiva dentro da mesma área comercial,
-        // manter o lead apenas no destinatário vigente daquela área
         let effectiveOpId = rawToOp;
         if (reassigned && toOpSector !== "sdr") {
           const reassignedOpId = resolveOpId(reassigned.toOperatorId);
-          if (reassignedOpId && reassignedOpId !== rawToOp) {
+          if (reassignedOpId) {
+            if (strictSdrOnly) {
+              effectiveOpId = reassignedOpId;
+            } else if (reassignedOpId !== rawToOp) {
+              continue;
+            }
+          }
+        } else if (strictSdrOnly) {
+          if (
+            isSupersededInSameSectorByLaterValidTransfer(
+              [dealId ? `deal:${dealId}` : null, convId ? `conv:${convId}` : null],
+              effectiveOpId,
+            )
+          ) {
             continue;
           }
         } else if (
@@ -1409,7 +1703,7 @@ export class RodizioEngine {
         );
       }
 
-      // 4B. Processar negociações automáticas/inbound ou abertas por terceiros (nunca auto-aberturas manuais)
+      // 4B. Processar negociações criadas no CRM Local (no modo estrito: apenas criadas por SDR p/ outro operador)
       for (const row of createdDealsRows) {
         const dealId = String(row.deal_id || "");
         if (!dealId || dealId.startsWith("deal-rd-")) continue;
@@ -1449,19 +1743,32 @@ export class RodizioEngine {
         const cardDisplayName = row.contact_name || row.title || "Cliente";
         const funnelKey = normalizeFunnelKey(row.funnel_name || "maquinas");
 
-        // Atribuir na criação SOMENTE se foi entrada automática (RD Marketing / SDR IA / Inbound Auto)
-        // ou atribuída diretamente por outro operador (excluindo auto-abertura manual onde creator === owner)
         const isCardRemoved =
           removedCards.includes(dealId) || (convId ? removedCards.includes(convId) : false);
 
-        if ((isAutomatedInbound || isThirdPartyAssignedAtCreation) && !isCardRemoved && isWithinOpWindow(createdAtDate)) {
+        const eligibleOnCreation = isEligibleCreatedDealForRodizio({
+          strictSdrOnly,
+          dealId,
+          creatorOperatorId: creatorOpId,
+          initialOwnerOperatorId: initialOwnerOpId,
+          isAutomatedInbound,
+          sdrOperatorIds,
+        });
+
+        if (eligibleOnCreation && !isCardRemoved && isWithinOpWindow(createdAtDate)) {
           const reassigned = reassignMap.get(dealId) || (convId ? reassignMap.get(convId) : undefined);
           const targetOpId =
             reassigned && opSectorById.get(initialOwnerOpId) !== "sdr"
               ? resolveOpId(reassigned.toOperatorId)
               : initialOwnerOpId;
 
-          if (targetOpId) {
+          if (
+            targetOpId &&
+            !isSupersededInSameSectorByLaterValidTransfer(
+              [dealId ? `deal:${dealId}` : null, convId ? `conv:${convId}` : null],
+              targetOpId,
+            )
+          ) {
             addCardToOperator(
               targetOpId,
               {
@@ -1529,77 +1836,36 @@ export class RodizioEngine {
         }
       }
 
-      // 4C. Processar transferências diretas de conversa (Pós-Venda, Suporte Técnico, Financeiro, Peças, etc.)
-      for (const row of attendanceTransferRows) {
-        const convId = String(row.conversation_id || "");
-        if (!convId) continue;
-
-        const rawDealId = String(row.event_deal_id || row.current_deal_id || "");
-        const validDealId = rawDealId && !rawDealId.startsWith("deal-rd-") ? rawDealId : undefined;
-        const contactId = row.contact_id ? String(row.contact_id) : undefined;
-
-        const isCardRemoved =
-          removedCards.includes(convId) || (validDealId ? removedCards.includes(validDealId) : false);
-        if (isCardRemoved) continue;
-
-        const rawToOp = resolveOpId(row.to_operator_id);
-        const actorOp = resolveOpId(row.actor_operator_id);
-        if (!rawToOp || actorOp === rawToOp) continue;
-
-        const reassigned =
-          (validDealId ? reassignMap.get(validDealId) : undefined) || reassignMap.get(convId);
-        if (reassigned && opSectorById.get(rawToOp) !== "sdr") {
-          const reassignedOpId = resolveOpId(reassigned.toOperatorId);
-          if (reassignedOpId && reassignedOpId !== rawToOp) {
-            continue;
-          }
-        }
-
-        const transferredAtDate = row.transferred_at ? new Date(row.transferred_at) : now;
-        if (!isWithinOpWindow(transferredAtDate)) continue;
-
-        const cnpjDetails = (row.contact_cnpj_details || {}) as Record<string, any>;
-        const companyName = cnpjDetails.razaoSocial || cnpjDetails.nomeFantasia || null;
-
-        addCardToOperator(
-          rawToOp,
-          {
-            id: convId,
-            name: row.contact_name || "Cliente WhatsApp",
-            company: companyName,
-            created_at: transferredAtDate.toISOString(),
-            chatId: convId,
-            rdDealId: validDealId,
-            phone: row.contact_phone || null,
-            subject: row.sector_name || null,
-          },
-          { dealId: validDealId, conversationId: convId, contactId },
-        );
-      }
-
-      // 5. Processar sessões de triagem reais (agentFlowStates)
+      // 5. Processar sessões de triagem reais (agentFlowStates) — no modo estrito, apenas aprovações do Painel SDR
       let activeRealSessions = 0;
       const seenActiveAiConvIds = new Set<string>();
 
-      for (const fs of realFlowStates) {
+      for (const fs of mergedFlowStates) {
         const collected = (fs.collectedData as Record<string, any>) || {};
         const meta = (fs.metadata as Record<string, any>) || {};
 
-        const handoffOpIdRaw =
+        const anyHandoffOpRaw =
           meta.handoffReceipt?.result?.operator?.id ||
           meta.allocatedOperatorId ||
           (fs.outcome === "transferred" ? fs.convOperatorId : "") ||
           "";
 
+        const resolvedFlowHandoff = resolveFlowStateHandoffForRodizio({
+          strictSdrOnly,
+          outcome: fs.outcome,
+          convOperatorId: fs.convOperatorId,
+          metadata: meta,
+        });
+
         const isActiveSession =
-          !handoffOpIdRaw &&
+          !anyHandoffOpRaw &&
           fs.convQueueState === "automacao" &&
           (fs.outcome === "in_progress" || (!fs.outcome && fs.currentStep !== "Concluído"));
         const isCompletedSession =
           fs.outcome === "completed" ||
           fs.outcome === "transferred" ||
           fs.currentStep === "Concluído" ||
-          Boolean(handoffOpIdRaw);
+          Boolean(anyHandoffOpRaw);
 
         if (isActiveSession) {
           activeRealSessions += 1;
@@ -1643,45 +1909,74 @@ export class RodizioEngine {
         const lmsScore = Math.min(3.0, Math.max(0.5, (filledFieldsCount / 6) * 3.0));
 
         const handoffRefDate =
+          resolvedFlowHandoff.approvedAtIso ||
           fs.completedAt ||
-          meta.handoffReceipt?.completedAt ||
           fs.lastInteractionAt ||
           fs.startedAt ||
           now;
         const refDateObj = handoffRefDate instanceof Date ? handoffRefDate : new Date(handoffRefDate);
         const refDateIso = refDateObj.toISOString();
 
-        const isCardRemoved = removedCards.includes(fs.conversationId) || removedCards.includes(fs.id);
-        if (!isCardRemoved && isWithinOpWindow(refDateObj)) {
-          const reassigned = reassignMap.get(fs.conversationId);
-          const effectiveOpId = resolveOpId(reassigned?.toOperatorId || handoffOpIdRaw);
+        const rawDealIdFromMeta = String(
+          meta.localCrmDealId ||
+            meta.handoffReceipt?.result?.deal?.dealId ||
+            meta.dealId ||
+            "",
+        );
+        const validDealIdFromMeta =
+          rawDealIdFromMeta && !rawDealIdFromMeta.startsWith("deal-rd-")
+            ? rawDealIdFromMeta
+            : undefined;
+        const displayConvId = resolvedFlowHandoff.targetConversationId || fs.conversationId;
 
-          const rawDealIdFromMeta = String(
-            meta.localCrmDealId ||
-              meta.handoffReceipt?.result?.deal?.dealId ||
-              meta.dealId ||
-              "",
-          );
-          const validDealIdFromMeta =
-            rawDealIdFromMeta && !rawDealIdFromMeta.startsWith("deal-rd-")
-              ? rawDealIdFromMeta
-              : undefined;
+        const isCardRemoved =
+          removedCards.includes(fs.conversationId) ||
+          removedCards.includes(fs.id) ||
+          (resolvedFlowHandoff.targetConversationId
+            ? removedCards.includes(resolvedFlowHandoff.targetConversationId)
+            : false) ||
+          (validDealIdFromMeta ? removedCards.includes(validDealIdFromMeta) : false);
+
+        if (!isCardRemoved && isWithinOpWindow(refDateObj)) {
+          const baseOpId = resolvedFlowHandoff.eligible ? resolveOpId(resolvedFlowHandoff.operatorId) : "";
+          const reassigned =
+            reassignMap.get(fs.conversationId) ||
+            (resolvedFlowHandoff.targetConversationId
+              ? reassignMap.get(resolvedFlowHandoff.targetConversationId)
+              : undefined) ||
+            (validDealIdFromMeta ? reassignMap.get(validDealIdFromMeta) : undefined);
+          const effectiveOpId =
+            baseOpId && reassigned && opSectorById.get(baseOpId) !== "sdr"
+              ? resolveOpId(reassigned.toOperatorId) || baseOpId
+              : baseOpId;
 
           const cardObj = {
-            id: fs.conversationId,
+            id: displayConvId,
             name: clientName !== "Aguardando..." ? clientName : fs.contactName || "Cliente em Triagem",
             company: companyName && companyName !== "Aguardando..." ? companyName : null,
             created_at: refDateIso,
-            chatId: fs.conversationId,
+            chatId: displayConvId,
             rdDealId: validDealIdFromMeta,
             phone: fs.contactPhone || null,
             subject: meta.targetFunnel || null,
           };
 
-          if (effectiveOpId && canonicalOpsMap.get(effectiveOpId)?.isInFlow) {
+          if (
+            effectiveOpId &&
+            canonicalOpsMap.get(effectiveOpId)?.isInFlow &&
+            !isSupersededInSameSectorByLaterValidTransfer(
+              [
+                validDealIdFromMeta ? `deal:${validDealIdFromMeta}` : null,
+                `conv:${fs.conversationId}`,
+                resolvedFlowHandoff.targetConversationId ? `conv:${resolvedFlowHandoff.targetConversationId}` : null,
+              ],
+              effectiveOpId,
+            )
+          ) {
             addCardToOperator(effectiveOpId, cardObj, {
               dealId: validDealIdFromMeta,
               conversationId: fs.conversationId,
+              extraConversationId: resolvedFlowHandoff.targetConversationId,
               contactId: fs.contactId || undefined,
             });
           } else if (isActiveSession && !seenActiveAiConvIds.has(fs.conversationId)) {
@@ -1702,6 +1997,77 @@ export class RodizioEngine {
             hasCnpj: Boolean(existingLead?.hasCnpj || docValue),
           });
         }
+      }
+
+      // 4C. Processar transferências diretas de conversa (no modo estrito: apenas feitas por SDR ou Aprovação Painel SDR)
+      for (const row of attendanceTransferRows) {
+        const convId = String(row.conversation_id || "");
+        if (!convId) continue;
+
+        const rawDealId = String(row.event_deal_id || row.current_deal_id || "");
+        const validDealId = rawDealId && !rawDealId.startsWith("deal-rd-") ? rawDealId : undefined;
+        const contactId = row.contact_id ? String(row.contact_id) : undefined;
+
+        const isCardRemoved =
+          removedCards.includes(convId) || (validDealId ? removedCards.includes(validDealId) : false);
+        if (isCardRemoved) continue;
+
+        const rawToOp = resolveOpId(row.to_operator_id);
+        const actorOp = resolveOpId(row.actor_operator_id);
+        const eligibility = isEligibleAttendanceTransferForRodizio({
+          strictSdrOnly,
+          eventType: row.event_type,
+          queueState: row.event_queue_state,
+          toOperatorId: rawToOp,
+          actorOperatorId: actorOp,
+          actorName: row.actor_name,
+          sdrOperatorIds,
+        });
+        if (!eligibility.eligible) continue;
+
+        const reassigned =
+          (validDealId ? reassignMap.get(validDealId) : undefined) || reassignMap.get(convId);
+        let effectiveOpId = rawToOp;
+        if (reassigned && opSectorById.get(rawToOp) !== "sdr") {
+          const reassignedOpId = resolveOpId(reassigned.toOperatorId);
+          if (reassignedOpId) {
+            if (strictSdrOnly) {
+              effectiveOpId = reassignedOpId;
+            } else if (reassignedOpId !== rawToOp) {
+              continue;
+            }
+          }
+        }
+
+        if (
+          isSupersededInSameSectorByLaterValidTransfer(
+            [validDealId ? `deal:${validDealId}` : null, `conv:${convId}`],
+            effectiveOpId,
+          )
+        ) {
+          continue;
+        }
+
+        const transferredAtDate = row.transferred_at ? new Date(row.transferred_at) : now;
+        if (!isWithinOpWindow(transferredAtDate)) continue;
+
+        const cnpjDetails = (row.contact_cnpj_details || {}) as Record<string, any>;
+        const companyName = cnpjDetails.razaoSocial || cnpjDetails.nomeFantasia || null;
+
+        addCardToOperator(
+          effectiveOpId,
+          {
+            id: convId,
+            name: row.contact_name || "Cliente WhatsApp",
+            company: companyName,
+            created_at: transferredAtDate.toISOString(),
+            chatId: convId,
+            rdDealId: validDealId,
+            phone: row.contact_phone || null,
+            subject: row.sector_name || null,
+          },
+          { dealId: validDealId, conversationId: convId, contactId },
+        );
       }
 
       // 6. Montar a lista de operadores para as 6 colunas — ESTRITAMENTE quem está cadastrado em cada fluxo (inclusive com 0 leads)

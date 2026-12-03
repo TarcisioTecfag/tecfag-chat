@@ -1023,7 +1023,13 @@ function CrmDealsModal({
 
 // ─── Modal Instrutiva do Rodízio ──────────────────────────────────────────────
 
-function InstrutivaModal({ onClose }: { onClose: () => void }) {
+function InstrutivaModal({
+  onClose,
+  strictSdrOnly = false,
+}: {
+  onClose: () => void;
+  strictSdrOnly?: boolean;
+}) {
   return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4"
@@ -1089,6 +1095,22 @@ function InstrutivaModal({ onClose }: { onClose: () => void }) {
               de atendimentos acumulados.
             </p>
           </div>
+
+          {strictSdrOnly && (
+            <div className="p-3 bg-muted/40 rounded-xl border border-border/60 space-y-1">
+              <h4 className="font-extrabold text-foreground flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                4. Origem Contabilizada no Quadro
+              </h4>
+              <p className="text-[11px] text-muted-foreground leading-relaxed">
+                O quadro <strong>Leads por Operador</strong> contabiliza estritamente transferências
+                realizadas por operadores do time <strong>SDR</strong> ou efetivadas via{" "}
+                <strong>aprovação no painel SDR</strong>. Transferências entre outros setores,
+                trocas manuais de responsável no CRM por não-SDRs e criações automáticas externas não
+                entram nessa contagem.
+              </p>
+            </div>
+          )}
         </div>
 
         <div className="pt-2 border-t border-line flex justify-end">
@@ -2180,7 +2202,9 @@ export function RodizioTab({ onOpenTriage }: RodizioTabProps = {}) {
               Leads por Operador
             </h3>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Com compensações do rodízio manual
+              {persona.triagePolicy === "industrial"
+                ? "Apenas transferências feitas por SDR ou aprovação no painel SDR • Com compensações do rodízio manual"
+                : "Com compensações do rodízio manual"}
             </p>
           </div>
 
@@ -2580,7 +2604,10 @@ export function RodizioTab({ onOpenTriage }: RodizioTabProps = {}) {
       )}
 
       {showInstrutiva && (
-        <InstrutivaModal onClose={() => setShowInstrutiva(false)} />
+        <InstrutivaModal
+          onClose={() => setShowInstrutiva(false)}
+          strictSdrOnly={persona.triagePolicy === "industrial"}
+        />
       )}
 
       {showStatusModal && (
