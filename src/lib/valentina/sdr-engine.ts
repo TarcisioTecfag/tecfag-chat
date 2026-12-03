@@ -1852,21 +1852,31 @@ INSTRUÇÕES OBRIGATÓRIAS:
           extractSitePageProduct(siteContext)?.title ||
           ""
         : "";
-      const knowledgeQueryText = sitePageProductModelHint
-        ? `${batchSummary}\n${sitePageProductModelHint}\n${conversationHistoryText}`
-        : `${batchSummary}\n${conversationHistoryText}`;
+      const isExplicitClientPhotoReqEarly = isExplicitMachinePhotoRequest(combinedBatchText);
+      const knowledgeQueryText = [
+        batchSummary,
+        sitePageProductModelHint,
+        conversationHistoryText,
+        // Quando o cliente pede foto explicitamente ("Qual é manda foto" — caso STEFANO / TDM100P)
+        // e o modelo da campanha constou no ciclo anterior, inclui memória histórica na busca do catálogo.
+        isExplicitClientPhotoReqEarly && priorConversationHistoryText ? priorConversationHistoryText : "",
+      ]
+        .filter(Boolean)
+        .join("\n");
 
       const hasPendingCompanyConfirmation = Boolean(
         (!industrialTriage && fetchedCnpjInfo?.valid && fetchedCnpjInfo?.razaoSocial) ||
           (knownClient && knownClientConfirmation === "pending"),
       );
-      const isExplicitClientPhotoReqEarly = isExplicitMachinePhotoRequest(combinedBatchText);
 
       const industrialMachineSuggestionGate = industrialTriage
         ? evaluateIndustrialMachineSuggestionGate({
             currentDataSummary,
             batchSummary,
-            conversationHistoryText,
+            conversationHistoryText:
+              isExplicitClientPhotoReqEarly && priorConversationHistoryText
+                ? `${priorConversationHistoryText}\n${conversationHistoryText}`
+                : conversationHistoryText,
             subflow: metaState.subflow || null,
             hasResolvedVtexProduct,
             hasPendingCompanyConfirmation,
@@ -4966,7 +4976,9 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
         const explicitModelMentionedForPhoto =
           hasExplicitMachineModelCode(effectivePhotoQueryText) ||
           hasExplicitMachineModelCode(updatedCollectedData["MÁQUINA / PEÇA / INTERESSE"]?.value || "") ||
-          hasExplicitMachineModelCode(conversationHistoryText);
+          hasExplicitMachineModelCode(conversationHistoryText) ||
+          hasExplicitMachineModelCode(priorConversationHistoryText) ||
+          (isExplicitClientPhotoReq && hasExplicitMachineModelCode(aiResult.messagesToSend.join("\n")));
         const nowMs = Date.now();
         const todayStartMs = new Date(
           new Date().getFullYear(),
@@ -5042,14 +5054,17 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
               );
           if (allowProactivePhotoFallback) {
             try {
+              const photoRecentHistoryMessages = [
+                ...[...historyMsgs].reverse().slice(0, 8).map((m: any) => String(m.content || "")),
+                ...(isExplicitClientPhotoReq
+                  ? [...priorRawMessages].reverse().slice(0, 8).map((m: any) => String(m.content || ""))
+                  : []),
+              ];
               let pairedPhotos = await resolveMatchingCatalogPhotos(tenantId, {
                 userText: effectivePhotoQueryText,
                 aiReplyText: aiResult.messagesToSend.join("\n"),
                 allowedContextText: industrialTriage ? knowledgeContext : undefined,
-                recentHistoryMessages: [...historyMsgs]
-                  .reverse()
-                  .slice(0, 8)
-                  .map((m: any) => String(m.content || "")),
+                recentHistoryMessages: photoRecentHistoryMessages,
                 alreadySentPhotoKeysInWindow: alreadySentUrlsAndKeysIn24h,
                 isExplicitRequest: isExplicitClientPhotoReq,
                 maxPhotos:
@@ -5061,6 +5076,30 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
                 pairedPhotos.length === 0 &&
                 industrialTriage &&
                 isExplicitClientPhotoReq &&
+                (priorConversationHistoryText || updatedCollectedData["MÁQUINA / PEÇA / INTERESSE"]?.value)
+              ) {
+                const photoCampaignHistoryContext = [
+                  knowledgeContext,
+                  updatedCollectedData["MÁQUINA / PEÇA / INTERESSE"]?.value || "",
+                  conversationHistoryText,
+                  priorConversationHistoryText,
+                ]
+                  .filter(Boolean)
+                  .join("\n");
+                pairedPhotos = await resolveMatchingCatalogPhotos(tenantId, {
+                  userText: effectivePhotoQueryText,
+                  aiReplyText: aiResult.messagesToSend.join("\n"),
+                  allowedContextText: photoCampaignHistoryContext,
+                  recentHistoryMessages: photoRecentHistoryMessages,
+                  alreadySentPhotoKeysInWindow: alreadySentUrlsAndKeysIn24h,
+                  isExplicitRequest: true,
+                  maxPhotos: 1,
+                });
+              }
+              if (
+                pairedPhotos.length === 0 &&
+                industrialTriage &&
+                isExplicitClientPhotoReq &&
                 aiResult.mediaDescription &&
                 hasExplicitMachineModelCode(aiResult.mediaDescription)
               ) {
@@ -5068,10 +5107,7 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
                   userText: aiResult.mediaDescription,
                   aiReplyText: aiResult.messagesToSend.join("\n"),
                   allowedContextText: aiResult.mediaDescription,
-                  recentHistoryMessages: [...historyMsgs]
-                    .reverse()
-                    .slice(0, 8)
-                    .map((m: any) => String(m.content || "")),
+                  recentHistoryMessages: photoRecentHistoryMessages,
                   alreadySentPhotoKeysInWindow: alreadySentUrlsAndKeysIn24h,
                   isExplicitRequest: true,
                   maxPhotos: 1,
@@ -5852,7 +5888,25 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
             while (Date.now() - start < delay && !signal?.aborted) await new Promise((resolve) => setTimeout(resolve, 100));
           },
         });
-        if (!result.sent) throw Error(`Resposta automática preservada para recuperação/revisão: ${result.reason || "pending"}`);
+        if (!result.sent) {
+          const cancelReasonText = String((result as any).errorMessage || "");
+          const isBenignContextCancellation =
+            result.reason === "interrupted" ||
+            result.reason === "context_changed" ||
+            (result.reason === "failed" &&
+              /contexto(?:,\s*ciclo)?.*mudou|resposta interrompida|operador j[aá] respondeu/i.test(
+                cancelReasonText,
+              ));
+          if (isBenignContextCancellation) {
+            console.info(
+              `[SdrEngine] ℹ️ Envio de balão cancelado com segurança (${result.reason}) em ${conversationId}: ${cancelReasonText || "contexto atualizado pelo cliente/operador"}.`,
+            );
+            return;
+          }
+          throw Error(
+            `Resposta automática preservada para recuperação/revisão: ${result.reason || "pending"}${cancelReasonText ? ` (${cancelReasonText})` : ""}`,
+          );
+        }
       } finally { await sendBotPresence(tenantId, conversationId, phone, "paused"); }
       return;
     }

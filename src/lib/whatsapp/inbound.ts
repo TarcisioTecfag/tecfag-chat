@@ -634,6 +634,30 @@ export class InboundProcessor {
     if (isIndustrial) {
       if (isAutomatedBotOrUraMessage({ phone: fromPhone, text: cleanText })) {
         console.log(`[Meta/SDR] 🤖 URA/Bot externo ou número 0800 detectado (${fromPhone}) na conversa ${convId}. ${getAiPersona(tenantId).name} silenciado.`);
+        if (currentFlow && currentFlow.outcome === "in_progress" && !currentFlow.completedAt) {
+          try {
+            await db
+              .update(agentFlowStates)
+              .set({
+                metadata: {
+                  ...currentFlowMeta,
+                  lastIgnoredUraMessageId: messageId,
+                  lastIgnoredUraAt: new Date().toISOString(),
+                },
+              })
+              .where(
+                and(
+                  eq(agentFlowStates.id, currentFlow.id),
+                  eq(agentFlowStates.tenantId, tenantId),
+                ),
+              );
+          } catch (uraMetaErr: any) {
+            console.warn(
+              `[Meta/SDR] Aviso ao gravar lastIgnoredUraMessageId em ${convId}:`,
+              uraMetaErr?.message || uraMetaErr,
+            );
+          }
+        }
         return;
       }
       const latestOutbound = await fetchLatestPublicOutboundMessage(db, tenantId, convId);

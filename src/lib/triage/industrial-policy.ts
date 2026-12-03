@@ -3068,3 +3068,25 @@ export function shouldPreserveRichMultiMachineInterest(
 
   return (existingSignals >= 2 || existingHasLineCue) && incomingSignals <= 1 && existing.length > incoming.length + 12;
 }
+
+const SITE_POST_HANDOFF_NEW_DEMAND_RE =
+  /\b(?:quero\s+(?:comprar|orcamento|cotacao|cotar|ver|saber\s+sobre|outra|mais\s+uma)|preciso\s+de\s+(?:uma|outro|outra|peca|assistencia|suporte|manutencao|seladora|envasadora|dosadora|datador|empacotadora|rotuladora|tunel|esteira)|defeito|quebrou|nao\s+liga|parou\s+de\s+funcionar|orcamento\s+de|nota\s+fiscal|nf\s*\d|boleto|\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2})\b/;
+
+const SITE_POST_HANDOFF_STATUS_OR_ETA_RE =
+  /\b(?:previs[aã]o\s+de\s+retorno|qual\s+(?:a\s+|e\s+a\s+)?previs[aã]o|quando\s+(?:alguem|voces|o\s+vendedor|o\s+especialista|a\s+equipe|vao)\s+(?:vai|vao|entra|entram|retorna|retornam|fala|falam|chama|chamam)|demora\s+muito|quanto\s+tempo\s+(?:demora|leva|para\s+retorno|ate\s+retornar)|j[aá]\s+(?:me\s+)?(?:chamaram|enviaram|encaminharam|mandaram)|ainda\s+n[aã]o\s+(?:recebi|chegou|me\s+chamaram)|alguem\s+vai\s+me\s+chamar|aguardando\s+(?:o\s+)?(?:retorno|contato|whatsapp|especialista)|fico\s+no\s+aguardo|no\s+aguardo|beleza\s+aguardo|ok\s+aguardo)\b/;
+
+/**
+ * Detecta mensagens curtas enviadas no widget do Site logo após o handoff ao WhatsApp
+ * (`outcome === "transferred"` / `handoffStatus === "continued_to_whatsapp"`), como cortesia
+ * final ou dúvida rápida de previsão/prazo de retorno (ex.: "Tem uma previsão de retorno?",
+ * caso Rejane Silveira), que NÃO devem arquivar nem reabrir uma nova triagem do zero.
+ */
+export function isSitePostHandoffStatusOrCourtesyMessage(raw: string): boolean {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed || trimmed.length > 180) return false;
+  if (isPostCloseCourtesyOnlyMessage(trimmed)) return true;
+  const norm = normalizeTriageText(trimmed);
+  if (!norm) return false;
+  if (SITE_POST_HANDOFF_NEW_DEMAND_RE.test(norm)) return false;
+  return SITE_POST_HANDOFF_STATUS_OR_ETA_RE.test(norm);
+}

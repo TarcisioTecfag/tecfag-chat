@@ -1,9 +1,10 @@
-import { and, desc, eq, inArray, isNotNull, like, ne, not, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, like, lte, ne, not, or, sql } from "drizzle-orm";
 import { agentFlowStates, contacts, conversations, messages, operators } from "../../db/schema";
 import type { IndustrialDatabase } from "./industrial-rodizio-store";
 import { getAiPersona } from "../ai-persona";
 import { projectIndustrialMonitoring } from "./industrial-monitor";
 import {
+  isAutomatedBotOrUraMessage,
   isPostCloseCourtesyOnlyMessage,
   normalizeIndustrialFunnel,
 } from "./industrial-policy";
@@ -37,6 +38,9 @@ export function classifySweepPendingBucket(params: {
   monitoringState?: string | null;
   currentStep?: string | null;
   subflow?: string | null;
+  lastMessageId?: string | null;
+  lastIgnoredUraMessageId?: string | null;
+  contactPhone?: string | null;
   lastMessageSender?: "client" | "bot" | "agent" | null;
   lastMessageContent?: string | null;
 }): SweepPendingBucket {
@@ -48,6 +52,22 @@ export function classifySweepPendingBucket(params: {
     .toLowerCase();
   const subflowCode = String(params.subflow || "").trim().toUpperCase();
   const lastContent = String(params.lastMessageContent || "").trim();
+
+  // URA/auto-resposta de férias silenciada no webhook (`inbound.ts`) ou no `SdrEngine`
+  // nunca deve aparecer como falso limbo `awaiting_ai_client_waiting` (casos Marcelo Molinari, Pet Shop Avenida, Pricila Lima).
+  if (
+    params.lastMessageSender === "client" &&
+    ((params.lastIgnoredUraMessageId &&
+      params.lastMessageId &&
+      params.lastIgnoredUraMessageId === params.lastMessageId) ||
+      (lastContent &&
+        isAutomatedBotOrUraMessage({
+          phone: params.contactPhone || "",
+          text: lastContent,
+        })))
+  ) {
+    return "skip_closed_informative";
+  }
 
   const isInformativeOrClosed =
     SWEEP_CLOSED_INFORMATIVE_STEPS.has(stepNorm) ||
@@ -141,6 +161,39 @@ export interface SdrSweepOperatorBreakdown {
   items: SdrSweepItem[];
 }
 
+export function isActuallyTransferredSweepFlow(params: {
+  outcome?: string | null;
+  monitoringState?: string | null;
+  handoffStatus?: string | null;
+  hasHandoffReceipt?: boolean;
+  hasResolvedOperator?: boolean;
+  currentStep?: string | null;
+}): boolean {
+  if (
+    params.outcome === "transferred" ||
+    params.monitoringState === "transferred" ||
+    params.handoffStatus === "transferred" ||
+    params.hasHandoffReceipt === true
+  ) {
+    return true;
+  }
+  if (params.monitoringState === "closed") return false;
+  const stepNorm = String(params.currentStep || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLowerCase();
+  if (
+    stepNorm.includes("sem interesse") ||
+    stepNorm.includes("sem transferencia") ||
+    stepNorm.includes("informativo") ||
+    stepNorm.includes("ura/bot externo")
+  ) {
+    return false;
+  }
+  return params.outcome === "completed" && params.hasResolvedOperator === true;
+}
+
 export interface SdrSweepResult {
   period: SdrSweepPeriod;
   rangeStartIso: string | null;
@@ -156,6 +209,8 @@ export interface SdrSweepResult {
     distinctOperatorsCount: number;
     manualWithoutCompletionCount: number;
     stoppedCount: number;
+    closedWithoutTransferCount?: number;
+    outboundColdCount?: number;
   };
   awaitingClient: SdrSweepItem[];
   awaitingFagner: SdrSweepItem[];
@@ -304,12 +359,22 @@ export async function runSdrSweep(
     )
     .as("latest_sdr_sweep_flows");
 
+  const dateRangeSqlCond =
+    startUtc && endUtc
+      ? or(
+          and(gte(latestFlowsSubquery.lastInteractionAt, startUtc), lte(latestFlowsSubquery.lastInteractionAt, endUtc)),
+          and(gte(latestFlowsSubquery.startedAt, startUtc), lte(latestFlowsSubquery.startedAt, endUtc)),
+          and(gte(latestFlowsSubquery.completedAt, startUtc), lte(latestFlowsSubquery.completedAt, endUtc)),
+        )
+      : undefined;
+
   const [flowRows, orphanAutomacaoConvs] = await Promise.all([
     database
       .select()
       .from(latestFlowsSubquery)
+      .where(dateRangeSqlCond)
       .orderBy(desc(latestFlowsSubquery.lastInteractionAt), desc(latestFlowsSubquery.id))
-      .limit(1000),
+      .limit(2500),
     database
       .select()
       .from(conversations)
@@ -351,13 +416,14 @@ export async function runSdrSweep(
     ...new Set([...filteredFlows.map((f) => f.conversationId), ...orphanConvs.map((c) => c.id)]),
   ];
 
-  // 4. Batch fetch conversations, contacts e última mensagem real por conversa (ZERO N+1)
+  // 4. Batch fetch conversations, contacts, última mensagem real e engajamento do cliente (ZERO N+1)
   const convMap = new Map<string, typeof conversations.$inferSelect>();
   const contactMap = new Map<string, typeof contacts.$inferSelect>();
   const lastMsgMap = new Map<
     string,
-    { senderType: string; sentAt: Date; content: string }
+    { id: string; senderType: string; sentAt: Date; content: string }
   >();
+  const clientRepliedConvIds = new Set<string>();
 
   if (targetConvIds.length > 0) {
     const convRows = await database
@@ -371,7 +437,7 @@ export async function runSdrSweep(
       if (c.contactId) contactIds.add(c.contactId);
     }
 
-    const [contactRows, lastMsgRows] = await Promise.all([
+    const [contactRows, lastMsgRows, clientReplyRows] = await Promise.all([
       contactIds.size > 0
         ? database
             .select()
@@ -380,6 +446,7 @@ export async function runSdrSweep(
         : Promise.resolve([]),
       database
         .selectDistinctOn([messages.conversationId], {
+          id: messages.id,
           conversationId: messages.conversationId,
           senderType: messages.senderType,
           sentAt: messages.sentAt,
@@ -396,6 +463,18 @@ export async function runSdrSweep(
           ),
         )
         .orderBy(messages.conversationId, desc(messages.sentAt), desc(messages.id)),
+      database
+        .selectDistinct({ conversationId: messages.conversationId })
+        .from(messages)
+        .where(
+          and(
+            eq(messages.tenantId, tenantId),
+            inArray(messages.conversationId, targetConvIds),
+            eq(messages.senderType, "client"),
+            eq(messages.isInternalNote, false),
+            ...(startUtc ? [gte(messages.sentAt, new Date(startUtc.getTime() - 24 * 60 * 60 * 1000))] : []),
+          ),
+        ),
     ]);
 
     for (const ct of contactRows) {
@@ -403,10 +482,14 @@ export async function runSdrSweep(
     }
     for (const lm of lastMsgRows) {
       lastMsgMap.set(lm.conversationId, {
+        id: lm.id,
         senderType: lm.senderType,
         sentAt: lm.sentAt,
         content: lm.content,
       });
+    }
+    for (const cr of clientReplyRows) {
+      clientRepliedConvIds.add(cr.conversationId);
     }
   }
 
@@ -416,6 +499,8 @@ export async function runSdrSweep(
   const transferred: SdrSweepItem[] = [];
   let manualWithoutCompletionCount = 0;
   let stoppedCount = 0;
+  let closedWithoutTransferCount = 0;
+  let outboundColdCount = 0;
 
   const resolveOperator = (
     conv: typeof conversations.$inferSelect | undefined,
@@ -516,15 +601,25 @@ export async function runSdrSweep(
       (fs.outcome === "completed" || meta?.handoffStatus === "resolved");
 
     if (isInformativeClosedWithoutTransfer) {
+      closedWithoutTransferCount += 1;
       stoppedCount += 1;
       continue;
     }
 
-    const isTransferredOrCompleted =
-      fs.outcome === "transferred" ||
-      fs.outcome === "completed" ||
-      monitoring?.state === "transferred" ||
-      monitoring?.state === "resolved";
+    const isActuallyTransferred = isActuallyTransferredSweepFlow({
+      outcome: fs.outcome,
+      monitoringState: monitoring?.state || null,
+      handoffStatus: typeof meta?.handoffStatus === "string" ? meta.handoffStatus : null,
+      hasHandoffReceipt: Boolean(meta?.handoffReceipt),
+      hasResolvedOperator: Boolean(resolvedOp.id),
+      currentStep: fs.currentStep || null,
+    });
+
+    const isClosedWithoutTransfer =
+      !isActuallyTransferred &&
+      (fs.outcome === "completed" ||
+        monitoring?.state === "closed" ||
+        monitoring?.state === "resolved");
 
     const isAbandoned =
       fs.outcome === "abandoned" ||
@@ -533,7 +628,7 @@ export async function runSdrSweep(
 
     const isStopped = fs.outcome === "stopped" || fs.outcome === "escalated";
 
-    if (isTransferredOrCompleted) {
+    if (isActuallyTransferred) {
       transferred.push({
         ...baseItem,
         statusLabel: "Transferido",
@@ -541,6 +636,12 @@ export async function runSdrSweep(
           ? `Encaminhado para ${targetFunnel}`
           : "Triagem concluída / transferida",
       });
+      continue;
+    }
+
+    if (isClosedWithoutTransfer) {
+      closedWithoutTransferCount += 1;
+      stoppedCount += 1;
       continue;
     }
 
@@ -604,12 +705,28 @@ export async function runSdrSweep(
       monitoringState: monitoring?.state || null,
       currentStep: fs.currentStep || null,
       subflow: typeof meta?.subflow === "string" ? meta.subflow : null,
+      lastMessageId: lastMsg?.id || null,
+      lastIgnoredUraMessageId:
+        typeof meta?.lastIgnoredUraMessageId === "string" ? meta.lastIgnoredUraMessageId : null,
+      contactPhone: contact?.phone || null,
       lastMessageSender,
       lastMessageContent: lastMsg?.content || null,
     });
 
+    const hasCollectedKeys = Object.keys(collected || {}).some(
+      (k) => !k.startsWith("_") && collected[k]?.status === "filled",
+    );
+    const isColdOutboundWithoutReply =
+      pendingBucket === "awaiting_client" &&
+      lastMessageSender === "bot" &&
+      !clientRepliedConvIds.has(fs.conversationId) &&
+      !targetFunnel &&
+      !hasCollectedKeys;
+
     if (pendingBucket === "skip_closed_informative") {
       stoppedCount += 1;
+    } else if (isColdOutboundWithoutReply) {
+      outboundColdCount += 1;
     } else if (pendingBucket === "awaiting_ai_handoff_stuck") {
       awaitingFagner.push({
         ...baseItem,
@@ -646,6 +763,15 @@ export async function runSdrSweep(
           : lastMsg
             ? "bot"
             : null;
+
+    if (
+      lastMessageSender === "client" &&
+      lastMsg?.content &&
+      isAutomatedBotOrUraMessage({ phone: contact?.phone || "", text: lastMsg.content })
+    ) {
+      stoppedCount += 1;
+      continue;
+    }
 
     const item: SdrSweepItem = {
       flowId: `fs-auto-${conv.id}`,
@@ -742,6 +868,8 @@ export async function runSdrSweep(
       distinctOperatorsCount: transferredByOperator.filter((o) => Boolean(o.operatorId)).length,
       manualWithoutCompletionCount,
       stoppedCount,
+      closedWithoutTransferCount,
+      outboundColdCount,
     },
     awaitingClient,
     awaitingFagner,

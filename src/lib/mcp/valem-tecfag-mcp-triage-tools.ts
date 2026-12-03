@@ -16,6 +16,7 @@ import { isSiteConversationId } from "../livechat/site-channel-policy";
 import { projectIndustrialMonitoring } from "../triage/industrial-monitor";
 import {
   computeIndustrialTriageProgress,
+  isAutomatedBotOrUraMessage,
   normalizeIndustrialFunnel,
 } from "../triage/industrial-policy";
 import {
@@ -407,13 +408,15 @@ export function detectTriageQualityFlags(input: {
   linkedDealsCount: number;
   hasTargetFunnel: boolean;
   isDirectOperatorTransfer?: boolean;
+  lastMessageIsIgnoredUra?: boolean;
 }): string[] {
   const flags: string[] = [];
 
   if (
     input.queueState === "automacao" &&
     input.monitoringState === "collecting" &&
-    input.metrics.lastMessageSender === "client"
+    input.metrics.lastMessageSender === "client" &&
+    !input.lastMessageIsIgnoredUra
   ) {
     flags.push("awaiting_ai_reply");
   }
@@ -603,6 +606,12 @@ export async function executeTriageAuditMcpTool(
             targetFunnelFilter || operatorNameFilter ? 0 : sweep.summary.manualWithoutCompletionCount,
           stoppedCount:
             targetFunnelFilter || operatorNameFilter ? 0 : sweep.summary.stoppedCount,
+          closedWithoutTransferCount:
+            targetFunnelFilter || operatorNameFilter
+              ? 0
+              : (sweep.summary.closedWithoutTransferCount ?? 0),
+          outboundColdCount:
+            targetFunnelFilter || operatorNameFilter ? 0 : (sweep.summary.outboundColdCount ?? 0),
           transferRatePct,
           countsByFunnel,
         },
@@ -968,6 +977,17 @@ export async function executeTriageAuditMcpTool(
             /solicitou\s+falar\s+diretamente\s+com/i.test(compactCollected["SOLICITAÇÃO"] || ""),
         );
 
+        const lastEffectiveMsg = effectiveMsgs[effectiveMsgs.length - 1];
+        const lastMessageIsIgnoredUra = Boolean(
+          lastEffectiveMsg?.senderType === "client" &&
+            ((typeof meta?.lastIgnoredUraMessageId === "string" &&
+              meta.lastIgnoredUraMessageId === lastEffectiveMsg.id) ||
+              isAutomatedBotOrUraMessage({
+                phone: contact?.phone || "",
+                text: String(lastEffectiveMsg.content || ""),
+              })),
+        );
+
         const qualityFlags = detectTriageQualityFlags({
           monitoringState: monitoring.state,
           handoffIssue: handoffIssue ? String(handoffIssue) : null,
@@ -978,6 +998,7 @@ export async function executeTriageAuditMcpTool(
           linkedDealsCount: linkedDeals.length,
           hasTargetFunnel: Boolean(targetFunnel),
           isDirectOperatorTransfer,
+          lastMessageIsIgnoredUra,
         });
 
         const transcript =

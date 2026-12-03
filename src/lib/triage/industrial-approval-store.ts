@@ -53,6 +53,8 @@ import {
   type IndustrialDestinationKey,
 } from "./industrial-settings";
 import { readIndustrialSettings } from "./industrial-settings-store";
+import { enrichCatalogEntriesWithCrmProducts } from "./industrial-catalog-enrichment";
+import { getDefaultIndustrialCatalog } from "./tecfag-default-catalog";
 import { deterministicIndustrialHandoffConfirmMessageId } from "./industrial-silence-policy";
 import {
   buildFallbackIndustrialBusinessHoursClosing,
@@ -219,6 +221,77 @@ export function sortIndustrialRodizioCandidatesWithPendingLoad<
   });
 }
 
+const HARD_REVIEW_MACHINE_REASONS = new Set([
+  "resale_or_tender",
+  "ambiguous_line_conflict",
+  "category_conflict",
+]);
+
+/**
+ * Promove leads comerciais com todos os 5 dados obrigatórios preenchidos e linha comercial
+ * já determinada (`Semi` → `Máquinas`, `Personnalité` → `Personnalité`) na tela de Aprovação SDR,
+ * evitando contradição de exibir `SEMI - PERSONNALITÉ` preenchido com destino `Análise e revisão humana`
+ * (casos Paulo Ricardo Ramos, Beto Montenegro, Cleider e Kiria).
+ * Preserva 100% dos bloqueios reais de revisão: `not_offered`, `resale_or_tender`,
+ * `ambiguous_line_conflict`, `category_conflict`, abandono parcial e campos faltantes.
+ */
+export function resolveCommercialLinePromotionForApproval(params: {
+  isCommercial: boolean;
+  validCatalogDecision: boolean;
+  route: IndustrialRoute;
+  readinessMissingCount: number;
+  machineDecision?: MachineDecision;
+  hitlClassification?: { line: CwrMachineLineLabel | null; method: string } | null;
+}): {
+  promotedLine: "SEMI-INDUSTRIAL" | "PERSONNALITE" | null;
+  effectiveRoute: IndustrialRoute;
+  modelSelectionPending: boolean;
+} {
+  const { isCommercial, validCatalogDecision, route, readinessMissingCount, machineDecision, hitlClassification } =
+    params;
+
+  if (
+    !isCommercial ||
+    validCatalogDecision ||
+    route.reason === "direct_operator_requested" ||
+    route.reason === "specialist_review" ||
+    route.reason === "site_partial_abandonment" ||
+    readinessMissingCount > 0 ||
+    machineDecision?.status === "not_offered" ||
+    HARD_REVIEW_MACHINE_REASONS.has(String(machineDecision?.reason || ""))
+  ) {
+    return { promotedLine: null, effectiveRoute: route, modelSelectionPending: false };
+  }
+
+  let promotedLine: "SEMI-INDUSTRIAL" | "PERSONNALITE" | null = null;
+  if (machineDecision?.line === "PERSONNALITE" || machineDecision?.line === "SEMI-INDUSTRIAL") {
+    promotedLine = machineDecision.line;
+  } else if (hitlClassification?.line === "Personnalité" && hitlClassification.method !== "none") {
+    promotedLine = "PERSONNALITE";
+  } else if (hitlClassification?.line === "Semi" && hitlClassification.method !== "none") {
+    promotedLine = "SEMI-INDUSTRIAL";
+  }
+
+  if (!promotedLine) {
+    return { promotedLine: null, effectiveRoute: route, modelSelectionPending: false };
+  }
+
+  const nextSubflow = promotedLine === "PERSONNALITE" ? "PERSONNALITE" : "MAQUINAS";
+  const nextFunnel = promotedLine === "PERSONNALITE" ? "Personnalité" : "Máquinas";
+  return {
+    promotedLine,
+    effectiveRoute: {
+      ...route,
+      subflow: nextSubflow,
+      funnelStage: promotedLine === "PERSONNALITE" ? "personnalite" : "maquinas",
+      targetFunnel: nextFunnel,
+      funnel: nextFunnel,
+      needsReview: false,
+    },
+    modelSelectionPending: true,
+  };
+}
+
 /**
  * Calcula a sugestão completa do Fagner (Setor + Operador do Rodízio + Funil/Etapa CRM)
  * em modo SOMENTE LEITURA (sem consumir slot do rodízio, sem transferir e sem mover o card).
@@ -235,6 +308,13 @@ export async function computePendingApprovalSuggestion(
     companyName: string;
     machineDecision?: MachineDecision;
     dealId?: string | null;
+    hitlClassification?: {
+      line: CwrMachineLineLabel | null;
+      machineOfInterest: string | null;
+      catalogMachineId: string | null;
+      confidence: number;
+      method: string;
+    } | null;
   },
 ): Promise<PendingApprovalSuggestion> {
   const { tenantId, conversationId, cycle, route, data } = params;
@@ -287,9 +367,15 @@ export async function computePendingApprovalSuggestion(
       .orderBy(asc(crmStages.orderIndex)),
   ]);
 
-  let readiness = assessIndustrialReadiness(route, data);
+  const effectiveCatalog = enrichCatalogEntriesWithCrmProducts(
+    settingsState.settings.catalog,
+    [],
+    getDefaultIndustrialCatalog(),
+  );
+  let effectiveRoute: IndustrialRoute = route;
+  let readiness = assessIndustrialReadiness(effectiveRoute, data);
   const machine = params.machineDecision;
-  const isCommercial = ["MAQUINAS", "PERSONNALITE"].includes(route.subflow || "");
+  const isCommercial = ["MAQUINAS", "PERSONNALITE"].includes(effectiveRoute.subflow || "");
   const validSingleModelDecision =
     machine?.status === "confirmed" &&
     (machine.line === "SEMI-INDUSTRIAL" || machine.line === "PERSONNALITE") &&
@@ -297,7 +383,7 @@ export async function computePendingApprovalSuggestion(
     machine.confidence >= 0.95 &&
     machine.confidence <= 1 &&
     Boolean(machine.machineId) &&
-    settingsState.settings.catalog.some(
+    effectiveCatalog.some(
       (entry) =>
         entry.active &&
         entry.id === machine.machineId &&
@@ -313,7 +399,7 @@ export async function computePendingApprovalSuggestion(
     Array.isArray(machine.candidateMachineIds) &&
     machine.candidateMachineIds.length > 0 &&
     machine.candidateMachineIds.every((id) =>
-      settingsState.settings.catalog.some(
+      effectiveCatalog.some(
         (entry) =>
           entry.active &&
           entry.id === id &&
@@ -322,26 +408,38 @@ export async function computePendingApprovalSuggestion(
     );
   const validCatalogDecision = validSingleModelDecision || validLineGroupDecision;
 
-  if (isCommercial && !validCatalogDecision && route.reason !== "direct_operator_requested") {
+  const linePromotion = resolveCommercialLinePromotionForApproval({
+    isCommercial,
+    validCatalogDecision,
+    route: effectiveRoute,
+    readinessMissingCount: readiness.missing.length,
+    machineDecision: machine,
+    hitlClassification: params.hitlClassification || null,
+  });
+
+  if (linePromotion.promotedLine) {
+    effectiveRoute = linePromotion.effectiveRoute;
+    readiness = assessIndustrialReadiness(effectiveRoute, data);
+  } else if (isCommercial && !validCatalogDecision && effectiveRoute.reason !== "direct_operator_requested") {
     readiness = { ...readiness, action: "review", createsDeal: false };
   }
 
   const destinationKey: IndustrialDestinationKey | null =
-    route.reason === "direct_operator_requested"
-      ? industrialDestinationKey(route) || "REVIEW"
+    effectiveRoute.reason === "direct_operator_requested"
+      ? industrialDestinationKey(effectiveRoute) || "REVIEW"
       : readiness.action === "review"
         ? "REVIEW"
-        : industrialDestinationKey(route);
+        : industrialDestinationKey(effectiveRoute);
 
   const resolvedDest = destinationKey
     ? resolveIndustrialDestination(settingsState.settings, destinationKey).destination || null
     : null;
 
   const targetFunnel =
-    readiness.action === "review" && route.reason !== "direct_operator_requested"
+    readiness.action === "review" && effectiveRoute.reason !== "direct_operator_requested"
       ? INDUSTRIAL_REVIEW_FUNNEL
-      : route.targetFunnel
-        ? normalizeIndustrialFunnel(route.targetFunnel)
+      : effectiveRoute.targetFunnel
+        ? normalizeIndustrialFunnel(effectiveRoute.targetFunnel)
         : destinationKey
           ? INDUSTRIAL_DESTINATIONS[destinationKey].label
           : null;
@@ -558,7 +656,7 @@ export async function computePendingApprovalSuggestion(
     version: 1,
     cycle,
     preparedAt: new Date().toISOString(),
-    subflow: route.subflow || null,
+    subflow: effectiveRoute.subflow || null,
     targetFunnel,
     destinationKey,
     suggestedSectorId: suggestedSector?.id || null,
@@ -571,15 +669,16 @@ export async function computePendingApprovalSuggestion(
     suggestedPipelineName: suggestedPipeline?.name || null,
     suggestedStageId: suggestedStage?.id || null,
     suggestedStageName: suggestedStage?.name || null,
-    reason: route.reason || null,
-    needsReview: Boolean(route.needsReview || readiness.action === "review"),
+    reason: effectiveRoute.reason || null,
+    needsReview: Boolean(effectiveRoute.needsReview || readiness.action === "review"),
     highCapitalSocialAlert: Boolean(machine?.highCapitalSocialAlert),
     capitalSocial:
       typeof machine?.capitalSocial === "number" && Number.isFinite(machine.capitalSocial)
         ? machine.capitalSocial
         : null,
     modelSelectionPending: Boolean(
-      validLineGroupDecision && machine?.reason === "catalog_line_confirmed_model_tbd",
+      linePromotion.modelSelectionPending ||
+        (validLineGroupDecision && machine?.reason === "catalog_line_confirmed_model_tbd"),
     ),
     dealId: resolvedDealId,
     clientName: params.clientName,
@@ -886,7 +985,18 @@ export async function prepareIndustrialApproval(
       companyName: input.companyName,
       machineDecision: input.machineDecision,
       dealId: cwrResult.dealId || null,
+      hitlClassification,
     });
+    if (
+      rawSuggestion.targetFunnel &&
+      rawSuggestion.targetFunnel !== INDUSTRIAL_REVIEW_FUNNEL &&
+      ["MAQUINAS", "PERSONNALITE"].includes(rawSuggestion.subflow || "")
+    ) {
+      enrichedData["SETOR / FUNIL DE DESTINO"] = {
+        value: rawSuggestion.targetFunnel,
+        status: "filled",
+      };
+    }
     const isPartialAbandonment = Boolean(
       input.partialAbandonment || input.route.reason === "site_partial_abandonment",
     );
@@ -921,8 +1031,13 @@ export async function prepareIndustrialApproval(
     const nextMeta: Record<string, unknown> = {
       ...cleanMeta,
       triagePolicyVersion: INDUSTRIAL_POLICY_VERSION,
-      subflow: input.route.subflow,
-      funnelStage: input.route.funnelStage,
+      subflow: suggestion.subflow || input.route.subflow,
+      funnelStage:
+        suggestion.subflow === "PERSONNALITE"
+          ? "personnalite"
+          : suggestion.subflow === "MAQUINAS"
+            ? "maquinas"
+            : input.route.funnelStage,
       targetFunnel: suggestion.targetFunnel,
       needsReview: suggestion.needsReview,
       routeReason: input.route.reason,

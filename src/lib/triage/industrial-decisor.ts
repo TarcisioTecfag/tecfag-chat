@@ -297,6 +297,14 @@ export function hasMultiFormatTraySealerConflict(
   return machine.id === "catalog-951" || SINGLE_RING_TRAY_CATALOG_RE.test(machineText);
 }
 
+function compatibleAnyCategory(interest: string, machine: IndustrialMachine) {
+  const nameAndAliases = `${machine.name} ${(machine.aliases || []).join(" ")}`.trim();
+  const literalName = namedMachineCategories(nameAndAliases);
+  const fromName = literalName.length ? literalName : machineCategories(nameAndAliases);
+  const offered = fromName.length ? fromName : namedMachineCategories(machine.description || "");
+  const requested = machineCategories(interest);
+  return !requested.length || requested.some((category) => offered.includes(category));
+}
 export function extractDistinctMachineCategories(text: string): string[] {
   return machineCategories(text);
 }
@@ -450,11 +458,29 @@ export function prepareMachineDecision(
     return { decision: integratedLineDecision, candidates: [] };
   }
   const requested = machineCategories(input.interest);
-  const rawCandidates = active.filter(
+  let rawCandidates = active.filter(
     (machine) =>
       (!requested.length || compatibleCategory(input.interest, machine)) &&
       !hasMultiFormatTraySealerConflict(input, machine),
   );
+  // Quando o cliente descreve 2+ categorias combinadas (ex.: "Envasadora e rotuladora" ou
+  // "Máquina para envasar e selar geladinho" com referência de seladora manual — casos Beto Montenegro e Cleider),
+  // nenhuma máquina individual reúne todas as palavras no título. Faz fallback seguro para qualquer
+  // uma das categorias solicitadas para o decisor avaliar a linha real (Semi vs Personnalité).
+  if (!rawCandidates.length && requested.length >= 2) {
+    const hadOnlyMultiFormatTrayConflict = active.some(
+      (machine) =>
+        compatibleCategory(input.interest, machine) &&
+        hasMultiFormatTraySealerConflict(input, machine),
+    );
+    if (!hadOnlyMultiFormatTrayConflict) {
+      rawCandidates = active.filter(
+        (machine) =>
+          compatibleAnyCategory(input.interest, machine) &&
+          !hasMultiFormatTraySealerConflict(input, machine),
+      );
+    }
+  }
   if (!rawCandidates.length) {
     const hadOnlyMultiFormatTrayConflict =
       requested.length > 0 &&
@@ -590,7 +616,10 @@ export function validateMachineSuggestion(
     const matchedCandidates = rawCandidateIds
       .map((id) => candidates.find((candidate) => candidate.id === id && candidate.active))
       .filter((item): item is IndustrialMachine => Boolean(item))
-      .filter((item) => compatibleCategory(input.interest, item));
+      .filter((item) =>
+        compatibleCategory(input.interest, item) ||
+        (machineCategories(input.interest).length >= 2 && compatibleAnyCategory(input.interest, item)),
+      );
 
     if (matchedCandidates.length > 0) {
       const resolved = matchedCandidates.map((item) => ({

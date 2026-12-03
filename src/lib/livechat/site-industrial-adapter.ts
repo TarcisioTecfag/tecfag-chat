@@ -40,6 +40,7 @@ import {
 import {
   isIndustrialInformativeSubflow,
   isPostCloseCourtesyOnlyMessage,
+  isSitePostHandoffStatusOrCourtesyMessage,
   isValidIndustrialPersonName,
 } from "../triage/industrial-policy";
 
@@ -414,13 +415,16 @@ export async function handleIndustrialSiteMessage(tenantId: string, visitor: LcV
 
   const messageId = `lcm-${crypto.createHash("sha256").update(`${tenantId}:${item.siteMessageId}`).digest("hex").slice(0, 40)}`;
   let conv = await ensureSiteConversation(tenantId, visitor);
+  let postHandoffReassuranceNeeded = false;
   if (conv.queueState === "finalizados") {
     let skipSiteReopenCourtesy = false;
-    if (!item.mediaBase64 && isPostCloseCourtesyOnlyMessage(item.text)) {
+    if (!item.mediaBase64 && isSitePostHandoffStatusOrCourtesyMessage(item.text)) {
       try {
         const [lastFlow] = await db
           .select({
             outcome: agentFlowStates.outcome,
+            completedAt: agentFlowStates.completedAt,
+            lastInteractionAt: agentFlowStates.lastInteractionAt,
             metadata: agentFlowStates.metadata,
           })
           .from(agentFlowStates)
@@ -434,12 +438,29 @@ export async function handleIndustrialSiteMessage(tenantId: string, visitor: LcV
           .orderBy(desc(agentFlowStates.startedAt), desc(agentFlowStates.id))
           .limit(1);
         const lastMeta = (lastFlow?.metadata as Record<string, any>) || {};
-        if (
+        const isClosedInformative =
           lastFlow?.outcome === "completed" &&
           (lastMeta.informativeAutoClosed === true ||
-            isIndustrialInformativeSubflow(lastMeta.subflow))
-        ) {
+            isIndustrialInformativeSubflow(lastMeta.subflow)) &&
+          isPostCloseCourtesyOnlyMessage(item.text);
+
+        // Protege sessões do Site recém-encaminhadas ao WhatsApp (últimas 2h) contra reabertura
+        // total do ciclo quando o visitante só pergunta previsão/prazo ou agradece (caso Rejane Silveira).
+        const handoffTimestamp = lastFlow?.completedAt || lastFlow?.lastInteractionAt || null;
+        const handoffAgeMs = handoffTimestamp
+          ? Math.max(0, Date.now() - new Date(handoffTimestamp).getTime())
+          : Number.POSITIVE_INFINITY;
+        const isRecentWhatsappHandoff =
+          (lastFlow?.outcome === "transferred" ||
+            lastMeta.handoffStatus === "continued_to_whatsapp" ||
+            lastMeta.siteWhatsappTemplateSent === true) &&
+          handoffAgeMs <= 2 * 60 * 60 * 1000;
+
+        if (isClosedInformative) {
           skipSiteReopenCourtesy = true;
+        } else if (isRecentWhatsappHandoff) {
+          skipSiteReopenCourtesy = true;
+          postHandoffReassuranceNeeded = !isPostCloseCourtesyOnlyMessage(item.text);
         }
       } catch {
         // Ignora em mocks parciais
@@ -681,5 +702,64 @@ export async function handleIndustrialSiteMessage(tenantId: string, visitor: LcV
       receivedAt: now,
     });
   }
+  // Se o visitante apenas perguntou previsão/status logo após o handoff ao WhatsApp (caso Rejane Silveira),
+  // não reabrimos o ciclo nem acionamos nova triagem — devolvemos uma confirmação curta no widget.
+  if (postHandoffReassuranceNeeded && current?.queueState === "finalizados") {
+    try {
+      const { lcChats, lcMessages } = await import("../../db/schema");
+      const { siteGateway } = await import("./site-gateway");
+      const personaName = `${getAiPersona(tenantId).name} (SDR)`;
+      const reassuranceText =
+        "Seu atendimento já foi encaminhado para a nossa equipe no WhatsApp! Em breve um especialista retorna por lá.";
+      const [activeChat] = await db
+        .select({ id: lcChats.id })
+        .from(lcChats)
+        .where(and(eq(lcChats.tenantId, tenantId), eq(lcChats.visitorId, visitor.id)))
+        .orderBy(desc(lcChats.startedAt))
+        .limit(1);
+      if (activeChat) {
+        const replyId = `lcm-reassure-${messageId.slice(4, 24)}`;
+        const replyAt = new Date();
+        const [savedReply] = await db
+          .insert(lcMessages)
+          .values({
+            id: replyId,
+            tenantId,
+            chatId: activeChat.id,
+            sender: "ai",
+            content: reassuranceText,
+            contentType: "text",
+            sentAt: replyAt,
+          })
+          .onConflictDoNothing()
+          .returning();
+        if (savedReply) {
+          siteGateway.push(tenantId, visitor.id, {
+            type: "message",
+            chatId: activeChat.id,
+            messageId: savedReply.id,
+            sender: "ai",
+            senderName: personaName,
+            content: reassuranceText,
+          });
+          siteGateway.push(tenantId, visitor.id, {
+            type: "CHAT_REPLY",
+            chatId: activeChat.id,
+            messageId: savedReply.id,
+            sender: "ai",
+            senderName: personaName,
+            content: reassuranceText,
+            timestamp: replyAt.toISOString(),
+          });
+        }
+      }
+    } catch (reassureErr: any) {
+      console.warn(
+        `[SiteIndustrialAdapter] Aviso ao responder status pós-handoff no site (${conv.id}):`,
+        reassureErr?.message || reassureErr,
+      );
+    }
+  }
+
   return { accepted: true as const, duplicate: false, conversationId: conv.id };
 }

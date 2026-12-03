@@ -581,7 +581,12 @@ export async function sendIndustrialBotBatch(input: BotBatch) {
         if (result?.status === "pending" || result?.status === "sending") {
           releaseInitialGraceOnExit = false;
         }
-        return { sent: false, reason: result?.status || "pending", messageId: rows[0].id };
+        return {
+          sent: false,
+          reason: result?.status || "pending",
+          errorMessage: result?.errorMessage || null,
+          messageId: rows[0].id,
+        };
       }
     }
     releaseInitialGraceOnExit = false;
