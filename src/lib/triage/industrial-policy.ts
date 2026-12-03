@@ -2394,6 +2394,92 @@ export function isPurePoliteClosingReply(raw: string): boolean {
 }
 
 /**
+ * Detecta quando a própria resposta redigida pelo bot já encerrou informativamente direcionando
+ * para o e-mail de fornecedores (`adm@tecfag.com.br` -> `5C_COMPRAS`) ou para o portal Sólides
+ * (`grupotecfag.vagas.solides.com.br` -> `5B_CURRICULO`) sem pergunta pendente (caso Anna Cler),
+ * impedindo que o fluxo permaneça preso em `collecting` com outro setor (ex.: `Financeiro`).
+ */
+export function detectInformativeSubflowFromBotMessages(
+  botMessages: readonly string[],
+): "5C_COMPRAS" | "5B_CURRICULO" | null {
+  if (!Array.isArray(botMessages) || botMessages.length === 0) return null;
+  if (hasPendingTriageQuestion(botMessages)) return null;
+  const joined = botMessages.join(" ").toLowerCase();
+  const suppliersEmail = INDUSTRIAL_SUPPLIERS_EMAIL.toLowerCase();
+  const curriculumHost = INDUSTRIAL_CURRICULUM_SOLIDES_URL.replace(/^https?:\/\//i, "").toLowerCase();
+  if (joined.includes(suppliersEmail)) return "5C_COMPRAS";
+  if (joined.includes(curriculumHost)) return "5B_CURRICULO";
+  return null;
+}
+
+const TECFAG_URL_ACCENT_MAP: Record<string, string> = {
+  semiautomatica: "semiautomática",
+  semiautomaticas: "semiautomáticas",
+  automatica: "automática",
+  automaticas: "automáticas",
+  vacuo: "vácuo",
+  induccion: "indução",
+  inducao: "indução",
+  continua: "contínua",
+  continuas: "contínuas",
+  pneumatica: "pneumática",
+  pneumaticas: "pneumáticas",
+  eletrica: "elétrica",
+  eletricas: "elétricas",
+  liquidos: "líquidos",
+  graos: "grãos",
+  pos: "pós",
+  pecas: "peças",
+  maquinas: "máquinas",
+  tunel: "túnel",
+  tuneis: "túneis",
+  capsulas: "cápsulas",
+  saches: "sachês",
+  termosseladoras: "termosseladoras",
+};
+
+/**
+ * Extrai a categoria/equipamento legível de uma URL oficial da loja Tecfag enviada pelo cliente
+ * (ex.: "https://www.tecfag.com.br/arqueadoras/arqueadoras-semiautomaticas" -> "Arqueadoras semiautomáticas"),
+ * garantindo preenchimento imediato de `MÁQUINA / PEÇA / INTERESSE` (caso Fernando).
+ */
+export function extractTecfagStoreCategoryFromUrl(raw: string): string | null {
+  const matches = String(raw || "").match(/https?:\/\/[^\s<>"']+/gi) || [];
+  for (const candidate of matches) {
+    const cleaned = candidate.replace(/[).,;]+$/, "");
+    try {
+      const parsed = new URL(cleaned);
+      if (!/(?:^|\.)(?:tecfag\.com\.br|lojatecfag\.com\.br)$/i.test(parsed.hostname)) continue;
+      const segments = parsed.pathname
+        .split("/")
+        .map((s) => decodeURIComponent(s).trim())
+        .filter((s) => s && !/^(?:p|produto|produtos|categoria|categorias|busca|search|loja|home|index)$/i.test(s));
+      if (segments.length === 0) continue;
+      // Prefere o último segmento mais específico (ex.: "arqueadoras-semiautomaticas")
+      const slug = segments[segments.length - 1];
+      const words = slug
+        .replace(/[_-]+/g, " ")
+        .trim()
+        .split(/\s+/)
+        .filter((w) => w.length > 0);
+      if (words.length === 0) continue;
+      const formatted = words
+        .map((w, idx) => {
+          const lower = w.toLowerCase();
+          const mapped = TECFAG_URL_ACCENT_MAP[lower] || lower;
+          if (idx === 0) return mapped.charAt(0).toLocaleUpperCase("pt-BR") + mapped.slice(1);
+          return mapped;
+        })
+        .join(" ");
+      if (formatted.length >= 4) return formatted;
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
+/**
  * Detecta quando o próprio bot acabou de instruir o cliente a anexar/enviar um arquivo no chat
  * (ex.: "Agora é só anexar o arquivo do pedido de compra aqui no chat") SEM que a mídia ainda
  * tenha sido recebida neste turno — impedindo escalação prematura antes da chegada/leitura do anexo (caso Maiara).

@@ -1465,8 +1465,6 @@ async function getOperatorContext(
             contactCompany: crmAccounts.name,
             lastMessage: conversations.lastMessageText,
             lastTime: conversations.lastMessageTime,
-            lastClientMsg: conversations.lastClientMessageAt,
-            lastOpMsg: conversations.lastOperatorMessageAt,
             createdAt: conversations.createdAt,
             queueState: conversations.queueState,
             unread: conversations.unreadCount,
@@ -1486,6 +1484,7 @@ async function getOperatorContext(
 
         const convIds = rawConvs.map((c) => c.id);
         const convDealMap = new Map<string, { dealTitle: string; funnelName: string | null }>();
+        const convMsgTimesMap = await fetchLastClientAndOpMessageTimes(tenantId, convIds);
         if (convIds.length > 0) {
           const linkedDeals = await db
             .select({
@@ -1515,6 +1514,8 @@ async function getOperatorContext(
 
         activeConvs = rawConvs.map((c) => ({
           ...c,
+          lastClientMsg: convMsgTimesMap.get(c.id)?.lastClientMsg ?? null,
+          lastOpMsg: convMsgTimesMap.get(c.id)?.lastOpMsg ?? null,
           dealTitle: convDealMap.get(c.id)?.dealTitle || null,
           funnelName: convDealMap.get(c.id)?.funnelName || null,
         }));
@@ -2082,8 +2083,6 @@ async function getOperatorContext(
                 contactCompany: crmAccounts.name,
                 lastMessage: conversations.lastMessageText,
                 lastTime: conversations.lastMessageTime,
-                lastClientMsg: conversations.lastClientMessageAt,
-                lastOpMsg: conversations.lastOperatorMessageAt,
                 createdAt: conversations.createdAt,
                 queueState: conversations.queueState,
                 unread: conversations.unreadCount,
@@ -2106,7 +2105,17 @@ async function getOperatorContext(
               .orderBy(desc(conversations.lastMessageTime))
               .limit(3);
 
-            extraOwnConvs = rawExtra.map((c) => ({ ...c, dealTitle: null, funnelName: null }));
+            const extraMsgTimesMap = await fetchLastClientAndOpMessageTimes(
+              tenantId,
+              rawExtra.map((c) => c.id),
+            );
+            extraOwnConvs = rawExtra.map((c) => ({
+              ...c,
+              lastClientMsg: extraMsgTimesMap.get(c.id)?.lastClientMsg ?? null,
+              lastOpMsg: extraMsgTimesMap.get(c.id)?.lastOpMsg ?? null,
+              dealTitle: null,
+              funnelName: null,
+            }));
           }
 
           const targetConvs = [...matchedConvs, ...extraOwnConvs].slice(0, 2);
@@ -3331,6 +3340,39 @@ function resolveRelatedConversations(
   return Array.from(selectedMap.values()).slice(0, 3);
 }
 
+// Busca em lote (1 query agregada, 0 N+1, 100% isolada por tenantId) o último horário de mensagem
+// do cliente e do operador humano por conversa — evita selecionar colunas inexistentes em `conversations`.
+async function fetchLastClientAndOpMessageTimes(
+  tenantId: string,
+  convIds: string[],
+): Promise<Map<string, { lastClientMsg: Date | null; lastOpMsg: Date | null }>> {
+  const result = new Map<string, { lastClientMsg: Date | null; lastOpMsg: Date | null }>();
+  if (!convIds.length) return result;
+  const rows = await db
+    .select({
+      conversationId: messages.conversationId,
+      lastClientMsg: sql<Date | null>`MAX(${messages.sentAt}) FILTER (WHERE ${messages.senderType} = 'client')`,
+      lastOpMsg: sql<Date | null>`MAX(${messages.sentAt}) FILTER (WHERE ${messages.senderType} = 'agent')`,
+    })
+    .from(messages)
+    .where(
+      and(
+        eq(messages.tenantId, tenantId),
+        inArray(messages.conversationId, convIds),
+        eq(messages.isInternalNote, false),
+      ),
+    )
+    .groupBy(messages.conversationId);
+
+  for (const r of rows) {
+    result.set(r.conversationId, {
+      lastClientMsg: r.lastClientMsg ? new Date(r.lastClientMsg) : null,
+      lastOpMsg: r.lastOpMsg ? new Date(r.lastOpMsg) : null,
+    });
+  }
+  return result;
+}
+
 // Helper para buscar as conversas ativas atuais do operador (para enriquecer cards de sobrecarga/alerta no GET)
 async function fetchActiveConversationsForOperatorCard(
   tenantId: string,
@@ -3344,12 +3386,10 @@ async function fetchActiveConversationsForOperatorCard(
         contactPhone: contacts.phone,
         accountName: crmAccounts.name,
         lastMessageText: conversations.lastMessageText,
-        lastClientMsg: conversations.lastClientMessageAt,
-        lastOpMsg: conversations.lastOperatorMessageAt,
       })
       .from(conversations)
-      .innerJoin(contacts, eq(conversations.contactId, contacts.id))
-      .leftJoin(crmAccounts, eq(contacts.accountId, crmAccounts.id))
+      .innerJoin(contacts, and(eq(conversations.contactId, contacts.id), eq(contacts.tenantId, tenantId)))
+      .leftJoin(crmAccounts, and(eq(contacts.accountId, crmAccounts.id), eq(crmAccounts.tenantId, tenantId)))
       .where(
         and(
           eq(conversations.tenantId, tenantId),
@@ -3360,10 +3400,15 @@ async function fetchActiveConversationsForOperatorCard(
       .orderBy(desc(conversations.updatedAt))
       .limit(12);
 
+    const msgTimesMap = await fetchLastClientAndOpMessageTimes(
+      tenantId,
+      activeRows.map((r) => r.convId),
+    );
     const nowMs = Date.now();
     const items: RelatedConversationItem[] = activeRows.map((c) => {
-      const clientMsgMs = c.lastClientMsg ? new Date(c.lastClientMsg).getTime() : 0;
-      const opMsgMs = c.lastOpMsg ? new Date(c.lastOpMsg).getTime() : 0;
+      const times = msgTimesMap.get(c.convId);
+      const clientMsgMs = times?.lastClientMsg ? times.lastClientMsg.getTime() : 0;
+      const opMsgMs = times?.lastOpMsg ? times.lastOpMsg.getTime() : 0;
       const isWaiting = clientMsgMs > 0 && (opMsgMs === 0 || clientMsgMs > opMsgMs);
       const waitMinutes = isWaiting ? Math.max(1, Math.floor((nowMs - clientMsgMs) / 60_000)) : 0;
 

@@ -74,6 +74,8 @@ import {
   isVideoResendOrMediaNotOpeningRequest,
   isAwaitingPromisedClientAttachment,
   hasActiveTechnicalSupportComplaint,
+  detectInformativeSubflowFromBotMessages,
+  extractTecfagStoreCategoryFromUrl,
   isThirdPartyWrongNumberOrDebtCollection,
   isResaleOrTenderCommercialRequest,
   resolvePendingDirectOperatorOfferReply,
@@ -293,10 +295,9 @@ export async function syncContactDataFromTriage(
       if (currentCustom.company !== companyVal.trim()) {
         updates.customFields = { ...currentCustom, company: companyVal.trim() };
       }
-      const currentCnpjDetails = (contact.cnpjDetails as Record<string, any>) || {};
-      if (!currentCnpjDetails.razaoSocial) {
-        updates.cnpjDetails = { ...currentCnpjDetails, razaoSocial: companyVal.trim() };
-      }
+      // NÃO gravar empresa não verificada em `cnpjDetails.razaoSocial` sem CNPJ/Receita real:
+      // isso fazia um Stop & Restart no Turno 1 enxergar a empresa recém-digitada como cadastro
+      // legado no Turno 2 e perguntar "sua empresa é a X, certo?" 30s depois (caso Rosemeire / Natuice).
     }
 
     if (
@@ -1639,6 +1640,17 @@ export class SdrEngine {
               }
             }
           } catch {}
+        }
+        // Pré-preenche categoria/equipamento quando o cliente já enviou URL oficial da loja Tecfag
+        // (ex.: https://www.tecfag.com.br/arqueadoras/arqueadoras-semiautomaticas -> "Arqueadoras semiautomáticas" — caso Fernando)
+        if (!existingCollectedData["MÁQUINA / PEÇA / INTERESSE"]?.value) {
+          const urlCategory = extractTecfagStoreCategoryFromUrl(combinedBatchText);
+          if (urlCategory) {
+            existingCollectedData["MÁQUINA / PEÇA / INTERESSE"] = {
+              value: urlCategory,
+              status: "filled",
+            };
+          }
         }
       }
 
@@ -3065,6 +3077,36 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
         directOperator: resolvedDirectOperator,
       };
       let industrialRoute = industrialTriage ? resolveIndustrialRoute(routeInput) : null;
+      // Coerção determinística de encerramento informativo (caso Anna Cler):
+      // se o próprio Fagner já direcionou para `adm@tecfag.com.br` (fornecedores/parceria) ou Sólides
+      // (currículos) sem pergunta pendente, garante `5C_COMPRAS` / `5B_CURRICULO` + `isCompleted = true`,
+      // evitando que o atendimento fique preso em `collecting` com outro funil (ex.: Financeiro) ou abra card.
+      if (
+        industrialTriage &&
+        industrialRoute &&
+        !isIndustrialInformativeSubflow(industrialRoute.subflow)
+      ) {
+        const botInformativeSubflow = detectInformativeSubflowFromBotMessages(aiResult.messagesToSend);
+        if (botInformativeSubflow) {
+          const targetInfFunnel: IndustrialRoute["targetFunnel"] =
+            botInformativeSubflow === "5C_COMPRAS" ? "Compras / Fornecedores" : "Currículos";
+          console.log(
+            `[SdrEngine] 🛡️ Coerção informativa determinística (${conversationId}): ${industrialRoute.subflow || "null"} -> ${botInformativeSubflow} (bot já direcionou para canal oficial).`,
+          );
+          industrialRoute = {
+            subflow: botInformativeSubflow,
+            funnelStage: "outros",
+            targetFunnel: targetInfFunnel,
+            needsReview: false,
+            reason: "intent",
+          };
+          updatedCollectedData["SETOR / FUNIL DE DESTINO"] = {
+            value: targetInfFunnel,
+            status: "filled",
+          };
+          aiResult.isCompleted = true;
+        }
+      }
       // Preserva setor comercial já conhecido quando o cliente apenas pede reenvio de vídeo/mídia que não abriu (caso PORTARIA)
       if (
         industrialTriage &&

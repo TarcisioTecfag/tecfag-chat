@@ -667,9 +667,27 @@ export function evaluateIndustrialSilence(
   }
 
   // Hard Guard Site (conv-lc-* / site-*): sessão de navegador não fica aberta indefinidamente.
+  // Se o visitante abandonou parcialmente com interesse real FORA do expediente (ex.: 18h48, caso Luis Alves),
+  // segura o fechamento noturno até a próxima abertura do expediente (até 24h) para disparar o resgate
+  // automático Site → WhatsApp em horário comercial, evitando encerrar lead pago em `Sem Resposta` às 20h.
+  const sitePartialWaitingBusinessHoursRescue =
+    isSite &&
+    hasPartial &&
+    !alreadyRescued &&
+    cfg.pauseOutsideSchedule &&
+    !input.withinSchedule &&
+    silenceMinutes < 24 * 60;
+
+  if (sitePartialWaitingBusinessHoursRescue) {
+    return {
+      action: "none",
+      reason: "site_partial_waiting_business_hours_rescue",
+      rescuePartialLead: false,
+    };
+  }
+
   // Após `siteNoResponseMinutes` (padrão 180 min = 3h) de silêncio sem retorno do visitante,
-  // encerra automaticamente como Sem Resposta (inclusive fora do expediente / madrugada ou
-  // quando stage === 0 após expirar a janela curta de 5–15 min), eliminando sessões zumbi.
+  // encerra automaticamente como Sem Resposta (ou resgata para WhatsApp se tiver interesse parcial).
   if (isSite && silenceMinutes >= cfg.siteNoResponseMinutes) {
     return {
       action: "mark_no_response",

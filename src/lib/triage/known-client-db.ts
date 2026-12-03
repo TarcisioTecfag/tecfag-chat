@@ -165,8 +165,11 @@ export async function lookupKnownClientByPhoneOrContact(
         const currentCompanyNorm = params.currentInProgressCompany
           ? params.currentInProgressCompany.trim().toLowerCase()
           : "";
+        // Sem documento real (CNPJ/CPF) nem conta CRM vinculada, se a empresa salva no contato
+        // é idêntica à empresa recém-digitada neste ciclo em andamento (inclusive se persistida em
+        // cnpjDetails.razaoSocial sem CNPJ antes de um Stop & Restart — caso Rosemeire / Natuice),
+        // NÃO trate como cliente legado pendente de confirmação.
         const isOnlyUnverifiedCurrentCycleCompany =
-          !companyFromCnpj &&
           !doc &&
           !c.accountId &&
           Boolean(currentCompanyNorm) &&

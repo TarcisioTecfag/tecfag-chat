@@ -432,19 +432,23 @@ export class SdrFollowupEngine {
         const isSitePartial = isSiteConversationId(flow.conversationId);
         const isExpiredSiteSession =
           decision.reason === "site_followup_stage_limit" ||
-          decision.reason === "site_session_expired_for_followup";
+          decision.reason === "site_session_expired_for_followup" ||
+          decision.reason === "site_session_no_response_timeout" ||
+          decision.reason === "end_of_day_no_response" ||
+          decision.reason === "no_response_timeout_after_followup_2";
         const sitePartialContext = isSitePartial
           ? resolveSitePartialRescueContext(meta, collectedData)
           : null;
 
-        // Resgate parcial de abandono no Site (dentro do expediente, após follow-up + silêncio):
+        // Resgate parcial de abandono no Site (dentro do expediente, após follow-up + silêncio
+        // OU na abertura do expediente seguinte após abandono noturno — caso Luis Alves):
         // tenta primeiro migrar automaticamente para o WhatsApp Oficial (template fagner_site_continuacao_v1
         // ou texto livre se janela 24h aberta), encerrando a aba morta do Site e levando o lead para a
         // fila SDR/WhatsApp unificada. Só abre aprovação SDR no Site como fallback quando não for possível
         // enviar no WhatsApp (ex.: sem telefone válido ou falha na Meta), preservando subfluxo e campos faltantes.
         if (
           decision.rescuePartialLead &&
-          decision.action === "none" &&
+          (decision.action === "none" || decision.action === "mark_no_response") &&
           isSitePartial &&
           isExpiredSiteSession &&
           sitePartialContext?.hasRealInterest

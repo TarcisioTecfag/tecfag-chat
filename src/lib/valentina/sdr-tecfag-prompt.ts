@@ -275,6 +275,10 @@ export function hasExplicitMachineModelCode(text: string): boolean {
   if (/\btdm[ -]?[pgsf]\b/i.test(norm)) {
     return true;
   }
+  // Modelos curtos oficiais Tecfag de 1 letra + dígito (ex.: "A2", "A3", "A-03", "A-03D" — caso Flavia DE)
+  if (/\ba[ -]?0?[23]d?\b/i.test(norm)) {
+    return true;
+  }
   // Categoria de máquina + código curto número+letra que NÃO é unidade de medida (ex.: "dosadora 100p", "empacotadora 200s")
   const machineModelShortCodeRe =
     /\b(?:dosadora|envasadora|seladora|empacotadora|rotuladora|datador\w*|encapsuladora|rosqueadora|fechadora|arqueadora|esteira|tunel)\s+(?:modelo\s+)?(\d{2,4})([a-z]{1,2})\b/gi;

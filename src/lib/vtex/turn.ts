@@ -752,21 +752,31 @@ export function guardVtexMessages(
     return false;
   };
 
-  return [
-    ...new Set(
-      messages
-        .map((rawMessage) => {
-          const message = allowed.includes(rawMessage)
-            ? rawMessage
-            : sanitizeFabricatedStoreUrls(rawMessage);
-          if (!message) return "";
-          return isUnauthorizedCommercial(message) && !allowed.includes(rawMessage)
-            ? "Preço, disponibilidade e prazo precisam ser confirmados na consulta da loja ou pela equipe responsável."
-            : message;
-        })
-        .filter(Boolean),
-    ),
-  ];
+  const fallbackNotice =
+    "Preço, disponibilidade e prazo precisam ser confirmados na consulta da loja ou pela equipe responsável.";
+  let previousWasReplaced = false;
+  const processed: string[] = [];
+
+  for (const rawMessage of messages) {
+    const message = allowed.includes(rawMessage)
+      ? rawMessage
+      : sanitizeFabricatedStoreUrls(rawMessage);
+    if (!message) continue;
+    if (isUnauthorizedCommercial(message) && !allowed.includes(rawMessage)) {
+      processed.push(fallbackNotice);
+      previousWasReplaced = true;
+      continue;
+    }
+    // Se o balão anterior foi substituído pelo aviso VTEX, evita pronome órfão ("Ele te envia a foto..." -> "Nosso especialista te envia a foto...")
+    const repaired =
+      previousWasReplaced && /^Ele\s+/i.test(message)
+        ? message.replace(/^Ele\s+/i, "Nosso especialista ")
+        : message;
+    processed.push(repaired);
+    previousWasReplaced = false;
+  }
+
+  return [...new Set(processed)];
 }
 export function safeVtexEvidence(result: VtexResult | null) {
   if (!result) return null;
