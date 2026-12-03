@@ -456,10 +456,14 @@ const BOT_PENDING_TRIAGE_QUESTION_PATTERN =
   /\b(?:qual\s+(?:o\s+|a\s+|seu\s+|sua\s+)?(?:nome|cnpj|cpf|produto|producao|volume|peca|modelo|maquina|equipamento|empresa|ramo|problema)|me\s+inform[ae]|me\s+pass[ae]|pode\s+me\s+(?:informar|passar|dizer|confirmar)|sua\s+empresa\s+e\s+a\b|o\s+que\s+voce\s+(?:vai|precisa|pretende)\s+(?:embalar|envasar|selar|produzir|datar|rotular)|qual\s+a\s+sua\s+producao|qual\s+o\s+volume)\b/i;
 
 const BOT_CLOSING_OR_COURTESY_WRAPUP_PATTERN =
-  /(?:(?:ficamos|continuamos|estamos|fico)\s+a\s+disposicao|(?:para|em)\s+qualquer\s+necessidade\s+futura|quando\s+decidir\s+retomar|caso\s+precise\s+de\s+alguma\s+(?:solucao|equipamento|ajuda)\s+no\s+futuro|conte\s+conosco\s+quando\s+precisar|um\s+abraco[!.\s]*$|posso\s+(?:te\s+)?ajudar\s+com\s+mais\s+alguma\s+(?:informacao|coisa)|ha\s+mais\s+alguma\s+(?:duvida|necessidade)|precisa\s+de\s+mais\s+alguma\s+(?:informacao|coisa))/i;
+  /(?:(?:ficamos|continuamos|estamos|estaremos|permanecemos|fico|estarei|continuo)\s+a\s+(?:sua\s+|total\s+|inteira\s+)?disposicao|deixo\s+(?:nossos?\s+canais?\s+)?a\s+disposicao|(?:como\s+)?nao\s+ha\s+outra\s+necessidade\s+no\s+momento|qualquer\s+(?:outra\s+)?(?:necessidade|coisa|duvida)\b[^?!]{0,70}\b(?:futur[oa]|chamar|contar\s+conosco|disposicao)|(?:se|caso|quando)\s+(?:precisar(?:em)?|tiver(?:em)?|surgir|chegar\s+o\s+momento|a\s+demanda\s+aumentar|o\s+projeto\s+for\s+retomado|decidir(?:em)?\s+retomar|estiver\s+pronto\s+para\s+reavaliar)\b[^?!]{0,90}\b(?:pode\s+contar\s+conosco|conte\s+conosco|e\s+so\s+(?:me\s+|nos\s+)?chamar|basta\s+nos\s+contatar|estaremos\s+a\s+disposicao|ficamos\s+a\s+disposicao|chamar\s+por\s+aqui)|conte\s+conosco\s+quando\s+precisar|um\s+abraco[!.\s]*$|tenha\s+um[a]?\s+(?:otim[oa]|bom|boa)\s+(?:dia|tarde|noite|semana|final\s+de\s+semana|final\s+de\s+ano)|um\s+otimo\s+(?:dia|final\s+de\s+ano|fim\s+de\s+semana)(?:\s+para\s+voce\s+tambem)?[!.\s]*$|ate\s+la[!.\s]*$|^(?:disponha|imagina|de\s+nada)(?:,\s*[a-z]+)?[!.\s]*$|ja\s+(?:solicitei|registrei)\s+a\s+remocao\s+do\s+seu\s+numero|nao\s+receba\s+mais\s+nossas\s+(?:comunicacoes|mensagens)|nao\s+te\s+incomode\s+mais|posso\s+(?:te\s+)?ajudar\s+com\s+mais\s+alguma\s+(?:informacao|coisa)|ha\s+mais\s+alguma\s+(?:duvida|necessidade)|precisa\s+de\s+mais\s+alguma\s+(?:informacao|coisa))/i;
+
+const BOT_ACTIVE_HANDOFF_CLAIM_PATTERN =
+  /\b(?:ja\s+(?:estou\s+|vou\s+)?(?:direcionando|encaminhando|transferindo|deixar\s+tudo\s+encaminhado)|estou\s+(?:te\s+)?(?:direcionando|encaminhando|transferindo)|nossa\s+equipe\s+(?:dara\s+continuidade|entrara\s+em\s+contato|vai\s+entrar\s+em\s+contato|ja\s+foi\s+acionada)|nosso\s+(?:especialista|consultor|time)\s+(?:dara\s+continuidade|entrara\s+em\s+contato|vai\s+entrar\s+em\s+contato))\b/i;
 
 function normalizeSilenceText(value: unknown): string {
   return String(value || "")
+    .replace(/\p{Extended_Pictographic}|\uFE0F|\u200D/gu, " ")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/\s+/g, " ")
@@ -469,15 +473,16 @@ function normalizeSilenceText(value: unknown): string {
 
 /**
  * Detecta quando a própria última resposta do Fagner já encerrou o assunto
- * cordialmente ("Ficamos à disposição... Um abraço.") ou fez apenas uma pergunta
- * protocolar de cortesia após orientação informativa ("Posso ajudar com mais alguma informação?"),
- * sem nenhuma pergunta pendente de qualificação. Nesses casos o motor de silêncio
- * NÃO deve cobrar o cliente 1h depois.
+ * cordialmente ("Ficamos à disposição... Um abraço.", "Qualquer necessidade futura, pode contar conosco.",
+ * "Tenha um ótimo dia!", "Disponha!") ou fez apenas uma pergunta protocolar de cortesia após orientação
+ * informativa ("Posso ajudar com mais alguma informação?"), sem nenhuma pergunta pendente de qualificação
+ * e SEM promessa de encaminhamento/transferência ativa para a equipe.
  */
 export function isBotClosingOrInformativeMessage(text: string): boolean {
   const norm = normalizeSilenceText(text);
   if (!norm) return false;
   if (BOT_PENDING_TRIAGE_QUESTION_PATTERN.test(norm)) return false;
+  if (BOT_ACTIVE_HANDOFF_CLAIM_PATTERN.test(norm)) return false;
   return BOT_CLOSING_OR_COURTESY_WRAPUP_PATTERN.test(norm);
 }
 
@@ -576,19 +581,6 @@ export function evaluateIndustrialSilence(
     return { action: "none", reason: "last_message_not_bot", rescuePartialLead: false };
   }
 
-  // Coleta todo o último bloco de balões do bot; se ele já se despediu cordialmente
-  // ("Ficamos à disposição... Um abraço.") ou encerrou sem pergunta de triagem,
-  // nunca cobra o cliente novamente via follow-up de silêncio.
-  const trailingBotContents: string[] = [];
-  for (let i = cycleMsgs.length - 1; i >= 0; i--) {
-    if (cycleMsgs[i].senderType !== "bot") break;
-    const content = String(cycleMsgs[i].content || "").trim();
-    if (content) trailingBotContents.unshift(content);
-  }
-  if (trailingBotContents.length > 0 && isBotClosingOrInformativeMessage(trailingBotContents.join(" "))) {
-    return { action: "none", reason: "bot_already_closed_conversation", rescuePartialLead: false };
-  }
-
   const lastMsgMs =
     lastMsg.sentAt instanceof Date ? lastMsg.sentAt.getTime() : Date.parse(String(lastMsg.sentAt));
   const silenceMinutes = Math.max(0, (input.now.getTime() - lastMsgMs) / 60_000);
@@ -614,21 +606,36 @@ export function evaluateIndustrialSilence(
       }
     }
   }
-  if (latestClientMs === null) {
-    return { action: "none", reason: "no_client_reply_in_cycle", rescuePartialLead };
-  }
 
   // Hard Guard: se o juiz de IA já determinou que este ciclo não deve receber follow-up
-  // (recusa educada, dúvida já resolvida, assunto encerrado), não entra em loop nem volta a cobrar
-  // até que chegue uma nova mensagem do cliente.
+  // (recusa educada, dúvida já resolvida, assunto encerrado), preserva motivo explícito
+  // `followup_suppressed_by_ai` antes do detector lexical de despedida do bot.
   const suppressedCycle =
     typeof metadata.followUpSuppressedCycle === "string" ? metadata.followUpSuppressedCycle : null;
   const suppressedAtMs = parseIsoTimestamp(metadata.followUpSuppressedAt);
   if (
+    latestClientMs !== null &&
     suppressedCycle === cycleIso &&
     (suppressedAtMs === null || latestClientMs <= suppressedAtMs)
   ) {
     return { action: "none", reason: "followup_suppressed_by_ai", rescuePartialLead };
+  }
+
+  // Coleta todo o último bloco de balões do bot; se ele já se despediu cordialmente
+  // ("Ficamos à disposição... Um abraço.") ou encerrou sem pergunta de triagem,
+  // nunca cobra o cliente novamente via follow-up de silêncio.
+  const trailingBotContents: string[] = [];
+  for (let i = cycleMsgs.length - 1; i >= 0; i--) {
+    if (cycleMsgs[i].senderType !== "bot") break;
+    const content = String(cycleMsgs[i].content || "").trim();
+    if (content) trailingBotContents.unshift(content);
+  }
+  if (trailingBotContents.length > 0 && isBotClosingOrInformativeMessage(trailingBotContents.join(" "))) {
+    return { action: "none", reason: "bot_already_closed_conversation", rescuePartialLead: false };
+  }
+
+  if (latestClientMs === null) {
+    return { action: "none", reason: "no_client_reply_in_cycle", rescuePartialLead };
   }
 
   // Hard Guard: se o juiz de IA adiou o follow-up para respeitar um prazo citado pelo cliente

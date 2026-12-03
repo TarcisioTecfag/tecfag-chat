@@ -3,6 +3,7 @@ import { messages } from "../../db/schema";
 import {
   isAutomatedBotOrUraMessage,
   isClientDecliningTriage,
+  isClientOptOutOrWrongContactWithoutReferral,
   isPostCloseCourtesyOnlyMessage,
   type CollectedFields,
 } from "./industrial-policy";
@@ -95,6 +96,7 @@ export function isReopenableCompletedIndustrialFlow(
   if (!text) return false;
   if (isPostCloseCourtesyOnlyMessage(text)) return false;
   if (isClientDecliningTriage(text)) return false;
+  if (isClientOptOutOrWrongContactWithoutReferral(text)) return false;
   return true;
 }
 

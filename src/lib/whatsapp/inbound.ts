@@ -31,6 +31,8 @@ import {
 } from "../triage/industrial-ownership-guard";
 import {
   isAutomatedBotOrUraMessage,
+  isClientDecliningTriage,
+  isClientOptOutOrWrongContactWithoutReferral,
   isIndustrialInformativeSubflow,
   isPostCloseCourtesyOnlyMessage,
 } from "../triage/industrial-policy";
@@ -1235,19 +1237,26 @@ export class InboundProcessor {
       await syncConversationDeals(db, tenantId, activeConv.id, contact.id);
 
       if (!createdConversation && activeConv.queueState === "finalizados") {
-        // 3b. Proteção pós-encerramento informativo (Currículos / Fornecedores):
-        // se a pessoa mandar apenas cortesia ("Obrigado!", "Ok", "👍") após o Fagner encerrar
-        // um atendimento informativo, NÃO reabre a conversa nem reinicia nova triagem.
-        let skipReopenForInformativeCourtesy = false;
+        // 3b. Proteção pós-encerramento automático (Informativo: Currículos/Fornecedores/Terceiros OU
+        // Auto-descarte não-lead: Sem interesse / Retorno futuro / Opt-out):
+        // se a pessoa mandar apenas cortesia ("Obrigado 🙂", "Deus abençoe", "Igual para você", "Ok", "👍")
+        // ou reforçar a mesma recusa/opt-out após o Fagner encerrar, NÃO reabre a conversa nem reinicia nova triagem.
+        let skipReopenForPostCloseCourtesy = false;
+        const incomingRawText = text || "";
+        const isPostCloseNonReopeningReply =
+          isPostCloseCourtesyOnlyMessage(incomingRawText) ||
+          isClientDecliningTriage(incomingRawText) ||
+          isClientOptOutOrWrongContactWithoutReferral(incomingRawText);
         if (
           !contact.walletOperatorId &&
           !media &&
           getAiPersona(tenantId).triagePolicy === "industrial" &&
-          isPostCloseCourtesyOnlyMessage(text || "")
+          isPostCloseNonReopeningReply
         ) {
           const [lastFlow] = await db
             .select({
               outcome: agentFlowStates.outcome,
+              currentStep: agentFlowStates.currentStep,
               metadata: agentFlowStates.metadata,
             })
             .from(agentFlowStates)
@@ -1261,16 +1270,22 @@ export class InboundProcessor {
             .orderBy(desc(agentFlowStates.startedAt), desc(agentFlowStates.id))
             .limit(1);
           const lastMeta = (lastFlow?.metadata as Record<string, any>) || {};
-          if (
+          const lastStepNorm = String(lastFlow?.currentStep || "").trim().toLowerCase();
+          const wasAutoClosedWithoutTransfer =
             lastFlow?.outcome === "completed" &&
             (lastMeta.informativeAutoClosed === true ||
-              isIndustrialInformativeSubflow(lastMeta.subflow))
-          ) {
-            skipReopenForInformativeCourtesy = true;
+              isIndustrialInformativeSubflow(lastMeta.subflow) ||
+              lastMeta.nonLeadAutoClosed === true ||
+              lastMeta.handoffStatus === "resolved" ||
+              lastStepNorm === "encerrado (sem interesse)" ||
+              lastStepNorm === "concluído (informativo)" ||
+              lastStepNorm === "concluido (informativo)");
+          if (wasAutoClosedWithoutTransfer) {
+            skipReopenForPostCloseCourtesy = true;
           }
         }
 
-        if (skipReopenForInformativeCourtesy) {
+        if (skipReopenForPostCloseCourtesy) {
           await db
             .update(conversations)
             .set({

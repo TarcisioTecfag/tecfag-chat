@@ -63,7 +63,11 @@ import {
   isValidIndustrialPersonName,
   isVagueIndustrialProductionValue,
   isClientDecliningTriage,
+  isClientOptOutOrWrongContactWithoutReferral,
+  isFutureSeasonalDeferredContact,
+  isPostCloseCourtesyOnlyMessage,
   isPurePoliteClosingReply,
+  shouldAllowCordialClosingOverActiveLead,
   isClientResistingProductionQuestion,
   isClientUnableOrRefusingProduction,
   isClientRefusingAdditionalQualification,
@@ -1786,11 +1790,19 @@ INSTRUÇÕES OBRIGATÓRIAS:
         batchItems.some(
           (i) => i.mediaType === "image" || i.mediaType === "audio" || i.mediaType === "document",
         );
+      let isOptOutOrWrongContactTurn =
+        industrialTriage &&
+        !hasMediaInBatch &&
+        (isClientOptOutOrWrongContactWithoutReferral(combinedBatchText) ||
+          isThirdPartyWrongNumberOrDebtCollection(combinedBatchText));
+      let isSeasonalDeferredTurn =
+        industrialTriage &&
+        !hasMediaInBatch &&
+        isFutureSeasonalDeferredContact(combinedBatchText);
       const rawClientDeclinedTurn =
         industrialTriage &&
         !hasMediaInBatch &&
-        (isClientDecliningTriage(combinedBatchText) ||
-          isThirdPartyWrongNumberOrDebtCollection(combinedBatchText));
+        (isClientDecliningTriage(combinedBatchText) || isOptOutOrWrongContactTurn);
       const recentCycleBotMessagesForDeclineGuard = rawClientDeclinedTurn
         ? historyMsgs
             .filter((m: any) => m.senderType === "bot" && !m.isInternalNote)
@@ -2424,6 +2436,72 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
       let industrialReplyWasRewritten = Boolean(useVtexDirectReply);
       let industrialIsGenericGreetingOnly = false;
 
+      // Defesa em profundidade (Wave 8 — Áudios de recusa / retorno futuro / já comprou / opt-out / número errado):
+      // `rawClientDeclinedTurn` roda ANTES da transcrição multimodal do áudio; aqui reavaliamos `aiResult.mediaDescription`
+      // com todas as travas de segurança (nunca descartar defeito técnico 3_AT, indicação de novo telefone ou negativa de portfólio).
+      if (
+        industrialTriage &&
+        !isClientDeclinedTurn &&
+        !blockedSilentDeclineAfterPortfolioDenial &&
+        hasMediaInBatch &&
+        typeof aiResult.mediaDescription === "string" &&
+        aiResult.mediaDescription.trim().length > 0
+      ) {
+        const mediaText = aiResult.mediaDescription.trim();
+        const combinedWithMedia = [combinedBatchText, mediaText].filter(Boolean).join("\n");
+        const hasTechSupportInMedia =
+          hasActiveTechnicalSupportComplaint(combinedWithMedia) ||
+          (aiResult.subflow === "3_AT" && hasPendingTriageQuestion(aiResult.messagesToSend));
+        const hasThirdPartyReferralInMedia = Boolean(
+          extractThirdPartyContactReferral(combinedWithMedia),
+        );
+        if (!hasTechSupportInMedia && !hasThirdPartyReferralInMedia) {
+          const mediaOptOutOrWrong =
+            isClientOptOutOrWrongContactWithoutReferral(mediaText) ||
+            isThirdPartyWrongNumberOrDebtCollection(mediaText);
+          const mediaSeasonalDeferred = isFutureSeasonalDeferredContact(mediaText);
+          const mediaDeclined = isClientDecliningTriage(mediaText) || mediaOptOutOrWrong;
+          if (mediaDeclined) {
+            const recentBotMsgsForAudioGuard = historyMsgs
+              .filter((m: any) => m.senderType === "bot" && !m.isInternalNote)
+              .slice(-5)
+              .map((m: any) => String(m.content || ""));
+            let blockAudioDecline = false;
+            if (
+              shouldBlockSilentDeclineAfterPortfolioDenial({
+                recentBotMessages: recentBotMsgsForAudioGuard,
+                clientMessage: mediaText,
+              })
+            ) {
+              const priorInterestText =
+                collectedValue(
+                  existingCollectedData,
+                  "MÁQUINA / PEÇA / INTERESSE",
+                  "RAMO / O QUE EMBALA",
+                ) || mediaText;
+              const priorBlockedFamily = priorInterestText
+                ? await lookupIndustrialBlockedFamily(tenantId, priorInterestText).catch(() => null)
+                : null;
+              if (!priorBlockedFamily) {
+                blockAudioDecline = true;
+                blockedSilentDeclineAfterPortfolioDenial = true;
+              }
+            }
+            if (!blockAudioDecline) {
+              isClientDeclinedTurn = true;
+              isOptOutOrWrongContactTurn = isOptOutOrWrongContactTurn || mediaOptOutOrWrong;
+              isSeasonalDeferredTurn = isSeasonalDeferredTurn || mediaSeasonalDeferred;
+              aiResult.escalateToHumanReview = false;
+              aiResult.escalationReason = null;
+              aiResult.isCompleted = true;
+              console.log(
+                `[SdrEngine] 🔇 Áudio de recusa/adiamento/opt-out detectado via mediaDescription (${conversationId}, optOut=${mediaOptOutOrWrong}, seasonal=${mediaSeasonalDeferred}) — encerrando limpo sem fila SDR.`,
+              );
+            }
+          }
+        }
+      }
+
       // Defesa em profundidade (caso Roberto): nunca encerrar como "Sem interesse" quando o cliente
       // relatou defeito técnico ativo OU o próprio LLM redirecionou para 3_AT com pergunta de suporte aberta.
       if (
@@ -2436,11 +2514,17 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
           `[SdrEngine] 🛡️ Bloqueado encerramento "Sem interesse" em demanda ativa de Assistência Técnica (${conversationId}).`,
         );
         isClientDeclinedTurn = false;
+        isOptOutOrWrongContactTurn = false;
+        isSeasonalDeferredTurn = false;
       }
 
       // Garantias de roteamento do servidor mantendo 100% a redação natural do Gemini:
-      if (isClientDeclinedTurn && !clientDeclinedWithFactualQuestion) {
-        aiResult.isCompleted = true;
+      if (isClientDeclinedTurn) {
+        aiResult.escalateToHumanReview = false;
+        aiResult.escalationReason = null;
+        if (!clientDeclinedWithFactualQuestion) {
+          aiResult.isCompleted = true;
+        }
       } else if (shouldEscalateGenericHuman) {
         aiResult.subflow = "5A_CLIENTE";
         aiResult.isCompleted = true;
@@ -3523,7 +3607,7 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
         ? INDUSTRIAL_REVIEW_FUNNEL
         : stageAndFunnel.targetFunnel;
 
-      if (industrialTriage && effectiveTargetFunnel) {
+      if (industrialTriage && effectiveTargetFunnel && !isClientDeclinedTurn) {
         updatedCollectedData["SETOR / FUNIL DE DESTINO"] = {
           value: effectiveTargetFunnel,
           status: "filled",
@@ -3664,8 +3748,19 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
         const isPurePoliteClosingFromClient =
           !isClientDeclinedTurn &&
           !hasMediaInBatch &&
-          isPurePoliteClosingReply(combinedBatchText) &&
+          (isPurePoliteClosingReply(combinedBatchText) ||
+            isPostCloseCourtesyOnlyMessage(combinedBatchText)) &&
           (!hasActiveCommercialLead || industrialRoute.reason === "unknown");
+        const allowCordialClosingOverActiveLead =
+          cordialClosingFromBot &&
+          hasActiveCommercialLead &&
+          shouldAllowCordialClosingOverActiveLead({
+            clientText: combinedBatchText,
+            mediaDescription: aiResult.mediaDescription || null,
+            botMessages: aiResult.messagesToSend,
+            hasMediaInBatch,
+            escalateToHumanReview: aiResult.escalateToHumanReview === true,
+          });
         const implicitReadyHandoff =
           !botAwaitingClientAttachment &&
           Boolean(industrialReadiness?.ready) &&
@@ -3679,7 +3774,7 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
         } else if (isPurePoliteClosingFromClient && !hasPendingQuestion) {
           isCordialBotClosingTurn = true;
           isCompleted = true;
-        } else if (cordialClosingFromBot && hasActiveCommercialLead) {
+        } else if (cordialClosingFromBot && hasActiveCommercialLead && !allowCordialClosingOverActiveLead) {
           console.log(
             `[SdrEngine] 🛟 Despedida cordial bloqueada para lead comercial ativo (${conversationId}) → escalando para Análise e revisão humana.`,
           );
@@ -4460,11 +4555,36 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
           isIndustrialInformativeSubflow(industrialRoute.subflow) &&
           industrialHandoff.status === "resolved",
       );
+      const isCleanNonLeadDeclineClosure = Boolean(
+        industrialTriage &&
+          !isInformativeNonLeadClosure &&
+          industrialHandoff.status === "resolved" &&
+          (isClientDeclinedTurn || (isCordialBotClosingTurn && !partialLeadRescuedAt)),
+      );
+      const nonLeadAutoCloseReason = isOptOutOrWrongContactTurn
+        ? "opt_out_or_wrong_contact"
+        : isSeasonalDeferredTurn
+          ? "future_seasonal"
+          : "no_interest";
+      const nonLeadAutoCloseLabel = isOptOutOrWrongContactTurn
+        ? "Opt-out / contato incorreto (sem indicação de novo número)"
+        : isSeasonalDeferredTurn
+          ? "Retorno futuro / projeto parado ou sazonal"
+          : "Sem interesse / recusa ou já atendido";
       if (isInformativeNonLeadClosure) {
         stageAndFunnel = {
           ...stageAndFunnel,
           funnelStage: "outros",
         };
+      } else if (isCleanNonLeadDeclineClosure) {
+        stageAndFunnel = {
+          ...stageAndFunnel,
+          funnelStage: "outros",
+          targetFunnel: null,
+        };
+        if (updatedCollectedData["SETOR / FUNIL DE DESTINO"]?.value === INDUSTRIAL_REVIEW_FUNNEL) {
+          delete updatedCollectedData["SETOR / FUNIL DE DESTINO"];
+        }
       }
 
       if (flowState) {
@@ -4490,7 +4610,7 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
           totalSteps: industrialProgress ? industrialProgress.totalCount : 7,
           followUpStage: 0,
           funnelStage: stageAndFunnel.funnelStage,
-          targetFunnel: stageAndFunnel.targetFunnel,
+          targetFunnel: isCleanNonLeadDeclineClosure ? null : stageAndFunnel.targetFunnel,
           ...(knownClient
             ? {
                 knownClient: {
@@ -4511,11 +4631,17 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
           ...(industrialRoute ? {
             triagePolicyVersion: INDUSTRIAL_POLICY_VERSION,
             subflow: industrialRoute.subflow,
-            needsReview: isInformativeNonLeadClosure ? false : industrialRoute.needsReview,
-            routeReason: industrialRoute.reason,
-            missingFields: industrialReadiness?.missing || [],
+            needsReview:
+              isInformativeNonLeadClosure || isCleanNonLeadDeclineClosure
+                ? false
+                : industrialRoute.needsReview,
+            routeReason: isCleanNonLeadDeclineClosure ? nonLeadAutoCloseReason : industrialRoute.reason,
+            missingFields: isCleanNonLeadDeclineClosure ? [] : industrialReadiness?.missing || [],
             handoffStatus: industrialHandoff.status,
-            readyForHandoff: isInformativeNonLeadClosure ? false : Boolean(industrialReadiness?.ready),
+            readyForHandoff:
+              isInformativeNonLeadClosure || isCleanNonLeadDeclineClosure
+                ? false
+                : Boolean(industrialReadiness?.ready),
             ...(isInformativeNonLeadClosure
               ? {
                   pendingApproval: null,
@@ -4523,7 +4649,27 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
                   informativeAutoClosedAt: now.toISOString(),
                   sdrHidden: false,
                 }
-              : {}),
+              : isCleanNonLeadDeclineClosure
+                ? {
+                    pendingApproval: null,
+                    nonLeadAutoClosed: true,
+                    nonLeadAutoClosedAt: now.toISOString(),
+                    nonLeadAutoCloseReason,
+                    ...(isOptOutOrWrongContactTurn
+                      ? {
+                          optOutRequested: true,
+                          optOutRequestedAt: now.toISOString(),
+                        }
+                      : {}),
+                    sdrHidden: true,
+                    sdrHiddenBy: {
+                      operatorId: null,
+                      operatorName: `${aiPersona.name} (Auto-descarte)`,
+                      at: now.toISOString(),
+                      reason: nonLeadAutoCloseLabel,
+                    },
+                  }
+                : {}),
             turnRecoveryMessageId: null,
             turnRecoveryAttempts: 0,
             turnRecoveryNextAttemptAt: null,
@@ -5435,19 +5581,28 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
             }
           }
 
-          // Encerramento limpo no canal Site para desistência explícita ("Encerrado (Sem interesse)")
-          // ou despedida cordial ("Encerrado (Lead Parcial Site)"): move a conversa do Site de `automacao`
-          // para `finalizados` e fecha o `lc_chats` ativo para evitar sessões mortas em `Automação` / `Visitantes do Site`.
+          // Encerramento limpo (Site e WhatsApp) para auto-descarte não-lead ("Encerrado (Sem interesse)":
+          // recusa de campanha outbound, retorno futuro/sazonal, já comprou/consertou/atendido, opt-out,
+          // número incorreto sem indicação) ou despedida cordial no Site ("Encerrado (Lead Parcial Site)"):
+          // move a conversa de `automacao` para `finalizados` sem abrir card na fila de aprovação SDR.
           if (
             !isInformativeNonLeadClosure &&
             industrialTriage &&
-            isSiteConversationId(conversationId) &&
-            (isClientDeclinedTurn || isCordialBotClosingTurn) &&
+            (isCleanNonLeadDeclineClosure ||
+              (isSiteConversationId(conversationId) &&
+                (isClientDeclinedTurn || isCordialBotClosingTurn))) &&
             !signal?.aborted
           ) {
             try {
               const closeNow = new Date();
-              const closedSiteConv = await db.transaction(async (tx) => {
+              const isSiteConv = isSiteConversationId(conversationId);
+              const closeActorLabel = isSiteConv
+                ? `${aiPersona.name} (Encerramento Site)`
+                : `${aiPersona.name} (Auto-descarte)`;
+              const closeNoteText = isCleanNonLeadDeclineClosure
+                ? `Atendimento encerrado automaticamente por ${aiPersona.name} (${nonLeadAutoCloseLabel}) — sem envio para a fila de aprovação SDR.${isOptOutOrWrongContactTurn ? " [Opt-out / contato incorreto registrado]" : ""}`
+                : null;
+              const closedDeclineConv = await db.transaction(async (tx) => {
                 const [lockedConv] = await tx
                   .select()
                   .from(conversations)
@@ -5457,7 +5612,7 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
                   return null;
                 }
 
-                await setAttendanceActor(tx, tenantId, `${aiPersona.name} (Encerramento Site)`, null);
+                await setAttendanceActor(tx, tenantId, closeActorLabel, null);
                 const [updatedConv] = await tx
                   .update(conversations)
                   .set({
@@ -5479,40 +5634,98 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
 
                 if (!updatedConv) return null;
 
-                const visitorId = visitorIdFromSiteConversation(conversationId);
-                if (visitorId) {
-                  await tx
-                    .update(lcChats)
-                    .set({
-                      status: "closed",
-                      closedAt: closeNow,
-                      outcome: isClientDeclinedTurn ? "abandoned" : "resolved",
-                    })
-                    .where(
-                      and(
-                        eq(lcChats.tenantId, tenantId),
-                        eq(lcChats.visitorId, visitorId),
-                        inArray(lcChats.status, ["active", "operator_took_over"]),
-                      ),
-                    );
+                if (closeNoteText) {
+                  await tx.insert(messages).values({
+                    id: `sys-autoclose-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+                    tenantId,
+                    conversationId,
+                    senderType: "system",
+                    senderName: "Sistema",
+                    content: closeNoteText,
+                    isInternalNote: true,
+                    direction: "outbound",
+                    provider: "system",
+                    status: "accepted",
+                    metaDetails: {
+                      attendanceSkip: true,
+                      nonLeadAutoClosed: true,
+                      nonLeadAutoCloseReason,
+                      ...(isOptOutOrWrongContactTurn ? { optOutRequested: true } : {}),
+                    },
+                    sentAt: closeNow,
+                    updatedAt: closeNow,
+                  });
+                }
+
+                if (isSiteConv) {
+                  const visitorId = visitorIdFromSiteConversation(conversationId);
+                  if (visitorId) {
+                    await tx
+                      .update(lcChats)
+                      .set({
+                        status: "closed",
+                        closedAt: closeNow,
+                        outcome: isClientDeclinedTurn ? "abandoned" : "resolved",
+                      })
+                      .where(
+                        and(
+                          eq(lcChats.tenantId, tenantId),
+                          eq(lcChats.visitorId, visitorId),
+                          inArray(lcChats.status, ["active", "operator_took_over"]),
+                        ),
+                      );
+                  }
                 }
 
                 return updatedConv;
               });
 
-              if (closedSiteConv) {
+              if (closedDeclineConv) {
                 SessionManager.getInstance().notifyPublic(tenantId, {
                   type: "queue_update",
                   conversationId,
                   queueState: "finalizados",
                   operatorId: null,
                   unreadCount: 0,
-                  version: closedSiteConv.version,
+                  version: closedDeclineConv.version,
                 });
+                if (isCleanNonLeadDeclineClosure) {
+                  SessionManager.getInstance().notifyPublic(tenantId, {
+                    type: "sdr_flow_updated",
+                    conversationId,
+                    funnelStage: "outros",
+                    targetFunnel: null,
+                    outcome: "completed",
+                    handoffStatus: "resolved",
+                    nonLeadAutoClosed: true,
+                    sdrHidden: true,
+                  });
+                }
+              }
+
+              // Encerra apenas eventual card CWR recém-criado automaticamente neste mesmo ciclo (`auto_sdr_cwr`),
+              // preservando intactos negócios pré-existentes de campanhas outbound ou operadores humanos.
+              if (isCleanNonLeadDeclineClosure && flowState?.startedAt && !isSiteConv) {
+                void import("../triage/industrial-cwr-crm")
+                  .then(({ closeAutoCreatedCwrDealForNonLead }) =>
+                    closeAutoCreatedCwrDealForNonLead(db, {
+                      tenantId,
+                      conversationId,
+                      flowStartedAt: flowState.startedAt,
+                      reason: `Auto-descarte SDR — ${nonLeadAutoCloseLabel}`,
+                      actorName: aiPersona.name,
+                    }),
+                  )
+                  .catch((cwrCloseErr: any) =>
+                    console.warn(
+                      `[SdrEngine] Aviso ao encerrar card CWR automático em auto-descarte (${conversationId}):`,
+                      cwrCloseErr?.message,
+                    ),
+                  );
               }
             } catch (siteCloseErr: any) {
               console.warn(
-                `[SdrEngine] Aviso ao finalizar conversa encerrada do site (${conversationId}):`,
+                `[SdrEngine] Aviso ao finalizar conversa encerrada (${conversationId}):`,
                 siteCloseErr?.message || siteCloseErr,
               );
             }

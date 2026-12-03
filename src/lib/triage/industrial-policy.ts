@@ -2141,16 +2141,17 @@ export function botAlreadyAskedExplicitDocumentNumber(botMessages: readonly stri
 }
 
 /**
- * Rejeita meta-rótulos de recusa/engano que o LLM ocasionalmente grava em `MÁQUINA / PEÇA / INTERESSE`
- * (ex.: "Recusa de oferta Black Friday", "Contato equivocado (cobrança)") para que nunca sejam
+ * Rejeita meta-rótulos de recusa/engano/opt-out que o LLM ocasionalmente grava em `MÁQUINA / PEÇA / INTERESSE`
+ * (ex.: "Recusa de oferta Black Friday", "Solicitação de remoção de número do cadastro (opt-out)",
+ * "Retorno de campanha de reengajamento (seladora atual é suficiente)") para que nunca sejam
  * confundidos com um lead comercial ativo em `hasProduct` / `hasActiveCommercialLead`.
  */
 export function isNonDemandInterestPlaceholder(raw?: string | null): boolean {
   const text = normalizeTriageText(String(raw || ""));
   if (!text) return true;
   return (
-    /^(?:aguardando\b|nao informado\b|n\/a$|nenhum[a]?$|-+$)/.test(text) ||
-    /\b(?:recusa\s+de\s+oferta|recusou\s+(?:a\s+)?oferta|sem\s+interesse|nao\s+tem\s+interesse|desistenci[ao]|contato\s+equivocado|numero\s+errado|engano\b|cobranca\s+(?:indevida|de\s+terceiros)|\(cobranca\)|spam\b|encerramento\s+de\s+operacao|encerrou\s+(?:a\s+)?operacao|ja\s+comprou(?:\s+fora|\s+com\s+outro)?)\b/.test(
+    /^(?:aguardando\b|nao informado\b|n\/a$|nenhum[a]?$|-+$|nenhum\s+equipamento\b)/.test(text) ||
+    /\b(?:recusa\s+de\s+oferta|recusou\s+(?:a\s+)?(?:oferta|contato(?:\s+comercial)?)|sem\s+interesse|nao\s+(?:tem|temos|tenho)\s+(?:mais\s+)?interesse|desistenci[ao]|contato\s+(?:equivocado|incorreto)|numero\s+errado|engano\b|cobranca\s+(?:indevida|de\s+terceiros)|\(cobranca\)|spam\b|encerramento\s+de\s+operacao|encerrou\s+(?:a\s+)?operacao|ja\s+comprou(?:\s+fora|\s+com\s+outro)?|ja\s+(?:finalizou|realizou)\s+a\s+compra|ja\s+(?:possui|consertou)\s+o\s+equipamento|ja\s+foi\s+atendid[oa]|opt[\s-]*out\b|(?:solicitacao\s+de\s+)?remocao\s+(?:de\s+numero|da\s+lista|do\s+cadastro|de\s+contato)|reclamacao\s+e\s+solicitacao\s+de\s+remocao|funcionario\s+do\s+decisor|retorno\s+de\s+campanha(?:\s+de\s+reengajamento)?|seladora\s+atual\s+e\s+suficiente|projeto\s+(?:futuro|parado|cancelado)|virada\s+do\s+ano|planos\s+de\s+compra\s+para\s+o\s+proximo\s+ano)\b/.test(
       text,
     )
   );
@@ -2262,73 +2263,135 @@ export function hasActiveTechnicalSupportComplaint(raw: string): boolean {
   );
 }
 
+const ACTIVE_BUYING_ASK_PATTERN =
+  /\b(?:quero\s+comprar|preciso\s+de\s+uma?|me\s+passa\s+o?\s*(?:valor|preco|orcamento)|quanto\s+custa|faz\s+um?\s*orcamento|quero\s+cotacao|voces\s+vendem|vcs\s+vendem|para\s+ter\s+um?\s*orcamento|preciso\s+(?:so|somente|apenas)\s+(?:do|de\s+um)\s+(?:orcamento|valor|preco))\b/;
+
 /**
- * Detecta adiamento sazonal/futuro distante sem pedido de orçamento/preço agora
- * (ex.: "Logo logo no início do ano faremos contato pois é um produto usado nas festas juninas"),
- * evitando loops de cobrança/follow-up para quem só vai retomar meses depois.
+ * Detecta adiamento sazonal/futuro distante ou projeto parado/cancelado sem pedido de orçamento/preço agora
+ * (ex.: "Voltamos a falar em final de janeiro", "Entro em contato no início do ano",
+ * "Negociação está em standby, retomar na segunda quinzena de janeiro", "Projeto parado / ficou pro futuro"),
+ * evitando fila SDR indevida e loops de follow-up para quem só vai retomar meses depois.
+ * Preserva reagendamentos curtos da semana (ex.: "até sexta-feira ligo") e pedidos de orçamento para planejamento.
  */
 export function isFutureSeasonalDeferredContact(raw: string): boolean {
   const text = normalizeTriageText(raw);
-  if (!text || text.length > 260) return false;
+  if (!text || text.length > 480) return false;
   if (hasActiveTechnicalSupportComplaint(raw)) return false;
   const asksForCurrentQuote =
     /\b(?:orcamento|cotacao|preco|valor|quanto\s+custa|me\s+passa|manda\s+os?\s+(?:valores?|precos?|videos?|fotos?)|quero\s+(?:ver|saber|comprar)|para\s+(?:me\s+)?planejar)\b/.test(
       text,
     );
   if (asksForCurrentQuote) return false;
-  return /\b(?:(?:no\s+)?inicio\s+do\s+ano\s+(?:faremos|faco|fazemos|entraremos|entro)\s+contato|(?:em\s+(?:janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)|(?:no\s+)?ano\s+que\s+vem|(?:no\s+)?proximo\s+ano|mais\s+pra\s+frente)\s+(?:faremos|faco|fazemos|entraremos|entro|retomamos|retomo)\s+(?:o\s+)?contato|(?:faremos|entraremos|entro|retomo)\s+(?:o\s+)?contato\s+(?:no\s+inicio\s+do\s+ano|no\s+ano\s+que\s+vem|no\s+proximo\s+ano|em\s+(?:janeiro|fevereiro|marco|abril|maio|junho)))\b/.test(
-    text,
+  return (
+    /\b(?:(?:no\s+)?inicio\s+do\s+ano\s+(?:faremos|faco|fazemos|entraremos|entro|entrarei)\s+(?:em\s+|o\s+)?contato|(?:em\s+(?:janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)|(?:no\s+)?ano\s+que\s+vem|(?:no\s+)?proximo\s+ano|mais\s+pra\s+frente)\s+(?:faremos|faco|fazemos|entraremos|entro|entrarei|retomamos|retomo|voltamos)\s+(?:em\s+|o\s+|a\s+)?(?:contato|falar|conversar)|(?:faremos|entraremos|entro|entrarei|entrara|retomo|retomaremos|retorno|volto|voltamos|voltaremos)\s+(?:em\s+|o\s+|a\s+)?(?:contato|falar|conversar)(?:\s+(?:contigo|com\s+voces?))?\s+(?:no\s+inicio\s+do\s+ano|no\s+ano\s+que\s+vem|no\s+proximo\s+ano|futuramente|mais\s+pra\s+frente|(?:em|na|no)\s+(?:final\s+de\s+|inicio\s+de\s+|comeco\s+de\s+|meados\s+de\s+|segunda\s+quinzena\s+de\s+|primeira\s+quinzena\s+de\s+)?(?:janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)))\b/.test(
+      text,
+    ) ||
+    /\b(?:retomar(?:mos)?\s+(?:as\s+conversas|o\s+contato|a\s+negociacao|o\s+projeto)\s+(?:em|na|no)\s+(?:segunda\s+quinzena|primeira\s+quinzena|inicio|final|comeco|janeiro|fevereiro|marco|abril|maio|junho|ano\s+que\s+vem|proximo\s+ano)|(?:negociacao|projeto)\s+(?:esta\s+|ficou\s+)?(?:em\s+stand\s*-?\s*by|parado|cancelado|suspenso|arquivado|engavetado|nao\s+foi\s+(?:para|pra)\s+frente)|(?:o\s+projeto|a\s+compra)[^.!?]{0,45}\bfoi\s+cancelad[oa]\b|(?:ficou|deixei|deixamos)\s+(?:p(?:ara|ra)?|p)\s+o\s+futuro|esperando\s+o\s+(?:proximo\s+ano|ano\s+que\s+vem|inicio\s+do\s+ano)|no\s+momento\s+nao\s+(?:dara|vamos\s+dar|vou\s+dar|daremos)\s+andamento|mais\s+pra\s+frente\s+(?:a\s+gente\s+se\s+fala|conversamos|retomamos|volto\s+a\s+falar)|compra\s+planejada\s+para\s+['"]?virada\s+do\s+ano|so\s+(?:na|para\s+a)\s+virada\s+do\s+ano)\b/.test(
+      text,
+    ) ||
+    /\b(?:assim\s+que\s+(?:resolverem|decidirem|definirem|precisar(?:mos)?|tiver(?:mos)?\s+(?:novidades?|demanda))|surgindo\s+demanda|quando\s+(?:as\s+vendas\s+aumentarem|surgir\s+demanda|precisar|tiver\s+demanda))[^.!?]{0,50}\b(?:entro|entrarei|entraremos|entrara|retorno|volto|voltamos|chamo|falo)\b/.test(
+      text,
+    ) ||
+    /\b(?:antes\s+disso\s+nao\s+consigo\s+dar\s+(?:segmento|seguimento|andamento)|quando\s+possivel\s+vamos\s+negociar[^.!?]{0,30}por\s+agora\s+nao|(?:so|apenas)\s+(?:estava\s+)?(?:fazendo\s+uma\s+)?pesquisa\s+para\s+(?:uma\s+)?possibilidade\s+futura)\b/.test(
+      text,
+    )
   );
 }
 
 /**
- * Detecta desistência/recusa educada explícita do cliente (ex.: "Não, agradeço", "Não tenho interesse",
- * "deixa quieto", "já comprei na Shopee", "já fui atendido e já comprei", "no momento não")
+ * Detecta pedido explícito de opt-out / remoção da lista OU número incorreto / ex-funcionário
+ * SEM indicação de novo número de telefone/vCard para contato comercial.
+ * Nunca descarta indicações comerciais de terceiros/novo número (ex.: Peter/Sooro, IMECA).
+ */
+export function isClientOptOutOrWrongContactWithoutReferral(raw: string): boolean {
+  const clean = String(raw || "").trim();
+  if (!clean) return false;
+  if (extractThirdPartyContactReferral(clean)) return false;
+  // Se o contato forneceu um telefone (8-13 dígitos) para continuidade comercial, NÃO descartar!
+  if (/(?:\+?55\s*)?(?:\(?\d{2}\)?\s*)?9?\d{4}[-\s]?\d{4}/.test(clean)) return false;
+  const text = normalizeTriageText(clean);
+  if (!text || text.length > 1800) return false;
+  if (hasActiveTechnicalSupportComplaint(clean)) return false;
+  if (ACTIVE_BUYING_ASK_PATTERN.test(text)) return false;
+
+  const hasOptOutCue =
+    /\b(?:tira|tire|retira|retire|remov[ae]|exclu[ai]|apag[au]e?)\s+(?:o\s+)?(?:meu\s+)?(?:nome|numero|contato|telefone|celular|cadastro)\b/.test(
+      text,
+    ) ||
+    /\b(?:nao\s+me\s+(?:envi[ae]|mand[ae]|cham[ae]|escrev[ae]|procur[ae]|lig[au]e?)\s+mais(?:\s+mensag(?:em|ens))?|par[ae]\s+de\s+(?:me\s+)?(?:mandar|enviar)\s+mensag(?:em|ens)|nunca\s+mais\s+(?:eu\s+)?compro|nao\s+quero\s+mais\s+receber\s+(?:mensag(?:em|ens)|contato|comunicac(?:ao|oes))|remocao\s+d[eo]\s+(?:meu\s+)?(?:numero|contato)|sair\s+da\s+lista)\b/.test(
+      text,
+    );
+
+  const hasLeftCompanyOrWrongPersonCue =
+    /\b(?:sai\s+da\s+empresa|nao\s+faco\s+(?:mais\s+)?parte\s+da\s+empresa|nao\s+trabalho\s+mais\s+(?:la|na\s+empresa|nessa\s+empresa)|me\s+desliguei\s+da\s+empresa|esse\s+chip\s+(?:ta|esta)\s+em\s+nome\s+de|sou\s+(?:so\s+|apenas\s+)?(?:um\s+)?(?:peao|funcionario\s+dele)|contato\s+incorreto|numero\s+errado|numero\s+trocado)\b/.test(
+      text,
+    );
+
+  return hasOptOutCue || hasLeftCompanyOrWrongPersonCue;
+}
+
+/**
+ * Detecta desistência/recusa educada explícita do cliente (ex.: "Não, agradeço", "Não temos interesse",
+ * "sem demanda", "deixa quieto", "já comprei / já finalizei a compra", "já fui atendida",
+ * "consegui consertar os meus", "no momento não precisamos", ou resumo de áudio equivalente)
  * sem nova demanda comercial/suporte na mesma mensagem.
  */
 export function isClientDecliningTriage(raw: string): boolean {
   const text = normalizeTriageText(raw);
-  if (!text || text.length > 320) return false;
+  if (!text || text.length > 520) return false;
 
   // Se o cliente relatou defeito/falha técnica ativa (ex.: "seladora parou de fazer vácuo e não consegui arrumar"
   // + "mas no momento não tenho interesse em outra"), NUNCA encerrar como "Sem interesse" — é caso de 3_AT!
   if (hasActiveTechnicalSupportComplaint(raw)) return false;
 
-  // Retorno futuro distante sem pedido de orçamento/preço agora (ex.: "no início do ano faremos contato")
+  // Retorno futuro distante / projeto parado ou cancelado sem pedido de orçamento/preço agora
   if (isFutureSeasonalDeferredContact(raw)) return true;
 
   // Recusa específica de compartilhar CPF/CNPJ/dados ("não tenho interesse em compartilhar o cpf")
   // ou planejamento de compra futura mantendo interesse no orçamento NÃO é desistência da triagem.
   const isRefusingDataSharingNotBuying =
-    /\bnao\s+tenho\s+interesse\s+em\s+(?:compartilhar|passar|informar|fornecer|dar|enviar)\s+(?:(?:o|os|a|as|meu|minha|nosso|nossa)\s+)?(?:cpf|cnpj|documento|dados)\b/.test(
+    /\bnao\s+(?:tenho|temos)\s+interesse\s+em\s+(?:compartilhar|passar|informar|fornecer|dar|enviar)\s+(?:(?:o|os|a|as|meu|minha|nosso|nossa)\s+)?(?:cpf|cnpj|documento|dados)\b/.test(
       text,
     ) ||
-    (/\bnao\s+tenho\s+interesse\b/.test(text) &&
+    (/\bnao\s+(?:tenho|temos)\s+interesse\b/.test(text) &&
       /\b(?:somente\s+(?:no\s+)?(?:ano|mes)\s+que\s+vem|comeco\s+do\s+mes\s+que\s+vem|para\s+(?:me\s+)?planejar|para\s+ter\s+um?\s*orcamento|preciso\s+(?:so|somente|apenas)\s+(?:do|de\s+um)\s+orcamento)\b/.test(
         text,
       ));
 
-  // Desistência/recusa inequívoca (inclusive quando acompanhada de frustração mencionando "máquina"/"vendedor")
+  // Desistência/recusa inequívoca (inclusive plural, áudio e quando acompanhada de frustração mencionando "máquina"/"vendedor")
   const hasExplicitWalkAway =
     !isRefusingDataSharingNotBuying &&
-    (/\b(?:vamos\s+deixar\s+quieto|deix[ae]r?\s+quieto|deix[ae]r?\s+pra\s+la|(?:pode|podemos)\s+encerrar|desisti|nao\s+quero\s+mais|nao\s+preciso\s+mais|nao\s+tenho\s+interesse|pode\s+esquecer|esquece\s+isso|(?:ja\s+)?(?:estou|estamos)\s+bem\s+servid[oa]s?)\b/.test(
+    (/\b(?:vamos\s+deixar\s+quieto|deix[ae]r?\s+quieto|deix[ae]r?\s+pra\s+la|(?:pode|podemos)\s+encerrar|desisti|nao\s+quero\s+mais|nao\s+preciso\s+mais|nao\s+precisamos\s+mais|nao\s+(?:tenho|temos|tem|tendo|estou|estamos)\s+(?:mais\s+|com\s+)?interesse|sem\s+interesse|sem\s+demanda(?:\s+de\s+nada)?|nao\s+(?:tem|ha)\s+necessidade|nao\s+(?:sera|e)\s+necessario(?:\s+atendimento)?|pode\s+esquecer|esquece\s+isso|(?:ja\s+)?(?:estou|estamos)\s+bem\s+servid[oa]s?|(?:estou|estamos)\s+sendo\s+bem\s+atendid[oa]s?|ja\s+fui\s+atendid[oa](?:\s+anteriormente)?)\b/.test(
       text,
     ) ||
+      /\b(?:(?:no|neste|nesse)\s+momento\s+nao\s+(?:precisamos|preciso|precisa|vamos\s+(?:querer|adquirir|comprar|fechar|dar\s+andamento)|quero(?:\s+testar)?|tenho|temos|estamos\s+com\s+interesse)|nao\s+(?:preciso|precisamos|precisa)\s+(?:dela|dele|de\s+(?:um|uma|outro|outra|novo|nova)\s+(?:equipamento|maquina|datador|seladora|envasadora|dosadora|tunel|rotuladora)|no\s+momento|por\s+enquanto|por\s+agora)|por\s+agora\s+nao|por\s+enquanto\s+ta\s+bem\s+completa)\b/.test(
+        text,
+      ) ||
       /\b(?:encerramos|fechamos|encerraram)\s+(?:a\s+|as\s+|nossa\s+|nossas\s+)?(?:operacao|operacoes|empresa|fabrica|loja|producao|atividades?)\b/.test(
         text,
       ) ||
-      /\b(?:nao\s+estamos\s+mais\s+operando|parei\s+de\s+(?:produzir|trabalhar|vender|fabricar)|(?:maquinaria|maquina)\s+nao\s+(?:daria|me\s+atende|serviria|compensaria))\b/.test(
+      /\b(?:nao\s+estamos\s+mais\s+operando|nao\s+estou\s+mais\s+(?:utilizando|usando|produzindo)|mudei\s+de\s+ramo|parei\s+de\s+(?:produzir|trabalhar|vender|fabricar)|(?:maquinaria|maquina)\s+nao\s+(?:daria|me\s+atende|serviria|compensaria))\b/.test(
         text,
       ));
-  const hasActiveBuyingAsk =
-    /\b(?:quero\s+comprar|preciso\s+de\s+uma?|me\s+passa\s+o?\s*(?:valor|preco|orcamento)|quanto\s+custa|faz\s+um?\s*orcamento|quero\s+cotacao|voces\s+vendem|vcs\s+vendem|para\s+ter\s+um?\s*orcamento|preciso\s+(?:so|somente|apenas)\s+(?:do|de\s+um)\s+(?:orcamento|valor|preco))\b/.test(
-      text,
-    );
+  const hasActiveBuyingAsk = ACTIVE_BUYING_ASK_PATTERN.test(text);
   if (hasExplicitWalkAway && !hasActiveBuyingAsk) {
     return true;
   }
 
   const hasNewDemand = ACTIVE_DEMAND_CUE_PATTERN.test(stripCourtesyAssistancePhrases(text));
+  const hasFollowOnNeedWithMachine =
+    /\b(?:peca|pecas|borracha|vedacao|pistao|resistencia|teflon|correia|defeito|quebrou|nao\s+funciona|nao\s+liga|nao\s+recebi|ainda\s+nao\s+recebi|rastreio|manda\s+(?:a\s+)?foto|envia\s+(?:a\s+)?foto|aproveitando|mas\s+(?:quero|preciso|gostaria)|agora\s+(?:quero|preciso)|outra\s+maquina|mais\s+uma|outros?\s+produtos?)\b/.test(
+      text,
+    );
+
+  // Cliente informa que a máquina atual é suficiente / já possui os equipamentos / já consertou os próprios
+  const hasAlreadySolvedOrSufficientEquipment =
+    /\b(?:(?:ja\s+)?(?:possui|possuo|possuimos|tenho|temos)\s+(?:os?\s+\d*\s*)?(?:equipamento|equipamentos|equipamento|maquina|maquinas|tunel|seladora|envasadora|datador)|esta\s+(?:sendo\s+|nos\s+)?(?:suficiente|atendendo(?:\s+super\s+bem|\s+bem)?)|(?<!\bnao\s)(?:ja\s+)?(?:consegui|conseguimos)\s+(?:consertar|arrumar)\s+(?:os?\s+meus?|as?\s+minhas?|a\s+minha|o\s+meu|o\s+equipamento|a\s+maquina))\b/.test(
+      text,
+    );
+  if (hasAlreadySolvedOrSufficientEquipment && !hasActiveBuyingAsk && !hasFollowOnNeedWithMachine) {
+    return true;
+  }
 
   // Cliente informa explicitamente que já comprou em outra empresa / marketplace concorrente
   const hasBoughtElsewhere =
@@ -2339,21 +2402,17 @@ export function isClientDecliningTriage(raw: string): boolean {
     return true;
   }
 
-  // Cliente informa que já comprou a máquina/equipamento procurado (inclusive em transcrição de áudio)
-  // sem pedir peça, manutenção, foto ou outro equipamento na mesma mensagem.
+  // Cliente informa que já comprou/finalizou a compra da máquina/equipamento/produto procurado
+  // (inclusive em transcrição de áudio) sem pedir peça, manutenção, foto ou outro equipamento.
   const hasAlreadyBoughtTargetMachine =
-    /\b(?:(?:eu\s+|nos\s+)?ja\s+(?:comprei|compramos|adquiri|adquirimos|comprou)\s+(?:a\s+|o\s+)?(?:maquina|equipamento|seladora|envasadora|dosadora|empacotadora|rotuladora|datador|tunel|rosqueadeira|arqueadora|fechadora)(?:\s+que\s+(?:eu\s+)?(?:estava|estavamos|estava)\s+(?:procurando|buscando|precisando|cotando))?)\b/.test(
-      text,
-    );
-  const hasFollowOnNeedWithMachine =
-    /\b(?:peca|pecas|borracha|vedacao|pistao|resistencia|teflon|correia|defeito|quebrou|nao\s+funciona|nao\s+liga|nao\s+recebi|ainda\s+nao\s+recebi|rastreio|manda\s+(?:a\s+)?foto|envia\s+(?:a\s+)?foto|aproveitando|mas\s+(?:quero|preciso|gostaria)|agora\s+(?:quero|preciso)|outra\s+maquina|mais\s+uma)\b/.test(
+    /\b(?:(?:eu\s+|nos\s+)?ja\s+(?:comprei|compramos|adquiri|adquirimos|comprou)\s+(?:a\s+|o\s+)?(?:maquina|equipamento|seladora|envasadora|dosadora|empacotadora|rotuladora|datador|tunel|rosqueadeira|arqueadora|fechadora)(?:\s+que\s+(?:eu\s+)?(?:estava|estavamos|estava)\s+(?:procurando|buscando|precisando|cotando))?|ja\s+(?:finaliz(?:ei|amos)\s+a\s+compra|fiz(?:emos)?\s+(?:a\s+)?(?:compra|aquisicao)(?:\s+do\s+produto)?|realizou\s+a\s+compra)|ja\s+comprei\s*,?\s*deixa\s+para\s+a\s+proxima)\b/.test(
       text,
     );
   if (hasAlreadyBoughtTargetMachine && !hasActiveBuyingAsk && !hasFollowOnNeedWithMachine) {
     return true;
   }
 
-  if (text.length > 180) return false;
+  if (text.length > 200) return false;
   if (hasNewDemand) return false;
 
   return (
@@ -2366,10 +2425,10 @@ export function isClientDecliningTriage(raw: string): boolean {
     /\b(?:mas|mais)\s+no\s+momento\s+(?:agradeco|obrigad[oa]|nao(?:\s+preciso|\s+quero|\s+tenho)?)\b/.test(
       text,
     ) ||
-    /^(?:no\s+momento\s+nao|agora\s+nao(?:\s+mais)?|por\s+enquanto\s+nao|no\s+momento\s+nao\s+(?:preciso|quero|tenho|possuo\s+nenhuma\s+solicitacao(?:\s+em\s+andamento)?)|agora\s+nao\s+(?:preciso|quero))(?:\s*,?\s*(?:muito\s+)?(?:obrigad[oa]|agradeco|valeu|obg))?[!.]*$/.test(
+    /^(?:(?:oi|ola|bom dia|boa tarde|boa noite)[\s,!]*)?(?:no\s+momento\s+nao|agora\s+nao(?:\s+mais)?|por\s+enquanto\s+nao|no\s+momento\s+nao\s+(?:preciso|precisamos|quero|tenho|temos|possuo\s+nenhuma\s+solicitacao(?:\s+em\s+andamento)?)|agora\s+nao\s+(?:preciso|precisamos|quero))(?:\s*,?\s*(?:muito\s+)?(?:obrigad[oa]|obeigad[oa]|onrigad[oa]|agradeco|valeu|obg))?[!.]*$/.test(
       text,
     ) ||
-    /\b(?:ja\s+resolvi(?:do)?|ja\s+resolvemos(?:\s+ja)?|ja\s+foi\s+resolvido|ja\s+comprei\s+em\s+outro|ja\s+fui\s+atendid[oa]|ja\s+estou\s+sendo\s+atendid[oa]|ja\s+estamos\s+sendo\s+atendid[oa]s|nao\s+precisa\s+mais|por\s+enquanto\s+nao(?:,\s*(?:obrigad[oa]|agradeco))?)\b/.test(
+    /\b(?:ja\s+resolvi(?:do)?|ja\s+resolvemos(?:\s+ja)?|ja\s+foi\s+resolvido|ja\s+comprei\s+em\s+outro|ja\s+fui\s+atendid[oa]|ja\s+estou\s+sendo\s+atendid[oa]|ja\s+estamos\s+sendo\s+atendid[oa]s|nao\s+precisa\s+mais|por\s+enquanto\s+nao(?:[\s,]*(?:obrigad[oa]|obeigad[oa]|agradeco))?|no\s+momento\s+nao\b)\b/.test(
       text,
     ) ||
     /^(?:(?:muito\s+)?(?:obrigad[oa]|agradeco|valeu|oi|ola|bom dia|boa tarde|boa noite)[\s,!]*)?(?:mas\s+)?(?:eu\s+)?ja\s+(?:comprei|compramos|adquiri|adquirimos)\b/.test(
@@ -2379,16 +2438,75 @@ export function isClientDecliningTriage(raw: string): boolean {
 }
 
 /**
+ * Decide se uma despedida cordial gerada pelo próprio Fagner (`cordialClosingFromBot`)
+ * pode encerrar o ciclo limpo mesmo quando `collectedData` já tem produto/empresa pré-preenchidos
+ * (ex.: lead de campanha outbound / cliente recorrente que recusou com frase suave ou cortesia final),
+ * em vez de forçar escalonamento indevido para `5A_CLIENTE` / `Análise e revisão humana`.
+ * Mantém a trava de resgate ativa para leads que ainda trouxeram pedido comercial, dúvida, CNPJ ou defeito técnico.
+ */
+export function shouldAllowCordialClosingOverActiveLead(params: {
+  clientText?: string | null;
+  mediaDescription?: string | null;
+  botMessages: readonly string[];
+  hasMediaInBatch?: boolean;
+  escalateToHumanReview?: boolean;
+}): boolean {
+  if (params.escalateToHumanReview === true) return false;
+  const clientText = String(params.clientText || "").trim();
+  const mediaText = String(params.mediaDescription || "").trim();
+  const combinedClient = [clientText, mediaText].filter(Boolean).join("\n");
+
+  if (hasActiveTechnicalSupportComplaint(combinedClient)) return false;
+  if (extractThirdPartyContactReferral(combinedClient)) return false;
+
+  const normClient = normalizeTriageText(combinedClient);
+  if (ACTIVE_BUYING_ASK_PATTERN.test(normClient)) return false;
+  // Se o cliente enviou CNPJ/CPF (11 ou 14 dígitos) ou pergunta ativa no turno, é coleta/demanda viva
+  if (/\d{11,14}/.test(combinedClient.replace(/[.\-/]/g, ""))) return false;
+  if (clientText.includes("?")) return false;
+
+  // 1) Resposta puramente de cortesia / despedida curta do cliente (ex.: "Igual para você", "Agradeço", "Obrigado!")
+  if (
+    !params.hasMediaInBatch &&
+    clientText &&
+    (isPurePoliteClosingReply(clientText) || isPostCloseCourtesyOnlyMessage(clientText))
+  ) {
+    return true;
+  }
+
+  // 2) O próprio bot redigiu despedida inequívoca de adiamento/sem necessidade/remoção (sem promessa de handoff)
+  const joinedBot = normalizeTriageText((params.botMessages || []).join(" "));
+  if (!joinedBot) return false;
+  const botClaimsHandoff =
+    /\b(?:ja\s+(?:estou\s+|vou\s+)?(?:direcionando|encaminhando|transferindo)|nossa\s+equipe\s+(?:dara\s+continuidade|entrara\s+em\s+contato)|nosso\s+especialista\s+(?:dara\s+continuidade|entrara\s+em\s+contato))\b/.test(
+      joinedBot,
+    );
+  if (botClaimsHandoff) return false;
+
+  const botExplicitlyClosesNoDemand =
+    /\b(?:quando\s+(?:precisar(?:em)?|decidir(?:em)?\s+retomar|a\s+demanda\s+aumentar|o\s+projeto\s+for\s+retomado|surgir\s+uma\s+nova\s+necessidade|tiverem\s+novidades|chegar\s+o\s+momento|estiver\s+pronto\s+para\s+reavaliar)|(?:se|caso)\s+precisar(?:em)?\s+de\s+(?:algo|qualquer\s+(?:outro|outra|solucao|equipamento))\s+no\s+futuro|qualquer\s+(?:outra\s+)?necessidade\s+futura|retomarmos\s+o\s+contato\s+(?:em|na|no)|nao\s+ha\s+outra\s+necessidade\s+no\s+momento|ja\s+conseguiu\s+resolver|remocao\s+do\s+seu\s+numero|nao\s+te\s+incomode\s+mais)\b/.test(
+      joinedBot,
+    );
+
+  if (!botExplicitlyClosesNoDemand) return false;
+  // Ainda bloqueia se o turno do cliente tiver pedido comercial concreto (ex.: "preciso de outros produtos de vcs")
+  if (/\b(?:preciso\s+de\s+outros?\s+produtos?|quero\s+(?:ver|cotar|comprar|saber)|gostaria\s+de\s+(?:um\s+)?orcamento)\b/.test(normClient)) {
+    return false;
+  }
+  return true;
+}
+
+/**
  * Detecta respostas de cortesia pura / despedida curta sem nova demanda comercial
- * (ex.: "Obrigada! Igualmente 🥰", "Para vc também!", "Certo obrigado", "Beleza")
- * para impedir que reaberturas cordiais virem falsos cards em `awaiting_approval` (casos 2D, Nezio).
+ * (ex.: "Obrigada! Igualmente 🥰", "Para vc também!", "Igual para você", "Deus abençoe", "Certo obrigado", "Beleza")
+ * para impedir que reaberturas cordiais virem falsos cards em `awaiting_approval` (casos 2D, Nezio, Ana, Ronaldo Junior).
  */
 export function isPurePoliteClosingReply(raw: string): boolean {
-  const withoutEmoji = String(raw || "").replace(/\p{Extended_Pictographic}|\uFE0F/gu, " ");
+  const withoutEmoji = String(raw || "").replace(/\p{Extended_Pictographic}|\uFE0F|\u200D/gu, " ");
   const text = normalizeTriageText(withoutEmoji);
-  if (!text || text.length > 80) return false;
-  if (ACTIVE_DEMAND_CUE_PATTERN.test(stripCourtesyAssistancePhrases(text))) return false;
-  return /^(?:(?:muito\s+)?(?:obrigad[oa]|agradeco|valeu|obg|bgd|igualmente|para\s+v(?:oce|c)\s+tambem|pra\s+v(?:oce|c)\s+tambem|tenha\s+um[a]?\s+(?:otim[oa]|bom|boa)\s+(?:dia|tarde|noite|semana|trabalho)|bom\s+trabalho|otim[oa]\s+(?:dia|tarde|noite|semana)|certo|beleza|blz|combinado|ok|perfeito|disponha|imagina|tudo\s+bem|amem|abraco|abracos)(?:[\s,!.]*)){1,4}$/.test(
+  if (!text || text.length > 90) return false;
+  if (raw.includes("?") || ACTIVE_DEMAND_CUE_PATTERN.test(stripCourtesyAssistancePhrases(text))) return false;
+  return /^(?:(?:muito\s+)?(?:obrigad[oa](?:\s+eu)?|obeigad[oa]|onrigad[oa]|agradeco|grato|grata|valeu(?:\s+demais)?|obg|bgd|igualmente|igual\s+p(?:ara|ra)\s+v(?:oce|c)|p(?:ara|ra)\s+v(?:oce|c)\s+(?:tambem|tbm)|v(?:oce|c)\s+(?:tambem|tbm)|deus\s+(?:te\s+|lhe\s+)?abencoe|fique\s+com\s+deus|fica\s+com\s+deus|tenha\s+um[a]?\s+(?:otim[oa]|bom|boa)\s+(?:dia|tarde|noite|semana|trabalho|final\s+de\s+ano|final\s+de\s+semana)|bom\s+(?:dia|trabalho|final\s+de\s+ano|final\s+de\s+semana)|boa\s+(?:tarde|noite|semana)|boas\s+festas|otim[oa]\s+(?:dia|tarde|noite|semana|final\s+de\s+ano|final\s+de\s+semana)|tudo\s+(?:de\s+bom|certo|bem)|certo|beleza|blz|combinado|ok|perfeito|disponha|imagina|amem|abraco|abracos|tmj)(?:[\s,!.;-]*)){1,5}$/.test(
     text,
   );
 }
@@ -2555,7 +2673,24 @@ const POST_CLOSE_COURTESY_MULTIWORD_PHRASES = [
   "tenha um bom dia",
   "tenha um otimo dia",
   "tenha uma boa tarde",
+  "tenha uma otima tarde",
   "tenha uma boa noite",
+  "tenha uma otima noite",
+  "tenha uma boa semana",
+  "tenha uma otima semana",
+  "tenha um otimo final de semana",
+  "tenha um bom final de semana",
+  "tenha um otimo final de ano",
+  "tenha um bom final de ano",
+  "otimo final de semana",
+  "bom final de semana",
+  "otimo fim de semana",
+  "bom fim de semana",
+  "otimo final de ano",
+  "bom final de ano",
+  "feliz ano novo",
+  "feliz natal",
+  "boas festas",
   "por toda a assistencia",
   "por toda assistencia",
   "pela assistencia",
@@ -2565,6 +2700,43 @@ const POST_CLOSE_COURTESY_MULTIWORD_PHRASES = [
   "pela orientacao",
   "pelo retorno",
   "pela atencao",
+  "pelo contato",
+  "pela gentileza",
+  "deus te abencoe",
+  "deus lhe abencoe",
+  "deus abencoe",
+  "fique com deus",
+  "fica com deus",
+  "vai com deus",
+  "igual para voce",
+  "igual pra voce",
+  "igual para vc",
+  "igual pra vc",
+  "para voce tambem",
+  "pra voce tambem",
+  "para vc tambem",
+  "pra vc tambem",
+  "para voce tbm",
+  "pra voce tbm",
+  "para vc tbm",
+  "pra vc tbm",
+  "voce tambem",
+  "vc tambem",
+  "vc tbm",
+  "tudo de bom",
+  "tudo certo",
+  "tudo bem",
+  "tudo otimo",
+  "ta bom",
+  "ta otimo",
+  "ta certo",
+  "bom trabalho",
+  "otimo trabalho",
+  "otima semana",
+  "boa semana",
+  "valeu demais",
+  "obrigada eu",
+  "obrigado eu",
   "bom dia",
   "boa tarde",
   "boa noite",
@@ -2594,7 +2766,13 @@ const POST_CLOSE_COURTESY_SINGLE_TOKENS = new Set([
   "muito",
   "obrigado",
   "obrigada",
+  "obeigado",
+  "obeigada",
+  "onrigado",
+  "onrigada",
   "agradeco",
+  "grato",
+  "grata",
   "igualmente",
   "otimo",
   "otima",
@@ -2603,20 +2781,32 @@ const POST_CLOSE_COURTESY_SINGLE_TOKENS = new Set([
   "tchau",
   "disponha",
   "imagina",
+  "amem",
+  "tmj",
+  "sucesso",
+  "excelente",
+  "maravilha",
+  "fechado",
+  "positivo",
+  "top",
   "sim",
   "nao",
 ]);
 
 /**
  * Detecta mensagens curtas puramente de cortesia/despedida após um encerramento automático
- * (ex.: "Ok", "Obrigada", "Ah ta joia", "Tenha um bom dia"), que NÃO devem reabrir o fluxo.
+ * (ex.: "Ok", "Obrigada", "Obrigado 🙂", "Deus abençoe", "Igual para você", "Ah ta joia", "Tenha um bom dia"),
+ * que NÃO devem reabrir o fluxo.
  * Implementação estritamente linear O(N) para eliminar qualquer risco de backtracking (ReDoS).
  */
 export function isPostCloseCourtesyOnlyMessage(raw: string): boolean {
   const clean = String(raw || "").trim();
   if (!clean) return true;
-  const text = normalizeTriageText(clean);
-  // Apenas emojis/pontuação sem letras ou dígitos (ex.: "👍", "🙏")
+  // Remove emojis, variation selectors e ZWJ ANTES de tokenizar para que "Obrigado 🙂" ou "certo obrigado🤝"
+  // não falhem no check de tokens (caso Carlos Pimentel / victor).
+  const withoutEmoji = clean.replace(/\p{Extended_Pictographic}|\uFE0F|\u200D/gu, " ");
+  const text = normalizeTriageText(withoutEmoji);
+  // Apenas emojis/pontuação sem letras ou dígitos (ex.: "👍", "🙏", "🤝👍")
   if (!/[a-z0-9]/.test(text)) return true;
   if (text.length > 90) return false;
   if (clean.includes("?") || ACTIVE_DEMAND_CUE_PATTERN.test(stripCourtesyAssistancePhrases(text))) {
@@ -2624,7 +2814,7 @@ export function isPostCloseCourtesyOnlyMessage(raw: string): boolean {
   }
 
   const words = text
-    .replace(/[\s,!.]+/g, " ")
+    .replace(/[\s,!.;:\-()]+/g, " ")
     .trim()
     .split(" ")
     .filter(Boolean);
@@ -2714,7 +2904,7 @@ export function isAutomatedBotOrUraMessage(params: {
     /\b(?:mensagem automatica|resposta automatica|fora do horario de atendimento|horario de atendimento|nao estamos disponive(?:l|is)|no momento nao (?:estamos disponive(?:l|is)|podemos responder))\b/.test(
       text,
     ) &&
-    /\b(?:agradec(?:e|emos)|horario comercial|retornaremos|retorno sera realizado|entraremos em contato|assim que possivel|em breve|compreensao|deixe seu pedido|como podemos)\b/.test(
+    /\b(?:agradec(?:e|emos)|obrigad[oa]\s+pel[oa]\s+(?:seu\s+)?contato|segunda\s+a\s+sexta|horario comercial|retornaremos|retorno sera realizado|entraremos em contato|assim que possivel|em breve|compreensao|deixe seu pedido|como podemos)\b/.test(
       text,
     );
   const hasGreetingAutoReply =
