@@ -379,15 +379,16 @@ export function ChatList({ embedded = false }: { embedded?: boolean }) {
               ? resolveConversationPendingQueueReason(selectedConv, currentOperatorId) !== null
               : (nextQueue === "todos" || selectedConv.queue === nextQueue) &&
                 (nextQueue !== "meus" || selectedConv.operatorId === currentOperatorId)) ||
-              (readRules.allowOwnClosedHistory &&
-                selectedConv.queue === "finalizados" &&
-                selectedConv.operatorId === currentOperatorId)),
+              (selectedConv.queue === "finalizados" &&
+                (readRules.allowAllClosedHistory ||
+                  (readRules.allowOwnClosedHistory &&
+                    selectedConv.operatorId === currentOperatorId)))),
         );
       if (!keepSelected) {
         setSelectedChatId(null);
       }
     }
-  }, [queueTabIds, activeQueue, setActiveQueue, setSelectedChatId, selectedChatId, conversations, currentOperatorId, personalPendingQueueMode, readPrincipal, readRules.allowOwnClosedHistory, tenant]);
+  }, [queueTabIds, activeQueue, setActiveQueue, setSelectedChatId, selectedChatId, conversations, currentOperatorId, personalPendingQueueMode, readPrincipal, readRules.allowAllClosedHistory, readRules.allowOwnClosedHistory, tenant]);
   useTabNavigation({
     tabs: queueTabIds,
     activeTab: activeQueue,

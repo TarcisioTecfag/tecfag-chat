@@ -560,6 +560,7 @@ export const Route = createFileRoute("/api/chats")({
           const includeRecent = url.searchParams.get("includeRecent") === "1";
 
           if (url.searchParams.get("ownership") === "1") {
+            const ownershipReadRules = conversationReadRules(session);
             const ownershipSelect = {
               id: conversations.id,
               operatorId: conversations.operatorId,
@@ -586,7 +587,15 @@ export const Route = createFileRoute("/api/chats")({
               db.select(ownershipSelect).from(conversations)
                 .leftJoin(contacts, and(eq(contacts.id, conversations.contactId), eq(contacts.tenantId, session.tenantId)))
                 .leftJoin(operators, and(eq(operators.id, conversations.operatorId), eq(operators.tenantId, session.tenantId)))
-                .where(and(eq(conversations.tenantId, session.tenantId), conversationReadCondition(session)))
+                .where(
+                  and(
+                    eq(conversations.tenantId, session.tenantId),
+                    conversationReadCondition(session),
+                    !ownershipReadRules.queues.includes("finalizados")
+                      ? or(ne(conversations.queueState, "finalizados"), eq(conversations.operatorId, session.operator.id))
+                      : undefined,
+                  ),
+                )
                 .orderBy(desc(conversations.updatedAt))
                 .limit(500),
             ]);
@@ -704,11 +713,21 @@ export const Route = createFileRoute("/api/chats")({
               conditions.push(eq(conversations.id, requestedConversationId));
             }
 
+            if (
+              !requestedConversationId &&
+              queueFilter === "finalizados" &&
+              !readRules.queues.includes("finalizados")
+            ) {
+              return new Response(JSON.stringify([]), {
+                headers: { ...corsHeaders, "X-Has-More": "0" },
+              });
+            }
+
             if (queueFilter && queueFilter !== "todos") {
               conditions.push(eq(conversations.queueState, queueFilter));
             } else if (!requestedConversationId && !readRules.queues.includes("finalizados")) {
-              // Grupos com aba 'Fim' oculta (ex.: Vendedor com canReadOwnClosedHistory=true)
-              // mantêm leitura do próprio histórico finalizado no CRM/Contatos por ID,
+              // Grupos com aba 'Fim' oculta (ex.: Vendedor com canReadOwnClosedHistory/canReadAllClosedHistory)
+              // mantêm leitura do histórico finalizado no CRM/Contatos por ID,
               // mas nunca misturam finalizados na listagem da sidebar do Chat.
               conditions.push(ne(conversations.queueState, "finalizados"));
             }

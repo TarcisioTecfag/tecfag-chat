@@ -97,15 +97,31 @@ export function conversationReadCondition(session: ConversationPrincipal) {
   if (!channelCondition) return sql`false`;
 
   const queueCondition =
-    rules.allowOwnClosedHistory && !rules.queues.includes("finalizados")
+    rules.allowAllClosedHistory && !rules.queues.includes("finalizados")
       ? or(
           inArray(conversations.queueState, rules.queues),
-          and(
-            eq(conversations.queueState, "finalizados"),
-            eq(conversations.operatorId, session.operator.id),
-          ),
+          eq(conversations.queueState, "finalizados"),
         )
-      : inArray(conversations.queueState, rules.queues);
+      : rules.allowOwnClosedHistory && !rules.queues.includes("finalizados")
+        ? or(
+            inArray(conversations.queueState, rules.queues),
+            and(
+              eq(conversations.queueState, "finalizados"),
+              eq(conversations.operatorId, session.operator.id),
+            ),
+          )
+        : inArray(conversations.queueState, rules.queues);
+
+  const ownerCondition = rules.ownOnly
+    ? eq(conversations.operatorId, session.operator.id)
+    : !rules.others
+      ? or(eq(conversations.operatorId, session.operator.id), isNull(conversations.operatorId))
+      : undefined;
+
+  const effectiveOwnerCondition =
+    ownerCondition && rules.allowAllClosedHistory
+      ? or(eq(conversations.queueState, "finalizados"), ownerCondition)
+      : ownerCondition;
 
   return and(
     eq(conversations.tenantId, session.tenantId),
@@ -125,11 +141,7 @@ export function conversationReadCondition(session: ConversationPrincipal) {
           ),
       ),
     ),
-    rules.ownOnly
-      ? eq(conversations.operatorId, session.operator.id)
-      : !rules.others
-        ? or(eq(conversations.operatorId, session.operator.id), isNull(conversations.operatorId))
-        : undefined,
+    effectiveOwnerCondition,
     exists(
       db
         .select({ id: contacts.id })

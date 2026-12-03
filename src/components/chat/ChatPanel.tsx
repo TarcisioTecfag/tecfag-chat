@@ -3821,7 +3821,10 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                 ))) &&
             (sessionRole === "admin" ||
               isOwner ||
-              ((!activeChat.operatorId || activeChat.queue === "finalizados") && canCapture)) && (
+              ((!activeChat.operatorId ||
+                (activeChat.queue === "finalizados" &&
+                  (canOverride || activeChat.walletOperatorId === currentOperatorId))) &&
+                canCapture)) && (
               <WhatsappNumberPicker
                 key={activeChat.id}
                 conversationId={activeChat.id}
@@ -6119,10 +6122,24 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
             </div>
           )}
         </div>
-      ) : (
+      ) : (() => {
+        const isClosedByOther =
+          Boolean(activeChat.operatorId) && activeChat.operatorId !== currentOperatorId;
+        const isOwnWalletClosed =
+          Boolean(activeChat.walletOperatorId) && activeChat.walletOperatorId === currentOperatorId;
+        const canReactivateClosed = !isClosedByOther
+          ? isOwner || canCapture
+          : canOverride || (isOwnWalletClosed && canCapture);
+        const canTransferClosed =
+          canTransfer && (!isClosedByOther || canOverride || isOwnWalletClosed);
+        const canAnnotateClosed =
+          canSendInternalNotes &&
+          activeChat.id !== "valentina" &&
+          (!isClosedByOther || canOverride || isOwnWalletClosed);
+        return (
         <div className="px-2.5 pb-2.5 md:px-5 md:pb-5">
           <div className="mx-auto max-w-2xl space-y-2.5">
-            {showInlineAnnotationComposer && canSendInternalNotes && activeChat.id !== "valentina" && (
+            {showInlineAnnotationComposer && canAnnotateClosed && (
               <InlineChatNoteComposer
                 conversationId={activeChat.id}
                 onClose={() => setShowInlineAnnotationComposer(false)}
@@ -6135,23 +6152,31 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                 </div>
                 <div className="flex-1 space-y-3">
                   <div>
-                    <h4 className="text-sm font-bold text-foreground">Atendimento Finalizado</h4>
+                    <h4 className="text-sm font-bold text-foreground">
+                      {canReactivateClosed
+                        ? "Atendimento Finalizado"
+                        : "Histórico Finalizado (Somente Leitura)"}
+                    </h4>
                     <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                      Este atendimento foi encerrado. Você pode reiniciar uma nova conversa com o
-                      cliente ou transferir este contato para outro operador ou setor.
+                      {canReactivateClosed
+                        ? "Este atendimento foi encerrado. Você pode reiniciar uma nova conversa com o cliente ou transferir este contato para outro operador ou setor."
+                        : "Este atendimento foi encerrado por outro operador. Você está visualizando o histórico completo em modo somente leitura."}
                     </p>
                   </div>
+                  {(canReactivateClosed || canAnnotateClosed || canTransferClosed) && (
                   <div className="flex flex-wrap items-center gap-3">
-                    <button
-                      type="button"
-                      disabled={choosingWhatsappNumber}
-                      onClick={() => captureChat(activeChat.id)}
-                      className="inline-flex items-center gap-2 rounded-md border border-border/90 bg-background hover:bg-muted/70 hover:border-primary/50 px-4 py-2 text-xs font-semibold text-foreground shadow-xs transition-colors cursor-pointer"
-                    >
-                      <RotateCcw className="h-3.5 w-3.5 text-primary" />
-                      <span>Reativar Atendimento</span>
-                    </button>
-                    {canSendInternalNotes && activeChat.id !== "valentina" && (
+                    {canReactivateClosed && (
+                      <button
+                        type="button"
+                        disabled={choosingWhatsappNumber}
+                        onClick={() => captureChat(activeChat.id)}
+                        className="inline-flex items-center gap-2 rounded-md border border-border/90 bg-background hover:bg-muted/70 hover:border-primary/50 px-4 py-2 text-xs font-semibold text-foreground shadow-xs transition-colors cursor-pointer"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5 text-primary" />
+                        <span>Reativar Atendimento</span>
+                      </button>
+                    )}
+                    {canAnnotateClosed && (
                       <button
                         type="button"
                         data-chat-annotation-trigger="finalizados"
@@ -6166,7 +6191,7 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                         <span>{showInlineAnnotationComposer ? "Fechar Anotação" : "Anotação"}</span>
                       </button>
                     )}
-                    {canTransfer && (
+                    {canTransferClosed && (
                       <button
                         type="button"
                         onClick={() => setShowTransferModal(true)}
@@ -6177,12 +6202,14 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                       </button>
                     )}
                   </div>
+                  )}
                 </div>
               </div>
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {activeMedia && (
         <div

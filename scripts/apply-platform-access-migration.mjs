@@ -1397,6 +1397,47 @@ if (!databaseUrl) {
       );
     }
 
+    // 10k. Liberar leitura de histórico finalizado (somente leitura) para o grupo Vendedor da Tecfag
+    // complementando a trava restrictToOwnChats (sem liberar aba Todos nem atendimentos ativos de terceiros,
+    // preservando o tenant 'valem' 100% intocado — 03/12/2026)
+    const tecfagVendedorClosedHistoryName =
+      "enable_tecfag_vendedor_closed_history_2026_12_03_v1";
+    const [appliedTecfagVendedorClosedHistory] = await sql`
+      SELECT name FROM app_deploy_migrations WHERE name = ${tecfagVendedorClosedHistoryName}
+    `;
+    if (!appliedTecfagVendedorClosedHistory) {
+      await sql.begin(async (tx) => {
+        const patchChat = {
+          canReadOwnClosedHistory: true,
+          canReadAllClosedHistory: true,
+        };
+        const updatedGroups = await tx`
+          UPDATE access_groups
+          SET permissions = jsonb_set(
+            COALESCE(permissions, '{}'::jsonb),
+            '{chat}',
+            COALESCE(permissions -> 'chat', '{}'::jsonb) || ${tx.json(patchChat)},
+            true
+          )
+          WHERE tenant_id = 'tecfag'
+            AND LOWER(TRIM(name)) LIKE 'vendedor%'
+          RETURNING id, name
+        `;
+        await tx`
+          INSERT INTO app_deploy_migrations (name)
+          VALUES (${tecfagVendedorClosedHistoryName})
+          ON CONFLICT (name) DO NOTHING
+        `;
+        console.log(
+          `[platform migration] ${tecfagVendedorClosedHistoryName} concluída (${updatedGroups.length} grupo(s) atualizado(s)).`,
+        );
+      });
+    } else {
+      console.log(
+        `[platform migration] ${tecfagVendedorClosedHistoryName} já aplicada anteriormente.`,
+      );
+    }
+
     // 11. Higienização contínua de sectors.operator_ids (remove IDs de operadores órfãos/excluídos e deduplica por setor)
     try {
       const [allSectors, allOperators] = await Promise.all([

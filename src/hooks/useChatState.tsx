@@ -2279,9 +2279,10 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         (c) =>
           c.id === selectedChatId &&
           (matchesActiveQueue(c, activeQueue) ||
-            (currentReadRules.allowOwnClosedHistory &&
-              c.queue === "finalizados" &&
-              c.operatorId === currentOperatorId)),
+            (c.queue === "finalizados" &&
+              (currentReadRules.allowAllClosedHistory ||
+                (currentReadRules.allowOwnClosedHistory &&
+                  c.operatorId === currentOperatorId)))),
       )
     ) {
       return;

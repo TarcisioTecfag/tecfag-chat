@@ -1130,6 +1130,8 @@ export function GroupsView() {
       } else if (key === "canOverrideChat" && value === true) {
         categoryPatch.restrictToOwnChats = false;
         categoryPatch.canViewAllChats = true;
+      } else if (key === "canReadAllClosedHistory" && value === true) {
+        categoryPatch.canReadOwnClosedHistory = true;
       }
     }
     const updatedPerms: GroupPermissions = {
@@ -2970,7 +2972,7 @@ export function GroupsView() {
                           { key: "canTransferChat",          label: "Transferir Atendimentos", desc: "Enviar diretamente a um operador; atendimento alheio também exige Assumir Atendimento Alheio" },
                           { key: "canFinishChat",            label: "Encerrar Atendimentos", desc: "Finalizar atendimentos ativos e arquivar" },
                           { key: "canViewAllChats",          label: "Visualizar Todos os Chats", desc: "Ver conversas atribuídas a outros operadores (leitura)" },
-                          { key: "restrictToOwnChats",       label: "Restringir somente aos próprios atendimentos", desc: "Trava restritiva: bloqueia abrir conversas sem responsável ou que estejam com outros operadores (desativa Visualizar Todos os Chats e aba Todos)" },
+                          { key: "restrictToOwnChats",       label: "Restringir somente aos próprios atendimentos", desc: "Trava restritiva para atendimentos ativos: bloqueia abrir conversas ativas sem responsável ou com outros operadores (desativa Visualizar Todos os Chats e aba Todos; complementa a leitura de histórico finalizado)" },
                           { key: "canViewQueueMine",         label: "Visualizar aba Meus", desc: "Exibir a aba Meus na barra do Chat" },
                           { key: "canViewQueueAll",          label: "Visualizar aba Todos", desc: "Exibir a aba Todos na barra do Chat (requer trava de próprios atendimentos desativada)" },
                           {
@@ -2985,6 +2987,7 @@ export function GroupsView() {
                           { key: "canViewQueueBot",          label: "Visualizar Automação (Bot)", desc: "Exibir a aba Bot e consultar conversas em atendimento com a IA" },
                           { key: "canViewQueueClosed",       label: "Visualizar aba Finalizados (Fim)", desc: "Exibir a aba Fim e consultar históricos encerrados dentro do alcance concedido" },
                           { key: "canReadOwnClosedHistory",  label: "Ler próprio histórico finalizado no CRM/Contatos", desc: "Permite abrir o histórico das próprias conversas encerradas pelo CRM/Contatos mesmo com a aba Fim oculta no Chat" },
+                          { key: "canReadAllClosedHistory",  label: "Ler histórico finalizado de todos (somente leitura)", desc: "Permite consultar na base (CRM/Contatos) o histórico somente leitura de qualquer conversa finalizada (própria, sem responsável ou de outros operadores), complementando a trava de próprios atendimentos sem liberar a aba Todos nem atendimentos ativos de terceiros" },
                           { key: "canOverrideChat",          label: "Assumir Atendimento Alheio", desc: "Permite tomar ou transferir conversa de outro operador dentro da visibilidade concedida" },
                           { key: "canSendInternalNotes",     label: "Enviar Notas Internas", desc: "Criar recados e anotações ocultas para a equipe" },
                           { key: "canEditClientInfo",        label: "Editar Cadastro no Chat", desc: "Alterar CNPJ, Razão Social, E-mail na barra lateral" },

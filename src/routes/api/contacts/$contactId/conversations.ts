@@ -253,9 +253,16 @@ export const Route = createFileRoute("/api/contacts/$contactId/conversations")({
                 targetConv.queueState === "meus" &&
                 Boolean(targetConv.operatorId) &&
                 targetConv.operatorId !== session.operator.id;
+              const isReadOnlyClosedHistoryOfOther =
+                targetConv.queueState === "finalizados" &&
+                Boolean(targetConv.operatorId) &&
+                targetConv.operatorId !== session.operator.id &&
+                session.permissions?.chat?.canOverrideChat !== true &&
+                contact.walletOperatorId !== session.operator.id;
 
               const shouldAssignToCurrentOperator =
                 !isOwnedByAnotherOperator &&
+                !isReadOnlyClosedHistoryOfOther &&
                 (Boolean(preferredConnectionId) || (canCapture && (!requiresExplicitCapture || autoCapture)));
 
               if (!shouldAssignToCurrentOperator) {

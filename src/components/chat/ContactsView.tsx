@@ -235,7 +235,7 @@ export function ContactsView() {
   } = useChat();
 
   const navigate = useNavigate();
-  const { canCreateContact, canEditContact } = usePermissions();
+  const { canCreateContact, canEditContact, permissions } = usePermissions();
 
   const [search, setSearch] = useState("");
   const [channelFilter, setChannelFilter] = useState<ContactsViewTab>(() =>
@@ -671,8 +671,17 @@ export function ContactsView() {
       }
       if (!response.ok) throw new Error(result.error || "Não foi possível abrir o atendimento.");
       await refreshConversations(result.conversationId);
+      const canViewClosedTab = permissions?.chat?.canViewQueueClosed === true;
       const queue: QueueType = result.readOnly
-        ? result.queueState === "fila" ? "fila" : result.queueState === "automacao" ? "automacao" : "todos"
+        ? result.queueState === "fila"
+          ? "fila"
+          : result.queueState === "automacao"
+            ? "automacao"
+            : result.queueState === "finalizados"
+              ? canViewClosedTab
+                ? "finalizados"
+                : "meus"
+              : "todos"
         : "meus";
       setActiveQueue(queue);
       setSelectedChatId(result.conversationId);

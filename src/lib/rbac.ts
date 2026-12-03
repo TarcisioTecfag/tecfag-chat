@@ -64,6 +64,7 @@ export interface ChatPermissions {
   canViewQueueBot?: boolean;
   canViewQueueClosed?: boolean;
   canReadOwnClosedHistory?: boolean;
+  canReadAllClosedHistory?: boolean;
   restrictToOwnChats?: boolean;
   canCaptureChat: boolean;
   canTransferChat: boolean;
@@ -212,6 +213,7 @@ export const DEFAULT_ADMIN_PERMISSIONS: GroupPermissions = {
     canViewQueueBot: true,
     canViewQueueClosed: true,
     canReadOwnClosedHistory: false,
+    canReadAllClosedHistory: false,
     restrictToOwnChats: false,
     canCaptureChat: true,
     canTransferChat: true,
@@ -533,6 +535,7 @@ export const ROLE_PRESETS: Record<string, { name: string; description: string; p
         canViewQueueBot: false,
         canViewQueueClosed: false,
         canReadOwnClosedHistory: true,
+        canReadAllClosedHistory: true,
         restrictToOwnChats: true,
         canCaptureChat: true,
         canTransferChat: true,
@@ -958,6 +961,7 @@ export function normalizeGroupPermissions(rawGroup: any): GroupPermissions {
         canViewQueueBot: existingPerms.chat?.canViewQueueBot ?? true,
         canViewQueueClosed: existingPerms.chat?.canViewQueueClosed ?? true,
         canReadOwnClosedHistory: existingPerms.chat?.canReadOwnClosedHistory ?? false,
+        canReadAllClosedHistory: existingPerms.chat?.canReadAllClosedHistory ?? false,
         restrictToOwnChats: normalizedRestrictOwn,
         canCaptureChat: existingPerms.chat?.canCaptureChat ?? rawGroup.canCaptureChat ?? baseFallback.chat.canCaptureChat,
         canTransferChat: existingPerms.chat?.canTransferChat ?? rawGroup.canTransferChat ?? baseFallback.chat.canTransferChat,

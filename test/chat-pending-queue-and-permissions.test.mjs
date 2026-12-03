@@ -51,7 +51,7 @@ const makeRecord = (patch = {}) => ({
   ...patch,
 });
 
-test("ROLE_PRESETS.vendedor enforces Meus + Fila tabs only while preserving own closed history", () => {
+test("ROLE_PRESETS.vendedor enforces Meus + Fila tabs only while allowing read-only closed history without breaking active isolation", () => {
   const normalized = normalizeGroupPermissions({ permissions: ROLE_PRESETS.vendedor.permissions });
   assert.equal(normalized.chat.restrictToOwnChats, true);
   assert.equal(normalized.chat.canViewAllChats, false);
@@ -61,6 +61,7 @@ test("ROLE_PRESETS.vendedor enforces Meus + Fila tabs only while preserving own 
   assert.equal(normalized.chat.canViewQueueBot, false);
   assert.equal(normalized.chat.canViewQueueClosed, false);
   assert.equal(normalized.chat.canReadOwnClosedHistory, true);
+  assert.equal(normalized.chat.canReadAllClosedHistory, true);
 
   const p = makePrincipal(normalized.chat);
   const rules = conversationReadRules(p);
@@ -68,18 +69,28 @@ test("ROLE_PRESETS.vendedor enforces Meus + Fila tabs only while preserving own 
   assert.equal(rules.canViewAllTab, false);
   assert.equal(rules.ownOnly, true);
   assert.equal(rules.allowOwnClosedHistory, true);
+  assert.equal(rules.allowAllClosedHistory, true);
 
-  // Pode ver seus próprios atendimentos em Meus e seu histórico finalizado (CRM/Contatos)
+  // Pode ver seus próprios atendimentos ativos em Meus e histórico finalizado (próprio, sem operador ou de outros operadores) na base
   assert.equal(canReadConversation(p, makeRecord({ queueState: "meus", operatorId: "op-vendedor" })), true);
   assert.equal(canReadConversation(p, makeRecord({ queueState: "finalizados", operatorId: "op-vendedor" })), true);
+  assert.equal(canReadConversation(p, makeRecord({ queueState: "finalizados", operatorId: null })), true);
+  assert.equal(canReadConversation(p, makeRecord({ queueState: "finalizados", operatorId: "op-outro" })), true);
 
-  // Bloqueia conversas de outros vendedores, bot, fila sem dono e outro tenant
+  // Continua bloqueando atendimentos ATIVOS de outros vendedores, bot, fila sem dono, canal bloqueado e outro tenant
   assert.equal(canReadConversation(p, makeRecord({ queueState: "meus", operatorId: "op-outro" })), false);
-  assert.equal(canReadConversation(p, makeRecord({ queueState: "finalizados", operatorId: "op-outro" })), false);
   assert.equal(canReadConversation(p, makeRecord({ queueState: "fila", operatorId: null })), false);
   assert.equal(canReadConversation(p, makeRecord({ queueState: "automacao", operatorId: null })), false);
   assert.equal(canReadConversation(p, makeRecord({ queueState: "automacao", operatorId: "op-vendedor" })), false);
+  assert.equal(canReadConversation(p, makeRecord({ queueState: "finalizados", operatorId: "op-outro", mainChannel: "instagram" })), false);
+  assert.equal(canReadConversation(p, makeRecord({ queueState: "finalizados", operatorId: "op-outro", tenantId: "valem" })), false);
   assert.equal(canReadConversation(p, makeRecord({ tenantId: "valem", operatorId: "op-vendedor" })), false);
+
+  // Se canReadAllClosedHistory=false e apenas canReadOwnClosedHistory=true, mantém restrição estrita ao próprio histórico
+  const ownClosedOnly = makePrincipal({ ...normalized.chat, canReadAllClosedHistory: false, canReadOwnClosedHistory: true });
+  assert.equal(canReadConversation(ownClosedOnly, makeRecord({ queueState: "finalizados", operatorId: "op-vendedor" })), true);
+  assert.equal(canReadConversation(ownClosedOnly, makeRecord({ queueState: "finalizados", operatorId: "op-outro" })), false);
+  assert.equal(canReadConversation(ownClosedOnly, makeRecord({ queueState: "finalizados", operatorId: null })), false);
 });
 
 test("canViewQueueAll explicitly controls visibility of the Todos tab and resolves contradictions", () => {

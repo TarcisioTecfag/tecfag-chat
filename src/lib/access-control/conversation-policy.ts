@@ -15,6 +15,7 @@ export const OWN_CONVERSATIONS_PRESET = {
   canViewQueueBot: false,
   canViewQueueClosed: false,
   canReadOwnClosedHistory: false,
+  canReadAllClosedHistory: false,
 } as const;
 export const VENDEDOR_MINE_AND_QUEUE_PRESET = {
   restrictToOwnChats: true,
@@ -25,6 +26,7 @@ export const VENDEDOR_MINE_AND_QUEUE_PRESET = {
   canViewQueueBot: false,
   canViewQueueClosed: false,
   canReadOwnClosedHistory: true,
+  canReadAllClosedHistory: true,
 } as const;
 export interface ConversationPrincipal {
   tenantId: string;
@@ -75,6 +77,9 @@ export function conversationReadRules(session: ConversationPrincipal) {
     (explicitAllTab !== undefined ? explicitAllTab === true : others);
   const allowOwnClosedHistory =
     permissions?.canReadOwnClosedHistory === true && queues.includes("meus");
+  const allowAllClosedHistory =
+    permissions?.canReadAllClosedHistory === true &&
+    (queues.includes("meus") || queues.includes("finalizados"));
   return {
     enabled: !!session.tenantId && !!session.operator?.id && session.permissions?.views?.chat === true,
     queues,
@@ -83,6 +88,7 @@ export function conversationReadRules(session: ConversationPrincipal) {
     others,
     canViewAllTab,
     allowOwnClosedHistory,
+    allowAllClosedHistory,
   };
 }
 export function canReadConversation(session: ConversationPrincipal, resource: {
@@ -92,15 +98,18 @@ export function canReadConversation(session: ConversationPrincipal, resource: {
 }): boolean {
   const rules = conversationReadRules(session);
   const effectiveChannel = resolveEffectiveConversationChannel(resource);
+  const isClosedHistoryAllowed =
+    resource.queueState === "finalizados" &&
+    (rules.allowAllClosedHistory ||
+      (rules.allowOwnClosedHistory && resource.operatorId === session.operator.id));
   const queueAllowed =
     rules.queues.includes(resource.queueState as typeof CONVERSATION_QUEUES[number]) ||
-    (rules.allowOwnClosedHistory &&
-      resource.queueState === "finalizados" &&
-      resource.operatorId === session.operator.id);
+    isClosedHistoryAllowed;
   if (!rules.enabled || resource.tenantId !== session.tenantId ||
       !queueAllowed ||
       !rules.channels.includes(effectiveChannel as typeof CONVERSATION_CHANNELS[number])) return false;
   if (resource.whatsappConnectionId && session.operator.role !== "admin" && resource.connectionOwnerOperatorId !== session.operator.id && resource.connectionCanRead !== true) return false;
+  if (resource.queueState === "finalizados" && rules.allowAllClosedHistory) return true;
   if (rules.ownOnly) return resource.operatorId === session.operator.id;
   return rules.others || resource.operatorId === session.operator.id || resource.operatorId === null;
 }

@@ -4,7 +4,7 @@ import fs from "node:fs";
 import ts from "typescript";
 import { apiRequest, loadAccessSource, routeStub } from "./helpers/access-harness.mjs";
 
-const { canReadConversation, conversationReadRules, OWN_CONVERSATIONS_PRESET, resolveEffectiveConversationChannel } = loadAccessSource("src/lib/access-control/conversation-policy.ts");
+const { canReadConversation, conversationReadRules, OWN_CONVERSATIONS_PRESET, VENDEDOR_MINE_AND_QUEUE_PRESET, resolveEffectiveConversationChannel } = loadAccessSource("src/lib/access-control/conversation-policy.ts");
 const { normalizeGroupPermissions } = loadAccessSource("src/lib/rbac.ts");
 const { canManageWhatsappConnection, canMonitorAllSiteVisitors } = loadAccessSource("src/lib/access-control/channel-permissions.ts");
 const principal = (chat = {}, patch = {}) => ({ tenantId: "tenant-a", operator: { id: "agent-a", role: "agent" },
@@ -110,7 +110,16 @@ test("SQL predicate and record evaluator agree across tenant, owner, channel (si
       rows.push(record({ id: `conv-lc-${next++}`, tenantId, operatorId, queueState, mainChannel }));
     }
   const h = databaseHarness(rows);
-  for (const chat of [{}, { canViewAllChats: true }, OWN_CONVERSATIONS_PRESET, { canViewQueueBot: false }, { canViewQueueWaiting: false, canViewAllChats: true }]) {
+  for (const chat of [
+    {},
+    { canViewAllChats: true },
+    OWN_CONVERSATIONS_PRESET,
+    VENDEDOR_MINE_AND_QUEUE_PRESET,
+    { restrictToOwnChats: true, canViewQueueClosed: false, canReadOwnClosedHistory: true, canReadAllClosedHistory: false },
+    { restrictToOwnChats: true, canViewQueueClosed: true, canReadAllClosedHistory: true },
+    { canViewQueueBot: false },
+    { canViewQueueWaiting: false, canViewAllChats: true },
+  ]) {
     for (const allowedChannels of [["whatsapp"], ["livechat"], ["instagram"], ["whatsapp", "instagram", "messenger"], [], ["whatsapp", "livechat"]]) {
       const p = principal(chat, { accessGroup: { allowedChannels } });
       const actual = await h.db.select({ id: h.conversations.id }).from(h.conversations).where(h.conversationReadCondition(p));
