@@ -34,7 +34,7 @@ export const Route = createFileRoute("/api/whatsapp/meta-state")({
         if (isSiteConversationId(conversationId)) {
           return Response.json({ activeProvider: "livechat", window: null });
         }
-        const denied = await requireConversationAccess(auth.session, conversationId);
+        const denied = await requireConversationAccess(auth.session, conversationId, { includeReadOnlyLookup: true });
         if (denied) return denied;
 
         const [conversation] = await db.select({ id: conversations.id }).from(conversations).where(and(

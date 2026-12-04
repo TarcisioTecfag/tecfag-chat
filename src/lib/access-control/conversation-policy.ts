@@ -16,6 +16,7 @@ export const OWN_CONVERSATIONS_PRESET = {
   canViewQueueClosed: false,
   canReadOwnClosedHistory: false,
   canReadAllClosedHistory: false,
+  canReadAllConversationsReadOnly: false,
 } as const;
 export const VENDEDOR_MINE_AND_QUEUE_PRESET = {
   restrictToOwnChats: true,
@@ -27,6 +28,7 @@ export const VENDEDOR_MINE_AND_QUEUE_PRESET = {
   canViewQueueClosed: false,
   canReadOwnClosedHistory: true,
   canReadAllClosedHistory: true,
+  canReadAllConversationsReadOnly: true,
 } as const;
 export interface ConversationPrincipal {
   tenantId: string;
@@ -80,6 +82,8 @@ export function conversationReadRules(session: ConversationPrincipal) {
   const allowAllClosedHistory =
     permissions?.canReadAllClosedHistory === true &&
     (queues.includes("meus") || queues.includes("finalizados"));
+  const allowAllConversationsReadOnly =
+    permissions?.canReadAllConversationsReadOnly === true && queues.length > 0;
   return {
     enabled: !!session.tenantId && !!session.operator?.id && session.permissions?.views?.chat === true,
     queues,
@@ -89,27 +93,63 @@ export function conversationReadRules(session: ConversationPrincipal) {
     canViewAllTab,
     allowOwnClosedHistory,
     allowAllClosedHistory,
+    allowAllConversationsReadOnly,
   };
 }
-export function canReadConversation(session: ConversationPrincipal, resource: {
+
+export interface ConversationReadPolicyOptions {
+  allowLookupReadOnly?: boolean;
+}
+
+export interface ConversationPolicyResource {
   id?: string | null;
-  tenantId: string; operatorId?: string | null; queueState: string; mainChannel?: string | null;
-  whatsappConnectionId?: string | null; connectionOwnerOperatorId?: string | null; connectionCanRead?: boolean;
-}): boolean {
+  tenantId: string;
+  operatorId?: string | null;
+  queueState: string;
+  mainChannel?: string | null;
+  whatsappConnectionId?: string | null;
+  connectionOwnerOperatorId?: string | null;
+  connectionCanRead?: boolean;
+}
+
+export function canReadConversation(
+  session: ConversationPrincipal,
+  resource: ConversationPolicyResource,
+  options?: ConversationReadPolicyOptions,
+): boolean {
   const rules = conversationReadRules(session);
   const effectiveChannel = resolveEffectiveConversationChannel(resource);
+  const isLookupAllowed =
+    options?.allowLookupReadOnly === true && rules.allowAllConversationsReadOnly;
   const isClosedHistoryAllowed =
     resource.queueState === "finalizados" &&
     (rules.allowAllClosedHistory ||
       (rules.allowOwnClosedHistory && resource.operatorId === session.operator.id));
   const queueAllowed =
+    isLookupAllowed ||
     rules.queues.includes(resource.queueState as typeof CONVERSATION_QUEUES[number]) ||
     isClosedHistoryAllowed;
   if (!rules.enabled || resource.tenantId !== session.tenantId ||
       !queueAllowed ||
       !rules.channels.includes(effectiveChannel as typeof CONVERSATION_CHANNELS[number])) return false;
   if (resource.whatsappConnectionId && session.operator.role !== "admin" && resource.connectionOwnerOperatorId !== session.operator.id && resource.connectionCanRead !== true) return false;
+  if (isLookupAllowed) return true;
   if (resource.queueState === "finalizados" && rules.allowAllClosedHistory) return true;
   if (rules.ownOnly) return resource.operatorId === session.operator.id;
   return rules.others || resource.operatorId === session.operator.id || resource.operatorId === null;
+}
+
+/**
+ * Indica quando o operador só tem acesso à conversa por consulta (Base de Clientes/CRM/link)
+ * via `canReadAllConversationsReadOnly`, fora do seu escopo operacional da sidebar.
+ * Nesse modo, a conversa deve abrir estritamente em modo somente leitura, sem permitir ações.
+ */
+export function isConversationLookupReadOnly(
+  session: ConversationPrincipal,
+  resource: ConversationPolicyResource,
+): boolean {
+  return (
+    !canReadConversation(session, resource, { allowLookupReadOnly: false }) &&
+    canReadConversation(session, resource, { allowLookupReadOnly: true })
+  );
 }

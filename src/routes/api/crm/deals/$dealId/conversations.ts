@@ -134,7 +134,7 @@ export const Route = createFileRoute("/api/crm/deals/$dealId/conversations")({
               and(
                 eq(crmConversationDeals.tenantId, tenantId),
                 eq(crmConversationDeals.dealId, dealId),
-                conversationReadCondition(session),
+                conversationReadCondition(session, { includeReadOnlyLookup: true }),
                 eq(crmConversationDeals.isActive, true),
               ),
             )
@@ -561,7 +561,7 @@ export const Route = createFileRoute("/api/crm/deals/$dealId/conversations")({
               }
 
               if (targetConv) {
-                const [visible] = await tx
+                const [operationalVisible] = await tx
                   .select({ id: conversations.id })
                   .from(conversations)
                   .where(
@@ -572,11 +572,32 @@ export const Route = createFileRoute("/api/crm/deals/$dealId/conversations")({
                     ),
                   )
                   .limit(1);
-                if (!visible)
-                  throw Object.assign(new Error("Conversa não encontrada."), {
-                    statusCode: 404,
-                    code: "NOT_FOUND",
-                  });
+                if (!operationalVisible) {
+                  const [lookupVisible] = await tx
+                    .select({ id: conversations.id })
+                    .from(conversations)
+                    .where(
+                      and(
+                        eq(conversations.id, targetConv.id),
+                        eq(conversations.tenantId, tenantId),
+                        conversationReadCondition(session, { includeReadOnlyLookup: true }),
+                      ),
+                    )
+                    .limit(1);
+                  if (!lookupVisible)
+                    throw Object.assign(new Error("Conversa não encontrada."), {
+                      statusCode: 404,
+                      code: "NOT_FOUND",
+                    });
+                  return {
+                    conversationId: targetConv.id,
+                    contactId: targetContactId,
+                    created: false,
+                    readOnly: true,
+                    lookupReadOnly: true,
+                    queueState: targetConv.queueState,
+                  };
+                }
                 if (
                   autoCapture &&
                   !(

@@ -67,6 +67,7 @@ interface ConversationDealsPanelProps {
   contactId?: string;
   customerName?: string;
   variant?: "sidebar" | "chat";
+  readOnly?: boolean;
 }
 
 export interface CustomFieldDef {
@@ -224,6 +225,7 @@ export function ConversationDealsPanel({
   contactId,
   customerName,
   variant = "sidebar",
+  readOnly = false,
 }: ConversationDealsPanelProps) {
   const { currentOperatorId, tenant } = useChat();
   const navigate = useNavigate();
@@ -694,6 +696,7 @@ export function ConversationDealsPanel({
           </span>
         </div>
 
+        {!readOnly && (
         <div className="flex items-center gap-1">
           <SystemTooltip content="Vincular negociação existente">
             <button
@@ -717,6 +720,7 @@ export function ConversationDealsPanel({
             </button>
           </SystemTooltip>
         </div>
+        )}
       </div>
 
       <ConversationDealContext
@@ -732,7 +736,9 @@ export function ConversationDealsPanel({
       ) : deals.length === 0 ? (
         <div className="text-center py-4">
           <p className="text-[11px] text-muted-foreground/60 italic">
-            Vincule uma negociação existente ou crie uma para iniciar o atendimento.
+            {readOnly
+              ? "Nenhuma negociação vinculada a este atendimento."
+              : "Vincule uma negociação existente ou crie uma para iniciar o atendimento."}
           </p>
           <button
             onClick={() => setIsCreateOpen(true)}
@@ -1251,6 +1257,7 @@ export function ConversationDealsPanel({
                           )
                         )}
 
+                        {!readOnly && (
                         <SystemTooltip content="Editar informações deste card">
                           <button
                             type="button"
@@ -1261,6 +1268,7 @@ export function ConversationDealsPanel({
                             <Pencil className="h-3 w-3" />
                           </button>
                         </SystemTooltip>
+                        )}
 
                         <SystemTooltip content="Abrir negociação no CRM">
                           <button
@@ -1279,7 +1287,7 @@ export function ConversationDealsPanel({
                           </button>
                         </SystemTooltip>
 
-                        {deal.isLinked !== false && <SystemTooltip content="Desvincular negociação deste atendimento">
+                        {!readOnly && deal.isLinked !== false && <SystemTooltip content="Desvincular negociação deste atendimento">
                           <button
                             type="button"
                             onClick={() => handleUnlink(deal.id)}

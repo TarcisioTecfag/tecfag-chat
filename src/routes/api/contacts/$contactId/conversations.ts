@@ -191,27 +191,52 @@ export const Route = createFileRoute("/api/contacts/$contactId/conversations")({
             }
 
             if (targetConv) {
-              const [visible] = await tx
+              const connectionFilter = preferredConnectionId
+                ? eq(conversations.whatsappConnectionId, preferredConnectionId)
+                : isNull(conversations.whatsappConnectionId);
+              const [operationalVisible] = await tx
                 .select({ id: conversations.id })
                 .from(conversations)
                 .where(
                   and(
                     eq(conversations.id, targetConv.id),
                     eq(conversations.tenantId, tenantId),
-                    preferredConnectionId
-                      ? eq(conversations.whatsappConnectionId, preferredConnectionId)
-                      : isNull(conversations.whatsappConnectionId),
+                    connectionFilter,
                     conversationReadCondition(session),
                   ),
                 )
                 .limit(1);
-              if (!visible) {
+              if (!operationalVisible) {
+                const [lookupVisible] = await tx
+                  .select({ id: conversations.id })
+                  .from(conversations)
+                  .where(
+                    and(
+                      eq(conversations.id, targetConv.id),
+                      eq(conversations.tenantId, tenantId),
+                      connectionFilter,
+                      conversationReadCondition(session, { includeReadOnlyLookup: true }),
+                    ),
+                  )
+                  .limit(1);
+                if (!lookupVisible) {
+                  return {
+                    forbidden: true,
+                    reason: "conversation_not_visible" as const,
+                    targetConv,
+                    contactMainChannel: contact.mainChannel,
+                  } as const;
+                }
+                // Acesso exclusivamente por consulta (somente leitura): não altera fila, dono, carteira nem vínculos de CRM.
                 return {
-                  forbidden: true,
-                  reason: "conversation_not_visible" as const,
-                  targetConv,
-                  contactMainChannel: contact.mainChannel,
-                } as const;
+                  conversationId: targetConv.id,
+                  created: false,
+                  readOnly: true,
+                  lookupReadOnly: true,
+                  queueState: targetConv.queueState,
+                  contactPhoneId: targetPhoneItem?.id || null,
+                  contactPhone: targetPhoneItem?.phone || contact.phone || null,
+                };
               }
             }
             const actualContactId = targetConv?.contactId || contactId;

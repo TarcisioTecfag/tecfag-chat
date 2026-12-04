@@ -20,6 +20,7 @@ import { WhatsappNumberPicker } from "./WhatsappNumberPicker";
 import type { Message } from "@/lib/mockData";
 import { WhatsappLogo, InstagramLogo, MessengerLogo, SiteLogo } from "./ChatList";
 import { isSiteConversationId } from "@/lib/livechat/site-channel-policy";
+import { isConversationLookupReadOnly } from "@/lib/access-control/conversation-policy";
 import {
   computeChannelBoundaryMarkers,
   isSiteOriginMessage,
@@ -89,6 +90,7 @@ import {
   Copy,
   Check,
   ListTodo,
+  Eye,
 } from "lucide-react";
 import {
   Dialog,
@@ -1297,7 +1299,11 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
   const unifiedHistory = useContactWhatsappHistory(tenant, activeChat?.id, connectionsState.enabled && showAllNumbers && activeChat?.channel === "whatsapp" && !isSiteConversationId(activeChat.id) && activeChat.id !== "valentina");
   const openSourceConversation = async (id: string) => {
     await refreshConversations(id);
-    setActiveQueue("todos");
+    setActiveQueue(
+      permissions?.chat?.restrictToOwnChats === true || permissions?.chat?.canViewQueueAll === false
+        ? "meus"
+        : "todos",
+    );
     setSelectedChatId(id);
   };
 
@@ -1331,6 +1337,29 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
   const initialTransientState = activeChat?.id ? transientChatPanelCache.get(activeChat.id) : undefined;
   const [noteScope, setNoteScope] = useState<"current" | "general">(initialTransientState?.noteScope ?? "current");
   const isOwner = !!activeChat && activeChat.operatorId === currentOperatorId;
+  const readPrincipal = useMemo(
+    () => ({
+      tenantId: tenant ?? "",
+      operator: { id: currentOperatorId, role: sessionRole ?? undefined, groupId: currentGroup?.id ?? null },
+      permissions,
+      accessGroup: currentGroup,
+    }),
+    [tenant, currentOperatorId, sessionRole, permissions, currentGroup],
+  );
+  const isLookupReadOnly = useMemo(() => {
+    if (!activeChat || activeChat.id === "valentina") return false;
+    if (activeChat.lookupReadOnly) return true;
+    return isConversationLookupReadOnly(readPrincipal, {
+      id: activeChat.id,
+      tenantId: tenant ?? "",
+      operatorId: activeChat.operatorId ?? null,
+      queueState: activeChat.queue,
+      mainChannel: activeChat.channel,
+      whatsappConnectionId: activeChat.whatsappConnectionId ?? null,
+      connectionCanRead: Boolean(activeChat.whatsappConnectionId),
+    });
+  }, [activeChat, readPrincipal, tenant]);
+  const canEditHeaderClientInfo = canEditClientInfo && !isLookupReadOnly;
   const canCapture = canCaptureChat;
   const canTransfer = canTransferChat;
   const canFinish = canFinishChat;
@@ -1376,7 +1405,13 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
       setHeaderPhonePopoverOpen(false);
       if (data.conversationId) {
         await refreshConversations(data.conversationId);
-        setActiveQueue("todos");
+        setActiveQueue(
+          data.lookupReadOnly ||
+            permissions?.chat?.restrictToOwnChats === true ||
+            permissions?.chat?.canViewQueueAll === false
+            ? "meus"
+            : "todos",
+        );
         setSelectedChatId(data.conversationId);
       }
     } catch (err: any) {
@@ -1393,7 +1428,7 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
   }, []);
 
   const startHeaderNameEdit = () => {
-    if (!canEditClientInfo || !activeChat || activeChat.id === "valentina") return;
+    if (!canEditHeaderClientInfo || !activeChat || activeChat.id === "valentina") return;
     setHeaderNameDraft(activeChat.name || "");
     setIsEditingHeaderName(true);
     setTimeout(() => {
@@ -3609,7 +3644,7 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
               </div>
             ) : (
               <div className="flex items-center gap-1 min-w-0">
-                {canEditClientInfo && activeChat.id !== "valentina" ? (
+                {canEditHeaderClientInfo && activeChat.id !== "valentina" ? (
                   <SystemTooltip content="Clique para editar o nome do contato">
                     <button
                       type="button"
@@ -3624,7 +3659,7 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                 )}
                 {activeChat.id !== "valentina" && (
                   <div className="flex items-center gap-0.5 shrink-0">
-                    {canEditClientInfo && (
+                    {canEditHeaderClientInfo && (
                       <SystemTooltip content="Editar nome do contato">
                         <button
                           type="button"
@@ -3802,6 +3837,12 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                     <span className="truncate">Atendimento Finalizado</span>
                   </span>
                 )}
+                {isLookupReadOnly && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-border bg-muted/80 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-muted-foreground shrink-0">
+                    <Eye className="h-2.5 w-2.5" />
+                    <span>Somente leitura</span>
+                  </span>
+                )}
               </span>
             )}
           </div>
@@ -3809,7 +3850,8 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
 
         {/* Handover Operations Actions */}
         <div className="flex items-center gap-1 md:gap-2 relative shrink-0">
-          {activeChat.id !== "valentina" &&
+          {!isLookupReadOnly &&
+            activeChat.id !== "valentina" &&
             activeChat.channel === "whatsapp" &&
             connectionsState.enabled &&
             (sessionRole === "admin" ||
@@ -3977,7 +4019,7 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
               )}
 
               {/* Local Dial Button (VigosPhone) */}
-              {activeChat.id !== "valentina" && !!activeChat.phone && (
+              {!isLookupReadOnly && activeChat.id !== "valentina" && !!activeChat.phone && (
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <a
@@ -3995,7 +4037,7 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
               )}
 
               {/* Transferência direta exige transferência; atendimento alheio exige override. */}
-              {activeChat.id !== "valentina" && canTransfer && (isOwner || canOverride) && (
+              {!isLookupReadOnly && activeChat.id !== "valentina" && canTransfer && (isOwner || canOverride) && (
                 <div className="relative">
                   <button
                     onClick={() => setShowTransferDropdown(!showTransferDropdown)}
@@ -4186,7 +4228,7 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
               )}
 
               {/* Finish Chat — apenas para o dono com canFinishChat */}
-              {activeChat.id !== "valentina" && isOwner && canFinish && (
+              {!isLookupReadOnly && activeChat.id !== "valentina" && isOwner && canFinish && (
                 <button
                   onClick={() => setShowFinishConfirmModal(true)}
                   className="grid sm:flex h-8 w-8 sm:h-9 sm:w-auto place-items-center items-center gap-1.5 rounded-xl bg-primary sm:px-2.5 md:px-4 text-xs font-bold text-primary-foreground hover:opacity-90 transition cursor-pointer shadow-soft"
@@ -4197,7 +4239,8 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
               )}
             </>
           ) : (
-            /* Claim Chat — fila/automação, apenas para quem tem canCaptureChat */
+            /* Claim Chat — fila/automação, apenas para quem tem canCaptureChat (nunca em modo consulta) */
+            !isLookupReadOnly &&
             activeChat.queue !== "finalizados" &&
             !activeChat.operatorId &&
             canCapture && (
@@ -4811,8 +4854,9 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                 metaTemplates={metaTemplates}
                 metaTemplatesLoading={metaTemplatesLoading}
                 deliveryNoticeCollapsed={deliveryNoticeCollapsed}
-                onSendExperimentFallbackTemplate={handleSendMetaTemplate}
+                onSendExperimentFallbackTemplate={isLookupReadOnly ? undefined : handleSendMetaTemplate}
                 onOpenMetaTemplatesModal={() => {
+                  if (isLookupReadOnly) return;
                   setShowMetaTemplateModal(true);
                   if (metaTemplates.length === 0 && !metaTemplatesLoading) {
                     void loadMetaTemplates();
@@ -4827,6 +4871,7 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                   );
                 }}
                 onReconcile={async (id, action, uncertain) => {
+                  if (isLookupReadOnly) { toast.info("Modo somente leitura: ações indisponíveis neste atendimento."); return; }
                   if (foreignConversation) { toast.info("Abra a conversa deste número para revisar o envio."); return; }
                   const resolvedClientMessageId = extractPendingClientMessageId(id, m.clientMessageId);
                   try {
@@ -4918,16 +4963,16 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                 onBubbleClick={handleBubbleClick}
                 onMessageContextMenu={handleMessageContextMenu}
                 onScrollToQuoted={handleScrollToQuoted}
-                onSetReactingMsgId={(id) => { if (foreignConversation) { toast.info("Abra a conversa deste número para reagir."); return; } setReactingMsgId(id); }}
-                onSetMarkingEvidenceMsg={(message) => { if (foreignConversation) { toast.info("Abra a conversa de origem para marcar a evidência."); return; } setMarkingEvidenceMsg(message); }}
-                onSetReplyingTo={(message) => { if (foreignConversation) { toast.info("Abra a conversa deste número para citar a mensagem."); return; } setReplyingTo(message); }}
-                onToggleReaction={(chatId, msgId, emoji) => { if (!foreignConversation) handleToggleReactionCallback(chatId, msgId, emoji); }}
+                onSetReactingMsgId={(id) => { if (isLookupReadOnly) { toast.info("Modo somente leitura: ações indisponíveis neste atendimento."); return; } if (foreignConversation) { toast.info("Abra a conversa deste número para reagir."); return; } setReactingMsgId(id); }}
+                onSetMarkingEvidenceMsg={(message) => { if (isLookupReadOnly) { toast.info("Modo somente leitura: ações indisponíveis neste atendimento."); return; } if (foreignConversation) { toast.info("Abra a conversa de origem para marcar a evidência."); return; } setMarkingEvidenceMsg(message); }}
+                onSetReplyingTo={(message) => { if (isLookupReadOnly) { toast.info("Modo somente leitura: ações indisponíveis neste atendimento."); return; } if (foreignConversation) { toast.info("Abra a conversa deste número para citar a mensagem."); return; } setReplyingTo(message); }}
+                onToggleReaction={(chatId, msgId, emoji) => { if (!isLookupReadOnly && !foreignConversation) handleToggleReactionCallback(chatId, msgId, emoji); }}
                 onMediaClick={handleMediaClick}
                 onSaveSticker={handleSaveSticker}
                 onOpenWarningChat={handleOpenWarningChat}
                 onAcknowledgeWhisper={acknowledgeWhisper}
                 onSendWelcomeSuggestion={handleSendWelcomeSuggestion}
-                onUseSuggestedReply={canUseUnsupportedReply ? handleApplyUnsupportedReply : undefined}
+                onUseSuggestedReply={!isLookupReadOnly && canUseUnsupportedReply ? handleApplyUnsupportedReply : undefined}
               />
             );
           });
@@ -5167,11 +5212,11 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                 )}
               </div>
             </div>
-          ) : dealRequirement.pending ? (
+          ) : !isLookupReadOnly && dealRequirement.pending ? (
             <ConversationDealRequirement conversationId={activeChat.id} contactId={activeChat.contactId} customerName={activeChat.name} error={dealRequirement.error} selectionRequired={dealRequirement.currentRequired} />
           ) : !isOwner && activeChat.operatorId ? (
             <div className="mx-auto max-w-2xl space-y-2.5">
-              {showInlineAnnotationComposer && canSendInternalNotes && activeChat.id !== "valentina" && (
+              {!isLookupReadOnly && showInlineAnnotationComposer && canSendInternalNotes && activeChat.id !== "valentina" && (
                 <InlineChatNoteComposer
                   conversationId={activeChat.id}
                   onClose={() => setShowInlineAnnotationComposer(false)}
@@ -5180,19 +5225,22 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
               <div className="rounded-xl border border-border/80 border-l-[6px] border-l-primary bg-card p-5 shadow-xs">
                 <div className="flex items-start gap-3.5">
                   <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-                    <Lock className="h-4.5 w-4.5" />
+                    {isLookupReadOnly ? <Eye className="h-4.5 w-4.5" /> : <Lock className="h-4.5 w-4.5" />}
                   </div>
                   <div className="flex-1 space-y-3">
                     <div>
                       <h4 className="text-sm font-bold text-foreground">
-                        Atendimento com {ownerOperator?.name ?? "outro operador"}
+                        {isLookupReadOnly
+                          ? `Atendimento com ${ownerOperator?.name ?? "outro operador"} (Somente Leitura)`
+                          : `Atendimento com ${ownerOperator?.name ?? "outro operador"}`}
                       </h4>
                       <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                        Este atendimento está sob responsabilidade de{" "}
-                        {ownerOperator?.name ?? "outro operador"}. Somente o operador responsável pode
-                        responder mensagens nesta conversa.
+                        {isLookupReadOnly
+                          ? `Este atendimento está em andamento com ${ownerOperator?.name ?? "outro operador"}. Você abriu esta conversa apenas para consulta e não pode responder ou executar ações.`
+                          : `Este atendimento está sob responsabilidade de ${ownerOperator?.name ?? "outro operador"}. Somente o operador responsável pode responder mensagens nesta conversa.`}
                       </p>
                     </div>
+                    {!isLookupReadOnly && (canOverride || (canSendInternalNotes && activeChat.id !== "valentina")) && (
                     <div className="flex flex-wrap items-center gap-3">
                       {canOverride && (
                         <button
@@ -5220,7 +5268,7 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                           <span>{showInlineAnnotationComposer ? "Fechar Anotação" : "Anotação"}</span>
                         </button>
                       )}
-                      {canTransfer && (
+                      {canTransfer && canOverride && (
                         <button
                           type="button"
                           onClick={() => setShowTransferModal(true)}
@@ -5231,6 +5279,7 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                         </button>
                       )}
                     </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -5238,7 +5287,7 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
           ) : !activeChat.operatorId && activeChat.queue !== "automacao" ? (
             /* ── BLOQUEIO: fila de espera ── */
             <div className="mx-auto max-w-2xl space-y-2.5">
-              {showInlineAnnotationComposer && canSendInternalNotes && activeChat.id !== "valentina" && (
+              {!isLookupReadOnly && showInlineAnnotationComposer && canSendInternalNotes && activeChat.id !== "valentina" && (
                 <InlineChatNoteComposer
                   conversationId={activeChat.id}
                   onClose={() => setShowInlineAnnotationComposer(false)}
@@ -5247,18 +5296,22 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
               <div className="rounded-xl border border-border/80 border-l-[6px] border-l-primary bg-card p-5 shadow-xs">
                 <div className="flex items-start gap-3.5">
                   <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-                    <Clock className="h-4.5 w-4.5" />
+                    {isLookupReadOnly ? <Eye className="h-4.5 w-4.5" /> : <Clock className="h-4.5 w-4.5" />}
                   </div>
                   <div className="flex-1 space-y-3">
                     <div>
                       <h4 className="text-sm font-bold text-foreground">
-                        Cliente aguardando na fila de espera
+                        {isLookupReadOnly
+                          ? "Cliente aguardando na fila de espera (Somente Leitura)"
+                          : "Cliente aguardando na fila de espera"}
                       </h4>
                       <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                        Este atendimento está na fila aguardando atribuição. Capture o atendimento
-                        para começar a responder o cliente ou direcione-o para outro operador.
+                        {isLookupReadOnly
+                          ? "Este atendimento está na fila de espera. Você abriu esta conversa apenas para consulta e não pode capturar, responder ou transferir."
+                          : "Este atendimento está na fila aguardando atribuição. Capture o atendimento para começar a responder o cliente ou direcione-o para outro operador."}
                       </p>
                     </div>
+                    {!isLookupReadOnly && (
                     <div className="flex flex-wrap items-center gap-3">
                       {canCapture && (
                         <button
@@ -5297,6 +5350,7 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                         </button>
                       )}
                     </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -5304,7 +5358,7 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
           ) : activeChat.queue === "automacao" ? (
             /* ── BLOQUEIO: automação ── */
             <div className="mx-auto max-w-2xl space-y-2.5">
-              {showInlineAnnotationComposer && canSendInternalNotes && activeChat.id !== "valentina" && (
+              {!isLookupReadOnly && showInlineAnnotationComposer && canSendInternalNotes && activeChat.id !== "valentina" && (
                 <InlineChatNoteComposer
                   conversationId={activeChat.id}
                   onClose={() => setShowInlineAnnotationComposer(false)}
@@ -5313,18 +5367,22 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
               <div className="rounded-xl border border-border/80 border-l-[6px] border-l-primary bg-card p-5 shadow-xs">
                 <div className="flex items-start gap-3.5">
                   <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-                    <Bot className="h-4.5 w-4.5" />
+                    {isLookupReadOnly ? <Eye className="h-4.5 w-4.5" /> : <Bot className="h-4.5 w-4.5" />}
                   </div>
                   <div className="flex-1 space-y-3">
                     <div>
                       <h4 className="text-sm font-bold text-foreground">
-                        Com {aiPersona.name} (I.A)
+                        {isLookupReadOnly
+                          ? `Com ${aiPersona.name} (I.A) — Somente Leitura`
+                          : `Com ${aiPersona.name} (I.A)`}
                       </h4>
                       <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                        {aiPersona.name} está conduzindo o atendimento inicial deste cliente. Você
-                        pode assumir a qualquer momento para continuar o atendimento de forma humana.
+                        {isLookupReadOnly
+                          ? `${aiPersona.name} está conduzindo o atendimento inicial deste cliente. Você abriu esta conversa apenas para consulta e não pode assumir, responder ou transferir.`
+                          : `${aiPersona.name} está conduzindo o atendimento inicial deste cliente. Você pode assumir a qualquer momento para continuar o atendimento de forma humana.`}
                       </p>
                     </div>
+                    {!isLookupReadOnly && (
                     <div className="flex flex-wrap items-center gap-3">
                       {canCapture && (
                         <button
@@ -5363,6 +5421,7 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                         </button>
                       )}
                     </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -6120,9 +6179,9 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
           )}
         </div>
       ) : (() => {
-        const canReactivateClosed = isOwner || canCapture;
-        const canTransferClosed = canTransfer;
-        const canAnnotateClosed = canSendInternalNotes && activeChat.id !== "valentina";
+        const canReactivateClosed = !isLookupReadOnly && (isOwner || canCapture);
+        const canTransferClosed = !isLookupReadOnly && canTransfer;
+        const canAnnotateClosed = !isLookupReadOnly && canSendInternalNotes && activeChat.id !== "valentina";
         return (
         <div className="px-2.5 pb-2.5 md:px-5 md:pb-5">
           <div className="mx-auto max-w-2xl space-y-2.5">

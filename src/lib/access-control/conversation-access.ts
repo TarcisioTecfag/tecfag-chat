@@ -59,10 +59,19 @@ export async function hasWhatsappConnectionAccess(
   return !!connection;
 }
 
+export interface ConversationReadAccessOptions {
+  includeReadOnlyLookup?: boolean;
+}
+
 /** Use in SQL before pagination/counting, including direct-ID queries. Never filter a fetched page. */
-export function conversationReadCondition(session: ConversationPrincipal) {
+export function conversationReadCondition(
+  session: ConversationPrincipal,
+  options?: ConversationReadAccessOptions,
+) {
   const rules = conversationReadRules(session);
   if (!rules.enabled || !rules.channels.length || !rules.queues.length) return sql`false`;
+  const includeLookupReadOnly =
+    options?.includeReadOnlyLookup === true && rules.allowAllConversationsReadOnly;
   const sitePattern = `${SITE_CONVERSATION_PREFIX}%`;
   const allowWhatsapp = rules.channels.includes("whatsapp");
   const allowLivechat = rules.channels.includes("livechat");
@@ -96,8 +105,9 @@ export function conversationReadCondition(session: ConversationPrincipal) {
   const channelCondition = channelParts.length > 1 ? or(...channelParts) : channelParts[0];
   if (!channelCondition) return sql`false`;
 
-  const queueCondition =
-    rules.allowAllClosedHistory && !rules.queues.includes("finalizados")
+  const queueCondition = includeLookupReadOnly
+    ? undefined
+    : rules.allowAllClosedHistory && !rules.queues.includes("finalizados")
       ? or(
           inArray(conversations.queueState, rules.queues),
           eq(conversations.queueState, "finalizados"),
@@ -112,11 +122,13 @@ export function conversationReadCondition(session: ConversationPrincipal) {
           )
         : inArray(conversations.queueState, rules.queues);
 
-  const ownerCondition = rules.ownOnly
-    ? eq(conversations.operatorId, session.operator.id)
-    : !rules.others
-      ? or(eq(conversations.operatorId, session.operator.id), isNull(conversations.operatorId))
-      : undefined;
+  const ownerCondition = includeLookupReadOnly
+    ? undefined
+    : rules.ownOnly
+      ? eq(conversations.operatorId, session.operator.id)
+      : !rules.others
+        ? or(eq(conversations.operatorId, session.operator.id), isNull(conversations.operatorId))
+        : undefined;
 
   const effectiveOwnerCondition =
     ownerCondition && rules.allowAllClosedHistory
@@ -159,6 +171,7 @@ export function conversationReadCondition(session: ConversationPrincipal) {
 export async function requireConversationAccess(
   session: ConversationPrincipal,
   conversationId: string,
+  options?: ConversationReadAccessOptions,
 ): Promise<Response | null> {
   if (!conversationReadRules(session).enabled)
     return Response.json({ error: "Permissão insuficiente.", code: "FORBIDDEN" }, { status: 403 });
@@ -169,7 +182,7 @@ export async function requireConversationAccess(
       and(
         eq(conversations.id, conversationId),
         eq(conversations.tenantId, session.tenantId),
-        conversationReadCondition(session),
+        conversationReadCondition(session, options),
       ),
     )
     .limit(1);

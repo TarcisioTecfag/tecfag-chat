@@ -12,7 +12,7 @@ import {
   OperatorTemplate,
 } from "@/lib/mockData";
 import { GroupPermissions, DEFAULT_ADMIN_PERMISSIONS, normalizeGroupPermissions } from "@/lib/rbac";
-import { conversationReadRules } from "@/lib/access-control/conversation-policy";
+import { conversationReadRules, isConversationLookupReadOnly } from "@/lib/access-control/conversation-policy";
 import {
   isPersonalPendingQueueEnabled,
   resolveConversationPendingQueueReason,
@@ -2268,17 +2268,29 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     const currentConvs = tenant === "tecfag" ? tecfagConvs : valemConvs;
     if (currentConvs.length === 0) return;
-    const currentReadRules = conversationReadRules({
+    const currentPrincipal = {
       tenantId: tenant ?? "",
-      operator: { id: currentOperatorId, role: sessionRole ?? undefined },
+      operator: { id: currentOperatorId, role: sessionRole ?? undefined, groupId: currentGroup?.id ?? null },
       permissions: sessionPermissions ?? undefined,
-    });
+      accessGroup: currentGroup,
+    };
+    const currentReadRules = conversationReadRules(currentPrincipal);
     if (
       selectedChatId &&
       currentConvs.some(
         (c) =>
           c.id === selectedChatId &&
           (matchesActiveQueue(c, activeQueue) ||
+            c.lookupReadOnly === true ||
+            isConversationLookupReadOnly(currentPrincipal, {
+              id: c.id,
+              tenantId: tenant ?? "",
+              operatorId: c.operatorId ?? null,
+              queueState: c.queue,
+              mainChannel: c.channel,
+              whatsappConnectionId: c.whatsappConnectionId ?? null,
+              connectionCanRead: Boolean(c.whatsappConnectionId),
+            }) ||
             (c.queue === "finalizados" &&
               (currentReadRules.allowAllClosedHistory ||
                 (currentReadRules.allowOwnClosedHistory &&
@@ -4622,7 +4634,16 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const markAsRead = (id: string) => {
-    if (!conversationsRef.current.some((chat) => chat.id === id && chat.unreadCount > 0)) return;
+    const targetChat = conversationsRef.current.find((chat) => chat.id === id);
+    if (!targetChat || targetChat.unreadCount <= 0) return;
+    if (
+      id !== "valentina" &&
+      (targetChat.lookupReadOnly ||
+        targetChat.queue !== "meus" ||
+        targetChat.operatorId !== currentOperatorIdRef.current)
+    ) {
+      return;
+    }
     setConversations((prev) =>
       prev.map((c) => (c.id === id ? { ...c, unreadCount: 0 } : c))
     );
@@ -4652,6 +4673,16 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [selectedChatId, activeView, setConversations]);
 
   const markAsUnread = (id: string) => {
+    const targetChat = conversationsRef.current.find((chat) => chat.id === id);
+    if (
+      id !== "valentina" &&
+      (!targetChat ||
+        targetChat.lookupReadOnly ||
+        targetChat.queue !== "meus" ||
+        targetChat.operatorId !== currentOperatorIdRef.current)
+    ) {
+      return;
+    }
     setConversations((prev) =>
       prev.map((c) => (c.id === id ? { ...c, unreadCount: Math.max(c.unreadCount, 1) } : c))
     );

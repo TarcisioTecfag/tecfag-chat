@@ -31,7 +31,7 @@ export const Route = createFileRoute("/api/whatsapp/contact-history")({
           return Response.json({ error: "Recurso não habilitado." }, { status: 409 });
         const url = new URL(request.url);
         const conversationId = url.searchParams.get("conversationId") || "";
-        const denied = await requireConversationAccess(session, conversationId);
+        const denied = await requireConversationAccess(session, conversationId, { includeReadOnlyLookup: true });
         if (denied) return denied;
         if (conversationId.startsWith("conv-lc-")) {
           return Response.json(
@@ -55,7 +55,7 @@ export const Route = createFileRoute("/api/whatsapp/contact-history")({
         // conversa oficial foi encerrada na transferência ou o grupo restringe a aba Finalizados.
         const historyVisibilityCondition = origin.whatsappConnectionId
           ? or(
-              conversationReadCondition(session),
+              conversationReadCondition(session, { includeReadOnlyLookup: true }),
               and(
                 eq(conversations.tenantId, session.tenantId),
                 eq(conversations.contactId, origin.contactId),
@@ -63,7 +63,7 @@ export const Route = createFileRoute("/api/whatsapp/contact-history")({
                 notLike(conversations.id, "conv-lc-%"),
               ),
             )!
-          : conversationReadCondition(session);
+          : conversationReadCondition(session, { includeReadOnlyLookup: true });
         // Conversas do chat do Site (`conv-lc-%`) nunca pertencem ao feed unificado de WhatsApp:
         // quando há ponte Site → WhatsApp, as mensagens já são espelhadas (`lcx-*`) na conversa
         // de WhatsApp. Filtrar aqui evita exibir mensagens do Site e cópias `lcx-*` em duplicidade.

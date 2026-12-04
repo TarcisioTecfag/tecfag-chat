@@ -117,6 +117,7 @@ test("SQL predicate and record evaluator agree across tenant, owner, channel (si
     VENDEDOR_MINE_AND_QUEUE_PRESET,
     { restrictToOwnChats: true, canViewQueueClosed: false, canReadOwnClosedHistory: true, canReadAllClosedHistory: false },
     { restrictToOwnChats: true, canViewQueueClosed: true, canReadAllClosedHistory: true },
+    { restrictToOwnChats: true, canViewQueueClosed: false, canReadAllConversationsReadOnly: true },
     { canViewQueueBot: false },
     { canViewQueueWaiting: false, canViewAllChats: true },
   ]) {
@@ -124,6 +125,8 @@ test("SQL predicate and record evaluator agree across tenant, owner, channel (si
       const p = principal(chat, { accessGroup: { allowedChannels } });
       const actual = await h.db.select({ id: h.conversations.id }).from(h.conversations).where(h.conversationReadCondition(p));
       assert.deepEqual(actual.map((row) => row.id), rows.filter((row) => canReadConversation(p, row)).map((row) => row.id));
+      const actualLookup = await h.db.select({ id: h.conversations.id }).from(h.conversations).where(h.conversationReadCondition(p, { includeReadOnlyLookup: true }));
+      assert.deepEqual(actualLookup.map((row) => row.id), rows.filter((row) => canReadConversation(p, row, { allowLookupReadOnly: true })).map((row) => row.id));
     }
   }
 });

@@ -1438,6 +1438,47 @@ if (!databaseUrl) {
       );
     }
 
+    // 10l. Liberar consulta somente leitura de qualquer conversa pela Base de Clientes/CRM
+    // (inclusive atendimentos ativos de outros operadores, na fila ou com o Fagner IA)
+    // para o grupo Vendedor da Tecfag — mantendo filtros/abas da sidebar estritamente restritos
+    // e bloqueando toda e qualquer ação, preservando o tenant 'valem' 100% intocado (04/12/2026)
+    const tecfagVendedorReadOnlyLookupName =
+      "enable_tecfag_vendedor_readonly_lookup_2026_12_04_v1";
+    const [appliedTecfagVendedorReadOnlyLookup] = await sql`
+      SELECT name FROM app_deploy_migrations WHERE name = ${tecfagVendedorReadOnlyLookupName}
+    `;
+    if (!appliedTecfagVendedorReadOnlyLookup) {
+      await sql.begin(async (tx) => {
+        const patchChat = {
+          canReadAllConversationsReadOnly: true,
+        };
+        const updatedGroups = await tx`
+          UPDATE access_groups
+          SET permissions = jsonb_set(
+            COALESCE(permissions, '{}'::jsonb),
+            '{chat}',
+            COALESCE(permissions -> 'chat', '{}'::jsonb) || ${tx.json(patchChat)},
+            true
+          )
+          WHERE tenant_id = 'tecfag'
+            AND LOWER(TRIM(name)) LIKE 'vendedor%'
+          RETURNING id, name
+        `;
+        await tx`
+          INSERT INTO app_deploy_migrations (name)
+          VALUES (${tecfagVendedorReadOnlyLookupName})
+          ON CONFLICT (name) DO NOTHING
+        `;
+        console.log(
+          `[platform migration] ${tecfagVendedorReadOnlyLookupName} concluída (${updatedGroups.length} grupo(s) atualizado(s)).`,
+        );
+      });
+    } else {
+      console.log(
+        `[platform migration] ${tecfagVendedorReadOnlyLookupName} já aplicada anteriormente.`,
+      );
+    }
+
     // 11. Higienização contínua de sectors.operator_ids (remove IDs de operadores órfãos/excluídos e deduplica por setor)
     try {
       const [allSectors, allOperators] = await Promise.all([

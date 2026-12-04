@@ -21,7 +21,11 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { useWhatsappConnections } from "@/hooks/useWhatsappConnections";
 import { useOptionalOnboarding } from "@/hooks/useOnboarding";
 import { useOnboardingAdapter } from "@/hooks/useOnboardingAdapter";
-import { canReadConversation, conversationReadRules } from "@/lib/access-control/conversation-policy";
+import {
+  canReadConversation,
+  conversationReadRules,
+  isConversationLookupReadOnly,
+} from "@/lib/access-control/conversation-policy";
 import {
   formatPendingQueueBadge,
   getPendingQueueReasonLabel,
@@ -365,20 +369,29 @@ export function ChatList({ embedded = false }: { embedded?: boolean }) {
       const nextQueue = queueTabIds[0];
       setActiveQueue(nextQueue);
       const selectedConv = selectedChatId ? conversations.find((c) => c.id === selectedChatId) : undefined;
+      const selectedResource = selectedConv
+        ? {
+            id: selectedConv.id,
+            tenantId: tenant ?? "",
+            operatorId: selectedConv.operatorId ?? null,
+            queueState: selectedConv.queue,
+            mainChannel: selectedConv.channel,
+            whatsappConnectionId: selectedConv.whatsappConnectionId ?? null,
+            connectionCanRead: Boolean(selectedConv.whatsappConnectionId),
+          }
+        : null;
       const keepSelected =
         selectedChatId === "valentina" ||
         Boolean(
           selectedConv &&
-            canReadConversation(readPrincipal, {
-              tenantId: tenant ?? "",
-              operatorId: selectedConv.operatorId ?? null,
-              queueState: selectedConv.queue,
-              mainChannel: selectedConv.channel,
-            }) &&
+            selectedResource &&
+            canReadConversation(readPrincipal, selectedResource, { allowLookupReadOnly: true }) &&
             ((nextQueue === "fila" && personalPendingQueueMode
               ? resolveConversationPendingQueueReason(selectedConv, currentOperatorId) !== null
               : (nextQueue === "todos" || selectedConv.queue === nextQueue) &&
                 (nextQueue !== "meus" || selectedConv.operatorId === currentOperatorId)) ||
+              selectedConv.lookupReadOnly === true ||
+              isConversationLookupReadOnly(readPrincipal, selectedResource) ||
               (selectedConv.queue === "finalizados" &&
                 (readRules.allowAllClosedHistory ||
                   (readRules.allowOwnClosedHistory &&
@@ -388,7 +401,7 @@ export function ChatList({ embedded = false }: { embedded?: boolean }) {
         setSelectedChatId(null);
       }
     }
-  }, [queueTabIds, activeQueue, setActiveQueue, setSelectedChatId, selectedChatId, conversations, currentOperatorId, personalPendingQueueMode, readPrincipal, readRules.allowAllClosedHistory, readRules.allowOwnClosedHistory, tenant]);
+  }, [queueTabIds, activeQueue, setActiveQueue, setSelectedChatId, selectedChatId, conversations, currentOperatorId, personalPendingQueueMode, readPrincipal, readRules.allowAllClosedHistory, readRules.allowOwnClosedHistory, readRules.allowAllConversationsReadOnly, tenant]);
   useTabNavigation({
     tabs: queueTabIds,
     activeTab: activeQueue,

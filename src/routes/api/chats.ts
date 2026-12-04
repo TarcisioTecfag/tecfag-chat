@@ -8,7 +8,7 @@ import { getAiPersona } from "../../lib/ai-persona";
 import { readReactions } from "../../lib/whatsapp/meta-reactions";
 import { SessionManager } from "../../lib/baileys/session-manager";
 import { conversationReadCondition, requireConversationAccess, requireConversationWriteAccess } from "../../lib/access-control/conversation-access";
-import { conversationReadRules } from "../../lib/access-control/conversation-policy";
+import { conversationReadRules, isConversationLookupReadOnly } from "../../lib/access-control/conversation-policy";
 import { getDealContext, recordConversationAction, assertDealContextVersion, DealContextError, findActiveGraceDeal } from "../../lib/crm/conversation-deal-context";
 import { getContactPhonesMap } from "../../lib/crm/contact-phones";
 import { computeContactPhoneIdentity, getContactPhoneTypeLabel } from "../../lib/contact-phone-types";
@@ -225,7 +225,7 @@ export const Route = createFileRoute("/api/chats")({
               return Response.json({ error: "Informe até 100 identificadores válidos." }, { status: 400 });
             }
             const visible = ids.length ? await db.select({ id: conversations.id }).from(conversations).where(and(
-              eq(conversations.tenantId, session.tenantId), inArray(conversations.id, [...new Set(ids)]), conversationReadCondition(session),
+              eq(conversations.tenantId, session.tenantId), inArray(conversations.id, [...new Set(ids)]), conversationReadCondition(session, { includeReadOnlyLookup: true }),
             )) : [];
             return Response.json({ operatorId: session.operator.id, visibleConversationIds: visible.map((row) => row.id) }, { headers: { "Cache-Control": "no-store" } });
           }
@@ -707,7 +707,14 @@ export const Route = createFileRoute("/api/chats")({
             rows = pageIds.map((id) => rowById.get(id)).filter(Boolean) as typeof rows;
           } else {
             // 1. Montar condições da query com isolamento por tenant
-            const conditions = [eq(conversations.tenantId, session.tenantId), conversationReadCondition(session)];
+            // Busca pontual por ID (Base de Clientes/CRM/deep-link) aceita leitura por consulta somente leitura;
+            // listagens de sidebar/abas permanecem estritamente restritas ao escopo operacional do grupo.
+            const conditions = [
+              eq(conversations.tenantId, session.tenantId),
+              requestedConversationId
+                ? conversationReadCondition(session, { includeReadOnlyLookup: true })
+                : conversationReadCondition(session),
+            ];
 
             if (requestedConversationId) {
               conditions.push(eq(conversations.id, requestedConversationId));
@@ -1027,6 +1034,15 @@ export const Route = createFileRoute("/api/chats")({
               siteContext: cf.siteContext || null,
               siteContinuityCode: cf.siteContinuityCode || null,
               queue: row.conversation.queueState || "fila",
+              lookupReadOnly: isConversationLookupReadOnly(session, {
+                id: row.conversation.id,
+                tenantId: session.tenantId,
+                operatorId: row.conversation.operatorId || null,
+                queueState: row.conversation.queueState || "fila",
+                mainChannel: row.contact.mainChannel || "whatsapp",
+                whatsappConnectionId: row.conversation.whatsappConnectionId || null,
+                connectionCanRead: Boolean(row.conversation.whatsappConnectionId),
+              }),
               pendingQueueReason: pendingMap.get(row.conversation.id)?.reason ?? null,
               pendingTransferAtISO: pendingMap.get(row.conversation.id)?.pendingTransferAtISO ?? null,
               operatorId: row.conversation.operatorId || null,

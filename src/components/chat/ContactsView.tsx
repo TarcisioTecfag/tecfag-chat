@@ -672,17 +672,30 @@ export function ContactsView() {
       if (!response.ok) throw new Error(result.error || "Não foi possível abrir o atendimento.");
       await refreshConversations(result.conversationId);
       const canViewClosedTab = permissions?.chat?.canViewQueueClosed === true;
-      const queue: QueueType = result.readOnly
-        ? result.queueState === "fila"
-          ? "fila"
-          : result.queueState === "automacao"
-            ? "automacao"
-            : result.queueState === "finalizados"
-              ? canViewClosedTab
-                ? "finalizados"
+      const canViewBotTab = permissions?.chat?.canViewQueueBot === true;
+      const canViewWaitingTab = permissions?.chat?.canViewQueueWaiting === true;
+      const canViewAllTab =
+        permissions?.chat?.restrictToOwnChats !== true &&
+        permissions?.chat?.canViewQueueAll === true;
+      const queue: QueueType = result.lookupReadOnly
+        ? "meus"
+        : result.readOnly
+          ? result.queueState === "fila"
+            ? canViewWaitingTab
+              ? "fila"
+              : "meus"
+            : result.queueState === "automacao"
+              ? canViewBotTab
+                ? "automacao"
                 : "meus"
-              : "todos"
-        : "meus";
+              : result.queueState === "finalizados"
+                ? canViewClosedTab
+                  ? "finalizados"
+                  : "meus"
+                : canViewAllTab
+                  ? "todos"
+                  : "meus"
+          : "meus";
       setActiveQueue(queue);
       setSelectedChatId(result.conversationId);
       setActiveView("chat");

@@ -209,6 +209,7 @@ export type Conversation = {
   siteContext?: any;
   siteContinuityCode?: string | null;
   queue: QueueType;
+  lookupReadOnly?: boolean;
   pendingQueueReason?: import("./chat-pending-queue").PendingQueueReason | null;
   pendingTransferAtISO?: string | null;
   messages: Message[];

@@ -59,7 +59,7 @@ async function handleMediaRequest(request: Request, isHead: boolean): Promise<Re
   if (!conversationId) {
     return Response.json({ error: "Mídia sem vínculo de atendimento autorizado." }, { status: 404 });
   }
-  const denied = await requireConversationAccess(session, conversationId);
+  const denied = await requireConversationAccess(session, conversationId, { includeReadOnlyLookup: true });
   if (denied) return denied;
 
   const downloadParam = url.searchParams.get("download");

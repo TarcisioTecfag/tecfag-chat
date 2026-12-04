@@ -36,6 +36,7 @@ import { PhoneCountryInput } from "@/components/ui/phone-country-input";
 import { formatSystemAnnotation } from "@/lib/triage/format-system-annotation";
 import { motion } from "framer-motion";
 import { usePermissions } from "@/hooks/usePermissions";
+import { isConversationLookupReadOnly } from "@/lib/access-control/conversation-policy";
 import {
   User,
   Phone,
@@ -90,6 +91,9 @@ export function SharedFiles() {
   const {
     tenant,
     activeChat,
+    currentOperatorId,
+    sessionRole,
+    currentGroup,
     updateTags,
     updateClientInfo,
     baileysConfig,
@@ -102,7 +106,33 @@ export function SharedFiles() {
     refreshConversations,
   } = useChat();
 
-  const { canEditClientInfo, canManageTags, canManageRdCrm, canChangeWalletOperator } = usePermissions();
+  const { permissions, canEditClientInfo, canManageTags, canManageRdCrm, canChangeWalletOperator } = usePermissions();
+
+  const isLookupReadOnly = useMemo(() => {
+    if (!activeChat || activeChat.id === "valentina") return false;
+    if (activeChat.lookupReadOnly) return true;
+    return isConversationLookupReadOnly(
+      {
+        tenantId: tenant ?? "",
+        operator: { id: currentOperatorId, role: sessionRole ?? undefined, groupId: currentGroup?.id ?? null },
+        permissions,
+        accessGroup: currentGroup,
+      },
+      {
+        id: activeChat.id,
+        tenantId: tenant ?? "",
+        operatorId: activeChat.operatorId ?? null,
+        queueState: activeChat.queue,
+        mainChannel: activeChat.channel,
+        whatsappConnectionId: activeChat.whatsappConnectionId ?? null,
+        connectionCanRead: Boolean(activeChat.whatsappConnectionId),
+      },
+    );
+  }, [activeChat, tenant, currentOperatorId, sessionRole, currentGroup, permissions]);
+
+  const effectiveCanEditClientInfo = canEditClientInfo && !isLookupReadOnly;
+  const effectiveCanManageTags = canManageTags && !isLookupReadOnly;
+  const effectiveCanManageRdCrm = canManageRdCrm && !isLookupReadOnly;
 
   const [activeTab, setActiveTab] = useState<"details" | "files" | "events">("details");
   const [showJourneyModal, setShowJourneyModal] = useState(false);
@@ -814,7 +844,13 @@ export function SharedFiles() {
       }
       if (data.conversationId) {
         await refreshConversations(data.conversationId);
-        setActiveQueue("todos");
+        setActiveQueue(
+          data.lookupReadOnly ||
+            permissions?.chat?.restrictToOwnChats === true ||
+            permissions?.chat?.canViewQueueAll === false
+            ? "meus"
+            : "todos",
+        );
         setSelectedChatId(data.conversationId);
       }
     } catch (err: any) {
@@ -825,7 +861,7 @@ export function SharedFiles() {
   };
 
   const startInlineNameEdit = () => {
-    if (!canEditClientInfo || !activeChat || activeChat.id === "valentina") return;
+    if (!effectiveCanEditClientInfo || !activeChat || activeChat.id === "valentina") return;
     setInlineNameValue(activeChat.name || "");
     setIsEditingNameInline(true);
     setTimeout(() => {
@@ -1155,7 +1191,7 @@ export function SharedFiles() {
               <span className="text-[10px] font-bold text-muted-foreground uppercase">
                 Informações
               </span>
-              {canEditClientInfo && activeChat.id !== "valentina" && (
+              {effectiveCanEditClientInfo && activeChat.id !== "valentina" && (
                 <div className="flex items-center gap-2">
                   {isEditingInfo && (
                     <button
@@ -1270,7 +1306,7 @@ export function SharedFiles() {
                           </button>
                         </SystemTooltip>
                       </div>
-                    ) : canEditClientInfo && activeChat.id !== "valentina" ? (
+                    ) : effectiveCanEditClientInfo && activeChat.id !== "valentina" ? (
                       <SystemTooltip content="Clique para editar o nome do contato">
                         <button
                           type="button"
@@ -1288,7 +1324,7 @@ export function SharedFiles() {
                   </div>
                   {!isEditingNameInline && (
                     <div className="flex items-center gap-0.5 shrink-0">
-                      {canEditClientInfo && activeChat.id !== "valentina" && (
+                      {effectiveCanEditClientInfo && activeChat.id !== "valentina" && (
                         <SystemTooltip content="Editar nome do contato">
                           <button
                             type="button"
@@ -1668,7 +1704,8 @@ export function SharedFiles() {
 
             {isTasksExpanded && (
               <div className="space-y-3 pt-0.5 animate-in fade-in duration-150">
-                {/* Formulário de nova tarefa */}
+                {/* Formulário de nova tarefa (oculto em modo consulta somente leitura) */}
+                {effectiveCanManageTags && (
                 <form data-tour="details.task-create" onSubmit={handleCreateTask} className="space-y-2">
                   {/* Nome da tarefa */}
                   <input
@@ -1963,6 +2000,7 @@ export function SharedFiles() {
                     {taskCreating ? "Criando..." : "Criar Tarefa"}
                   </button>
                 </form>
+                )}
 
                 {/* Tarefas criadas na negociação marcada como atual (ordenadas do vencimento mais próximo ao mais distante) */}
                 <div data-tour="details.task-tags" className="space-y-1.5 pt-1 border-t border-border/50">
@@ -2082,11 +2120,12 @@ export function SharedFiles() {
               conversationId={activeChat.id}
               contactId={activeChat.contactId || activeChat.id}
               customerName={activeChat.name}
+              readOnly={isLookupReadOnly}
             />
           )}
 
           {/* RD Station CRM Card Integration */}
-          {canManageRdCrm && activeChat.id !== "valentina" && (
+          {effectiveCanManageRdCrm && activeChat.id !== "valentina" && (
             <RdCrmCard contactId={activeChat.contactId || activeChat.id} tenantId={tenant} />
           )}
         </div>
@@ -2127,6 +2166,7 @@ export function SharedFiles() {
                         </span>
                       </div>
                     </div>
+                    {!isLookupReadOnly && (
                     <button
                       onClick={handleQueryCnpjLive}
                       disabled={isSearchingCnpj}
@@ -2135,6 +2175,7 @@ export function SharedFiles() {
                       <Search className="h-3 w-3" />
                       {isSearchingCnpj ? "Consultando..." : "Consultar API"}
                     </button>
+                    )}
                   </div>
 
                   {/* Form com todos os campos da Receita */}
@@ -2367,6 +2408,7 @@ export function SharedFiles() {
                     </div>
 
                     {/* Botão de Salvar */}
+                    {!isLookupReadOnly && (
                     <div className="pt-2">
                       <button
                         onClick={handleSaveCnpjDetails}
@@ -2377,6 +2419,7 @@ export function SharedFiles() {
                         {isSavingCnpj ? "Salvando Ficha..." : "Salvar Dados da Receita"}
                       </button>
                     </div>
+                    )}
                   </div>
                 </div>
               ) : selectedCategory === "links" ? (

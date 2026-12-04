@@ -35,7 +35,7 @@ export const Route = createFileRoute("/api/chats/$conversationId/deal-context")(
           if ("response" in auth) return auth.response;
           const { session } = auth;
           const tenantId = session.tenantId;
-          const denied = await requireConversationAccess(session, params.conversationId);
+          const denied = await requireConversationAccess(session, params.conversationId, { includeReadOnlyLookup: true });
           if (denied) return denied;
           const state = await db.transaction((tx) =>
             getDealContext(tx, tenantId, params.conversationId, session.operator.id),

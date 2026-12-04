@@ -834,6 +834,7 @@ export function CrmView() {
       try {
         let targetConversationId = deal.primaryConversationId || null;
         let resolvedReadOnly = false;
+        let resolvedLookupReadOnly = false;
         let resolvedQueueState: string | null = null;
 
         if (!targetConversationId && deal.primaryContactId) {
@@ -850,6 +851,7 @@ export function CrmView() {
             const data = await res.json();
             targetConversationId = data?.conversationId || null;
             resolvedReadOnly = Boolean(data?.readOnly);
+            resolvedLookupReadOnly = Boolean(data?.lookupReadOnly);
             resolvedQueueState = typeof data?.queueState === "string" ? data.queueState : null;
           }
         }
@@ -869,12 +871,17 @@ export function CrmView() {
           if (res.ok) {
             const data = await res.json();
             targetConversationId = data?.conversationId || null;
+            resolvedReadOnly = Boolean(data?.readOnly);
+            resolvedLookupReadOnly = Boolean(data?.lookupReadOnly);
+            resolvedQueueState = typeof data?.queueState === "string" ? data.queueState : null;
           }
         }
 
         if (targetConversationId) {
           await refreshConversations(targetConversationId);
-          if (resolvedReadOnly) {
+          if (resolvedLookupReadOnly) {
+            setActiveQueue("meus");
+          } else if (resolvedReadOnly) {
             setActiveQueue(
               resolvedQueueState === "fila"
                 ? "fila"

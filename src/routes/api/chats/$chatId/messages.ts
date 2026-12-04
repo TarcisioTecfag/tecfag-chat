@@ -18,7 +18,7 @@ export const Route = createFileRoute("/api/chats/$chatId/messages")({
           const session = auth.session;
 
           const { chatId } = params as { chatId: string };
-          const denied = await requireConversationAccess(session, chatId);
+          const denied = await requireConversationAccess(session, chatId, { includeReadOnlyLookup: true });
           if (denied) return denied;
           const url = new URL(request.url);
 
@@ -48,7 +48,7 @@ export const Route = createFileRoute("/api/chats/$chatId/messages")({
             eq(messages.tenantId, session.tenantId),
             eq(messages.conversationId, chatId),
             exists(db.select({ id: conversations.id }).from(conversations).where(and(
-              eq(conversations.id, messages.conversationId), eq(conversations.tenantId, session.tenantId), conversationReadCondition(session),
+              eq(conversations.id, messages.conversationId), eq(conversations.tenantId, session.tenantId), conversationReadCondition(session, { includeReadOnlyLookup: true }),
             ))),
           ];
 

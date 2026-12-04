@@ -19,7 +19,7 @@ export const Route = createFileRoute("/api/chats/$conversationId/events")({
         if ("response" in auth) return auth.response;
         const { session } = auth;
         const tenantId = session.tenantId;
-        const denied = await requireConversationAccess(session, params.conversationId);
+        const denied = await requireConversationAccess(session, params.conversationId, { includeReadOnlyLookup: true });
         if (denied) return denied;
         const url = new URL(request.url);
         const cursorRaw = url.searchParams.get("cursor");

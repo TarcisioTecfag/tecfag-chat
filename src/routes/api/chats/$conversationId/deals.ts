@@ -40,7 +40,7 @@ export const Route = createFileRoute("/api/chats/$conversationId/deals")({
 
 
           const { conversationId } = params as { conversationId: string };
-          const denied = await requireConversationAccess(session, conversationId);
+          const denied = await requireConversationAccess(session, conversationId, { includeReadOnlyLookup: true });
           if (denied) return denied;
 
           // Valida existência e propriedade da conversa
@@ -74,8 +74,10 @@ export const Route = createFileRoute("/api/chats/$conversationId/deals")({
               : null;
             const gracePeriodActive = Boolean(graceDeal);
             const isOwnerInMeus = conv.queueState === "meus" && conv.operatorId === session.operator.id;
+            const isLookupReadOnly =
+              !isOwnerInMeus && (await requireConversationAccess(session, conversationId)) !== null;
             const hasActiveCurrentDeal = Boolean(state.context.currentDealId);
-            const dealRequired = gracePeriodActive || hasActiveCurrentDeal
+            const dealRequired = isLookupReadOnly || gracePeriodActive || hasActiveCurrentDeal
               ? false
               : isOwnerInMeus && eligibleCount === 0
                 ? true
@@ -84,7 +86,8 @@ export const Route = createFileRoute("/api/chats/$conversationId/deals")({
                   : !await conversationHasDeal(db, tenantId, conversationId, conv.contactId);
             return Response.json({
               dealRequired,
-              currentDealRequired: !gracePeriodActive && !hasActiveCurrentDeal && eligibleCount > 0 && isOwnerInMeus,
+              currentDealRequired: !isLookupReadOnly && !gracePeriodActive && !hasActiveCurrentDeal && eligibleCount > 0 && isOwnerInMeus,
+              lookupReadOnly: isLookupReadOnly,
               eligibleCount,
               gracePeriodActive,
               graceDeal: graceDeal

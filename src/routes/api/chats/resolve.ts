@@ -37,7 +37,7 @@ export const Route = createFileRoute("/api/chats/resolve")({
             ))
             .where(and(
               eq(conversations.tenantId, session.tenantId),
-              conversationReadCondition(session),
+              conversationReadCondition(session, { includeReadOnlyLookup: true }),
               notLike(conversations.id, "conv-lc-%"),
               eq(contacts.tenantId, session.tenantId),
               sql`regexp_replace(${contacts.phone}, '[^0-9]', '', 'g') = ${key}`,
@@ -52,7 +52,7 @@ export const Route = createFileRoute("/api/chats/resolve")({
         }
 
         const [found] = await db.select({ id: conversations.id }).from(conversations)
-          .where(and(eq(conversations.tenantId, session.tenantId), eq(conversations.id, key), conversationReadCondition(session)))
+          .where(and(eq(conversations.tenantId, session.tenantId), eq(conversations.id, key), conversationReadCondition(session, { includeReadOnlyLookup: true })))
           .limit(1);
         if (found) {
           return Response.json({ conversationId: found.id }, { headers: { "Cache-Control": "no-store" } });
@@ -73,7 +73,7 @@ export const Route = createFileRoute("/api/chats/resolve")({
               and(
                 eq(crmConversationDeals.tenantId, session.tenantId),
                 eq(crmConversationDeals.dealId, key),
-                conversationReadCondition(session),
+                conversationReadCondition(session, { includeReadOnlyLookup: true }),
               ),
             )
             .orderBy(
@@ -104,7 +104,7 @@ export const Route = createFileRoute("/api/chats/resolve")({
               and(
                 eq(crmDealContacts.tenantId, session.tenantId),
                 eq(crmDealContacts.dealId, key),
-                conversationReadCondition(session),
+                conversationReadCondition(session, { includeReadOnlyLookup: true }),
               ),
             )
             .orderBy(
