@@ -114,10 +114,10 @@ SUBFLUXOS PERMITIDOS:
 - "3_AT_TERCEIROS": assistência técnica, manutenção, reparo, diagnóstico/teste técnico ou manual para equipamento claramente de OUTRO fabricante / terceiro (ex.: Cetro, Registron, Sulpack, Selovac, ou cliente declarou que é de outra marca / não é ${persona.company}). NUNCA use para compra/cotação de peças de reposição ("PECAS") nem compra de máquina nova ("MAQUINAS").
 - "2A_BOLETO": segunda via de boleto, boleto vencido, cobrança ou inadimplência de compra JÁ FEITA. NUNCA use para pergunta pré-compra ("quanto fica no boleto em 5x?", "condição de pagamento", "desconto via PIX").
 - "2B_NF": nota fiscal financeira / XML sem contexto de rastreio.
-- "2C_OUTROS": assunto estritamente financeiro de compra JÁ FEITA (estorno, reembolso após devolução, comprovante de pagamento, prorrogação de fatura). NUNCA use para cotação comercial com dúvida de pagamento/PIX/frete.
+- "2C_OUTROS": assunto estritamente financeiro de compra JÁ FEITA (estorno, reembolso após devolução, comprovante de pagamento, prorrogação de fatura). NUNCA use para cotação comercial com dúvida de pagamento/PIX/frete nem para erro/imprevisto no checkout/cartão ao tentar concluir compra no site (use "POS_VENDA").
 - "4A_RASTREAR": rastreamento/status de entrega de um pedido JÁ COMPRADO. NUNCA use para "esteira transportadora", "prazo de entrega" em cotação, nem para "não recebi" referindo-se a retorno de orçamento comercial.
 - "4B_NF": nota fiscal vinculada à entrega de pedido já comprado.
-- "POS_VENDA": devolução, cancelamento ou acompanhamento pós-compra de pedido já efetuado.
+- "POS_VENDA": devolução, cancelamento, acompanhamento pós-compra de pedido já efetuado OU erro/imprevisto ao finalizar pagamento/cartão no checkout do site (e-commerce).
 - "5B_CURRICULO": envio de currículo, candidatura a vagas ou contato buscando emprego/RH (NÃO é lead comercial — encerramento informativo com link oficial do Sólides).
 - "5C_COMPRAS": fornecedor, prestador de serviços (ex.: engenharia, painéis elétricos, CLP/IHM, adequação NR-12, manutenção terceirizada, consultoria, frete/transportadora), representante ou pessoa/empresa oferecendo produtos, serviços, insumos ou propondo parceria / visita para apresentar empresa ou falar de parceria (NÃO é lead comercial nem assistência técnica — encerramento informativo direcionando exclusivamente para adm@tecfag.com.br).
 - "5A_CLIENTE": proposta comercial já emitida sem necessidade de triagem, assunto fora das áreas acima (quando NÃO for currículo nem fornecedor/parceria) ou revisão humana explícita.

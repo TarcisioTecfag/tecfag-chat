@@ -44,12 +44,14 @@ import {
 import {
   computePendingApprovalSuggestion,
   notifySdrTeamApprovalPending,
+  resolveHitlCwrClassification,
   type PendingApprovalSuggestion,
 } from "../triage/industrial-approval-store";
 import { ensureSiteDealOnWhatsappHandoff } from "../triage/industrial-cwr-crm";
 import type { MachineDecision } from "../triage/industrial-decisor";
 import {
   INDUSTRIAL_POLICY_VERSION,
+  INDUSTRIAL_REVIEW_FUNNEL,
   type CollectedFields,
   type IndustrialRoute,
 } from "../triage/industrial-policy";
@@ -708,6 +710,47 @@ export async function dispatchSiteTriageToWhatsApp(
         })
       : fallbackClosingMessageForSite;
 
+  // 5.5 Classificação HITL de linha/máquina FORA da transação Step 6 (paridade total com prepareIndustrialApproval,
+  //     garantindo promoção comercial W7.2 e preenchimento de SEMI - PERSONNALITÉ / MÁQUINA DE INTERESSE para leads do Site).
+  const hitlClassification =
+    persona.triagePolicy === "industrial"
+      ? await resolveHitlCwrClassification(
+          tenantId,
+          input.route,
+          input.data,
+          input.machineDecision,
+        )
+      : {
+          line: null,
+          machineOfInterest: null,
+          catalogMachineId: null,
+          confidence: 0,
+          method: "none",
+        };
+  const enrichedData: CollectedFields = { ...input.data };
+  if (hitlClassification.line) {
+    enrichedData["SEMI - PERSONNALITÉ"] = {
+      value: hitlClassification.line,
+      status: "filled",
+    };
+  }
+  if (hitlClassification.machineOfInterest) {
+    enrichedData["MÁQUINA DE INTERESSE"] = {
+      value: hitlClassification.machineOfInterest,
+      status: "filled",
+    };
+    const existingDisplayInterest =
+      typeof enrichedData["MÁQUINA / PEÇA / INTERESSE"] === "string"
+        ? enrichedData["MÁQUINA / PEÇA / INTERESSE"].trim()
+        : String(enrichedData["MÁQUINA / PEÇA / INTERESSE"]?.value || "").trim();
+    if (!existingDisplayInterest) {
+      enrichedData["MÁQUINA / PEÇA / INTERESSE"] = {
+        value: hitlClassification.machineOfInterest,
+        status: "filled",
+      };
+    }
+  }
+
   // 6. Pós-envio confirmado: copiar histórico do site (incluindo despedida do bot no site),
   //    criar card no funil correto, estacionar WhatsApp em `awaiting_approval` herdando 100%
   //    da triagem e concluir ciclo do site. Executa com retry automático em erros transitórios
@@ -854,11 +897,22 @@ export async function dispatchSiteTriageToWhatsApp(
       conversationId: waConversationId,
       cycle,
       route: input.route,
-      data: input.data,
+      data: enrichedData,
       clientName: input.clientName,
       companyName: input.companyName,
       machineDecision: input.machineDecision,
+      hitlClassification,
     });
+    if (
+      rawSuggestion.targetFunnel &&
+      rawSuggestion.targetFunnel !== INDUSTRIAL_REVIEW_FUNNEL &&
+      ["MAQUINAS", "PERSONNALITE"].includes(rawSuggestion.subflow || "")
+    ) {
+      enrichedData["SETOR / FUNIL DE DESTINO"] = {
+        value: rawSuggestion.targetFunnel,
+        status: "filled",
+      };
+    }
 
     // 6.4 Criar/reutilizar o card no funil correspondente (CWR para comercial; funil próprio p/ Pós-Venda/Suporte/Financeiro)
     const dealResult = await ensureSiteDealOnWhatsappHandoff(tx, {
@@ -877,6 +931,11 @@ export async function dispatchSiteTriageToWhatsApp(
     const suggestion: PendingApprovalSuggestion = {
       ...rawSuggestion,
       dealId: dealResult.dealId || rawSuggestion.dealId || null,
+      suggestedSemiPersonnalite: hitlClassification.line,
+      suggestedMachineOfInterest: hitlClassification.machineOfInterest,
+      suggestedCatalogMachineId: hitlClassification.catalogMachineId,
+      classificationConfidence: hitlClassification.confidence,
+      classificationMethod: hitlClassification.method,
     };
 
     // 6.5 Criar/atualizar ciclo SDR na conversa do WhatsApp já em `awaiting_approval` (herdando 100% da triagem!)
@@ -899,8 +958,13 @@ export async function dispatchSiteTriageToWhatsApp(
         ...((existingWaFlow?.metadata as Record<string, unknown>) || {}),
         triagePolicyVersion: INDUSTRIAL_POLICY_VERSION,
         greetingDone: true,
-        subflow: input.route.subflow,
-        funnelStage: input.route.funnelStage,
+        subflow: suggestion.subflow || input.route.subflow,
+        funnelStage:
+          suggestion.subflow === "PERSONNALITE"
+            ? "personnalite"
+            : suggestion.subflow === "MAQUINAS"
+              ? "maquinas"
+              : input.route.funnelStage,
         targetFunnel: suggestion.targetFunnel,
         needsReview: suggestion.needsReview,
         routeReason: input.route.reason,
@@ -908,6 +972,14 @@ export async function dispatchSiteTriageToWhatsApp(
         readyForHandoff: true,
         handoffStatus: "awaiting_approval",
         pendingApproval: suggestion,
+        cwrClassificationSuggestion: {
+          line: hitlClassification.line,
+          machineOfInterest: hitlClassification.machineOfInterest,
+          catalogMachineId: hitlClassification.catalogMachineId,
+          confidence: hitlClassification.confidence,
+          method: hitlClassification.method,
+          recordedAt: now.toISOString(),
+        },
         originatedFromSiteConversationId: siteConversationId,
         siteWhatsappTemplateSent: true,
         siteWhatsappTemplateName: templateRow.name,
@@ -923,7 +995,7 @@ export async function dispatchSiteTriageToWhatsApp(
         await tx
           .update(agentFlowStates)
           .set({
-            collectedData: input.data,
+            collectedData: enrichedData,
             currentStep: "Aguardando Aprovação SDR",
             outcome: "in_progress",
             completedAt: null,
@@ -943,7 +1015,7 @@ export async function dispatchSiteTriageToWhatsApp(
           conversationId: waConversationId,
           agentType: "sdr",
           currentStep: "Aguardando Aprovação SDR",
-          collectedData: input.data,
+          collectedData: enrichedData,
           metadata: waFlowMetadata,
           startedAt: now,
           lastInteractionAt: now,

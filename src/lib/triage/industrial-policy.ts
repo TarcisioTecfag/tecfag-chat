@@ -418,7 +418,33 @@ function isExplicitBoletoBillingIntent(text: string): boolean {
   return !isCommercialQuoteBoleto;
 }
 
+/**
+ * Detecta relato de problema/erro ao finalizar uma compra ou pagamento no checkout do site
+ * (ex.: "acabei de fazer uma compra e o site voltou para os dados do cartão").
+ * Na operação da Tecfag, acompanhamento de pedidos/compras no e-commerce é tratado por Pós-Venda (`POS_VENDA`).
+ */
+export function isEcommerceCheckoutIssue(raw: string): boolean {
+  const text = normalizeTriageText(String(raw || ""));
+  if (!text) return false;
+  if (/\b(?:estorn\w*|reembols\w*|ressarc\w*|2a?\s*via|segunda\s+via|boleto\s+vencido)\b/.test(text)) {
+    return false;
+  }
+  const hasCheckoutOrSiteContext =
+    /\b(?:no\s+site|pelo\s+site|o\s+site|site\s+(?:voltou|travou|deu\s+erro|nao\s+concluiu|caiu)|checkout|carrinho|compra\s+online|loja\s+virtual)\b/.test(
+      text,
+    );
+  const hasPurchaseAndPaymentGlitch =
+    /\b(?:acabei\s+de\s+(?:fazer|finalizar|concluir)\s+(?:uma?\s+)?compra|fiz\s+(?:uma?\s+)?compra|fazer\s+(?:uma?\s+)?compra|tentativa\s+de\s+compra|conclui[dr]\w*\s+(?:a\s+)?compra)\b/.test(
+      text,
+    ) &&
+    /\b(?:dados\s+do\s+cartao|cartao(?:\s+de\s+credito)?|voltou\s+(?:a|para|pra)\s+parte|nao\s+(?:concluiu|finalizou|aprovou|confirmou|gerou)|erro|problema|imprevisto|travou|nao\s+aparece\s+o\s+pedido)\b/.test(
+      text,
+    );
+  return hasCheckoutOrSiteContext && hasPurchaseAndPaymentGlitch;
+}
+
 function isExplicitFinancialOtherIntent(text: string): boolean {
+  if (isEcommerceCheckoutIssue(text)) return false;
   // "pagamento" solto em "condição de pagamento" / "pagamento via PIX" é comercial, NÃO Financeiro
   const hasStrongFinanceTerm =
     /\b(?:setor\s+financeiro|departamento\s+financeiro|falar\s+com\s+(?:o\s+)?financeiro|\bfinanceiro\b|comprovante(?:\s+de\s+pagamento)?|fatura\b|prorrogacao|baixa\s+de\s+pagamento|duplicidade\s+de\s+pagamento|erro\s+no\s+pagamento|ja\s+efetuei\s+o\s+pagamento|ja\s+paguei)\b/.test(
@@ -773,6 +799,7 @@ function textSubflow(raw: string): IndustrialSubflow | null {
   }
   if (pendingReturn || /\b(?:devolucao|cancelamento (?:do|de) pedido)\b/.test(text))
     return "POS_VENDA";
+  if (isEcommerceCheckoutIssue(text)) return "POS_VENDA";
   if (isExplicitBoletoBillingIntent(text)) return "2A_BOLETO";
   if (/\b(?:nota fiscal|nf|danfe|xml)\b/.test(text)) {
     return /\b(?:pedido|compra|entrega|rastre\w*)\b/.test(text) ? "4B_NF" : "2B_NF";
@@ -866,6 +893,7 @@ function strictHardOverrideSubflow(
   if (pendingReturn || /\b(?:devolucao|cancelamento (?:do|de) pedido)\b/.test(text)) {
     return "POS_VENDA";
   }
+  if (isEcommerceCheckoutIssue(text)) return "POS_VENDA";
   if (isExplicitBoletoBillingIntent(text)) return "2A_BOLETO";
   if (/\b(?:nota fiscal|nf|danfe|xml)\b/.test(text) && !/\b(?:emite|emitir|com)\s+nota\s+fiscal\b/.test(text)) {
     return /\b(?:pedido|compra|entrega|rastre\w*)\b/.test(text) ? "4B_NF" : "2B_NF";
@@ -1985,7 +2013,7 @@ export function isVagueIndustrialProductionValue(raw?: string | null): boolean {
   // Qualquer dígito numérico (ex.: "3000/h", "50 por dia") ou declaração explícita de desconhecimento/escala já é válida
   if (/\d/.test(normalized)) return false;
   if (
-    /\b(?:nao sei|nao sei informar|nao tenho como saber|sem estimativa|nao tenho estimativa|nao tenho media|nao tenho uma media|ainda nao tenho essa informacao|nao tenho essa informacao|nao informado|a definir com especialista|ainda nao sei|ainda nao defini|comecando agora|iniciando|artesanal|escala industrial|pequena producao|media producao|alta producao|grande producao|pequena escala|media escala|alta escala|grande escala|baixo volume|medio volume|alto volume|grande volume)\b/.test(
+    /\b(?:nao sei|nao sei informar|nao tenho como saber|sem estimativa|nao tenho estimativa|nao tenho media|nao tenho uma media|ainda nao tenho essa informacao|nao tenho essa informacao|nao informado|a definir com especialista|ainda nao sei|ainda nao defini|comecando agora|iniciando|artesanal|escala industrial|pequena producao|producao pequena|producao baixa|producao menor|media producao|alta producao|grande producao|pequena escala|media escala|alta escala|grande escala|baixo volume|volume baixo|medio volume|alto volume|grande volume|pequeno porte|demanda pequena|demanda baixa|baixa demanda|quantidade pequena|quantidade baixa|quantidade nao e tao grande|nao e tao grande|nao e grande)\b/.test(
       normalized,
     )
   ) {
@@ -3019,17 +3047,53 @@ const THIRD_PARTY_REFERRAL_CUE_RE =
 const OWN_PHONE_CUE_RE =
   /\b(?:meu\s+(?:numero|telefone|celular|whats\w*|zap)|pode\s+me\s+(?:chamar|ligar)|me\s+(?:chama|liga)\s+no|esse\s+(?:e|eh)\s+meu)\b/;
 
+const EXPLICIT_THIRD_PARTY_ACTION_RE =
+  /\b(?:encaminh\w*\s+(?:o\s+)?contato|passa\w*\s+(?:o\s+)?(?:contato|numero|whats\w*)\s+d[eo]|fala\w*\s+(?:direto\s+)?com\s+(?:o|a)\s+|entra\w*\s+em\s+contato\s+com\s+(?:o|a)\s+|chama\w*\s+(?:o|a)\s+(?:meu|minha|nosso|nossa)?\s*(?:comprador|responsavel|gerente|socio|diretor)|contato\s+d[oa]\s+(?:meu|minha|nosso|nossa)?\s*(?:comprador|responsavel|gerente|socio|diretor|setor\s+de\s+compras))\b/;
+
+/**
+ * Detecta bloco cadastral/fiscal de emissão/faturamento colado pelo próprio cliente
+ * (ex.: "Dados para emissão: Razão Social: BK ENGENHARIA ... CNPJ ... Insc. Estadual ... CEP ... Telefone").
+ * Evita falso positivo de `third_party_contact_referral` quando o nome da empresa contém palavras
+ * como "engenharia", "manutenção" ou "técnica" junto ao telefone fixo da ficha cadastral.
+ */
+export function isBillingOrCompanyRegistrationBlock(raw: string): boolean {
+  const normalized = normalizeTriageText(String(raw || ""));
+  if (!normalized) return false;
+  if (
+    /\b(?:dados\s+para\s+(?:emissao|faturamento|cadastro|orcamento|cotacao|nf|nota\s+fiscal)|ficha\s+cadastral|dados\s+cadastrais(?:\s+da\s+empresa)?)\b/.test(
+      normalized,
+    )
+  ) {
+    return true;
+  }
+  const markers = [
+    /\brazao\s+social\b/,
+    /\bnome\s+fantasia\b/,
+    /\b(?:insc\.?\s*estadual|inscricao\s+estadual|\bi\.?\s*e\.?\s*:)/,
+    /\bcnpj\b/,
+    /\bcep\b/,
+    /\b(?:end\.?\s*:|endereco\b)/,
+  ];
+  let matched = 0;
+  for (const re of markers) {
+    if (re.test(normalized)) matched += 1;
+  }
+  return matched >= 2;
+}
+
 function extractFirstValidPhone(raw: string): string | null {
-  const matches = raw.match(/(?:\+?\d[\d\s().-]{8,18}\d)/g) || [];
+  const matches =
+    raw.match(/(?:\+?\s*\(\d{2,3}\)\s*\d[\d\s().-]{6,15}\d|\+?\d[\d\s().-]{8,18}\d)/g) || [];
   for (const candidate of matches) {
-    const digits = candidate.replace(/\D/g, "");
+    const cleaned = candidate.trim();
+    const digits = cleaned.replace(/\D/g, "");
     if (digits.length < 10 || digits.length > 14) continue;
     // Ignora CNPJ (14 dígitos sem +55) e CPF puro sem separador de telefone (11 dígitos sem DDD/prefixo)
-    if (digits.length === 14 && !candidate.trim().startsWith("+")) continue;
-    if (/^\d{3}\.\d{3}\.\d{3}-\d{2}$/.test(candidate.trim())) continue;
-    if (/^\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}$/.test(candidate.trim())) continue;
-    if (isTollFree0800Phone(candidate)) continue;
-    return candidate.trim();
+    if (digits.length === 14 && !cleaned.startsWith("+")) continue;
+    if (/^\d{3}\.\d{3}\.\d{3}-\d{2}$/.test(cleaned)) continue;
+    if (/^\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}$/.test(cleaned)) continue;
+    if (isTollFree0800Phone(cleaned)) continue;
+    return cleaned;
   }
   return null;
 }
@@ -3065,6 +3129,14 @@ export function extractThirdPartyContactReferral(raw: string): ThirdPartyContact
   if (
     !THIRD_PARTY_REFERRAL_CUE_RE.test(normalized) ||
     OWN_PHONE_CUE_RE.test(normalized)
+  ) {
+    return null;
+  }
+  // Bloco cadastral/fiscal para emissão/faturamento (ex.: "Dados para emissão: Razão Social: BK ENGENHARIA ... Telefone: (61) 4102-2822")
+  // NÃO é encaminhamento para terceiro, salvo se o cliente pediu explicitamente para falar com outra pessoa.
+  if (
+    isBillingOrCompanyRegistrationBlock(sourceText) &&
+    !EXPLICIT_THIRD_PARTY_ACTION_RE.test(normalized)
   ) {
     return null;
   }

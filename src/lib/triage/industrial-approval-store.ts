@@ -235,6 +235,42 @@ const HARD_REVIEW_MACHINE_REASONS = new Set([
  * Preserva 100% dos bloqueios reais de revisão: `not_offered`, `resale_or_tender`,
  * `ambiguous_line_conflict`, `category_conflict`, abandono parcial e campos faltantes.
  */
+const COMMERCIAL_RODIZIO_FUNNELS_NORM = new Set(["maquinas", "personnalite"]);
+const SDR_REVIEW_FUNNELS_NORM = new Set(["sdr", "analise e revisao humana", "outros"]);
+
+/**
+ * Determina se o operador pré-sugerido pelo rodízio deve receber um registro em `recentSkippedAt`
+ * na aprovação humana para girar a pré-sugestão nas próximas triagens:
+ * 1) Override de operador dentro do mesmo funil (ex.: Denise -> Evelyn em Máquinas);
+ * 2) Lead comercial (Máquinas / Personnalité) pré-sugerido a um vendedor mas puxado pela SDR
+ *    para `Sdr` / `Análise e revisão humana` (evita travar a pré-sugestão 3/3 no mesmo vendedor,
+ *    como Jhordan Rueda em Personnalité, sem alterar `leadsReceivedCount` real).
+ */
+export function resolveSkippedRodizioOperatorId(params: {
+  suggestedOperatorId?: string | null;
+  approvedOperatorId: string;
+  suggestedFunnel?: string | null;
+  approvedFunnel?: string | null;
+}): string | null {
+  const sugOp = params.suggestedOperatorId?.trim() || "";
+  if (!sugOp || sugOp === params.approvedOperatorId) return null;
+  const sugFunnelNorm = params.suggestedFunnel
+    ? normalizeTriageText(normalizeIndustrialFunnel(params.suggestedFunnel))
+    : "";
+  const aprFunnelNorm = params.approvedFunnel
+    ? normalizeTriageText(normalizeIndustrialFunnel(params.approvedFunnel))
+    : "";
+  if (!sugFunnelNorm || !aprFunnelNorm) return null;
+  if (sugFunnelNorm === aprFunnelNorm) return sugOp;
+  if (
+    COMMERCIAL_RODIZIO_FUNNELS_NORM.has(sugFunnelNorm) &&
+    SDR_REVIEW_FUNNELS_NORM.has(aprFunnelNorm)
+  ) {
+    return sugOp;
+  }
+  return null;
+}
+
 export function resolveCommercialLinePromotionForApproval(params: {
   isCommercial: boolean;
   validCatalogDecision: boolean;
@@ -709,7 +745,7 @@ function extractFilledCollectedValue(data: CollectedFields | Record<string, any>
   return null;
 }
 
-async function resolveHitlCwrClassification(
+export async function resolveHitlCwrClassification(
   tenantId: string,
   route: IndustrialRoute,
   data: CollectedFields,
@@ -2025,14 +2061,12 @@ export async function approveIndustrialTriage(
     );
 
     if (rodizioRow && matchedFlowOp) {
-      const skippedSuggestedOpId =
-        pending?.suggestedOperatorId &&
-        pending.suggestedOperatorId !== targetOp.id &&
-        pending?.targetFunnel &&
-        normalizeTriageText(normalizeIndustrialFunnel(pending.targetFunnel)) ===
-          normalizeTriageText(normalizeIndustrialFunnel(targetFunnel))
-          ? pending.suggestedOperatorId
-          : null;
+      const skippedSuggestedOpId = resolveSkippedRodizioOperatorId({
+        suggestedOperatorId: pending?.suggestedOperatorId,
+        approvedOperatorId: targetOp.id,
+        suggestedFunnel: pending?.targetFunnel,
+        approvedFunnel: targetFunnel,
+      });
       const nowMs = now.getTime();
       const nextOps = allFlowOps.map((op) => {
         if (op.id === targetOp.id) {

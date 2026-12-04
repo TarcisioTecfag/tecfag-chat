@@ -177,7 +177,11 @@ export const Route = createFileRoute("/api/crm/deals/$dealId/conversations")({
             headers: { ...corsHeaders, "Content-Type": "application/json" },
           });
         } catch (err: any) {
-          console.error("[Deal Conversations API] Erro no GET:", err);
+          if (err?.statusCode === 404 || err?.code === "NOT_FOUND") {
+            console.warn("[Deal Conversations API] Recurso não encontrado no GET:", err?.message || err);
+          } else {
+            console.error("[Deal Conversations API] Erro no GET:", err);
+          }
           return handleCrmError(err, corsHeaders);
         }
       },
@@ -743,7 +747,11 @@ export const Route = createFileRoute("/api/crm/deals/$dealId/conversations")({
             headers: { ...corsHeaders, "Content-Type": "application/json" },
           });
         } catch (err: any) {
-          console.error("[Deal Conversations API] Erro no POST:", err);
+          if (err?.statusCode === 404 || err?.code === "NOT_FOUND") {
+            console.warn("[Deal Conversations API] Recurso não encontrado no POST:", err?.message || err);
+          } else {
+            console.error("[Deal Conversations API] Erro no POST:", err);
+          }
           return handleCrmError(err, corsHeaders);
         }
       },
@@ -808,7 +816,11 @@ export const Route = createFileRoute("/api/crm/deals/$dealId/conversations")({
             headers: { ...corsHeaders, "Content-Type": "application/json" },
           });
         } catch (err: any) {
-          console.error("[Deal Conversations API] Erro no DELETE:", err);
+          if (err?.statusCode === 404 || err?.code === "NOT_FOUND") {
+            console.warn("[Deal Conversations API] Recurso não encontrado no DELETE:", err?.message || err);
+          } else {
+            console.error("[Deal Conversations API] Erro no DELETE:", err);
+          }
           return handleCrmError(err, corsHeaders);
         }
       },

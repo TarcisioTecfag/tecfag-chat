@@ -121,10 +121,43 @@ export function stripLeadingOrphanAnaphoricConnector(text: string): string {
   const clean = String(text || "").trim();
   if (!clean) return "";
   const stripped = clean
-    .replace(/^(?:enquanto\s+isso|nesse\s+meio\s+tempo)[,:\-–—\s]+/i, "")
+    .replace(
+      /^(?:enquanto\s+isso|nesse\s+meio\s+tempo|para\s+isso|por\s+isso|com\s+isso|sendo\s+assim|mas\s+antes)[,:\-–—\s]+/i,
+      "",
+    )
     .trim();
-  if (!stripped) return clean;
+  if (!stripped || stripped.length < 6) return clean;
   return stripped.charAt(0).toLocaleUpperCase("pt-BR") + stripped.slice(1);
+}
+
+const PREVIOUS_BUBBLE_HAS_PURPOSE_RE =
+  /\b(?:verificar|checar|conferir|localizar|consultar|registrar|encaminhar|direcionar|ajudar|auxiliar|continuar|prosseguir|seguir|dar\s+andamento|dar\s+sequ[eê]ncia|agilizar|atender|confirmar|analisar|avaliar|cotar|or[cç]ar|preparar|entender|dimensionar|identificar|indicar|resolver|tratar)\b/i;
+
+/**
+ * Repara conectivos anafóricos órfãos deixados sem referente na sequência de balões:
+ * - No 1º balão (`i === 0`): remove prefixos como "Enquanto isso,", "Para isso,", "Por isso,".
+ * - Em balões seguintes (`i >= 1`): se iniciar especificamente com "Para isso," (ex.: caso Alessandra Moraes:
+ *   "Entendi. Lamento por esse imprevisto no final da sua compra." + "Para isso, pode me informar seu nome completo?"),
+ *   e o balão anterior não contiver verbo de ação/objetivo ao qual "isso" se refira, remove o conectivo órfão
+ *   mantendo a pergunta limpa e capitalizada.
+ */
+export function repairOrphanAnaphoricConnectorsInMessages(messages: readonly string[]): string[] {
+  return messages.map((raw, idx) => {
+    const clean = String(raw || "").trim();
+    if (!clean) return clean;
+    if (idx === 0) {
+      return startsWithOrphanAnaphoricConnector(clean)
+        ? stripLeadingOrphanAnaphoricConnector(clean)
+        : clean;
+    }
+    if (/^para\s+isso[,:\-–—\s]+/i.test(clean)) {
+      const prev = String(messages[idx - 1] || "").trim();
+      if (!PREVIOUS_BUBBLE_HAS_PURPOSE_RE.test(prev)) {
+        return stripLeadingOrphanAnaphoricConnector(clean);
+      }
+    }
+    return clean;
+  });
 }
 
 export function claimsIndustrialHandoffEffect(messages: readonly string[]): boolean {
@@ -492,12 +525,13 @@ export function evaluateIndustrialClientMessages(params: {
         safeBubbles: cleanMessages,
       };
     }
+    const repairedMessages = repairOrphanAnaphoricConnectorsInMessages(cleanMessages);
     return {
-      messages: effectiveMessages,
+      messages: repairedMessages,
       needsGeminiRewrite: false,
       rewriteMode: null,
       missingFields: [],
-      safeBubbles: effectiveMessages,
+      safeBubbles: repairedMessages,
     };
   }
 
@@ -519,12 +553,13 @@ export function evaluateIndustrialClientMessages(params: {
     alreadyAsksQuestion &&
     !firstBubbleIsOrphan
   ) {
+    const repairedSafe = repairOrphanAnaphoricConnectorsInMessages(safeBubbles);
     return {
-      messages: safeBubbles,
+      messages: repairedSafe,
       needsGeminiRewrite: false,
       rewriteMode: null,
       missingFields,
-      safeBubbles,
+      safeBubbles: repairedSafe,
     };
   }
 
