@@ -1479,6 +1479,134 @@ if (!databaseUrl) {
       );
     }
 
+    // 10c. Regra de roteamento pós-resposta da Campanha ABM Dezembro 2026 (exclusiva tenant 'tecfag',
+    // preservando 'valem' intocado): ao receber resposta a qualquer template `abm_dez26_*`,
+    // desativa o Fagner IA e faz rodízio isolado exclusivamente entre os 6 operadores Personnalité definidos:
+    // Diana Vieira, Denis Menezes, Pamela Titato, Adriano Ordonho, R. Lucas (Lucas Rosenvaldo) e Marcelo Nardelli.
+    const tecfagAbmDez26RoutingMigrationName = "seed_tecfag_abm_dez26_template_reply_routing_v1";
+    const [abmDez26RoutingAlreadyApplied] = await sql`
+      SELECT name FROM app_deploy_migrations WHERE name = ${tecfagAbmDez26RoutingMigrationName}
+    `;
+    if (!abmDez26RoutingAlreadyApplied) {
+      await sql.begin(async (tx) => {
+        const [tecfagTenant] = await tx`SELECT id FROM tenants WHERE id = 'tecfag' LIMIT 1`;
+        if (tecfagTenant) {
+          const targetOperatorIds = [
+            "op-1791376744668", // Diana Vieira (Personnalité)
+            "op-1794223754650", // Denis Menezes (Personnalité)
+            "op-1794224168499", // Pamela Titato (Personnalité)
+            "op-1791376660777", // Adriano Ordonho (Personnalité)
+            "op-1791376812068", // R. Lucas / Lucas Rosenvaldo (Personnalité)
+            "op-1791376825772", // Marcelo Nardelli (Personnalité)
+          ];
+          const existingOps = await tx`
+            SELECT id FROM operators
+            WHERE tenant_id = 'tecfag'
+              AND id = ANY(${targetOperatorIds})
+          `;
+          const existingOpSet = new Set(existingOps.map((r) => String(r.id)));
+          const validatedOperatorIds = targetOperatorIds.filter((id) => existingOpSet.has(id));
+
+          const [personnaliteSec] = await tx`
+            SELECT id FROM sectors
+            WHERE tenant_id = 'tecfag'
+              AND id = 'sec-1793186160332'
+            LIMIT 1
+          `;
+
+          if (validatedOperatorIds.length > 0) {
+            const abmRule = {
+              id: "abm_dez26_personnalite",
+              name: "Campanha ABM Dezembro 2026 — Personnalité",
+              enabled: true,
+              templateNames: [
+                "abm_dez26_fechados_complementar",
+                "abm_dez26_p01_desistencia_maq",
+                "abm_dez26_p01_desistencia_sem_maq",
+                "abm_dez26_p02_valor_acima_maq",
+                "abm_dez26_p09_solucao_maq",
+              ],
+              templateNamePrefixes: ["abm_dez26_"],
+              bypassAiSdr: true,
+              operatorIds: validatedOperatorIds,
+              sectorId: personnaliteSec?.id || null,
+              updateContactWallet: true,
+              respectExistingWallet: false,
+              ignoreUraAutoReplies: true,
+              maxAgeHours: 720,
+              cursorIndex: 0,
+              countsByOperatorId: {},
+              lastAssignedAt: null,
+              history: [],
+            };
+
+            const [existingCfg] = await tx`
+              SELECT id, config FROM agent_configs
+              WHERE tenant_id = 'tecfag'
+                AND agent_type = 'template_reply_routing'
+              LIMIT 1
+            `;
+
+            if (existingCfg) {
+              const prevConfig =
+                existingCfg.config && typeof existingCfg.config === "object"
+                  ? existingCfg.config
+                  : {};
+              const prevRules = Array.isArray(prevConfig.rules) ? prevConfig.rules : [];
+              const hasRuleAlready = prevRules.some(
+                (r) => r && typeof r === "object" && r.id === abmRule.id,
+              );
+              if (!hasRuleAlready) {
+                const nextConfig = {
+                  version: 1,
+                  rules: [...prevRules, abmRule],
+                };
+                await tx`
+                  UPDATE agent_configs
+                  SET enabled = 1,
+                      config = ${tx.json(nextConfig)},
+                      updated_at = NOW()
+                  WHERE id = ${existingCfg.id} AND tenant_id = 'tecfag'
+                `;
+              }
+            } else {
+              const nextConfig = { version: 1, rules: [abmRule] };
+              await tx`
+                INSERT INTO agent_configs (id, tenant_id, agent_type, enabled, config, created_at, updated_at)
+                VALUES (
+                  'tpl-routing-tecfag',
+                  'tecfag',
+                  'template_reply_routing',
+                  1,
+                  ${tx.json(nextConfig)},
+                  NOW(),
+                  NOW()
+                )
+                ON CONFLICT (id) DO NOTHING
+              `;
+            }
+
+            console.log(
+              `[platform migration] ${tecfagAbmDez26RoutingMigrationName} concluída (${validatedOperatorIds.length} operador(es) Personnalité configurados).`,
+            );
+          } else {
+            console.log(
+              `[platform migration] ${tecfagAbmDez26RoutingMigrationName} ignorada (operadores alvo ausentes neste banco).`,
+            );
+          }
+        }
+        await tx`
+          INSERT INTO app_deploy_migrations (name)
+          VALUES (${tecfagAbmDez26RoutingMigrationName})
+          ON CONFLICT (name) DO NOTHING
+        `;
+      });
+    } else {
+      console.log(
+        `[platform migration] ${tecfagAbmDez26RoutingMigrationName} já aplicada anteriormente.`,
+      );
+    }
+
     // 11. Higienização contínua de sectors.operator_ids (remove IDs de operadores órfãos/excluídos e deduplica por setor)
     try {
       const [allSectors, allOperators] = await Promise.all([

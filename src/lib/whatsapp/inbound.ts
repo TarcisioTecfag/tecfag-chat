@@ -57,6 +57,12 @@ import {
   routeMetaInboundToDedicatedBaileys,
   type RouteMetaInboundToDedicatedResult,
 } from "./dedicated-routing";
+import {
+  deliverTemplateReplyRoutingEffects,
+  findActiveTemplateReplyMatchInTx,
+  routeTemplateReplyInTx,
+  type TemplateReplyRoutingResult,
+} from "./template-reply-routing";
 import crypto from "node:crypto";
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -239,6 +245,15 @@ export class InboundProcessor {
           dedicatedRedirect?.redirected && dedicatedRedirect.dedicatedConversation
             ? dedicatedRedirect.dedicatedConversation
             : null;
+        if (result.templateReplyRouting?.routed) {
+          await deliverTemplateReplyRoutingEffects({
+            tenantId,
+            routing: result.templateReplyRouting,
+            contactId: conv.contactId,
+            clientName: contactRow?.name || msg.senderName,
+            interestText: msg.content,
+          });
+        }
         if (result.sdrDisabledRouting?.routed) {
           await deliverSdrDisabledRoutingEffects({
             tenantId,
@@ -418,7 +433,13 @@ export class InboundProcessor {
         }
 
         // ── Acionamento do SDR (Fagner / Valentina) para mensagens da Meta Cloud API ──
-        if (inbound.provider === "meta" && isSdrTenant(tenantId) && conv && !redirectedDedicatedConv) {
+        if (
+          inbound.provider === "meta" &&
+          isSdrTenant(tenantId) &&
+          conv &&
+          !redirectedDedicatedConv &&
+          !result.templateReplyRouting?.suppressSdr
+        ) {
           void this.handleMetaSdrIntegration(inbound, conv, result.messageId, Boolean((result as any).reopened)).catch(
             (sdrErr) => console.error("[Inbound/SDR] Erro ao acionar SDR via Meta:", sdrErr)
           );
@@ -750,7 +771,9 @@ export class InboundProcessor {
     messageId?: string;
     conversationId?: string;
     reopened?: boolean;
+    templateReplyRouting?: TemplateReplyRoutingResult;
     sdrDisabledRouting?: SdrDisabledRoutingResult;
+    dedicatedRedirect?: RouteMetaInboundToDedicatedResult;
     error?: string;
   }> {
     const {
@@ -1237,6 +1260,16 @@ export class InboundProcessor {
       await syncConversationDeals(db, tenantId, activeConv.id, contact.id);
 
       if (!createdConversation && activeConv.queueState === "finalizados") {
+        // Verifica se a última saída pública da conversa foi um template com regra ativa de roteamento
+        // pós-resposta (ex.: Campanha ABM com rodízio dedicado sem IA). Quando houver match, nunca
+        // suprime a reabertura por cortesia e respeita a política de carteira da regra.
+        const pendingTemplateReplyMatch = await findActiveTemplateReplyMatchInTx(
+          db,
+          tenantId,
+          activeConv.id,
+          timestamp,
+        );
+
         // 3b. Proteção pós-encerramento automático (Informativo: Currículos/Fornecedores/Terceiros OU
         // Auto-descarte não-lead: Sem interesse / Retorno futuro / Opt-out):
         // se a pessoa mandar apenas cortesia ("Obrigado 🙂", "Deus abençoe", "Igual para você", "Ok", "👍")
@@ -1248,6 +1281,7 @@ export class InboundProcessor {
           isClientDecliningTriage(incomingRawText) ||
           isClientOptOutOrWrongContactWithoutReferral(incomingRawText);
         if (
+          !pendingTemplateReplyMatch &&
           !contact.walletOperatorId &&
           !media &&
           getAiPersona(tenantId).triagePolicy === "industrial" &&
@@ -1311,7 +1345,10 @@ export class InboundProcessor {
         let reOpenQueueState = "fila";
         let reOpenResponsibleName: string | null = null;
 
-        if (contact.walletOperatorId) {
+        if (
+          contact.walletOperatorId &&
+          (!pendingTemplateReplyMatch || pendingTemplateReplyMatch.rule.respectExistingWallet)
+        ) {
           const [walletOp] = await db
             .select({ id: operators.id, name: operators.name })
             .from(operators)
@@ -1522,11 +1559,41 @@ export class InboundProcessor {
         updatedAt: timestamp,
       });
 
+      // 6. Roteamento dedicado pós-resposta de template de campanha (ex.: Campanha ABM com rodízio isolado sem IA).
+      // Roda antes do SDR e da fila padrão: quando a última saída pública da conversa for um template configurado,
+      // direciona imediatamente ao operador da vez no rodízio exclusivo sem acionar o Fagner/Valentina.
+      let templateReplyRouting: TemplateReplyRoutingResult | undefined;
+      let dedicatedRedirect: RouteMetaInboundToDedicatedResult | undefined;
+      if (
+        provider === "meta" &&
+        !activeConv.whatsappConnectionId &&
+        !activeConv.operatorId &&
+        activeConv.queueState !== "meus" &&
+        activeConv.queueState !== "finalizados"
+      ) {
+        templateReplyRouting = await routeTemplateReplyInTx(db, {
+          tenantId,
+          conversationId: activeConv.id,
+          contactId: contact.id,
+          clientName: contact.name,
+          fromPhone: fromPhone || contact.phone || null,
+          incomingText: text || "",
+          hasIncomingMedia: Boolean(media),
+          now: effectiveTimestamp,
+          noteSentAt: new Date(effectiveTimestamp.getTime() + 1),
+        });
+        if (templateReplyRouting.routed && templateReplyRouting.conversation) {
+          activeConv = templateReplyRouting.conversation;
+          if (templateReplyRouting.dedicatedRedirect?.redirected) {
+            dedicatedRedirect = templateReplyRouting.dedicatedRedirect;
+          }
+        }
+      }
+
       // 6a. Se o cliente pertence à carteira de um operador com WhatsApp Baileys dedicado (não-admin),
       // mantém a thread oficial fechada (preservada para o histórico unificado) e reabre/notifica
       // a thread Baileys dedicada do operador para que responda exclusivamente pelo número dele.
-      let dedicatedRedirect: RouteMetaInboundToDedicatedResult | undefined;
-      if (contact.walletOperatorId && !activeConv.whatsappConnectionId) {
+      if (!templateReplyRouting?.routed && contact.walletOperatorId && !activeConv.whatsappConnectionId) {
         const [walletOpRow] = await db
           .select({ id: operators.id, name: operators.name, role: operators.role })
           .from(operators)
@@ -1551,6 +1618,8 @@ export class InboundProcessor {
       // para quem estiver configurado em Fluxos -> SDR / Análise (ou Fila Humana se ninguém elegível).
       let sdrDisabledRouting: SdrDisabledRoutingResult | undefined;
       if (
+        !templateReplyRouting?.routed &&
+        !templateReplyRouting?.suppressSdr &&
         !dedicatedRedirect?.redirected &&
         getAiPersona(tenantId).triagePolicy === "industrial" &&
         !activeConv.operatorId &&
@@ -1584,6 +1653,7 @@ export class InboundProcessor {
         conversationId: activeConv.id,
         createdConversation,
         reopened,
+        templateReplyRouting,
         sdrDisabledRouting,
         dedicatedRedirect,
       };

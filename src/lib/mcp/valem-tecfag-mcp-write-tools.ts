@@ -49,6 +49,7 @@ import {
 import { outboundQueue } from "../whatsapp/outbound";
 import { metaAdapter } from "../whatsapp/adapters/meta";
 import { resolveConversationConnection } from "../whatsapp/connections";
+import { hasBypassSdrTemplateReplyRule } from "../whatsapp/template-reply-routing";
 import { connectionPeerJid } from "../whatsapp/connection-contacts";
 import {
   createMetaTemplate,
@@ -3624,12 +3625,65 @@ export async function executeExtendedMcpTool(
 
       SdrDebouncer.getInstance().clearSession(conversationId);
 
+      const templateReplyRuleCheck = await hasBypassSdrTemplateReplyRule(
+        db,
+        tenantId,
+        selected.name,
+      );
+      const bypassAiSdrForTemplate = templateReplyRuleCheck.matched;
+
       const effectiveOperatorId = operator?.id ?? conv.operatorId ?? null;
       const isSdrAutomatedTemplate =
+        !bypassAiSdrForTemplate &&
         !effectiveOperatorId &&
         (conv.queueState === "automacao" ||
           /\(\s*sdr\s*\)$/i.test(senderName) ||
           Boolean(idempotencyKey && idempotencyKey.startsWith("rd-sdr-tpl:")));
+
+      if (bypassAiSdrForTemplate) {
+        try {
+          const activeFlows = await db
+            .select({ id: agentFlowStates.id, metadata: agentFlowStates.metadata })
+            .from(agentFlowStates)
+            .where(
+              and(
+                eq(agentFlowStates.tenantId, tenantId),
+                eq(agentFlowStates.conversationId, conversationId),
+                eq(agentFlowStates.agentType, "sdr"),
+                eq(agentFlowStates.outcome, "in_progress"),
+              ),
+            );
+          const stopNow = new Date();
+          for (const flow of activeFlows) {
+            const flowMeta = (flow.metadata as Record<string, unknown>) || {};
+            await db
+              .update(agentFlowStates)
+              .set({
+                outcome: "stopped",
+                currentStep: "Aguardando retorno (Campanha)",
+                completedAt: stopNow,
+                lastInteractionAt: stopNow,
+                metadata: {
+                  ...flowMeta,
+                  bypassedByTemplateReplyRouting: true,
+                  templateReplyRuleId: templateReplyRuleCheck.rule?.id || null,
+                  templateReplyTemplateName: selected.name,
+                },
+              })
+              .where(
+                and(
+                  eq(agentFlowStates.tenantId, tenantId),
+                  eq(agentFlowStates.id, flow.id),
+                ),
+              );
+          }
+        } catch (stopFlowErr: any) {
+          console.warn(
+            `[MCP send_meta_template] Aviso ao encerrar flowState SDR prévio (${conversationId}):`,
+            stopFlowErr?.message || stopFlowErr,
+          );
+        }
+      }
 
       const result = await outboundQueue.enqueueAndSend({
         idempotencyKey,

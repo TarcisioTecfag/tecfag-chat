@@ -69,6 +69,7 @@ import { Route as ApiValentinaCatalogImagesRouteImport } from './routes/api/vale
 import { Route as ApiValentinaAssistantRouteImport } from './routes/api/valentina/assistant'
 import { Route as ApiValentinaAgentsRouteImport } from './routes/api/valentina/agents'
 import { Route as ApiSettingsWhatsappRouteImport } from './routes/api/settings/whatsapp'
+import { Route as ApiSettingsTemplateReplyRoutingRouteImport } from './routes/api/settings/template-reply-routing'
 import { Route as ApiSettingsReportsRouteImport } from './routes/api/settings/reports'
 import { Route as ApiSettingsRdMarketingRouteImport } from './routes/api/settings/rd-marketing'
 import { Route as ApiSettingsRdCrmRouteImport } from './routes/api/settings/rd-crm'
@@ -536,6 +537,12 @@ const ApiSettingsWhatsappRoute = ApiSettingsWhatsappRouteImport.update({
   path: '/api/settings/whatsapp',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiSettingsTemplateReplyRoutingRoute =
+  ApiSettingsTemplateReplyRoutingRouteImport.update({
+    id: '/api/settings/template-reply-routing',
+    path: '/api/settings/template-reply-routing',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiSettingsReportsRoute = ApiSettingsReportsRouteImport.update({
   id: '/api/settings/reports',
   path: '/api/settings/reports',
@@ -1510,6 +1517,7 @@ export interface FileRoutesByFullPath {
   '/api/settings/rd-crm': typeof ApiSettingsRdCrmRouteWithChildren
   '/api/settings/rd-marketing': typeof ApiSettingsRdMarketingRouteWithChildren
   '/api/settings/reports': typeof ApiSettingsReportsRoute
+  '/api/settings/template-reply-routing': typeof ApiSettingsTemplateReplyRoutingRoute
   '/api/settings/whatsapp': typeof ApiSettingsWhatsappRouteWithChildren
   '/api/valentina/agents': typeof ApiValentinaAgentsRoute
   '/api/valentina/assistant': typeof ApiValentinaAssistantRoute
@@ -1730,6 +1738,7 @@ export interface FileRoutesByTo {
   '/api/settings/rd-crm': typeof ApiSettingsRdCrmRouteWithChildren
   '/api/settings/rd-marketing': typeof ApiSettingsRdMarketingRouteWithChildren
   '/api/settings/reports': typeof ApiSettingsReportsRoute
+  '/api/settings/template-reply-routing': typeof ApiSettingsTemplateReplyRoutingRoute
   '/api/settings/whatsapp': typeof ApiSettingsWhatsappRouteWithChildren
   '/api/valentina/agents': typeof ApiValentinaAgentsRoute
   '/api/valentina/assistant': typeof ApiValentinaAssistantRoute
@@ -1951,6 +1960,7 @@ export interface FileRoutesById {
   '/api/settings/rd-crm': typeof ApiSettingsRdCrmRouteWithChildren
   '/api/settings/rd-marketing': typeof ApiSettingsRdMarketingRouteWithChildren
   '/api/settings/reports': typeof ApiSettingsReportsRoute
+  '/api/settings/template-reply-routing': typeof ApiSettingsTemplateReplyRoutingRoute
   '/api/settings/whatsapp': typeof ApiSettingsWhatsappRouteWithChildren
   '/api/valentina/agents': typeof ApiValentinaAgentsRoute
   '/api/valentina/assistant': typeof ApiValentinaAssistantRoute
@@ -2173,6 +2183,7 @@ export interface FileRouteTypes {
     | '/api/settings/rd-crm'
     | '/api/settings/rd-marketing'
     | '/api/settings/reports'
+    | '/api/settings/template-reply-routing'
     | '/api/settings/whatsapp'
     | '/api/valentina/agents'
     | '/api/valentina/assistant'
@@ -2393,6 +2404,7 @@ export interface FileRouteTypes {
     | '/api/settings/rd-crm'
     | '/api/settings/rd-marketing'
     | '/api/settings/reports'
+    | '/api/settings/template-reply-routing'
     | '/api/settings/whatsapp'
     | '/api/valentina/agents'
     | '/api/valentina/assistant'
@@ -2613,6 +2625,7 @@ export interface FileRouteTypes {
     | '/api/settings/rd-crm'
     | '/api/settings/rd-marketing'
     | '/api/settings/reports'
+    | '/api/settings/template-reply-routing'
     | '/api/settings/whatsapp'
     | '/api/valentina/agents'
     | '/api/valentina/assistant'
@@ -2822,6 +2835,7 @@ export interface RootRouteChildren {
   ApiSettingsRdCrmRoute: typeof ApiSettingsRdCrmRouteWithChildren
   ApiSettingsRdMarketingRoute: typeof ApiSettingsRdMarketingRouteWithChildren
   ApiSettingsReportsRoute: typeof ApiSettingsReportsRoute
+  ApiSettingsTemplateReplyRoutingRoute: typeof ApiSettingsTemplateReplyRoutingRoute
   ApiSettingsWhatsappRoute: typeof ApiSettingsWhatsappRouteWithChildren
   ApiValentinaAgentsRoute: typeof ApiValentinaAgentsRoute
   ApiValentinaAssistantRoute: typeof ApiValentinaAssistantRoute
@@ -3298,6 +3312,13 @@ declare module '@tanstack/react-router' {
       path: '/api/settings/whatsapp'
       fullPath: '/api/settings/whatsapp'
       preLoaderRoute: typeof ApiSettingsWhatsappRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/settings/template-reply-routing': {
+      id: '/api/settings/template-reply-routing'
+      path: '/api/settings/template-reply-routing'
+      fullPath: '/api/settings/template-reply-routing'
+      preLoaderRoute: typeof ApiSettingsTemplateReplyRoutingRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/settings/reports': {
@@ -4872,6 +4893,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiSettingsRdCrmRoute: ApiSettingsRdCrmRouteWithChildren,
   ApiSettingsRdMarketingRoute: ApiSettingsRdMarketingRouteWithChildren,
   ApiSettingsReportsRoute: ApiSettingsReportsRoute,
+  ApiSettingsTemplateReplyRoutingRoute: ApiSettingsTemplateReplyRoutingRoute,
   ApiSettingsWhatsappRoute: ApiSettingsWhatsappRouteWithChildren,
   ApiValentinaAgentsRoute: ApiValentinaAgentsRoute,
   ApiValentinaAssistantRoute: ApiValentinaAssistantRoute,
