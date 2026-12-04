@@ -22,6 +22,10 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { invalidateDealCache, prefetchDealDetail, seedDealPreview } from "@/lib/crm/deal-prefetch";
+import {
+  formatTaskScheduleTooltip,
+  getNextTaskDisplayMeta,
+} from "@/lib/crm/next-task-display";
 import { getDealStatusMeta } from "./deal-status-config";
 import {
   AppNavLink,
@@ -30,30 +34,19 @@ import {
   handleModifiedNewTabClick,
 } from "@/components/ui/AppNavLink";
 
+export {
+  formatTaskScheduleTooltip,
+  getNextTaskDisplayMeta,
+  type NextTaskDisplayMeta,
+  type NextTaskScheduleInput,
+  type NextTaskScheduleState,
+} from "@/lib/crm/next-task-display";
+
 // Singleton de formatação monetária (evita instanciar Intl.NumberFormat centenas de vezes por render)
 const BRL_CURRENCY_FORMATTER = new Intl.NumberFormat("pt-BR", {
   style: "currency",
   currency: "BRL",
 });
-
-// Singletons de formatação de data e horário da próxima tarefa no tooltip do card
-const TASK_SCHEDULE_DATE_FORMATTER = new Intl.DateTimeFormat("pt-BR", {
-  day: "2-digit",
-  month: "2-digit",
-  year: "numeric",
-});
-
-const TASK_SCHEDULE_TIME_FORMATTER = new Intl.DateTimeFormat("pt-BR", {
-  hour: "2-digit",
-  minute: "2-digit",
-});
-
-export function formatTaskScheduleTooltip(dueDate?: string | Date | null): string {
-  if (!dueDate) return "Sem data e horário programados";
-  const parsed = dueDate instanceof Date ? dueDate : new Date(dueDate);
-  if (Number.isNaN(parsed.getTime())) return "Sem data e horário programados";
-  return `Programada para ${TASK_SCHEDULE_DATE_FORMATTER.format(parsed)} às ${TASK_SCHEDULE_TIME_FORMATTER.format(parsed)}`;
-}
 
 // Contenção de layout/pintura por card para isolar repaints na GPU/CPU
 const CARD_CONTAIN_STYLE: React.CSSProperties = {
@@ -333,6 +326,7 @@ export const DealCard = React.memo(function DealCard({
     deal.nextTask && (!deal.nextTask.id || !completedTaskIds.includes(deal.nextTask.id))
       ? deal.nextTask
       : null;
+  const nextTaskDisplay = effectiveNextTask ? getNextTaskDisplayMeta(effectiveNextTask) : null;
 
   // Status visual padronizado em todo o sistema
   const statusMeta = getDealStatusMeta(deal.status);
@@ -832,7 +826,7 @@ export const DealCard = React.memo(function DealCard({
       {/* ── 4. PRÓXIMA TAREFA / AÇÕES RÁPIDAS (Ícones discretos substituindo + Tarefa) ── */}
       <div className="mt-1.5 pt-1.5 border-t border-border/50">
         <div data-tour="crm.card-task" className="flex items-center justify-between gap-2 h-7 px-2 rounded-lg border bg-muted/40 border-border/50 text-xs">
-          {effectiveNextTask ? (
+          {effectiveNextTask && nextTaskDisplay ? (
             <CardTooltip
               content={formatTaskScheduleTooltip(effectiveNextTask.dueDate)}
               disabled={isOverlay}
@@ -840,24 +834,33 @@ export const DealCard = React.memo(function DealCard({
               <div className="flex items-center gap-1.5 min-w-0 flex-1 cursor-default">
                 <Clock
                   className={`h-3 w-3 shrink-0 ${
-                    effectiveNextTask.isOverdue
+                    nextTaskDisplay.state === "overdue"
                       ? "text-red-600 dark:text-red-400"
-                      : effectiveNextTask.isToday
+                      : nextTaskDisplay.state === "today"
                       ? "text-amber-600 dark:text-amber-400"
                       : "text-muted-foreground"
                   }`}
                 />
                 <span className="truncate text-foreground/80 text-[11px]">
-                  {effectiveNextTask.isOverdue ? (
-                    <strong className="text-red-600 dark:text-red-400 mr-1 font-bold">
-                      Atrasada:
-                    </strong>
-                  ) : effectiveNextTask.isToday ? (
-                    <strong className="text-amber-600 dark:text-amber-400 mr-1 font-bold">
-                      Hoje:
-                    </strong>
-                  ) : null}
-                  {effectiveNextTask.title.replace(/^Hoje:\s*/i, "")}
+                  {nextTaskDisplay.prefix && (
+                    <>
+                      <strong
+                        className={`font-bold tabular-nums ${
+                          nextTaskDisplay.state === "overdue"
+                            ? "text-red-600 dark:text-red-400"
+                            : nextTaskDisplay.state === "today"
+                            ? "text-amber-600 dark:text-amber-400"
+                            : "text-foreground/75"
+                        }`}
+                      >
+                        {nextTaskDisplay.prefix}
+                      </strong>
+                      {nextTaskDisplay.cleanTitle ? (
+                        <span className="mx-1 text-muted-foreground/60">·</span>
+                      ) : null}
+                    </>
+                  )}
+                  {nextTaskDisplay.cleanTitle}
                 </span>
               </div>
             </CardTooltip>

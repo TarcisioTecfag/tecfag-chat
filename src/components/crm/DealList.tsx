@@ -1,5 +1,9 @@
 import React, { useState, useMemo } from "react";
-import { DealCardData, formatTaskScheduleTooltip } from "./DealCard";
+import {
+  DealCardData,
+  formatTaskScheduleTooltip,
+  getNextTaskDisplayMeta,
+} from "./DealCard";
 import {
   Building2,
   User,
@@ -373,7 +377,8 @@ export function DealList({
                     month: "2-digit",
                     year: "numeric",
                   });
-                  const nextTask = (deal as any).nextTask;
+                  const nextTask = deal.nextTask;
+                  const nextTaskDisplay = nextTask ? getNextTaskDisplayMeta(nextTask) : null;
                   const dealHref = `/crm/deals/${encodeURIComponent(deal.id)}`;
 
                   return (
@@ -471,11 +476,39 @@ export function DealList({
                               <span className="text-[10px] text-muted-foreground">• {formattedCreatedAt}</span>
                             </div>
 
-                            {nextTask ? (
+                            {nextTask && nextTaskDisplay ? (
                               <SystemTooltip content={formatTaskScheduleTooltip(nextTask.dueDate)}>
-                                <div className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-medium border border-border/80 bg-muted/40 text-foreground max-w-[160px] truncate cursor-default">
-                                  <Clock className={`h-2.5 w-2.5 shrink-0 ${nextTask.isOverdue ? "text-red-500" : "text-muted-foreground"}`} />
-                                  <span className="truncate">{nextTask.title}</span>
+                                <div className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-medium border border-border/80 bg-muted/40 text-foreground max-w-[180px] truncate cursor-default">
+                                  <Clock
+                                    className={`h-2.5 w-2.5 shrink-0 ${
+                                      nextTaskDisplay.state === "overdue"
+                                        ? "text-red-600 dark:text-red-400"
+                                        : nextTaskDisplay.state === "today"
+                                        ? "text-amber-600 dark:text-amber-400"
+                                        : "text-muted-foreground"
+                                    }`}
+                                  />
+                                  <span className="truncate">
+                                    {nextTaskDisplay.prefix && (
+                                      <>
+                                        <strong
+                                          className={`font-bold tabular-nums ${
+                                            nextTaskDisplay.state === "overdue"
+                                              ? "text-red-600 dark:text-red-400"
+                                              : nextTaskDisplay.state === "today"
+                                              ? "text-amber-600 dark:text-amber-400"
+                                              : "text-foreground/75"
+                                          }`}
+                                        >
+                                          {nextTaskDisplay.prefix}
+                                        </strong>
+                                        {nextTaskDisplay.cleanTitle ? (
+                                          <span className="mx-1 text-muted-foreground/60">·</span>
+                                        ) : null}
+                                      </>
+                                    )}
+                                    {nextTaskDisplay.cleanTitle}
+                                  </span>
                                 </div>
                               </SystemTooltip>
                             ) : (
@@ -591,7 +624,8 @@ export function DealList({
                   });
 
                   // Próxima Tarefa Badge
-                  const nextTask = (deal as any).nextTask;
+                  const nextTask = deal.nextTask;
+                  const nextTaskDisplay = nextTask ? getNextTaskDisplayMeta(nextTask) : null;
                   const dealHref = `/crm/deals/${encodeURIComponent(deal.id)}`;
 
                   return (
@@ -711,12 +745,40 @@ export function DealList({
                       </td>
 
                       {/* Próxima Tarefa */}
-                      <td className="py-3 px-3 max-w-[150px]">
-                        {nextTask ? (
+                      <td className="py-3 px-3 max-w-[190px]">
+                        {nextTask && nextTaskDisplay ? (
                           <SystemTooltip content={formatTaskScheduleTooltip(nextTask.dueDate)}>
-                            <div className="inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[10px] font-medium border border-border/80 bg-muted/40 text-foreground truncate cursor-default">
-                              <Clock className={`h-2.5 w-2.5 shrink-0 ${nextTask.isOverdue ? "text-red-500" : "text-muted-foreground"}`} />
-                              <span className="truncate">{nextTask.title}</span>
+                            <div className="inline-flex max-w-full items-center gap-1.5 rounded-md px-2 py-0.5 text-[10px] font-medium border border-border/80 bg-muted/40 text-foreground truncate cursor-default">
+                              <Clock
+                                className={`h-2.5 w-2.5 shrink-0 ${
+                                  nextTaskDisplay.state === "overdue"
+                                    ? "text-red-600 dark:text-red-400"
+                                    : nextTaskDisplay.state === "today"
+                                    ? "text-amber-600 dark:text-amber-400"
+                                    : "text-muted-foreground"
+                                }`}
+                              />
+                              <span className="truncate">
+                                {nextTaskDisplay.prefix && (
+                                  <>
+                                    <strong
+                                      className={`font-bold tabular-nums ${
+                                        nextTaskDisplay.state === "overdue"
+                                          ? "text-red-600 dark:text-red-400"
+                                          : nextTaskDisplay.state === "today"
+                                          ? "text-amber-600 dark:text-amber-400"
+                                          : "text-foreground/75"
+                                      }`}
+                                    >
+                                      {nextTaskDisplay.prefix}
+                                    </strong>
+                                    {nextTaskDisplay.cleanTitle ? (
+                                      <span className="mx-1 text-muted-foreground/60">·</span>
+                                    ) : null}
+                                  </>
+                                )}
+                                {nextTaskDisplay.cleanTitle}
+                              </span>
                             </div>
                           </SystemTooltip>
                         ) : (
