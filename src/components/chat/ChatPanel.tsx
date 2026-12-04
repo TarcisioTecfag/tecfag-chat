@@ -1360,6 +1360,21 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
     });
   }, [activeChat, readPrincipal, tenant]);
   const canEditHeaderClientInfo = canEditClientInfo && !isLookupReadOnly;
+  const [isDealHubMinimized, setIsDealHubMinimized] = useState(false);
+  useEffect(() => {
+    setIsDealHubMinimized(false);
+  }, [activeChat?.id, dealRequirement.pending]);
+  const isDealSelectionReadOnly = Boolean(
+    !isLookupReadOnly &&
+      activeChat &&
+      activeChat.id !== "valentina" &&
+      activeChat.queue !== "finalizados" &&
+      dealRequirement.pending,
+  );
+  const isChatInteractionReadOnly = isLookupReadOnly || isDealSelectionReadOnly;
+  const dealReadOnlyMessage = dealRequirement.currentRequired
+    ? "Modo somente leitura: escolha a negociação atual para interagir com as mensagens."
+    : "Modo somente leitura: vincule uma negociação para interagir com as mensagens.";
   const canCapture = canCaptureChat;
   const canTransfer = canTransferChat;
   const canFinish = canFinishChat;
@@ -3009,6 +3024,16 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
       connectionsState.connections.find((c) => c.id === activeChat.whatsappConnectionId)?.canSend !==
         true,
   );
+  const canFinishActiveChat = Boolean(
+    activeChat &&
+      !isLookupReadOnly &&
+      !isReadonlyWhatsappConnection &&
+      (!isDedicatedMetaBlocked || isOwner) &&
+      activeChat.id !== "valentina" &&
+      activeChat.queue !== "finalizados" &&
+      canFinish &&
+      (isOwner || (!activeChat.operatorId && canCapture)),
+  );
   const isMeta24hWindowClosed = Boolean(
     isMetaWhatsappChat && metaWindow !== null && !metaWindow.open,
   );
@@ -3843,6 +3868,14 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                     <span>Somente leitura</span>
                   </span>
                 )}
+                {!isLookupReadOnly && isDealSelectionReadOnly && isDealHubMinimized && (
+                  <SystemTooltip content="Painel de negociação minimizado. Escolha ou vincule uma negociação para responder.">
+                    <span className="inline-flex items-center gap-1 rounded-full border border-red-500/40 bg-red-500/10 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-red-600 dark:text-red-400 shrink-0">
+                      <Eye className="h-2.5 w-2.5" />
+                      <span>Somente leitura</span>
+                    </span>
+                  </SystemTooltip>
+                )}
               </span>
             )}
           </div>
@@ -4227,33 +4260,50 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                 </div>
               )}
 
-              {/* Finish Chat — apenas para o dono com canFinishChat */}
-              {!isLookupReadOnly && activeChat.id !== "valentina" && isOwner && canFinish && (
-                <button
-                  onClick={() => setShowFinishConfirmModal(true)}
-                  className="grid sm:flex h-8 w-8 sm:h-9 sm:w-auto place-items-center items-center gap-1.5 rounded-xl bg-primary sm:px-2.5 md:px-4 text-xs font-bold text-primary-foreground hover:opacity-90 transition cursor-pointer shadow-soft"
-                >
-                  <CheckCircle className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Finalizar</span>
-                </button>
+              {/* Finish Chat — permitido mesmo sem negociação vinculada/selecionada */}
+              {canFinishActiveChat && (
+                <SystemTooltip content="Finalizar atendimento mesmo sem negociação">
+                  <button
+                    type="button"
+                    onClick={() => setShowFinishConfirmModal(true)}
+                    className="grid sm:flex h-8 w-8 sm:h-9 sm:w-auto place-items-center items-center gap-1.5 rounded-xl bg-primary sm:px-2.5 md:px-4 text-xs font-bold text-primary-foreground hover:opacity-90 transition cursor-pointer shadow-soft"
+                  >
+                    <CheckCircle className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Finalizar</span>
+                  </button>
+                </SystemTooltip>
               )}
             </>
           ) : (
-            /* Claim Chat — fila/automação, apenas para quem tem canCaptureChat (nunca em modo consulta) */
-            !isLookupReadOnly &&
-            activeChat.queue !== "finalizados" &&
-            !activeChat.operatorId &&
-            canCapture && (
-              <button
-                disabled={choosingWhatsappNumber}
-                onClick={() => captureChat(activeChat.id)}
-                className="flex h-9 items-center gap-1.5 rounded-xl bg-primary px-2.5 md:px-4 text-xs font-bold text-primary-foreground hover:opacity-90 transition cursor-pointer"
-              >
-                <UserPlus className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Capturar Atendimento</span>
-                <span className="sm:hidden">Capturar</span>
-              </button>
-            )
+            /* Claim / Finish Chat — fila/automação (nunca em modo consulta) */
+            <>
+              {!isLookupReadOnly &&
+                activeChat.queue !== "finalizados" &&
+                !activeChat.operatorId &&
+                canCapture && (
+                  <button
+                    disabled={choosingWhatsappNumber}
+                    onClick={() => captureChat(activeChat.id)}
+                    className="flex h-9 items-center gap-1.5 rounded-xl bg-primary px-2.5 md:px-4 text-xs font-bold text-primary-foreground hover:opacity-90 transition cursor-pointer"
+                  >
+                    <UserPlus className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Capturar Atendimento</span>
+                    <span className="sm:hidden">Capturar</span>
+                  </button>
+                )}
+              {canFinishActiveChat && (
+                <SystemTooltip content="Finalizar atendimento mesmo sem negociação">
+                  <button
+                    type="button"
+                    onClick={() => setShowFinishConfirmModal(true)}
+                    className="grid sm:flex h-8 w-8 sm:h-9 sm:w-auto place-items-center items-center gap-1.5 rounded-xl border border-border bg-card sm:px-2.5 md:px-3.5 text-xs font-bold text-foreground hover:bg-muted transition cursor-pointer"
+                  >
+                    <CheckCircle className="h-3.5 w-3.5 text-primary" />
+                    <span className="hidden sm:inline">Finalizar</span>
+                  </button>
+                </SystemTooltip>
+              )}
+            </>
           )}
         </div>
       </header>
@@ -4854,9 +4904,10 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                 metaTemplates={metaTemplates}
                 metaTemplatesLoading={metaTemplatesLoading}
                 deliveryNoticeCollapsed={deliveryNoticeCollapsed}
-                onSendExperimentFallbackTemplate={isLookupReadOnly ? undefined : handleSendMetaTemplate}
+                onSendExperimentFallbackTemplate={isChatInteractionReadOnly ? undefined : handleSendMetaTemplate}
                 onOpenMetaTemplatesModal={() => {
                   if (isLookupReadOnly) return;
+                  if (isDealSelectionReadOnly) { toast.info(dealReadOnlyMessage); return; }
                   setShowMetaTemplateModal(true);
                   if (metaTemplates.length === 0 && !metaTemplatesLoading) {
                     void loadMetaTemplates();
@@ -4872,6 +4923,7 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                 }}
                 onReconcile={async (id, action, uncertain) => {
                   if (isLookupReadOnly) { toast.info("Modo somente leitura: ações indisponíveis neste atendimento."); return; }
+                  if (isDealSelectionReadOnly) { toast.info(dealReadOnlyMessage); return; }
                   if (foreignConversation) { toast.info("Abra a conversa deste número para revisar o envio."); return; }
                   const resolvedClientMessageId = extractPendingClientMessageId(id, m.clientMessageId);
                   try {
@@ -4963,16 +5015,17 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                 onBubbleClick={handleBubbleClick}
                 onMessageContextMenu={handleMessageContextMenu}
                 onScrollToQuoted={handleScrollToQuoted}
-                onSetReactingMsgId={(id) => { if (isLookupReadOnly) { toast.info("Modo somente leitura: ações indisponíveis neste atendimento."); return; } if (foreignConversation) { toast.info("Abra a conversa deste número para reagir."); return; } setReactingMsgId(id); }}
-                onSetMarkingEvidenceMsg={(message) => { if (isLookupReadOnly) { toast.info("Modo somente leitura: ações indisponíveis neste atendimento."); return; } if (foreignConversation) { toast.info("Abra a conversa de origem para marcar a evidência."); return; } setMarkingEvidenceMsg(message); }}
-                onSetReplyingTo={(message) => { if (isLookupReadOnly) { toast.info("Modo somente leitura: ações indisponíveis neste atendimento."); return; } if (foreignConversation) { toast.info("Abra a conversa deste número para citar a mensagem."); return; } setReplyingTo(message); }}
-                onToggleReaction={(chatId, msgId, emoji) => { if (!isLookupReadOnly && !foreignConversation) handleToggleReactionCallback(chatId, msgId, emoji); }}
+                onSetReactingMsgId={(id) => { if (isLookupReadOnly) { toast.info("Modo somente leitura: ações indisponíveis neste atendimento."); return; } if (isDealSelectionReadOnly) { toast.info(dealReadOnlyMessage); return; } if (foreignConversation) { toast.info("Abra a conversa deste número para reagir."); return; } setReactingMsgId(id); }}
+                onSetMarkingEvidenceMsg={(message) => { if (isLookupReadOnly) { toast.info("Modo somente leitura: ações indisponíveis neste atendimento."); return; } if (isDealSelectionReadOnly) { toast.info(dealReadOnlyMessage); return; } if (foreignConversation) { toast.info("Abra a conversa de origem para marcar a evidência."); return; } setMarkingEvidenceMsg(message); }}
+                onSetReplyingTo={(message) => { if (isLookupReadOnly) { toast.info("Modo somente leitura: ações indisponíveis neste atendimento."); return; } if (isDealSelectionReadOnly) { toast.info(dealReadOnlyMessage); return; } if (foreignConversation) { toast.info("Abra a conversa deste número para citar a mensagem."); return; } setReplyingTo(message); }}
+                onToggleReaction={(chatId, msgId, emoji) => { if (!isChatInteractionReadOnly && !foreignConversation) handleToggleReactionCallback(chatId, msgId, emoji); }}
                 onMediaClick={handleMediaClick}
                 onSaveSticker={handleSaveSticker}
                 onOpenWarningChat={handleOpenWarningChat}
                 onAcknowledgeWhisper={acknowledgeWhisper}
-                onSendWelcomeSuggestion={handleSendWelcomeSuggestion}
-                onUseSuggestedReply={!isLookupReadOnly && canUseUnsupportedReply ? handleApplyUnsupportedReply : undefined}
+                onSendWelcomeSuggestion={isChatInteractionReadOnly ? undefined : handleSendWelcomeSuggestion}
+                onUseSuggestedReply={!isChatInteractionReadOnly && canUseUnsupportedReply ? handleApplyUnsupportedReply : undefined}
+                interactionReadOnly={isChatInteractionReadOnly}
               />
             );
           });
@@ -5213,7 +5266,16 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
               </div>
             </div>
           ) : !isLookupReadOnly && dealRequirement.pending ? (
-            <ConversationDealRequirement conversationId={activeChat.id} contactId={activeChat.contactId} customerName={activeChat.name} error={dealRequirement.error} selectionRequired={dealRequirement.currentRequired} />
+            <ConversationDealRequirement
+              conversationId={activeChat.id}
+              contactId={activeChat.contactId}
+              customerName={activeChat.name}
+              error={dealRequirement.error}
+              selectionRequired={dealRequirement.currentRequired}
+              minimized={isDealHubMinimized}
+              onMinimizedChange={setIsDealHubMinimized}
+              onRequestFinish={canFinishActiveChat ? () => setShowFinishConfirmModal(true) : undefined}
+            />
           ) : !isOwner && activeChat.operatorId ? (
             <div className="mx-auto max-w-2xl space-y-2.5">
               {!isLookupReadOnly && showInlineAnnotationComposer && canSendInternalNotes && activeChat.id !== "valentina" && (
@@ -5349,6 +5411,16 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                           <span>Direcionar Atendimento</span>
                         </button>
                       )}
+                      {canFinishActiveChat && (
+                        <button
+                          type="button"
+                          onClick={() => setShowFinishConfirmModal(true)}
+                          className="inline-flex items-center gap-2 rounded-md border border-border/90 bg-background hover:bg-muted/70 hover:border-primary/50 px-4 py-2 text-xs font-semibold text-foreground shadow-xs transition-colors cursor-pointer"
+                        >
+                          <CheckCircle className="h-3.5 w-3.5 text-primary" />
+                          <span>Finalizar Atendimento</span>
+                        </button>
+                      )}
                     </div>
                     )}
                   </div>
@@ -5418,6 +5490,16 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                         >
                           <ArrowRightLeft className="h-3.5 w-3.5 text-primary" />
                           <span>Transferir Atendimento</span>
+                        </button>
+                      )}
+                      {canFinishActiveChat && (
+                        <button
+                          type="button"
+                          onClick={() => setShowFinishConfirmModal(true)}
+                          className="inline-flex items-center gap-2 rounded-md border border-border/90 bg-background hover:bg-muted/70 hover:border-primary/50 px-4 py-2 text-xs font-semibold text-foreground shadow-xs transition-colors cursor-pointer"
+                        >
+                          <CheckCircle className="h-3.5 w-3.5 text-primary" />
+                          <span>Finalizar Atendimento</span>
                         </button>
                       )}
                     </div>

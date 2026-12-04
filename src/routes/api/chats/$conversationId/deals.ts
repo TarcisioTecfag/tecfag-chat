@@ -73,11 +73,12 @@ export const Route = createFileRoute("/api/chats/$conversationId/deals")({
                 )
               : null;
             const gracePeriodActive = Boolean(graceDeal);
+            const isClosedConversation = conv.queueState === "finalizados";
             const isOwnerInMeus = conv.queueState === "meus" && conv.operatorId === session.operator.id;
             const isLookupReadOnly =
               !isOwnerInMeus && (await requireConversationAccess(session, conversationId)) !== null;
             const hasActiveCurrentDeal = Boolean(state.context.currentDealId);
-            const dealRequired = isLookupReadOnly || gracePeriodActive || hasActiveCurrentDeal
+            const dealRequired = isClosedConversation || isLookupReadOnly || gracePeriodActive || hasActiveCurrentDeal
               ? false
               : isOwnerInMeus && eligibleCount === 0
                 ? true
@@ -86,7 +87,7 @@ export const Route = createFileRoute("/api/chats/$conversationId/deals")({
                   : !await conversationHasDeal(db, tenantId, conversationId, conv.contactId);
             return Response.json({
               dealRequired,
-              currentDealRequired: !isLookupReadOnly && !gracePeriodActive && !hasActiveCurrentDeal && eligibleCount > 0 && isOwnerInMeus,
+              currentDealRequired: !isClosedConversation && !isLookupReadOnly && !gracePeriodActive && !hasActiveCurrentDeal && eligibleCount > 0 && isOwnerInMeus,
               lookupReadOnly: isLookupReadOnly,
               eligibleCount,
               gracePeriodActive,

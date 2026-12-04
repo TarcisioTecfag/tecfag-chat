@@ -1,5 +1,5 @@
 import type { ContactDealInput } from "@/lib/crm/contact-deal-input";
-import { cachedDealContext, fetchDealContext } from "@/lib/crm/conversation-deal-client";
+import { cachedDealContext, fetchDealContext, invalidateDealContextCache } from "@/lib/crm/conversation-deal-client";
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo } from "react";
 import QRCode from "qrcode";
 import { toast } from "sonner";
@@ -4486,7 +4486,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           return {
             ...c,
             queue: "finalizados",
-            responsibleName: "Na Fila",
+            responsibleName: "Finalizado",
             pendingQueueReason: null,
             pendingTransferAtISO: null,
             messages: [...c.messages, systemMsg],
@@ -4509,7 +4509,17 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     scheduleRefreshPendingQueueCount();
 
     try {
-      const dealContext = cachedDealContext(tenant!, currentOperatorId!, id) || await fetchDealContext(tenant!, currentOperatorId!, id);
+      let expectedContextVersion: number | undefined;
+      if (tenant && currentOperatorId) {
+        try {
+          const dealContext =
+            cachedDealContext(tenant, currentOperatorId, id) ||
+            (await fetchDealContext(tenant, currentOperatorId, id));
+          expectedContextVersion = dealContext?.version;
+        } catch {
+          // Finalizar conversa não depende de negociação vinculada ou contexto CRM
+        }
+      }
       const res = await fetch(`${BACKEND_URL}/api/chats/update-queue`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -4517,7 +4527,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         body: JSON.stringify({
           conversationId: id,
           queueState: "finalizados",
-          expectedContextVersion: dealContext.version,
+          ...(expectedContextVersion !== undefined ? { expectedContextVersion } : {}),
           systemMessageText: textLog,
           expectedVersion: previousState?.version ?? 1,
         }),
@@ -4526,7 +4536,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (res.status === 409) {
         console.warn("[finishChat] Conflito: chat já foi finalizado ou alterado por outro operador.");
         const error = await res.json().catch(() => ({}));
-        toast.error(error.error || "O atendimento mudou. Confira a negociação antes de encerrar.");
+        toast.error(error.error || "O atendimento foi modificado por outro operador. Tente novamente.");
         window.dispatchEvent(new Event("conversation-deal-context-changed"));
         if (previousState) {
           setConversations((prev) =>
@@ -4538,14 +4548,18 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       if (!res.ok) {
-          throw new Error(`HTTP ${res.status}`);
-        }
+        const error = await res.json().catch(() => ({}));
+        throw new Error(error.error || `HTTP ${res.status}`);
+      }
       const updated = await res.json();
+      invalidateDealContextCache(id);
+      window.dispatchEvent(new Event("conversation-deal-context-changed"));
       setConversations((prev) =>
         prev.map((c) => (c.id === id ? { ...c, version: updated.version } : c)),
       );
     } catch (err) {
       console.error("Erro ao persistir encerramento de chat no DB:", err);
+      toast.error(err instanceof Error ? err.message : "Não foi possível finalizar o atendimento.");
       if (previousState) {
         setConversations((prev) =>
           prev.map((c) => (c.id === id ? { ...previousState } : c))

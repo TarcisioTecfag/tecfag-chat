@@ -426,7 +426,7 @@ export const MobileActionsModal: React.FC<MobileActionsModalProps> = ({
                 )}
 
                 {/* Finalizar Atendimento (Verde Padrão do Sistema - Emerald 500/600) */}
-                {isMine && canFinish && activeChat.queue !== "finalizados" && (
+                {(isMine || (isPendingInQueue && canCapture)) && canFinish && activeChat.queue !== "finalizados" && (
                   <motion.button
                     whileTap={{ scale: 0.96 }}
                     onClick={() => setShowFinishConfirm(true)}

@@ -842,6 +842,7 @@ export interface ChatMessageBubbleProps {
   onAcknowledgeWhisper?: (whisperId: string) => Promise<boolean> | void;
   onSendWelcomeSuggestion?: (text: string) => void;
   onUseSuggestedReply?: (replyText: string) => void;
+  interactionReadOnly?: boolean;
 }
 
 function ChatMessageBubbleComponent({
@@ -2334,7 +2335,17 @@ export const ChatMessageBubble = memo(
     }
     if (prev.displayQuotedContent !== next.displayQuotedContent) return false;
     if (prev.activeChat.id !== next.activeChat.id) return false;
+    if (Boolean(prev.interactionReadOnly) !== Boolean(next.interactionReadOnly)) return false;
     if (Boolean(prev.onUseSuggestedReply) !== Boolean(next.onUseSuggestedReply)) return false;
+    if (
+      Boolean(prev.onSendExperimentFallbackTemplate) !==
+      Boolean(next.onSendExperimentFallbackTemplate)
+    ) {
+      return false;
+    }
+    if (Boolean(prev.onSendWelcomeSuggestion) !== Boolean(next.onSendWelcomeSuggestion)) {
+      return false;
+    }
     if (prev.onMessageContextMenu !== next.onMessageContextMenu) return false;
 
     return true; // Pula re-renderização com segurança!
