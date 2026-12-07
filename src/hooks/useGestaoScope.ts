@@ -116,23 +116,23 @@ function resolveClientScopeReportProfile(
   const selectedSectors = catalog.sectors.filter((s) => selectedSet.has(s.id));
   if (selectedSectors.length === 0) return "comercial";
 
-  const profiles = new Set<SectorReportProfile>(
-    selectedSectors.map((s) => inferClientSectorProfile(s)),
-  );
-  if (profiles.size === 1) {
-    const only = Array.from(profiles)[0];
-    if (only === "pos_venda") return "pos_venda";
-    if (only === "financeiro") return "financeiro";
-    if (only === "comercial") return "comercial";
-    return "misto";
+  let posVendaCount = 0;
+  let financeiroCount = 0;
+  let comercialCount = 0;
+  for (const s of selectedSectors) {
+    const p = inferClientSectorProfile(s);
+    if (p === "pos_venda") posVendaCount++;
+    else if (p === "financeiro") financeiroCount++;
+    else if (p === "comercial") comercialCount++;
   }
-  if (profiles.has("pos_venda") && !profiles.has("comercial") && !profiles.has("financeiro")) {
+
+  if (posVendaCount > 0 && posVendaCount > comercialCount && posVendaCount >= financeiroCount) {
     return "pos_venda";
   }
-  if (profiles.has("financeiro") && !profiles.has("comercial") && !profiles.has("pos_venda")) {
+  if (financeiroCount > 0 && financeiroCount > comercialCount && financeiroCount > posVendaCount) {
     return "financeiro";
   }
-  if (profiles.has("comercial") && !profiles.has("pos_venda") && !profiles.has("financeiro")) {
+  if (comercialCount > 0 && comercialCount > posVendaCount && comercialCount > financeiroCount) {
     return "comercial";
   }
   return "misto";

@@ -112,6 +112,8 @@ export function buildScopedReportId(
   return `${base}-sc-${hash}`;
 }
 
+export const REPORT_BUILDER_VERSION = 2;
+
 export type StoredReport = {
   id: string;
   kind: "Semanal" | "Diário";
@@ -121,6 +123,7 @@ export type StoredReport = {
   scopeKey?: string;
   scopeLabel?: string | null;
   reportProfile?: ScopeReportProfile;
+  builderVersion?: number;
   generatedAt: string;
   syncedAt: string;
   confidence: number;
@@ -489,7 +492,6 @@ async function aggregateKpis(
           and(
             eq(conversations.tenantId, tenantId),
             inArray(conversations.id, slice),
-            sql`NOT (${conversations.id} LIKE 'conv-rdc-%' AND ${conversations.queueState} = 'finalizados')`,
           ),
         );
       for (const ec of extraConvs) {
@@ -529,6 +531,15 @@ async function aggregateKpis(
   const slaLogs = isScoped
     ? rawSlaLogs.filter((l) => matchesOpScope(l.operatorId) || scopedConvIdSet.has(l.conversationId))
     : rawSlaLogs;
+
+  // Garante que conversas onde um operador do escopo respondeu no período entrem na contagem,
+  // mesmo que a conversa tenha sido reatribuída para outro setor em dias posteriores.
+  for (const l of slaLogs) {
+    if (l.conversationId && (!isScoped || matchesOpScope(l.operatorId))) {
+      uniqueActiveConvIds.add(l.conversationId);
+    }
+  }
+  const effectiveTotalChats = uniqueActiveConvIds.size;
 
   const startIsoDate = start.toISOString().slice(0, 10);
   const endIsoDate = end.toISOString().slice(0, 10);
@@ -640,8 +651,8 @@ async function aggregateKpis(
   const resolutionRatePct =
     cardsOpenedCount + cardsResolvedCount > 0
       ? Math.round((cardsResolvedCount / Math.max(1, cardsOpenedCount + cardsResolvedCount)) * 100)
-      : totalChats > 0
-      ? Math.round((closedChats / totalChats) * 100)
+      : effectiveTotalChats > 0
+      ? Math.round((closedChats / effectiveTotalChats) * 100)
       : 0;
 
   const sumDealVal = (list: typeof allTenantDeals) =>
@@ -908,14 +919,14 @@ async function aggregateKpis(
 
   // Volume total operacional (conversas ativas + movimentações no funil quando aplicável)
   const effectiveVolume =
-    totalChats > 0
-      ? totalChats
+    effectiveTotalChats > 0
+      ? effectiveTotalChats
       : Math.max(dealsTouched.length + periodActivities.length, dealsCreated.length);
 
   // Fontes dinâmicas exibidas nos chips do Hero (respeitando perfil operacional do setor)
   const sources: string[] = [];
   if (reportProfile === "pos_venda") {
-    if (totalChats > 0) sources.push(`${totalChats} atendimentos ativos`);
+    if (effectiveTotalChats > 0) sources.push(`${effectiveTotalChats} atendimentos ativos`);
     if (cardsTouchedCount > 0) sources.push(`${cardsTouchedCount} chamados movimentados`);
     if (cardsResolvedCount > 0) sources.push(`${cardsResolvedCount} chamados resolvidos`);
     if (audits.length > 0) sources.push(`${audits.length} auditorias QA`);
@@ -924,7 +935,7 @@ async function aggregateKpis(
       sources.push("SLA & Tempos", "Satisfação do Cliente", `${openBacklogCount} chamados em aberto`);
     }
   } else if (reportProfile === "financeiro") {
-    if (totalChats > 0) sources.push(`${totalChats} atendimentos ativos`);
+    if (effectiveTotalChats > 0) sources.push(`${effectiveTotalChats} atendimentos ativos`);
     if (cardsTouchedCount > 0) sources.push(`${cardsTouchedCount} demandas financeiras`);
     if (cardsResolvedCount > 0) sources.push(`${cardsResolvedCount} demandas concluídas`);
     if (audits.length > 0) sources.push(`${audits.length} auditorias QA`);
@@ -933,7 +944,7 @@ async function aggregateKpis(
       sources.push("SLA & Tempos", "Qualidade & Retorno", `${openBacklogCount} pendências abertas`);
     }
   } else {
-    if (totalChats > 0) sources.push(`${totalChats} conversas ativas`);
+    if (effectiveTotalChats > 0) sources.push(`${effectiveTotalChats} conversas ativas`);
     if (dealsTouched.length > 0) sources.push(`${dealsTouched.length} negociações CRM`);
     if (dealsWon.length > 0) sources.push(`${dealsWon.length} vendas (${formatCurrencyBR(dealsWonValue)})`);
     if (audits.length > 0) sources.push(`${audits.length} auditorias QA`);
@@ -945,7 +956,7 @@ async function aggregateKpis(
 
   return {
     volume: effectiveVolume,
-    totalChats,
+    totalChats: effectiveTotalChats,
     closed: closedChats > 0 ? closedChats : (isServiceProfile ? cardsResolvedCount : dealsWon.length) + tasksCompletedCount,
     unansweredChats,
     sla: parseFloat(metSlaPct.toFixed(1)),
@@ -1815,6 +1826,7 @@ export async function buildStoredReport(
     scopeKey,
     scopeLabel,
     reportProfile,
+    builderVersion: REPORT_BUILDER_VERSION,
     generatedAt: formatBR(now),
     syncedAt: formatBRTime(now),
     confidence: analysis.confidence,

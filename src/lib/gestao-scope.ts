@@ -67,17 +67,29 @@ export function resolveScopeReportProfile(
   selectedSectorIds: string[],
 ): ScopeReportProfile {
   const target =
-    selectedSectorIds.length > 0
-      ? sectorsList.filter((s) => selectedSectorIds.includes(s.id))
-      : sectorsList;
+    selectedSectorIds.length > 0 ? sectorsList.filter((s) => selectedSectorIds.includes(s.id)) : [];
   if (target.length === 0) return "comercial";
-  const profiles = new Set<SectorReportProfile>(
-    target.map((s) => inferSectorReportProfile(s.name, s.reportProfile)),
-  );
-  if (profiles.size === 1) {
-    const only = Array.from(profiles)[0];
-    if (only === "pos_venda" || only === "financeiro" || only === "comercial") return only;
-    return "misto";
+
+  let posVendaCount = 0;
+  let financeiroCount = 0;
+  let comercialCount = 0;
+
+  for (const s of target) {
+    const p = inferSectorReportProfile(s.name, s.reportProfile);
+    if (p === "pos_venda") posVendaCount++;
+    else if (p === "financeiro") financeiroCount++;
+    else if (p === "comercial") comercialCount++;
+  }
+
+  // Maioria estrita prevalece (ex.: Gestão Patrícia com Suporte + Pós-Venda + Peças = 2 pos_venda vs 1 comercial -> pos_venda)
+  if (posVendaCount > 0 && posVendaCount > comercialCount && posVendaCount >= financeiroCount) {
+    return "pos_venda";
+  }
+  if (financeiroCount > 0 && financeiroCount > comercialCount && financeiroCount > posVendaCount) {
+    return "financeiro";
+  }
+  if (comercialCount > 0 && comercialCount > posVendaCount && comercialCount > financeiroCount) {
+    return "comercial";
   }
   return "misto";
 }

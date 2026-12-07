@@ -41,7 +41,11 @@ import { SystemTooltip } from "@/components/ui/tooltip";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { getAiPersona } from "@/lib/ai-persona";
 import { cn } from "@/lib/utils";
-import { readGestaoClientCache, writeGestaoClientCache } from "@/lib/gestao-client-cache";
+import {
+  clearGestaoClientCacheForTenant,
+  readGestaoClientCache,
+  writeGestaoClientCache,
+} from "@/lib/gestao-client-cache";
 import type { ScopeReportProfile } from "@/hooks/useGestaoScope";
 
 const REPORT_PROFILE_META: Record<
@@ -342,6 +346,7 @@ export function ReportsIATab({
         }),
       });
       const data = await res.json();
+      clearGestaoClientCacheForTenant(activeTenant);
       await fetchReports();
       if (data?.version) {
         setVersionByReport((prev) => ({ ...prev, [report.id]: data.version }));
@@ -371,6 +376,7 @@ export function ReportsIATab({
         }),
       });
       const data = await res.json();
+      clearGestaoClientCacheForTenant(activeTenant);
       await fetchReports();
       if (data?.reportId) {
         setActiveId(data.reportId);
@@ -695,6 +701,7 @@ export function ReportsIATab({
             {/* Panorama */}
             {mode === "panorama" && (
               <OverviewPanel
+                key={`${scopeKey}:${reportList[0]?.id ?? ""}:${reportList[0]?.kpis?.volume ?? 0}:${reportList.length}`}
                 latest={reportList[0]}
                 onOpen={(id) => {
                   setActiveId(id);
@@ -704,7 +711,13 @@ export function ReportsIATab({
             )}
 
             {/* Comparar */}
-            {mode === "comparar" && <CompareView current={report} previous={previousOf(report)} />}
+            {mode === "comparar" && (
+              <CompareView
+                key={`${scopeKey}:${report.id}`}
+                current={report}
+                previous={previousOf(report)}
+              />
+            )}
 
             {/* Relatório */}
             <div className={cn("space-y-5", mode !== "relatorio" && "hidden")}>

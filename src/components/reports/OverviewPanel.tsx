@@ -28,17 +28,18 @@ export function OverviewPanel({
 }) {
   const [active, setActive] = useState<TrendKey>("sla");
   const [range, setRange] = useState(30);
+  const dataVersionKey = `${latest.id}|${latest.syncedAt}|${latest.kpis.volume}|${latest.reportProfile ?? ""}|${coverage.total}`;
 
-  const series = useMemo(() => trendSeries(active, range), [active, range]);
+  const series = useMemo(() => trendSeries(active, range), [active, range, dataVersionKey]);
   const meta = trendMeta[active];
   const current = periodAverage(active, 0, range);
   const previous = periodAverage(active, range, range * 2);
   const delta = previous ? ((current - previous) / previous) * 100 : 0;
   const good = meta.goodWhen === "up" ? delta >= 0 : delta <= 0;
-  const themes = useMemo(() => themeRanking(range), [range]);
+  const themes = useMemo(() => themeRanking(range), [range, dataVersionKey]);
   const feedback = feedbackTotals();
 
-  const heatmap = useMemo(() => dailyReports.slice(0, 70).reverse(), [latest.id]);
+  const heatmap = useMemo(() => dailyReports.slice(0, 70).reverse(), [dataVersionKey]);
 
   return (
     <div className="space-y-4">

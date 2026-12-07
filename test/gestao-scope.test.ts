@@ -13,7 +13,8 @@ import {
   type RawScopeOperator,
   type RawScopeSector,
 } from "../src/lib/gestao-scope";
-import { buildScopedReportId } from "../src/lib/report-builder";
+import { buildScopedReportId, REPORT_BUILDER_VERSION } from "../src/lib/report-builder";
+import { reportRowNeedsHeal } from "../src/routes/api/gestao/reports-v2";
 import {
   getGestaoResponseCache,
   invalidateAllGestaoCachesForTenant,
@@ -469,6 +470,94 @@ describe("resolveGestaoScopeFromData & matchers", () => {
         ["s1", "s2"],
       ),
     ).toBe("misto");
+
+    // Gestão Patrícia com 2 Pós-Venda/Suporte + 1 Peças (comercial) prevalece pos_venda; Peças isolado segue comercial
+    const patriciaMixSectors = [
+      { id: "s-sup", name: "Suporte Técnico", reportProfile: "pos_venda" },
+      { id: "s-pos", name: "Pós venda", reportProfile: "pos_venda" },
+      { id: "s-pec", name: "Peças", reportProfile: "comercial" },
+    ];
+    expect(
+      resolveScopeReportProfile(patriciaMixSectors, ["s-sup", "s-pos", "s-pec"]),
+    ).toBe("pos_venda");
+    expect(resolveScopeReportProfile(patriciaMixSectors, ["s-pec"])).toBe("comercial");
+  });
+
+  test("reportRowNeedsHeal dispara auto-cura em rascunhos antigos/zerados/perfil divergente e protege aprovados", () => {
+    expect(REPORT_BUILDER_VERSION).toBeGreaterThanOrEqual(2);
+
+    // Rascunho antigo sem builderVersion -> deve curar mesmo quando já existem 5 relatórios no banco
+    expect(
+      reportRowNeedsHeal(
+        { stage: "rascunho", reportData: { kpis: { volume: 12 }, reportProfile: "pos_venda" } },
+        "sectors:sec-suporte",
+        "pos_venda",
+      ),
+    ).toBe(true);
+
+    // Rascunho v2 mas com volume 0 -> deve tentar curar
+    expect(
+      reportRowNeedsHeal(
+        {
+          stage: "rascunho",
+          reportData: {
+            builderVersion: REPORT_BUILDER_VERSION,
+            kpis: { volume: 0 },
+            reportProfile: "pos_venda",
+          },
+        },
+        "sectors:sec-suporte",
+        "pos_venda",
+      ),
+    ).toBe(true);
+
+    // Rascunho v2 mas com perfil comercial quando setor é pos_venda -> deve curar
+    expect(
+      reportRowNeedsHeal(
+        {
+          stage: "rascunho",
+          reportData: {
+            builderVersion: REPORT_BUILDER_VERSION,
+            kpis: { volume: 15 },
+            reportProfile: "comercial",
+          },
+        },
+        "sectors:sec-suporte",
+        "pos_venda",
+      ),
+    ).toBe(true);
+
+    // Rascunho v2 já curado com perfil correto e volume > 0 -> não reprocessa
+    expect(
+      reportRowNeedsHeal(
+        {
+          stage: "rascunho",
+          reportData: {
+            builderVersion: REPORT_BUILDER_VERSION,
+            kpis: { volume: 22 },
+            reportProfile: "pos_venda",
+          },
+        },
+        "sectors:sec-suporte",
+        "pos_venda",
+      ),
+    ).toBe(false);
+
+    // Relatório já aprovado/enviado ou global 'all' -> nunca sobrescreve
+    expect(
+      reportRowNeedsHeal(
+        { stage: "aprovado", reportData: { kpis: { volume: 0 } } },
+        "sectors:sec-suporte",
+        "pos_venda",
+      ),
+    ).toBe(false);
+    expect(
+      reportRowNeedsHeal(
+        { stage: "rascunho", reportData: { kpis: { volume: 0 } } },
+        "all",
+        "comercial",
+      ),
+    ).toBe(false);
   });
 
   test("migração 0079 está registrada no apply-platform-access-migration.mjs e auto-classifica setores no PostgreSQL", async () => {
