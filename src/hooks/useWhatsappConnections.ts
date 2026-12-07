@@ -21,6 +21,8 @@ type ConnectionState = {
   loaded: boolean;
   canUseNumberPicker: boolean;
   canSwitchDuringAttendance: boolean;
+  hasOwnBaileysConnection: boolean;
+  hasDisconnectedPersonalBaileys: boolean;
   dedicatedRoutingEnabled: boolean;
   isDedicatedBaileysUser: boolean;
   dedicatedConnectionId: string | null;
@@ -34,6 +36,8 @@ const empty: ConnectionState = {
   loaded: false,
   canUseNumberPicker: false,
   canSwitchDuringAttendance: false,
+  hasOwnBaileysConnection: false,
+  hasDisconnectedPersonalBaileys: false,
   dedicatedRoutingEnabled: false,
   isDedicatedBaileysUser: false,
   dedicatedConnectionId: null,
@@ -44,9 +48,26 @@ const empty: ConnectionState = {
   accessGroups: [],
 };
 const connectionsCacheByTenant = new Map<string, ConnectionState>();
+const connectionsListenersByTenant = new Map<string, Set<(next: ConnectionState) => void>>();
+const inFlightRefreshByTenant = new Map<string, Promise<ConnectionState>>();
+
+function publishTenantConnections(tenantId: string, next: ConnectionState) {
+  connectionsCacheByTenant.set(tenantId, next);
+  const listeners = connectionsListenersByTenant.get(tenantId);
+  if (listeners) {
+    for (const listener of listeners) {
+      try {
+        listener(next);
+      } catch {
+        // Ignore subscriber errors during state broadcast
+      }
+    }
+  }
+}
 
 export function clearWhatsappConnectionsCache() {
   connectionsCacheByTenant.clear();
+  inFlightRefreshByTenant.clear();
 }
 
 export function useWhatsappConnections(tenantId: string) {
@@ -59,28 +80,69 @@ export function useWhatsappConnections(tenantId: string) {
         setState(empty);
         return;
       }
-      const response = await fetch(`${base}/api/whatsapp/connections`, {
-        credentials: "include",
-        signal,
-      });
-      if (!response.ok) {
-        const next: ConnectionState = { ...empty, loaded: true };
-        connectionsCacheByTenant.set(tenantId, next);
-        if (!signal?.aborted) setState(next);
-        return;
+      let pending = inFlightRefreshByTenant.get(tenantId);
+      if (!pending) {
+        pending = (async () => {
+          const response = await fetch(`${base}/api/whatsapp/connections`, {
+            credentials: "include",
+          });
+          if (!response.ok) {
+            const next: ConnectionState = { ...empty, loaded: true };
+            publishTenantConnections(tenantId, next);
+            return next;
+          }
+          const data = await response.json();
+          const next: ConnectionState = { ...empty, ...data, loaded: true };
+          publishTenantConnections(tenantId, next);
+          return next;
+        })().finally(() => {
+          if (inFlightRefreshByTenant.get(tenantId) === pending) {
+            inFlightRefreshByTenant.delete(tenantId);
+          }
+        });
+        inFlightRefreshByTenant.set(tenantId, pending);
       }
-      const data = await response.json();
-      const next: ConnectionState = { ...empty, ...data, loaded: true };
-      connectionsCacheByTenant.set(tenantId, next);
+      const next = await pending;
       if (!signal?.aborted) setState(next);
     },
     [tenantId],
   );
   useEffect(() => {
+    if (!tenantId) {
+      setState(empty);
+      return;
+    }
+    let listeners = connectionsListenersByTenant.get(tenantId);
+    if (!listeners) {
+      listeners = new Set();
+      connectionsListenersByTenant.set(tenantId, listeners);
+    }
+    listeners.add(setState);
+
     const controller = new AbortController();
-    setState(tenantId ? connectionsCacheByTenant.get(tenantId) || empty : empty);
+    setState(connectionsCacheByTenant.get(tenantId) || empty);
     void refresh(controller.signal).catch(() => {});
-    return () => controller.abort();
+
+    const onExternalRefresh = () => {
+      if (document.visibilityState !== "hidden") {
+        void refresh(controller.signal).catch(() => {});
+      }
+    };
+    window.addEventListener("whatsapp:connections-changed", onExternalRefresh);
+    window.addEventListener("chat:reconnected", onExternalRefresh);
+
+    return () => {
+      controller.abort();
+      window.removeEventListener("whatsapp:connections-changed", onExternalRefresh);
+      window.removeEventListener("chat:reconnected", onExternalRefresh);
+      const currentListeners = connectionsListenersByTenant.get(tenantId);
+      if (currentListeners) {
+        currentListeners.delete(setState);
+        if (currentListeners.size === 0) {
+          connectionsListenersByTenant.delete(tenantId);
+        }
+      }
+    };
   }, [refresh, tenantId]);
   return { ...state, refresh };
 }

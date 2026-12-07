@@ -71,6 +71,14 @@ export type SessionStatus = "disconnected" | "qr_ready" | "connecting" | "connec
 
 export type SessionEvent =
   | { type: "connection_access_changed"; groupId: string }
+  | {
+      type: "whatsapp_connection_status";
+      connectionId?: string;
+      status?: SessionStatus;
+      phone?: string;
+      lastError?: string | null;
+      refreshOnly?: boolean;
+    }
   | { type: "qr"; qr: string }
   | { type: "status"; status: SessionStatus; phone?: string }
   | { type: "message"; message: any }
@@ -339,6 +347,8 @@ export class SessionManager {
   private static readonly WA_VERSION_FALLBACK: [number, number, number] = [2, 3000, 1049075336];
   // Contadores de retry por tenant — usados para backoff exponencial
   private reconnectAttempts = new Map<string, number>();
+  // Permite 1 regeneração limpa de QR se um clique manual em "Conectar / QR" receber 401 com credencial revogada
+  private manualQrRetryEligible = new Set<string>();
 
   private leaseToken: string | null = null;
   private leaseTenantId: string | null = null;
@@ -494,16 +504,33 @@ export class SessionManager {
     return !this.connectionId || (!!this.leaseToken && await renewConnectionLease(tenantId, this.connectionId, this.leaseToken));
   }
 
-  private async stopLease(tenantId: string, revokeAuth = false) {
+  private async stopLease(tenantId: string, revokeAuth = false, lastError?: string | null) {
     if (this.leaseTimer) clearInterval(this.leaseTimer);
     this.leaseTimer = null;
     const token = this.leaseToken;
     this.leaseToken = null;
     this.leaseTenantId = null;
     if (this.connectionId && token) {
-      try { await releaseConnectionLease(tenantId, this.connectionId, token, revokeAuth); }
+      try { await releaseConnectionLease(tenantId, this.connectionId, token, revokeAuth, lastError); }
       catch { console.error("[WhatsApp] Lease aguardando expiração após indisponibilidade do banco."); }
     }
+  }
+
+  private notifyAdditionalConnectionStatus(
+    tenantId: string,
+    status: SessionStatus,
+    extra?: { phone?: string; lastError?: string | null },
+  ) {
+    if (!this.connectionId) return;
+    const shared =
+      SessionManager.instance ?? getRuntimeSingleton<SessionManager>("SessionManager");
+    shared?.notifyPublic(tenantId, {
+      type: "whatsapp_connection_status",
+      connectionId: this.connectionId,
+      status,
+      ...(extra?.phone !== undefined ? { phone: extra.phone } : {}),
+      ...(extra?.lastError !== undefined ? { lastError: extra.lastError } : {}),
+    });
   }
 
   private cancelLeaseRecovery() {
@@ -820,8 +847,14 @@ export class SessionManager {
    * Inicia (ou reutiliza) a sessão Baileys de um tenant.
    * Usa mutex por tenant para evitar inicializações concorrentes.
    */
-  public async initSession(tenantId: string): Promise<WASocket> {
+  public async initSession(
+    tenantId: string,
+    options?: { allowFreshQrRetryOn401?: boolean },
+  ): Promise<WASocket> {
     this.cancelLeaseRecovery();
+    if (options?.allowFreshQrRetryOn401) {
+      this.manualQrRetryEligible.add(tenantId);
+    }
     // Se já há uma sessão ativa (conectada ou aguardando QR), reutilizar
     const existingStatus = this.sessionStatuses.get(tenantId);
     if (this.sessions.has(tenantId) && existingStatus && existingStatus !== "disconnected") {
@@ -966,13 +999,17 @@ export class SessionManager {
       console.log(`[SessionManager][${tenantId}] connection.update:`, JSON.stringify({ connection, qr: !!qr, statusCode: (lastDisconnect?.error as any)?.output?.statusCode }));
 
       if (qr) {
-        console.log(`[SessionManager] ✅ QR Code gerado para tenant ${tenantId}`);
+        console.log(`[SessionManager] ✅ QR Code gerado para tenant ${tenantId}${this.connectionId ? ` (conexão ${this.connectionId})` : ""}`);
         this.sessionStatuses.set(tenantId, "qr_ready");
         this.sessionQrs.set(tenantId, qr);
         this.notify(tenantId, { type: "status", status: "qr_ready" });
         this.notify(tenantId, { type: "qr", qr });
         try {
-          await this.updateConfig(tenantId, { baileysSessionStatus: "qr_ready", updatedAt: new Date() });
+          await this.updateConfig(tenantId, {
+            baileysSessionStatus: "qr_ready",
+            ...(this.connectionId ? { lastError: null } : {}),
+            updatedAt: new Date(),
+          });
           if (this.connectionId && this.leaseToken) await storeConnectionQr(tenantId, this.connectionId, this.leaseToken, qr);
         } catch (e) { console.error("Erro ao salvar status qr_ready:", e); }
       }
@@ -990,15 +1027,17 @@ export class SessionManager {
             return;
           }
         }
-        console.log(`[SessionManager] ✅ Conexão estabelecida para tenant ${tenantId} — telefone: ${phone}`);
+        console.log(`[SessionManager] ✅ Conexão estabelecida para tenant ${tenantId}${this.connectionId ? ` (conexão ${this.connectionId})` : ""} — telefone: ${phone}`);
         this.sessionStatuses.set(tenantId, "connected");
         this.sessionQrs.delete(tenantId);
         // Resetar contador de retry ao conectar com sucesso
         this.reconnectAttempts.delete(tenantId);
+        this.manualQrRetryEligible.delete(tenantId);
         this.notify(tenantId, { type: "status", status: "connected", phone });
         try {
           await this.updateConfig(tenantId, { baileysSessionStatus: "connected", baileysPairedPhone: phone, updatedAt: new Date() });
         } catch (e) { console.error("Erro ao salvar status connected:", e); }
+        this.notifyAdditionalConnectionStatus(tenantId, "connected", { phone, lastError: null });
 
         // ── Recovery de conversas interrompidas por deploy ──────────────────────────
         // Aguarda 5s para o socket estabilizar antes de reiniciar processamentos pendentes.
@@ -1015,12 +1054,18 @@ export class SessionManager {
 
       if (connection === "close") {
         if (this.isShuttingDown) {
-          console.log(`[SessionManager] Conexão fechada para tenant ${tenantId} durante encerramento do processo — ignorando persistência no banco.`);
+          console.log(`[SessionManager] Conexão fechada para tenant ${tenantId}${this.connectionId ? ` (conexão ${this.connectionId})` : ""} durante encerramento do processo — ignorando persistência no banco.`);
           return;
         }
 
         const statusCode = (lastDisconnect?.error as any)?.output?.statusCode;
         const disconnectMessage = lastDisconnect?.error?.message;
+        const errorData = (lastDisconnect?.error as any)?.data;
+        const disconnectReasonType =
+          errorData?.attrs?.type ||
+          errorData?.type ||
+          errorData?.reason ||
+          null;
         const loggedOut = statusCode === DisconnectReason.loggedOut;
 
         // ATENÇÃO: NÃO usar sock.user?.id para decidir se reconectar.
@@ -1038,29 +1083,63 @@ export class SessionManager {
         const shouldReconnect = !loggedOut && !connectionReplaced;
 
         if (connectionReplaced) {
-          console.warn(`[SessionManager] Conexão substituída (440) para tenant ${tenantId} — NÃO reconectando para evitar loop.`);
+          console.warn(`[SessionManager] Conexão substituída (440) para tenant ${tenantId}${this.connectionId ? ` (conexão ${this.connectionId})` : ""} — NÃO reconectando para evitar loop.`);
         }
 
-        console.log(`[SessionManager] Conexão fechada para tenant ${tenantId} — statusCode: ${statusCode}, motivo: ${disconnectMessage || "não informado"}, loggedOut: ${loggedOut}, sock.user: ${sock.user?.id || "null"}, reconectar: ${shouldReconnect}`);
+        console.log(`[SessionManager] Conexão fechada para tenant ${tenantId}${this.connectionId ? ` (conexão ${this.connectionId})` : ""} — statusCode: ${statusCode}, motivo: ${disconnectMessage || "não informado"}${disconnectReasonType ? ` (${disconnectReasonType})` : ""}, loggedOut: ${loggedOut}, sock.user: ${sock.user?.id || "null"}, reconectar: ${shouldReconnect}`);
 
         this.sessions.delete(tenantId);
         this.sessionStatuses.set(tenantId, "disconnected");
         this.sessionQrs.delete(tenantId);
         this.notify(tenantId, { type: "status", status: "disconnected" });
 
+        if (loggedOut && this.connectionId) {
+          const loggedOutError =
+            disconnectReasonType === "device_removed" ||
+            /conflict/i.test(String(disconnectMessage || ""))
+              ? 'WhatsApp desconectado do aparelho (sessão revogada ou inativa por 14 dias). Clique em "Conectar / QR" e leia o QR Code novamente.'
+              : 'Sessão expirada pelo WhatsApp (401). Clique em "Conectar / QR" para gerar um novo QR Code.';
+          this.cancelLeaseRecovery();
+          await this.stopLease(tenantId, true, loggedOutError);
+          this.notifyAdditionalConnectionStatus(tenantId, "disconnected", {
+            lastError: loggedOutError,
+          });
+          console.log(`[SessionManager] Logout explícito detectado para tenant ${tenantId} (conexão ${this.connectionId}) — credenciais revogadas limpas e lease liberado.`);
+          const shouldRetryFreshQr = this.manualQrRetryEligible.delete(tenantId);
+          if (shouldRetryFreshQr && !this.isShuttingDown) {
+            console.log(
+              `[SessionManager] Regenerando QR Code limpo após 401 na conexão ${this.connectionId} (tenant '${tenantId}')...`,
+            );
+            setTimeout(() => {
+              if (!this.isShuttingDown) {
+                void this.initSession(tenantId).catch((retryErr) => {
+                  console.error(
+                    `[SessionManager] Falha ao regenerar QR após 401 na conexão ${this.connectionId} (tenant '${tenantId}'):`,
+                    retryErr,
+                  );
+                });
+              }
+            }, 250);
+          }
+          return;
+        }
+
         try {
           await this.updateConfig(tenantId, {
               baileysSessionStatus: "disconnected",
-              // NUNCA apagar baileysAuthKeys nem baileysPairedPhone em eventos de socket close!
+              // NUNCA apagar baileysAuthKeys nem baileysPairedPhone em eventos de socket close da conexão principal!
               // Durante deploys no Railway ou trocas de rede, o container antigo ou quedas temporárias
               // não podem destruir as credenciais salvas no PostgreSQL.
-              // A limpeza das chaves é reservada exclusivamente para ações intencionais de admin
+              // A limpeza das chaves da conexão principal é reservada exclusivamente para ações intencionais de admin
               // via disconnectSession() ou resetAndInitSession().
               updatedAt: new Date(),
             });
         } catch (e) { console.error("Erro ao salvar status disconnected:", e); }
 
         if (shouldReconnect) {
+          if (this.connectionId) {
+            this.notifyAdditionalConnectionStatus(tenantId, "disconnected");
+          }
           // Checar se o provedor ativo do tenant ainda é Baileys antes de reconectar!
           // Se o tenant foi alternado para Meta, NÃO deve restabelecer socket do Baileys.
           try {
@@ -1073,7 +1152,7 @@ export class SessionManager {
               const attempt = (this.reconnectAttempts.get(tenantId) ?? 0) + 1;
               this.reconnectAttempts.set(tenantId, attempt);
               const backoffMs = Math.min(3000 * Math.pow(3, attempt - 1), 120000);
-              console.log(`[SessionManager] Reconectando tenant ${tenantId} em ${Math.round(backoffMs / 1000)}s (tentativa ${attempt})...`);
+              console.log(`[SessionManager] Reconectando tenant ${tenantId}${this.connectionId ? ` (conexão ${this.connectionId})` : ""} em ${Math.round(backoffMs / 1000)}s (tentativa ${attempt})...`);
               setTimeout(() => this.initSession(tenantId), backoffMs);
             }
           } catch (cfgErr) {
@@ -1084,7 +1163,15 @@ export class SessionManager {
             setTimeout(() => this.initSession(tenantId), backoffMs);
           }
         } else {
-          console.log(`[SessionManager] Logout explícito detectado para tenant ${tenantId} — não reconectando.`);
+          this.manualQrRetryEligible.delete(tenantId);
+          if (this.connectionId) {
+            this.cancelLeaseRecovery();
+            await this.stopLease(tenantId, false);
+            this.notifyAdditionalConnectionStatus(tenantId, "disconnected");
+          }
+          if (loggedOut) {
+            console.log(`[SessionManager] Sessão encerrada por logout (401) para tenant ${tenantId} — não reconectando.`);
+          }
         }
       }
     });
@@ -1466,6 +1553,7 @@ export class SessionManager {
 
   public async disconnectSession(tenantId: string) {
     this.cancelLeaseRecovery();
+    this.manualQrRetryEligible.delete(tenantId);
     const sock = this.sessions.get(tenantId);
     if (sock) {
       this.sessions.delete(tenantId);
@@ -1486,6 +1574,11 @@ export class SessionManager {
     this.notify(tenantId, { type: "status", status: "disconnected" });
 
     // Atualizar no banco e deletar chaves
+    if (this.connectionId) {
+      await this.stopLease(tenantId, true, null);
+      this.notifyAdditionalConnectionStatus(tenantId, "disconnected", { lastError: null });
+      return;
+    }
     try {
       await this.updateConfig(tenantId, {
           baileysSessionStatus: "disconnected", 
@@ -1496,7 +1589,6 @@ export class SessionManager {
     } catch (e) {
       console.error("Erro ao limpar dados de sessão no DB:", e);
     }
-    if (this.connectionId) await this.stopLease(tenantId, true);
   }
 
   private async captureInbound(tenantId: string, rawMsg: any, historical = false) {

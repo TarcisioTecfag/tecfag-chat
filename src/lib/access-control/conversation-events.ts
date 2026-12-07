@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { db } from "../../db";
 import { contacts, conversations } from "../../db/schema";
-import { conversationReadCondition, requireConversationAccess } from "./conversation-access";
+import { conversationReadCondition, hasWhatsappConnectionAccess, requireConversationAccess } from "./conversation-access";
 import type { AuthSessionContext } from "../auth-session";
 import { canonicalJson } from "./group-settings";
 import { canManageWhatsappConnection } from "./channel-permissions";
@@ -20,6 +20,33 @@ export async function filterConversationEvent(session: AuthSessionContext, event
   if (event.type === "status") {
     if (canManageWhatsappConnection(session)) return event;
     return permissions?.views?.chat === true ? { type: "status", status: event.status } : null;
+  }
+  if (event.type === "whatsapp_connection_status") {
+    const canViewChatOrManage =
+      permissions?.views?.chat === true || canManageWhatsappConnection(session);
+    if (!canViewChatOrManage) return null;
+    if (event.refreshOnly === true) {
+      return { type: "whatsapp_connection_status", refreshOnly: true };
+    }
+    if (typeof event.connectionId !== "string" || !event.connectionId) return null;
+    if (
+      session.operator.role !== "admin" &&
+      !(
+        typeof hasWhatsappConnectionAccess === "function" &&
+        (await hasWhatsappConnectionAccess(session, event.connectionId, "send"))
+      )
+    ) {
+      return null;
+    }
+    return {
+      type: "whatsapp_connection_status",
+      connectionId: event.connectionId,
+      ...(typeof event.status === "string" ? { status: event.status } : {}),
+      ...(typeof event.phone === "string" ? { phone: event.phone } : {}),
+      ...(typeof event.lastError === "string" || event.lastError === null
+        ? { lastError: event.lastError }
+        : {}),
+    };
   }
   if (event.type === "operator_ai_notification") {
     const rawMsg = event.message || event.notification;

@@ -5275,6 +5275,13 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           return;
         }
 
+        if (data.type === "whatsapp_connection_status") {
+          window.dispatchEvent(
+            new CustomEvent("whatsapp:connections-changed", { detail: data }),
+          );
+          return;
+        }
+
         if (data.type === "status") {
           if (activeProvider === "baileys") {
           setBaileysConfig((prev) => ({

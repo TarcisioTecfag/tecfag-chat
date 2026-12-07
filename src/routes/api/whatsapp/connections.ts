@@ -158,13 +158,18 @@ export const Route = createFileRoute("/api/whatsapp/connections")({
         );
         const dedicatedConn = ownConnectedBaileys[0] || ownEnabledBaileys[0] || null;
         const isDedicatedBaileysUser = dedicatedRoutingEnabled && !isAdmin && Boolean(dedicatedConn);
+        const hasOwnBaileysConnection = ownEnabledBaileys.length > 0;
         const hasConnectedPersonalBaileys = ownConnectedBaileys.length > 0;
+        const hasDisconnectedPersonalBaileys =
+          hasOwnBaileysConnection && !hasConnectedPersonalBaileys;
         const canUseNumberPicker = isAdmin || hasConnectedPersonalBaileys;
         return Response.json(
           {
             enabled: true,
             canUseNumberPicker,
             canSwitchDuringAttendance: canUseNumberPicker,
+            hasOwnBaileysConnection,
+            hasDisconnectedPersonalBaileys,
             dedicatedRoutingEnabled,
             isDedicatedBaileysUser,
             dedicatedConnectionId: dedicatedRoutingEnabled ? dedicatedConn?.id || null : null,
@@ -282,6 +287,10 @@ export const Route = createFileRoute("/api/whatsapp/connections")({
               type: "connection_access_changed",
               dedicatedRoutingEnabled: body.enabled,
             });
+            SessionManager.getInstance().notifyPublic(tenantId, {
+              type: "whatsapp_connection_status",
+              refreshOnly: true,
+            });
           } catch {}
           return Response.json({ dedicatedRoutingEnabled: body.enabled }, { headers });
         }
@@ -310,6 +319,14 @@ export const Route = createFileRoute("/api/whatsapp/connections")({
           await db
             .insert(whatsappConnections)
             .values({ id, tenantId, name, ownerOperatorId, capturePolicy: body.capturePolicy });
+          try {
+            SessionManager.getInstance().notifyPublic(tenantId, {
+              type: "whatsapp_connection_status",
+              refreshOnly: true,
+            });
+          } catch {
+            // SSE notification is best-effort
+          }
           return Response.json({ id }, { status: 201 });
         }
         const id = typeof body.connectionId === "string" ? body.connectionId : "";
@@ -567,6 +584,14 @@ export const Route = createFileRoute("/api/whatsapp/connections")({
                 });
               } catch {}
             }
+            try {
+              SessionManager.getInstance().notifyPublic(tenantId, {
+                type: "whatsapp_connection_status",
+                refreshOnly: true,
+              });
+            } catch {
+              // SSE notification is best-effort
+            }
 
             return Response.json({ deleted: true, id }, { headers });
           } catch (err) {
@@ -597,12 +622,44 @@ export const Route = createFileRoute("/api/whatsapp/connections")({
               { error: "Conexão indisponível ou proteção não configurada." },
               { status: 409 },
             );
-          await db
-            .update(whatsappConnections)
-            .set({ lastError: null })
-            .where(and(eq(whatsappConnections.tenantId, tenantId), eq(whatsappConnections.id, id)));
+          const hasLiveLease = Boolean(
+            connection.leaseUntil && connection.leaseUntil.getTime() > Date.now(),
+          );
+          const shouldResetStaleAuth =
+            body.resetAuth === true ||
+            (!hasLiveLease &&
+              connection.baileysSessionStatus === "disconnected" &&
+              Boolean(connection.lastError));
+          if (shouldResetStaleAuth) {
+            await db
+              .update(whatsappConnections)
+              .set({
+                authEncrypted: null,
+                qrEncrypted: null,
+                qrExpiresAt: null,
+                leaseToken: null,
+                leaseUntil: null,
+                lastError: null,
+                updatedAt: new Date(),
+              })
+              .where(
+                and(
+                  eq(whatsappConnections.tenantId, tenantId),
+                  eq(whatsappConnections.id, id),
+                  or(
+                    isNull(whatsappConnections.leaseUntil),
+                    sql`${whatsappConnections.leaseUntil} < now()`,
+                  ),
+                ),
+              );
+          } else {
+            await db
+              .update(whatsappConnections)
+              .set({ lastError: null })
+              .where(and(eq(whatsappConnections.tenantId, tenantId), eq(whatsappConnections.id, id)));
+          }
           void manager
-            .initSession(tenantId)
+            .initSession(tenantId, { allowFreshQrRetryOn401: true })
             .catch(async () => {
               await db
                 .update(whatsappConnections)
@@ -629,6 +686,7 @@ export const Route = createFileRoute("/api/whatsapp/connections")({
               leaseToken: null,
               leaseUntil: null,
               baileysSessionStatus: "disconnected",
+              lastError: null,
               updatedAt: new Date(),
             })
             .where(
@@ -643,6 +701,16 @@ export const Route = createFileRoute("/api/whatsapp/connections")({
               { error: "Conexão não encontrada." },
               { status: 404 },
             );
+          try {
+            SessionManager.getInstance().notifyPublic(tenantId, {
+              type: "whatsapp_connection_status",
+              connectionId: id,
+              status: "disconnected",
+              lastError: null,
+            });
+          } catch {
+            // SSE notification is best-effort
+          }
           return Response.json({ status: "disconnected" });
         }
         return Response.json({ error: "Ação inválida." }, { status: 400 });

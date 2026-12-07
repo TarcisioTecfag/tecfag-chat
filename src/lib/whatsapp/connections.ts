@@ -161,6 +161,7 @@ export async function releaseConnectionLease(
   connectionId: string,
   token: string,
   revokeAuth = false,
+  lastError?: string | null,
 ) {
   await db
     .update(whatsappConnections)
@@ -171,6 +172,8 @@ export async function releaseConnectionLease(
       qrExpiresAt: null,
       baileysSessionStatus: "disconnected",
       ...(revokeAuth ? { authEncrypted: null } : {}),
+      ...(lastError !== undefined ? { lastError } : {}),
+      updatedAt: new Date(),
     })
     .where(
       and(

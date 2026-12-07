@@ -456,8 +456,8 @@ export function WhatsappConnectionsPanel({ compact = false }: { compact?: boolea
                       </SystemTooltip>
                     )}
 
-                    {c.canPair && (isConnected || isPairingThis) && (
-                      <SystemTooltip content="Desconectar sessão ativa deste número sem remover o cadastro">
+                    {c.canPair && (isConnected || isPairingThis || Boolean(c.error)) && (
+                      <SystemTooltip content="Desconectar e limpar a sessão salva deste número sem remover o cadastro">
                         <button
                           type="button"
                           className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 text-xs font-bold text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
@@ -473,7 +473,7 @@ export function WhatsappConnectionsPanel({ compact = false }: { compact?: boolea
                           }}
                         >
                           <PowerOff className="h-3.5 w-3.5 shrink-0" />
-                          <span>Desconectar</span>
+                          <span>{isConnected ? "Desconectar" : "Limpar sessão"}</span>
                         </button>
                       </SystemTooltip>
                     )}
@@ -589,6 +589,26 @@ export function WhatsappConnectionsPanel({ compact = false }: { compact?: boolea
                     width={220}
                     height={220}
                   />
+                </div>
+              ) : pairError ? (
+                <div className="flex flex-col items-center justify-center py-6 text-center space-y-3">
+                  <AlertCircle className="h-8 w-8 text-red-500" />
+                  <p className="text-xs font-semibold text-foreground max-w-[260px]">
+                    Não foi possível restaurar a sessão anterior
+                  </p>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={async () => {
+                      if (!pairing) return;
+                      setPairError("");
+                      await action({ action: "connect", connectionId: pairing, resetAuth: true });
+                    }}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-primary px-3.5 text-xs font-bold text-primary-foreground hover:opacity-90 transition cursor-pointer disabled:opacity-50"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${busy ? "animate-spin" : ""}`} />
+                    <span>Limpar sessão e gerar novo QR</span>
+                  </button>
                 </div>
               ) : (
                 <div className="flex flex-col items-center justify-center py-8 text-center space-y-2.5">

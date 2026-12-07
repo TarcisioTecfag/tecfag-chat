@@ -3889,11 +3889,10 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
             connectionsState.enabled &&
             (sessionRole === "admin" ||
               connectionsState.canUseNumberPicker ||
-              (!connectionsState.isDedicatedBaileysUser &&
-                connectionsState.connections.some(
-                  (row) =>
-                    !row.corporate && row.enabled && row.canSend === true && row.status === "connected",
-                ))) &&
+              connectionsState.hasOwnBaileysConnection ||
+              connectionsState.connections.some(
+                (row) => !row.corporate && row.enabled && row.canSend === true,
+              )) &&
             (sessionRole === "admin" ||
               isOwner ||
               ((!activeChat.operatorId || activeChat.queue === "finalizados") && canCapture)) && (
@@ -5691,8 +5690,8 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                 </div>
               )}
 
-              {/* ── 1b. Alerta de WhatsApp dedicado desconectado (sem fallback para Meta Oficial) ── */}
-              {connectionsState.dedicatedRoutingEnabled && isActivePersonalDisconnected && msgMode === "client" && (
+              {/* ── 1b. Alerta de WhatsApp pessoal/dedicado desconectado ── */}
+              {isActivePersonalDisconnected && msgMode === "client" && (
                 <div
                   role="alert"
                   className="mb-2.5 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-900 dark:text-amber-200 backdrop-blur-xs shadow-2xs"
@@ -5701,13 +5700,26 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                     <div className="flex items-center gap-2">
                       <AlertTriangle className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
                       <span>
-                        Seu WhatsApp dedicado{" "}
-                        <strong className="font-bold">
-                          {activePersonalConnection?.name || "pessoal"}
-                        </strong>{" "}
-                        está desconectado. Reconecte o QR Code em{" "}
-                        <strong className="font-semibold">Configurações → Conexões</strong> para
-                        enviar mensagens (este atendimento não será desviado para a API Oficial).
+                        {connectionsState.dedicatedRoutingEnabled ? (
+                          <>
+                            Seu WhatsApp dedicado{" "}
+                            <strong className="font-bold">
+                              {activePersonalConnection?.name || "pessoal"}
+                            </strong>{" "}
+                            está desconectado. Reconecte o QR Code pelo ícone de celular no topo do
+                            chat (ou em <strong className="font-semibold">Configurações → WhatsApp</strong>) para
+                            enviar mensagens (este atendimento não será desviado para a API Oficial).
+                          </>
+                        ) : (
+                          <>
+                            Seu WhatsApp{" "}
+                            <strong className="font-bold">
+                              {activePersonalConnection?.name || "pessoal"}
+                            </strong>{" "}
+                            está desconectado. Clique no ícone de celular no topo do chat para
+                            reconectar via QR Code ou alterne para o WhatsApp da empresa.
+                          </>
+                        )}
                       </span>
                     </div>
                   </div>
