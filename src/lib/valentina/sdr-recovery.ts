@@ -26,10 +26,15 @@ import {
 const RECOVERY_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Filtra mensagens para avaliação de turnos sem resposta no `SdrRecovery` (W10.1 — caso Larissa Dias):
- * em conversas de WhatsApp (`!isSiteConversationId`), mensagens do BOT espelhadas do chat do Site
- * (`senderType === "bot"` e `provider === "livechat"`) NUNCA foram enviadas ao WhatsApp e portanto
- * não podem mascarar um turno do cliente sem resposta real no WhatsApp.
+ * Filtra mensagens para avaliação de turnos sem resposta no `SdrRecovery`
+ * (W10.1 Larissa Dias + Hotfix C-1 Cleide):
+ * em conversas de WhatsApp (`!isSiteConversationId`), mensagens espelhadas do chat do Site
+ * (`provider === "livechat"` — tanto `bot` quanto `client`) pertencem ao histórico visual do Site
+ * e NUNCA são elegíveis como trigger nativo em `readIndustrialDeliveryContext` (`ne(provider, "livechat")`).
+ * Filtrá-las por completo garante:
+ * 1) Um bot espelhado do Site nunca mascara uma mensagem WhatsApp sem resposta (Larissa Dias);
+ * 2) Uma mensagem do cliente espelhada do Site nunca dispara recovery no WhatsApp com `triggerId = lcx-*`,
+ *    evitando deadlock infinito de `context_changed` queimando Vertex AI a cada 30s (Cleide).
  */
 export function filterRecoveryMessagesForChannel<
   T extends { senderType: string; provider?: string | null },
@@ -37,7 +42,7 @@ export function filterRecoveryMessagesForChannel<
   if (isSiteConversationId(conversationId)) {
     return [...rows];
   }
-  return rows.filter((row) => !(row.senderType === "bot" && row.provider === "livechat"));
+  return rows.filter((row) => row.provider !== "livechat");
 }
 
 /**

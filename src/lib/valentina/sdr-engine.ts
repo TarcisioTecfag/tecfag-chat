@@ -4916,9 +4916,16 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
                     },
                   }
                 : {}),
-            turnRecoveryMessageId: null,
-            turnRecoveryAttempts: 0,
-            turnRecoveryNextAttemptAt: null,
+            ...(industrialHandoffPersisted ||
+            aiResult.messagesToSend.length === 0 ||
+            isClientDeclinedTurn ||
+            isNonLeadAutoCloseTurn
+              ? {
+                  turnRecoveryMessageId: null,
+                  turnRecoveryAttempts: 0,
+                  turnRecoveryNextAttemptAt: null,
+                }
+              : {}),
             ...(machineDecision ? { machineDecision } : {}),
             ...(finalSubflowValidation ? { finalSubflowValidation } : {}),
             ...(detectedThirdPartyReferral
@@ -5679,7 +5686,7 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
               );
             }
           }
-          await this.sendHumanizedBotMessages(
+          const sentBotReply = await this.sendHumanizedBotMessages(
             tenantId,
             conversationId,
             contactPhone,
@@ -5701,10 +5708,33 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
               : undefined,
           );
 
+          // Circuit breaker anti-loop (C-1): só limpa o claim de turnRecovery após confirmação real de envio.
+          // Se o envio foi cancelado (ex.: context_changed), preserva turnRecoveryAttempts/turnRecoveryNextAttemptAt
+          // para que o SdrRecovery respeite o backoff exponencial e o teto de 3 tentativas.
+          if (
+            sentBotReply &&
+            industrialTriage &&
+            flowState?.id &&
+            (Boolean(metaState.turnRecoveryMessageId) || Number(metaState.turnRecoveryAttempts || 0) > 0)
+          ) {
+            await db
+              .update(agentFlowStates)
+              .set({
+                metadata: sql`${agentFlowStates.metadata} || '{"turnRecoveryMessageId":null,"turnRecoveryAttempts":0,"turnRecoveryNextAttemptAt":null}'::jsonb`,
+              })
+              .where(
+                and(
+                  eq(agentFlowStates.id, flowState.id),
+                  eq(agentFlowStates.tenantId, tenantId),
+                ),
+              )
+              .catch(() => {});
+          }
+
           // Encerramento definitivo (Site e WhatsApp) para atendimentos informativos não-lead
           // (5B_CURRICULO → Sólides / 5C_COMPRAS → adm@tecfag.com.br / 3_AT_TERCEIROS → manutenção exclusiva Tecfag):
           // após enviar a orientação, finaliza e encerra a conversa sem criar lead nem pedir aprovação SDR.
-          if (isInformativeNonLeadClosure && !signal?.aborted) {
+          if (sentBotReply && isInformativeNonLeadClosure && !signal?.aborted) {
             try {
               const closeNow = new Date();
               const subflowCode = industrialRoute?.subflow || "";
@@ -6326,7 +6356,7 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
       greetingCount?: number;
       quoteIdsByIndex?: ReadonlyArray<string | undefined>;
     }
-  ): Promise<void> {
+  ): Promise<boolean> {
     if (getAiPersona(tenantId).triagePolicy === "industrial") {
       const { sendIndustrialBotBatch, isBenignIndustrialSendCancellation } = await import("./industrial-outbound");
       const pairedFragments = messagesArray
@@ -6414,14 +6444,14 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
             console.info(
               `[SdrEngine] ℹ️ Envio de balão cancelado com segurança (${result.reason}) em ${conversationId}: ${cancelReasonText || (flowAlreadyHandedOffOrAwaitingApproval ? "fluxo já promovido para aprovação/encaminhamento concorrente" : "contexto atualizado pelo cliente/operador")}.`,
             );
-            return;
+            return false;
           }
           throw Error(
             `Resposta automática preservada para recuperação/revisão: ${result.reason || "pending"}${cancelReasonText ? ` (${cancelReasonText})` : ""}`,
           );
         }
       } finally { await sendBotPresence(tenantId, conversationId, phone, "paused"); }
-      return;
+      return true;
     }
     const activeProvider = await resolveTenantActiveProvider(tenantId);
     const sock = SessionManager.getInstance().getSession(tenantId);
@@ -6429,7 +6459,7 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
 
     if (activeProvider === "baileys" && !sock) {
       console.error(`[SdrEngine] Sessão Baileys não encontrada para tenant ${tenantId}`);
-      return;
+      return false;
     }
 
     const persona = getAiPersona(tenantId);
@@ -6501,7 +6531,7 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
       if (signal?.aborted) {
         console.log("[SdrEngine] Envio de mensagens interrompido por AbortSignal.");
         await sendBotPresence(tenantId, conversationId, phone, "paused");
-        return;
+        return false;
       }
 
       const fragmentText = messagesArray[i].trim();
@@ -6517,12 +6547,12 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
       while (Date.now() - startDelay < typingDelay) {
         if (signal?.aborted) {
           await sendBotPresence(tenantId, conversationId, phone, "paused");
-          return;
+          return false;
         }
         await new Promise((r) => setTimeout(r, 100));
       }
 
-      if (signal?.aborted) return;
+      if (signal?.aborted) return false;
 
       // 3. Dupla trava antes do envio final (evita condição de corrida humano × robô):
       const [latestFlowText, ownerText] = await Promise.all([
@@ -6535,7 +6565,7 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
         }),
       ]);
       if (latestFlowText?.outcome === "paused" || latestFlowText?.outcome === "stopped") {
-        return;
+        return false;
       }
       if (persona.triagePolicy === "industrial") {
         if (
@@ -6546,7 +6576,7 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
             expectedOperatorId: expectedOperatorId || null,
           })
         ) {
-          return;
+          return false;
         }
       }
       const isRequoteFragment = /só me responde/i.test(fragmentText) || /me responde isso/i.test(fragmentText);
@@ -6670,6 +6700,7 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
         },
       });
     }
+    return true;
   }
 
 }

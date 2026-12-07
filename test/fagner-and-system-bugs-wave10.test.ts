@@ -40,7 +40,8 @@ describe("Wave 10 — Correções Auditoria Final de Semana (04/12 18h a 07/12 0
     expect(isSiteMirroredTriggerOnWhatsapp("conv-1796473111941-idod", "meta")).toBe(false);
     expect(isSiteMirroredTriggerOnWhatsapp("conv-lc-cce721c6-0123", "livechat")).toBe(false);
 
-    // 2. SdrRecovery no WhatsApp ignora bot espelhado do site (`provider: "livechat"`), mantendo perguntas de cliente
+    // 2. SdrRecovery no WhatsApp ignora mensagens espelhadas do site (`provider: "livechat"` — bot e client),
+    // garantindo paridade com `readIndustrialDeliveryContext` (evita mascarar WA sem resposta e evita loop context_changed)
     const waRows = [
       { id: "lcx-bot-1", senderType: "bot", provider: "livechat" },
       { id: "lcx-client-1", senderType: "client", provider: "livechat" },
@@ -48,7 +49,7 @@ describe("Wave 10 — Correções Auditoria Final de Semana (04/12 18h a 07/12 0
       { id: "bot-meta-1", senderType: "bot", provider: "meta" },
     ];
     const filteredWa = filterRecoveryMessagesForChannel("conv-1796473111941-idod", waRows);
-    expect(filteredWa.map((r) => r.id)).toEqual(["lcx-client-1", "wamid-1", "bot-meta-1"]);
+    expect(filteredWa.map((r) => r.id)).toEqual(["wamid-1", "bot-meta-1"]);
     // No canal Site, preserva tudo normalmente
     const filteredSite = filterRecoveryMessagesForChannel("conv-lc-cce721c6-0123", waRows);
     expect(filteredSite.map((r) => r.id)).toEqual([
