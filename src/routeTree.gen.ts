@@ -90,6 +90,7 @@ import { Route as ApiGroupsWhatsappConnectionsRouteImport } from './routes/api/g
 import { Route as ApiGestaoWhispersRouteImport } from './routes/api/gestao/whispers'
 import { Route as ApiGestaoTasksRouteImport } from './routes/api/gestao/tasks'
 import { Route as ApiGestaoSlaRouteImport } from './routes/api/gestao/sla'
+import { Route as ApiGestaoScopeRouteImport } from './routes/api/gestao/scope'
 import { Route as ApiGestaoReportsV2RouteImport } from './routes/api/gestao/reports-v2'
 import { Route as ApiGestaoReportsRouteImport } from './routes/api/gestao/reports'
 import { Route as ApiGestaoReportWorkflowRouteImport } from './routes/api/gestao/report-workflow'
@@ -647,6 +648,11 @@ const ApiGestaoTasksRoute = ApiGestaoTasksRouteImport.update({
 const ApiGestaoSlaRoute = ApiGestaoSlaRouteImport.update({
   id: '/api/gestao/sla',
   path: '/api/gestao/sla',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiGestaoScopeRoute = ApiGestaoScopeRouteImport.update({
+  id: '/api/gestao/scope',
+  path: '/api/gestao/scope',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiGestaoReportsV2Route = ApiGestaoReportsV2RouteImport.update({
@@ -1531,6 +1537,7 @@ export interface FileRoutesByFullPath {
   '/api/gestao/report-workflow': typeof ApiGestaoReportWorkflowRoute
   '/api/gestao/reports': typeof ApiGestaoReportsRoute
   '/api/gestao/reports-v2': typeof ApiGestaoReportsV2Route
+  '/api/gestao/scope': typeof ApiGestaoScopeRoute
   '/api/gestao/sla': typeof ApiGestaoSlaRoute
   '/api/gestao/tasks': typeof ApiGestaoTasksRoute
   '/api/gestao/whispers': typeof ApiGestaoWhispersRoute
@@ -1757,6 +1764,7 @@ export interface FileRoutesByTo {
   '/api/gestao/report-workflow': typeof ApiGestaoReportWorkflowRoute
   '/api/gestao/reports': typeof ApiGestaoReportsRoute
   '/api/gestao/reports-v2': typeof ApiGestaoReportsV2Route
+  '/api/gestao/scope': typeof ApiGestaoScopeRoute
   '/api/gestao/sla': typeof ApiGestaoSlaRoute
   '/api/gestao/tasks': typeof ApiGestaoTasksRoute
   '/api/gestao/whispers': typeof ApiGestaoWhispersRoute
@@ -1984,6 +1992,7 @@ export interface FileRoutesById {
   '/api/gestao/report-workflow': typeof ApiGestaoReportWorkflowRoute
   '/api/gestao/reports': typeof ApiGestaoReportsRoute
   '/api/gestao/reports-v2': typeof ApiGestaoReportsV2Route
+  '/api/gestao/scope': typeof ApiGestaoScopeRoute
   '/api/gestao/sla': typeof ApiGestaoSlaRoute
   '/api/gestao/tasks': typeof ApiGestaoTasksRoute
   '/api/gestao/whispers': typeof ApiGestaoWhispersRoute
@@ -2212,6 +2221,7 @@ export interface FileRouteTypes {
     | '/api/gestao/report-workflow'
     | '/api/gestao/reports'
     | '/api/gestao/reports-v2'
+    | '/api/gestao/scope'
     | '/api/gestao/sla'
     | '/api/gestao/tasks'
     | '/api/gestao/whispers'
@@ -2438,6 +2448,7 @@ export interface FileRouteTypes {
     | '/api/gestao/report-workflow'
     | '/api/gestao/reports'
     | '/api/gestao/reports-v2'
+    | '/api/gestao/scope'
     | '/api/gestao/sla'
     | '/api/gestao/tasks'
     | '/api/gestao/whispers'
@@ -2664,6 +2675,7 @@ export interface FileRouteTypes {
     | '/api/gestao/report-workflow'
     | '/api/gestao/reports'
     | '/api/gestao/reports-v2'
+    | '/api/gestao/scope'
     | '/api/gestao/sla'
     | '/api/gestao/tasks'
     | '/api/gestao/whispers'
@@ -2882,6 +2894,7 @@ export interface RootRouteChildren {
   ApiGestaoReportWorkflowRoute: typeof ApiGestaoReportWorkflowRoute
   ApiGestaoReportsRoute: typeof ApiGestaoReportsRoute
   ApiGestaoReportsV2Route: typeof ApiGestaoReportsV2Route
+  ApiGestaoScopeRoute: typeof ApiGestaoScopeRoute
   ApiGestaoSlaRoute: typeof ApiGestaoSlaRoute
   ApiGestaoTasksRoute: typeof ApiGestaoTasksRoute
   ApiGestaoWhispersRoute: typeof ApiGestaoWhispersRoute
@@ -3528,6 +3541,13 @@ declare module '@tanstack/react-router' {
       path: '/api/gestao/sla'
       fullPath: '/api/gestao/sla'
       preLoaderRoute: typeof ApiGestaoSlaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/gestao/scope': {
+      id: '/api/gestao/scope'
+      path: '/api/gestao/scope'
+      fullPath: '/api/gestao/scope'
+      preLoaderRoute: typeof ApiGestaoScopeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/gestao/reports-v2': {
@@ -4980,6 +5000,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiGestaoReportWorkflowRoute: ApiGestaoReportWorkflowRoute,
   ApiGestaoReportsRoute: ApiGestaoReportsRoute,
   ApiGestaoReportsV2Route: ApiGestaoReportsV2Route,
+  ApiGestaoScopeRoute: ApiGestaoScopeRoute,
   ApiGestaoSlaRoute: ApiGestaoSlaRoute,
   ApiGestaoTasksRoute: ApiGestaoTasksRoute,
   ApiGestaoWhispersRoute: ApiGestaoWhispersRoute,

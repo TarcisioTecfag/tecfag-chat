@@ -9,6 +9,12 @@ import {
   messages,
 } from "../../../db/schema";
 import { eq, and, ne, desc, gte, lte, asc, inArray, sql } from "drizzle-orm";
+import {
+  resolveGestaoScope,
+  matchesScopedConversation,
+  matchesScopedOperator,
+  serializeGestaoScopeMeta,
+} from "../../../lib/gestao-scope";
 import { requireSession } from "../../../lib/auth-session";
 import {
   conversationReadCondition,
@@ -75,8 +81,7 @@ export const Route = createFileRoute("/api/gestao/live")({
         }
 
         const dateFilter = (url.searchParams.get("date") || "").trim();          // YYYY-MM-DD opcional
-        const opIdFilter = (url.searchParams.get("opId") || "").trim();          // operatorId opcional
-        const sectorIdFilter = (url.searchParams.get("sectorId") || "").trim();  // sectorId opcional
+        const rawOpIdFilter = (url.searchParams.get("opId") || url.searchParams.get("operatorId") || "").trim();
         const pipelineIdFilter = (url.searchParams.get("pipelineId") || "").trim(); // "" | "__with_deal__" | pipelineId
         const search = (url.searchParams.get("search") || "").trim();            // busca por nome/telefone/empresa/card
 
@@ -87,8 +92,9 @@ export const Route = createFileRoute("/api/gestao/live")({
           const todayStartBrt = new Date(`${todayBrt}T00:00:00.000-03:00`);
           const todayLookbackStart = new Date(todayStartBrt.getTime() - 4 * 3600 * 1000);
 
-          // 1. Buscar TODOS os operadores e TODOS os setores do tenant em paralelo
-          const [opList, sectorList] = await Promise.all([
+          // 1. Resolver escopo de gestão + buscar operadores e setores do tenant em paralelo
+          const [gestaoScope, opList, sectorList] = await Promise.all([
+            resolveGestaoScope(session, url.searchParams),
             db
               .select()
               .from(operators)
@@ -99,6 +105,11 @@ export const Route = createFileRoute("/api/gestao/live")({
               .where(eq(sectors.tenantId, tenantId))
               .orderBy(asc(sectors.name)),
           ]);
+          const opIdFilter = gestaoScope.requestedOperatorId ?? (gestaoScope.isLocked ? "" : rawOpIdFilter);
+          const visibleSectorIdSet = new Set(gestaoScope.visibleSectors.map((s) => s.id));
+          const allowedSectorList = gestaoScope.isLocked
+            ? sectorList.filter((s) => visibleSectorIdSet.has(s.id))
+            : sectorList;
 
           const opMap = new Map(opList.map((o) => [o.id, o]));
           const sectorMap = new Map(sectorList.map((s) => [s.id, s]));
@@ -159,6 +170,7 @@ export const Route = createFileRoute("/api/gestao/live")({
               contactPhone: contacts.phone,
               contactEmail: contacts.email,
               contactAvatar: contacts.avatar,
+              walletOperatorId: contacts.walletOperatorId,
               accountName: crmAccounts.name,
               accountTradeName: crmAccounts.tradeName,
               accountDocument: crmAccounts.document,
@@ -178,8 +190,8 @@ export const Route = createFileRoute("/api/gestao/live")({
             .where(baseWhere)
             .orderBy(desc(conversations.lastMessageTime));
 
-          // 3.5. Contagem por setor no escopo atual (antes de aplicar sectorIdFilter) para manter o dropdown completo
-          const sectorOptions: LiveSectorOption[] = sectorList.map((sec) => {
+          // 3.5. Contagem por setor no escopo visível (respeitando trava server-side)
+          const sectorOptions: LiveSectorOption[] = allowedSectorList.map((sec) => {
             const opSet = sectorOpSetMap.get(sec.id) ?? new Set<string>();
             const count = allActiveConvs.filter((c) =>
               matchesLiveSector(c, sec.id, opSet)
@@ -192,16 +204,18 @@ export const Route = createFileRoute("/api/gestao/live")({
             };
           });
 
-          // 3.6. Aplicar filtro de Setor ANTES de consultar mensagens, deals e tarefas
-          const selectedSectorOpSet = sectorIdFilter
-            ? (sectorOpSetMap.get(sectorIdFilter) ?? new Set<string>())
-            : null;
-
-          const sectorScopedConvs = sectorIdFilter
-            ? allActiveConvs.filter((c) =>
-                matchesLiveSector(c, sectorIdFilter, selectedSectorOpSet)
-              )
-            : allActiveConvs;
+          // 3.6. Aplicar escopo multi-setor / gestor ANTES de consultar mensagens, deals e tarefas
+          const sectorScopedConvs =
+            gestaoScope.isFiltered || gestaoScope.requestedOperatorId
+              ? allActiveConvs.filter((c) =>
+                  matchesScopedConversation(gestaoScope, {
+                    operatorId: c.operatorId,
+                    sectorId: c.sectorId,
+                    queueState: c.queueState,
+                    walletOperatorId: c.walletOperatorId,
+                  }),
+                )
+              : allActiveConvs;
 
           // 4. Filtro por busca (nome, telefone, empresa OU título de card CRM)
           const searchLower = search.toLowerCase();
@@ -984,9 +998,9 @@ export const Route = createFileRoute("/api/gestao/live")({
             .filter((op) => {
               if (opIdFilter) return op.id === opIdFilter;
               const opConvs = builtOpConvsByOpId.get(op.id) ?? [];
-              if (sectorIdFilter) {
-                const belongsToSector = Boolean(selectedSectorOpSet?.has(op.id));
-                if (!belongsToSector && opConvs.length === 0) return false;
+              if (gestaoScope.isFiltered || gestaoScope.isLocked) {
+                const allowed = matchesScopedOperator(gestaoScope, op.id);
+                if (!allowed) return false;
               }
               if (hasRestrictiveConvFilter && opConvs.length === 0) {
                 return false;
@@ -1043,9 +1057,18 @@ export const Route = createFileRoute("/api/gestao/live")({
             return a.operatorName.localeCompare(b.operatorName, "pt-BR");
           });
 
-          // Diretório completo de operadores do tenant (nunca some dos dropdowns ao filtrar 1 operador)
+          // Diretório de operadores permitidos no escopo (cascata + trava server-side)
           const opResultMap = new Map(operatorResult.map((o) => [o.operatorId, o]));
           const allOperatorsDirectory: LiveOperatorDirectoryItem[] = opList
+            .filter((op) => {
+              if (gestaoScope.isLocked) {
+                return Boolean(gestaoScope.allowedOperatorIds?.has(op.id));
+              }
+              if (gestaoScope.isFiltered && gestaoScope.allowedOperatorIds) {
+                return gestaoScope.allowedOperatorIds.has(op.id);
+              }
+              return true;
+            })
             .map((op) => {
               const presence = presenceByOpId.get(op.id);
               const matched = opResultMap.get(op.id);

@@ -278,7 +278,19 @@ export const Route = createFileRoute("/api/operators")({
           const tenantId = session.tenantId;
 
           const body = await request.json().catch(() => ({}));
-          const { action, id, name, email, passwordHash, password, role, avatar, status, groupId } = body;
+          const {
+            action,
+            id,
+            name,
+            email,
+            passwordHash,
+            password,
+            role,
+            avatar,
+            status,
+            groupId,
+            restrictGestaoToManagedSectors,
+          } = body;
 
           if (!id || typeof id !== "string") {
             return new Response(
@@ -516,6 +528,9 @@ export const Route = createFileRoute("/api/operators")({
               avatar: resolvedAvatar,
               status: status || existing.status,
               groupId: finalGroupId,
+              ...(typeof restrictGestaoToManagedSectors === "boolean"
+                ? { restrictGestaoToManagedSectors }
+                : {}),
             };
 
             if (safePasswordHash) {
@@ -569,6 +584,7 @@ export const Route = createFileRoute("/api/operators")({
             const updatedOp = await db.query.operators.findFirst({
               where: and(eq(operators.id, id), eq(operators.tenantId, tenantId)),
             });
+            SessionManager.getInstance().notifyPublic(tenantId, { type: "operators_updated" });
             return new Response(
               JSON.stringify({ success: true, operator: sanitizeOperator(updatedOp) }),
               { headers: { ...corsHeaders, "Content-Type": "application/json" } }
@@ -608,6 +624,7 @@ export const Route = createFileRoute("/api/operators")({
               avatar: resolvedNewAvatar,
               status: status || "disponivel",
               groupId: finalGroupId,
+              restrictGestaoToManagedSectors: Boolean(restrictGestaoToManagedSectors),
               isOnline: true,
               createdAt: new Date(),
             });

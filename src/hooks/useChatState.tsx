@@ -135,6 +135,7 @@ export type Operator = {
   lastSeenAt?: string | null;
   usageSecondsToday?: number;
   mustChangePassword?: boolean;
+  restrictGestaoToManagedSectors?: boolean;
   wizardCompletionPct?: number;
   wizardCompletedSteps?: number;
   wizardTotalSteps?: number;
@@ -146,6 +147,7 @@ export type Sector = {
   id: string;
   name: string;
   operatorIds: string[];
+  managerIds?: string[];
   tenantId?: "tecfag" | "valem";
   copilotWelcomeMessage?: string | null;
   copilotSuggestions?: string[] | null;
@@ -258,6 +260,7 @@ type ChatContextType = {
   updateSector: (id: string, fields: Partial<Sector>) => Promise<void>;
   deleteSector: (id: string) => Promise<void>;
   setOperatorSectors: (operatorId: string, sectorIds: string[]) => Promise<boolean>;
+  setOperatorManagedSectors: (operatorId: string, sectorIds: string[]) => Promise<boolean>;
   refreshSectors: () => Promise<void>;
 
   // Quick Responses State & Operations
@@ -1960,6 +1963,62 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return true;
     } catch (err) {
       console.error("Erro ao atualizar setor do operador no DB:", err);
+      void refreshSectors();
+      return false;
+    }
+  };
+
+  const setOperatorManagedSectors = async (
+    operatorId: string,
+    sectorIds: string[],
+  ): Promise<boolean> => {
+    const cleanSectorIds = Array.from(
+      new Set(
+        (Array.isArray(sectorIds) ? sectorIds : []).filter(
+          (s): s is string => typeof s === "string" && s.trim().length > 0,
+        ),
+      ),
+    );
+    const targetSet = new Set(cleanSectorIds);
+
+    // Atualização otimista: um gestor pode liderar múltiplos setores sem remover outros gestores
+    setSectors((prev) =>
+      prev.map((s) => {
+        if (s.tenantId && tenant && s.tenantId !== tenant) return s;
+        const currentManagers = Array.isArray(s.managerIds) ? s.managerIds : [];
+        if (targetSet.has(s.id)) {
+          return currentManagers.includes(operatorId)
+            ? s
+            : { ...s, managerIds: [...currentManagers, operatorId] };
+        }
+        return currentManagers.includes(operatorId)
+          ? { ...s, managerIds: currentManagers.filter((id) => id !== operatorId) }
+          : s;
+      }),
+    );
+
+    try {
+      const res = await fetch(`${BACKEND_URL}/api/sectors`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "set_operator_managed_sectors",
+          operatorId,
+          sectorIds: cleanSectorIds,
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        void refreshSectors();
+        return false;
+      }
+      if (Array.isArray(data?.sectors)) {
+        setSectors(data.sectors);
+      }
+      return true;
+    } catch (err) {
+      console.error("Erro ao atualizar setores gerenciados do operador no DB:", err);
       void refreshSectors();
       return false;
     }
@@ -7456,6 +7515,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         updateSector,
         deleteSector,
         setOperatorSectors,
+        setOperatorManagedSectors,
         refreshSectors,
         
         quickResponses: quickResponses.filter((qr) => qr.tenantId === tenant),

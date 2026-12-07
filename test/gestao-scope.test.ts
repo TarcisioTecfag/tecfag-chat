@@ -1,0 +1,352 @@
+import { describe, expect, test } from "bun:test";
+import {
+  buildScopeKey,
+  matchesScopedConversation,
+  matchesScopedDealOrTask,
+  matchesScopedOperator,
+  resolveGestaoScopeFromData,
+  type RawScopeOperator,
+  type RawScopeSector,
+} from "../src/lib/gestao-scope";
+import { buildScopedReportId } from "../src/lib/report-builder";
+
+const OPERATORS: RawScopeOperator[] = [
+  { id: "op-admin", name: "Diretor Admin", role: "admin", isOnline: true },
+  {
+    id: "op-patricia",
+    name: "Patricia Pileggi",
+    role: "admin",
+    isOnline: true,
+    restrictGestaoToManagedSectors: false,
+  },
+  {
+    id: "op-vinicius",
+    name: "Vinicius Comercial",
+    role: "admin",
+    isOnline: true,
+    restrictGestaoToManagedSectors: false,
+  },
+  {
+    id: "op-rodolfo",
+    name: "Rodolfo Financeiro",
+    role: "agent",
+    isOnline: true,
+    restrictGestaoToManagedSectors: true,
+  },
+  { id: "op-sup-1", name: "Maria Suporte", role: "agent", isOnline: true },
+  { id: "op-pos-1", name: "Lucimara PosVenda", role: "agent", isOnline: true },
+  { id: "op-adm-1", name: "Roseli Recepcao", role: "agent", isOnline: false },
+  { id: "op-maq-1", name: "Beatriz Maquinas", role: "agent", isOnline: true },
+  { id: "op-per-1", name: "Adriano Personnalite", role: "agent", isOnline: true },
+  { id: "op-fin-1", name: "Jessica Financeiro", role: "agent", isOnline: true },
+];
+
+const SECTORS: RawScopeSector[] = [
+  {
+    id: "sec-admins",
+    name: "Administradores",
+    operatorIds: ["op-admin", "op-patricia", "op-vinicius"],
+    managerIds: [],
+  },
+  {
+    id: "sec-suporte",
+    name: "Suporte Técnico",
+    operatorIds: ["op-sup-1"],
+    managerIds: ["op-patricia"],
+  },
+  {
+    id: "sec-posvenda",
+    name: "Pós venda",
+    operatorIds: ["op-pos-1"],
+    managerIds: ["op-patricia"],
+  },
+  {
+    id: "sec-recepcao",
+    name: "Recepção",
+    operatorIds: ["op-adm-1"],
+    managerIds: ["op-patricia"],
+  },
+  {
+    id: "sec-maquinas",
+    name: "Máquinas",
+    operatorIds: ["op-maq-1"],
+    managerIds: ["op-vinicius"],
+  },
+  {
+    id: "sec-personnalite",
+    name: "Personnalité",
+    operatorIds: ["op-per-1"],
+    managerIds: ["op-vinicius"],
+  },
+  {
+    id: "sec-financeiro",
+    name: "Financeiro",
+    operatorIds: ["op-fin-1"],
+    managerIds: ["op-rodolfo"],
+  },
+];
+
+describe("resolveGestaoScopeFromData & matchers", () => {
+  test("gestor entra automaticamente filtrado em Minha Gestão incluindo seus próprios atendimentos", () => {
+    const scope = resolveGestaoScopeFromData({
+      tenantId: "tenant-a",
+      viewerOperatorId: "op-patricia",
+      viewerOperatorName: "Patricia Pileggi",
+      sectors: SECTORS,
+      operators: OPERATORS,
+      searchParams: new URLSearchParams(),
+    });
+
+    expect(scope.isManager).toBe(true);
+    expect(scope.isLocked).toBe(false);
+    expect(scope.mode).toBe("managed");
+    expect(scope.isFiltered).toBe(true);
+    expect(scope.includeUnassigned).toBe(false);
+    expect(scope.selectedSectorIds.sort()).toEqual(["sec-posvenda", "sec-recepcao", "sec-suporte"]);
+
+    // Inclui operadores dos 3 setores geridos + a própria Patrícia (que está em Administradores)
+    expect(matchesScopedOperator(scope, "op-sup-1")).toBe(true);
+    expect(matchesScopedOperator(scope, "op-pos-1")).toBe(true);
+    expect(matchesScopedOperator(scope, "op-adm-1")).toBe(true);
+    expect(matchesScopedOperator(scope, "op-patricia")).toBe(true);
+
+    // Exclui outros setores e outros gestores
+    expect(matchesScopedOperator(scope, "op-maq-1")).toBe(false);
+    expect(matchesScopedOperator(scope, "op-per-1")).toBe(false);
+    expect(matchesScopedOperator(scope, "op-fin-1")).toBe(false);
+    expect(matchesScopedOperator(scope, "op-vinicius")).toBe(false);
+  });
+
+  test("gestor expansível pode alternar para Empresa Toda ou incluir fila órfã", () => {
+    const allScope = resolveGestaoScopeFromData({
+      tenantId: "tenant-a",
+      viewerOperatorId: "op-patricia",
+      viewerOperatorName: "Patricia Pileggi",
+      sectors: SECTORS,
+      operators: OPERATORS,
+      searchParams: new URLSearchParams({ scope: "all" }),
+    });
+    expect(allScope.mode).toBe("all");
+    expect(allScope.isFiltered).toBe(false);
+    expect(allScope.includeUnassigned).toBe(true);
+    expect(matchesScopedOperator(allScope, "op-maq-1")).toBe(true);
+
+    const withOrphans = resolveGestaoScopeFromData({
+      tenantId: "tenant-a",
+      viewerOperatorId: "op-patricia",
+      viewerOperatorName: "Patricia Pileggi",
+      sectors: SECTORS,
+      operators: OPERATORS,
+      searchParams: new URLSearchParams({ scope: "managed", includeUnassigned: "1" }),
+    });
+    expect(withOrphans.mode).toBe("managed");
+    expect(withOrphans.includeUnassigned).toBe(true);
+    expect(
+      matchesScopedConversation(withOrphans, {
+        operatorId: null,
+        sectorId: null,
+        queueState: "fila",
+      }),
+    ).toBe(true);
+  });
+
+  test("gestor travado (restrictGestaoToManagedSectors=true) não consegue burlar escopo via query string", () => {
+    const scope = resolveGestaoScopeFromData({
+      tenantId: "tenant-a",
+      viewerOperatorId: "op-rodolfo",
+      viewerOperatorName: "Rodolfo Financeiro",
+      sectors: SECTORS,
+      operators: OPERATORS,
+      searchParams: new URLSearchParams({
+        scope: "all",
+        sectorIds: "sec-maquinas,sec-suporte",
+        operatorId: "op-maq-1",
+        includeUnassigned: "1",
+      }),
+    });
+
+    expect(scope.isManager).toBe(true);
+    expect(scope.isLocked).toBe(true);
+    expect(scope.mode).toBe("managed");
+    expect(scope.selectedSectorIds).toEqual(["sec-financeiro"]);
+    expect(scope.requestedOperatorId).toBeNull();
+    expect(scope.includeUnassigned).toBe(false);
+    expect(scope.visibleSectors.map((s) => s.id)).toEqual(["sec-financeiro"]);
+    expect(scope.visibleOperators.map((o) => o.id).sort()).toEqual(["op-fin-1", "op-rodolfo"]);
+
+    expect(matchesScopedOperator(scope, "op-fin-1")).toBe(true);
+    expect(matchesScopedOperator(scope, "op-rodolfo")).toBe(true);
+    expect(matchesScopedOperator(scope, "op-maq-1")).toBe(false);
+    expect(
+      matchesScopedConversation(scope, {
+        operatorId: null,
+        sectorId: null,
+        queueState: "fila",
+      }),
+    ).toBe(false);
+  });
+
+  test("pertencimento de conversas: fila com setor/deal/carteira entra, órfã oculta por padrão e transferência não vaza sectorId antigo", () => {
+    const scope = resolveGestaoScopeFromData({
+      tenantId: "tenant-a",
+      viewerOperatorId: "op-patricia",
+      viewerOperatorName: "Patricia Pileggi",
+      sectors: SECTORS,
+      operators: OPERATORS,
+      searchParams: new URLSearchParams(),
+    });
+
+    // Fila sem operador mas com sectorId do setor dela -> entra
+    expect(
+      matchesScopedConversation(scope, {
+        operatorId: null,
+        sectorId: "sec-suporte",
+        queueState: "fila",
+      }),
+    ).toBe(true);
+
+    // Fila sem operador e sem sectorId, mas carteira ou deal do time dela -> entra
+    expect(
+      matchesScopedConversation(scope, {
+        operatorId: null,
+        sectorId: null,
+        queueState: "fila",
+        walletOperatorId: "op-pos-1",
+      }),
+    ).toBe(true);
+    expect(
+      matchesScopedConversation(scope, {
+        operatorId: null,
+        sectorId: null,
+        queueState: "fila",
+        dealOperatorId: "op-sup-1",
+      }),
+    ).toBe(true);
+
+    // Fila totalmente órfã -> oculta por padrão
+    expect(
+      matchesScopedConversation(scope, {
+        operatorId: null,
+        sectorId: null,
+        queueState: "fila",
+      }),
+    ).toBe(false);
+
+    // Conversa transferida para Máquinas com sectorId legado de Suporte -> NÃO vaza para Patrícia
+    expect(
+      matchesScopedConversation(scope, {
+        operatorId: "op-maq-1",
+        sectorId: "sec-suporte",
+        queueState: "meus",
+      }),
+    ).toBe(false);
+  });
+
+  test("funil compartilhado (CRM / Tarefas) isola por operadores do escopo e inclui cards do próprio gestor", () => {
+    const viniScope = resolveGestaoScopeFromData({
+      tenantId: "tenant-a",
+      viewerOperatorId: "op-vinicius",
+      viewerOperatorName: "Vinicius Comercial",
+      sectors: SECTORS,
+      operators: OPERATORS,
+      searchParams: new URLSearchParams(),
+    });
+
+    expect(matchesScopedDealOrTask(viniScope, { operatorId: "op-maq-1" })).toBe(true);
+    expect(matchesScopedDealOrTask(viniScope, { operatorId: "op-per-1" })).toBe(true);
+    expect(matchesScopedDealOrTask(viniScope, { operatorId: "op-vinicius" })).toBe(true);
+    expect(matchesScopedDealOrTask(viniScope, { operatorId: "op-sup-1" })).toBe(false);
+    expect(
+      matchesScopedDealOrTask(viniScope, {
+        operatorId: "op-sup-1",
+        assignedOperatorIds: ["op-sup-1", "op-maq-1"],
+      }),
+    ).toBe(true);
+    expect(matchesScopedDealOrTask(viniScope, { operatorId: null })).toBe(false);
+  });
+
+  test("Admin sem setores gerenciados abre em Toda Empresa e recebe presets de gestão automáticos", () => {
+    const adminScope = resolveGestaoScopeFromData({
+      tenantId: "tenant-a",
+      viewerOperatorId: "op-admin",
+      viewerOperatorName: "Diretor Admin",
+      sectors: SECTORS,
+      operators: OPERATORS,
+      searchParams: new URLSearchParams(),
+    });
+
+    expect(adminScope.isManager).toBe(false);
+    expect(adminScope.mode).toBe("all");
+    expect(adminScope.managerPresets.map((p) => p.managerId).sort()).toEqual([
+      "op-patricia",
+      "op-rodolfo",
+      "op-vinicius",
+    ]);
+
+    // Ao clicar no preset da Patrícia, inclui também atendimentos da própria Patrícia
+    const adminViewingPatricia = resolveGestaoScopeFromData({
+      tenantId: "tenant-a",
+      viewerOperatorId: "op-admin",
+      viewerOperatorName: "Diretor Admin",
+      sectors: SECTORS,
+      operators: OPERATORS,
+      searchParams: new URLSearchParams({ presetManagerId: "op-patricia" }),
+    });
+    expect(adminViewingPatricia.isFiltered).toBe(true);
+    expect(matchesScopedOperator(adminViewingPatricia, "op-sup-1")).toBe(true);
+    expect(matchesScopedOperator(adminViewingPatricia, "op-patricia")).toBe(true);
+    expect(matchesScopedOperator(adminViewingPatricia, "op-maq-1")).toBe(false);
+  });
+
+  test("retrocompatibilidade preservada para tenant sem gestores com setor Comercial", () => {
+    const legacySectors: RawScopeSector[] = [
+      { id: "sec-com", name: "Comercial", operatorIds: ["op-maq-1"], managerIds: [] },
+      { id: "sec-fin", name: "Financeiro", operatorIds: ["op-fin-1"], managerIds: [] },
+    ];
+    const scope = resolveGestaoScopeFromData({
+      tenantId: "legacy-tenant",
+      viewerOperatorId: "op-admin",
+      viewerOperatorName: "Admin",
+      sectors: legacySectors,
+      operators: OPERATORS,
+      searchParams: new URLSearchParams(),
+      allowLegacyComercialFallback: true,
+    });
+
+    expect(scope.tenantHasAnyManagers).toBe(false);
+    expect(scope.legacyComercialOperatorIds).toEqual(["op-maq-1"]);
+    expect(matchesScopedOperator(scope, "op-maq-1")).toBe(true);
+    expect(matchesScopedOperator(scope, "op-fin-1")).toBe(false);
+
+    // Quando solicita scope=all explicitamente, libera todos os setores
+    const explicitAll = resolveGestaoScopeFromData({
+      tenantId: "legacy-tenant",
+      viewerOperatorId: "op-admin",
+      viewerOperatorName: "Admin",
+      sectors: legacySectors,
+      operators: OPERATORS,
+      searchParams: new URLSearchParams({ scope: "all" }),
+      allowLegacyComercialFallback: true,
+    });
+    expect(explicitAll.legacyComercialOperatorIds).toBeNull();
+    expect(matchesScopedOperator(explicitAll, "op-fin-1")).toBe(true);
+  });
+
+  test("buildScopeKey e buildScopedReportId são determinísticos e preservam IDs globais legados", () => {
+    expect(buildScopeKey([])).toBe("all");
+    expect(buildScopeKey(["sec-b", "sec-a", "sec-b"])).toBe("sectors:sec-a,sec-b");
+
+    // Relatório global mantém formato legado exato
+    expect(buildScopedReportId("tecfag", "daily", "2026-12-07", "all")).toBe("d-2026-12-07-tecfag");
+    expect(buildScopedReportId("tecfag", "weekly", "2026-W50", "all")).toBe("2026-W50-tecfag");
+
+    // Relatório segmentado é determinístico independente da ordem dos setores
+    const key1 = buildScopeKey(["sec-suporte", "sec-posvenda"]);
+    const key2 = buildScopeKey(["sec-posvenda", "sec-suporte"]);
+    expect(key1).toBe(key2);
+    const id1 = buildScopedReportId("tecfag", "daily", "2026-12-07", key1);
+    const id2 = buildScopedReportId("tecfag", "daily", "2026-12-07", key2);
+    expect(id1).toBe(id2);
+    expect(id1).toMatch(/^d-2026-12-07-tecfag-sc-[a-f0-9]{10}$/);
+  });
+});

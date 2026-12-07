@@ -5,8 +5,13 @@ import {
   responseTimeLogs,
   conversations
 } from "../../../db/schema";
-import { eq, and, count, avg, isNotNull } from "drizzle-orm";
+import { eq, and, count, avg, isNotNull, inArray, gte, sql } from "drizzle-orm";
 import { requireSession } from "../../../lib/auth-session";
+import {
+  resolveGestaoScope,
+  matchesScopedOperator,
+  serializeGestaoScopeMeta,
+} from "../../../lib/gestao-scope";
 import { conversationReadCondition } from "../../../lib/access-control/conversation-access";
 import { conversationReadRules } from "../../../lib/access-control/conversation-policy";
 import { buildConsultantAvatarResolver } from "../../../lib/commercial/avatar-matcher";
@@ -65,8 +70,42 @@ export const Route = createFileRoute("/api/gestao/sla")({
           );
         }
 
+        const rawPeriod = (url.searchParams.get("period") || "all").toLowerCase();
+        const periodSinceDate = (() => {
+          const now = Date.now();
+          if (rawPeriod === "today" || rawPeriod === "1d") {
+            const brt = new Date(now - 3 * 3600_000);
+            const y = brt.getUTCFullYear();
+            const m = String(brt.getUTCMonth() + 1).padStart(2, "0");
+            const d = String(brt.getUTCDate()).padStart(2, "0");
+            return new Date(`${y}-${m}-${d}T00:00:00.000-03:00`);
+          }
+          if (rawPeriod === "7d") return new Date(now - 7 * 86400_000);
+          if (rawPeriod === "15d") return new Date(now - 15 * 86400_000);
+          if (rawPeriod === "30d") return new Date(now - 30 * 86400_000);
+          if (rawPeriod === "90d") return new Date(now - 90 * 86400_000);
+          if (rawPeriod === "month") {
+            const brt = new Date(now - 3 * 3600_000);
+            const y = brt.getUTCFullYear();
+            const m = String(brt.getUTCMonth() + 1).padStart(2, "0");
+            return new Date(`${y}-${m}-01T00:00:00.000-03:00`);
+          }
+          return null;
+        })();
+
         try {
-          // ── 1. Métricas Gerais de SLA ──────────────────────────────────────
+          const gestaoScope = await resolveGestaoScope(session, url.searchParams);
+          const scopedOpIds = gestaoScope.effectiveOperatorIds
+            ? Array.from(gestaoScope.effectiveOperatorIds)
+            : null;
+          const slaOpScopeCondition =
+            scopedOpIds !== null
+              ? scopedOpIds.length > 0
+                ? inArray(responseTimeLogs.operatorId, scopedOpIds)
+                : sql`FALSE`
+              : undefined;
+
+          // ── 1. Métricas Gerais de SLA (escopadas por gestão e período) ─────
           const allSlaLogs = await db
             .select({
               isOverdue: responseTimeLogs.isOverdue,
@@ -74,7 +113,14 @@ export const Route = createFileRoute("/api/gestao/sla")({
             })
             .from(responseTimeLogs)
             .innerJoin(conversations, and(eq(conversations.id, responseTimeLogs.conversationId), eq(conversations.tenantId, tenantId)))
-            .where(and(eq(responseTimeLogs.tenantId, tenantId), readScope));
+            .where(
+              and(
+                eq(responseTimeLogs.tenantId, tenantId),
+                readScope,
+                slaOpScopeCondition,
+                periodSinceDate ? gte(responseTimeLogs.clientMessageAt, periodSinceDate) : undefined,
+              ),
+            );
 
           const totalSlaCount = allSlaLogs.length;
           const overdueCount = allSlaLogs.filter((l) => l.isOverdue).length;
@@ -87,7 +133,7 @@ export const Route = createFileRoute("/api/gestao/sla")({
             .filter((v): v is number => typeof v === "number" && v > 0);
           const overallAvgResponseSeconds = computeOperationalAvgSeconds(allValidTimes);
 
-          // ── 2. Ranking de SLA por Operador ─────────────────────────────────
+          // ── 2. Ranking de SLA por Operador (escopado) ──────────────────────
           const allTenantOperators = await db
             .select({
               id: operators.id,
@@ -98,9 +144,10 @@ export const Route = createFileRoute("/api/gestao/sla")({
             .where(eq(operators.tenantId, tenantId));
 
           const avatarResolver = buildConsultantAvatarResolver([allTenantOperators]);
-          const allOperators = restrictOperatorScope
+          const allOperators = (restrictOperatorScope
             ? allTenantOperators.filter((op) => op.id === session.operator.id)
-            : allTenantOperators;
+            : allTenantOperators
+          ).filter((op) => matchesScopedOperator(gestaoScope, op.id));
 
           const operatorSlaMetrics = await Promise.all(
             allOperators.map(async (op) => {
@@ -112,7 +159,8 @@ export const Route = createFileRoute("/api/gestao/sla")({
                     and(
                       eq(conversations.tenantId, tenantId),
                       readScope,
-                      eq(conversations.operatorId, op.id)
+                      eq(conversations.operatorId, op.id),
+                      periodSinceDate ? gte(conversations.lastMessageTime, periodSinceDate) : undefined,
                     )
                   ),
                 db
@@ -126,7 +174,8 @@ export const Route = createFileRoute("/api/gestao/sla")({
                     and(
                       eq(responseTimeLogs.tenantId, tenantId),
                       readScope,
-                      eq(responseTimeLogs.operatorId, op.id)
+                      eq(responseTimeLogs.operatorId, op.id),
+                      periodSinceDate ? gte(responseTimeLogs.clientMessageAt, periodSinceDate) : undefined,
                     )
                   ),
               ]);
@@ -139,11 +188,14 @@ export const Route = createFileRoute("/api/gestao/sla")({
               const opOverdue = logsRes.filter((l) => l.isOverdue).length;
               const opWithin = Math.max(0, opTotal - opOverdue);
               const slaPct = opTotal > 0 ? Math.round((opWithin / opTotal) * 100) : 0;
+              const secInfo = gestaoScope.operatorSectorMap.get(op.id) ?? null;
 
               return {
                 id: op.id,
                 name: op.name,
                 avatar: op.avatar || avatarResolver.getAvatar(op.id, op.name) || null,
+                sectorId: secInfo?.sectorId ?? null,
+                sectorName: secInfo?.sectorName ?? null,
                 chats,
                 avgResponseSeconds,
                 slaPct,
@@ -171,6 +223,7 @@ export const Route = createFileRoute("/api/gestao/sla")({
               withinSlaCount,
               overallAvgResponseSeconds,
               operators: operatorSlaMetrics,
+              scopeMeta: serializeGestaoScopeMeta(gestaoScope),
             }),
             {
               headers: { ...corsHeaders, "Content-Type": "application/json" },

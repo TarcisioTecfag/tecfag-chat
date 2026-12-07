@@ -20,6 +20,7 @@ import {
   X,
   Copy,
   RefreshCw,
+  Crown,
 } from "lucide-react";
 
 import { loadReports, previousOf, stageMeta } from "@/data/reports";
@@ -44,9 +45,17 @@ import { cn } from "@/lib/utils";
 export function ReportsIATab({
   tenant,
   refreshTrigger = 0,
+  scopeQueryString = "",
+  scopeKey = "all",
+  scopeLabel,
+  scopeInitialized = true,
 }: {
   tenant: string;
   refreshTrigger?: number;
+  scopeQueryString?: string;
+  scopeKey?: string;
+  scopeLabel?: string;
+  scopeInitialized?: boolean;
 }) {
   const activeTenant = tenant && tenant !== "undefined" && tenant !== "null" ? tenant : "valem";
   const persona = getAiPersona(activeTenant);
@@ -78,14 +87,19 @@ export function ReportsIATab({
   const [savingSchedule, setSavingSchedule] = useState(false);
   const [scheduleSavedMsg, setScheduleSavedMsg] = useState<string | null>(null);
 
-  // ── Fetch de dados da API ──
+  // ── Fetch de dados da API (segmentado por escopo de gestão) ──
   const fetchReports = useCallback(async () => {
+    if (!scopeInitialized) return;
+    setLoaded(false);
     try {
-      const res = await fetch(`/api/gestao/reports-v2?tenantId=${activeTenant}`);
+      const params = new URLSearchParams(scopeQueryString);
+      params.set("tenantId", activeTenant);
+      const res = await fetch(`/api/gestao/reports-v2?${params.toString()}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data: StoredReport[] = await res.json();
       loadReports(data);
       setReportList(data);
+      setActiveId((prev) => (prev && data.some((r) => r.id === prev) ? prev : (data[0]?.id ?? "")));
 
       // Hidrata feedback salvo no banco
       const hydratedFeedback: Record<string, FeedbackValue> = {};
@@ -110,7 +124,7 @@ export function ReportsIATab({
       setReportList([]);
       setLoaded(true);
     }
-  }, [activeTenant]);
+  }, [activeTenant, scopeQueryString, scopeInitialized]);
 
   useEffect(() => {
     fetchReports();
@@ -313,6 +327,7 @@ export function ReportsIATab({
           action: "generate",
           type,
           period,
+          scopeQueryString,
         }),
       });
       const data = await res.json();
@@ -602,6 +617,20 @@ export function ReportsIATab({
 
           {/* ── Área central ── */}
           <div className="space-y-5">
+            {scopeKey && scopeKey !== "all" && scopeLabel && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/[0.06] px-3.5 py-2 text-xs">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Crown className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                  <span className="font-bold text-foreground truncate">
+                    Relatório segmentado: <span className="text-amber-700 dark:text-amber-400">{scopeLabel}</span>
+                  </span>
+                </div>
+                <span className="text-[11px] text-muted-foreground">
+                  KPIs, QA, CRM e recomendações exclusivos deste recorte
+                </span>
+              </div>
+            )}
+
             {/* Tabs de modo */}
             <div className="flex gap-1 rounded-xl border border-border bg-card/60 p-1">
               {(["panorama", "relatorio", "comparar"] as const).map((m) => (

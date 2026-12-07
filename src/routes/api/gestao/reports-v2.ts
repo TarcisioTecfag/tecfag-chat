@@ -20,7 +20,8 @@ import {
 } from "../../../db/schema";
 import { eq, desc, and } from "drizzle-orm";
 import { requireSession } from "../../../lib/auth-session";
-import { buildStoredReport } from "../../../lib/report-builder";
+import { buildStoredReport, type ReportScopeFilter } from "../../../lib/report-builder";
+import { resolveGestaoScope } from "../../../lib/gestao-scope";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -58,7 +59,13 @@ function getBrtDateString(date: Date): string {
  * quando o tenant possui operação ativa (conversas ou negociações CRM) mas
  * ainda não tem registros em ai_reports.
  */
-async function ensureRealReportsCompiled(tenantId: string): Promise<void> {
+async function ensureRealReportsCompiled(
+  tenantId: string,
+  scope?: ReportScopeFilter | null,
+): Promise<void> {
+  const scopeKey = scope?.scopeKey || "all";
+  const scopeLabel = scopeKey !== "all" ? (scope?.scopeLabel ?? null) : null;
+  const scopeSectorIds = scopeKey !== "all" && Array.isArray(scope?.sectorIds) ? scope.sectorIds : [];
   try {
     const [hasConv] = await db
       .select({ id: conversations.id })
@@ -75,8 +82,9 @@ async function ensureRealReportsCompiled(tenantId: string): Promise<void> {
     if (!hasConv && !hasDeal) return;
 
     const now = new Date();
+    const daysToCompileCount = scopeKey === "all" ? 7 : 4;
     const datesToCompile: string[] = [];
-    for (let i = 0; i < 7; i++) {
+    for (let i = 0; i < daysToCompileCount; i++) {
       const d = new Date(now.getTime() - i * 24 * 60 * 60 * 1000);
       datesToCompile.push(getBrtDateString(d));
     }
@@ -87,6 +95,7 @@ async function ensureRealReportsCompiled(tenantId: string): Promise<void> {
           eq(aiReports.tenantId, tenantId),
           eq(aiReports.type, "daily"),
           eq(aiReports.period, dateStr),
+          eq(aiReports.scopeKey, scopeKey),
         ),
       });
       if (existing) continue;
@@ -97,7 +106,7 @@ async function ensureRealReportsCompiled(tenantId: string): Promise<void> {
         "daily",
         dateStr,
         anchor,
-        { skipAi: true },
+        { skipAi: true, scope },
       );
 
       await db
@@ -107,6 +116,9 @@ async function ensureRealReportsCompiled(tenantId: string): Promise<void> {
           tenantId,
           type: "daily",
           period: dateStr,
+          scopeKey,
+          scopeLabel,
+          scopeSectorIds,
           reportMarkdown: markdown,
           reportData: storedReport as any,
           stage: "rascunho",
@@ -141,6 +153,7 @@ async function ensureRealReportsCompiled(tenantId: string): Promise<void> {
         eq(aiReports.tenantId, tenantId),
         eq(aiReports.type, "weekly"),
         eq(aiReports.period, weekStr),
+        eq(aiReports.scopeKey, scopeKey),
       ),
     });
 
@@ -150,7 +163,7 @@ async function ensureRealReportsCompiled(tenantId: string): Promise<void> {
         "weekly",
         weekStr,
         now,
-        { skipAi: true },
+        { skipAi: true, scope },
       );
 
       await db
@@ -160,6 +173,9 @@ async function ensureRealReportsCompiled(tenantId: string): Promise<void> {
           tenantId,
           type: "weekly",
           period: weekStr,
+          scopeKey,
+          scopeLabel,
+          scopeSectorIds,
           reportMarkdown: markdown,
           reportData: storedReport as any,
           stage: "rascunho",
@@ -227,19 +243,44 @@ export const Route = createFileRoute("/api/gestao/reports-v2")({
         const action = url.searchParams.get("action");
 
         try {
+          const gestaoScope = await resolveGestaoScope(session, url.searchParams);
+          const targetScopeKey = gestaoScope.scopeKey || "all";
+          const reportScope: ReportScopeFilter | null =
+            targetScopeKey !== "all"
+              ? {
+                  scopeKey: targetScopeKey,
+                  scopeLabel: gestaoScope.scopeLabel,
+                  sectorIds: gestaoScope.selectedSectorIds,
+                  operatorIds: gestaoScope.effectiveOperatorIds
+                    ? Array.from(gestaoScope.effectiveOperatorIds)
+                    : [],
+                  includeUnassigned: gestaoScope.includeUnassigned,
+                }
+              : null;
+
           let baseReports = await db
             .select()
             .from(aiReports)
-            .where(eq(aiReports.tenantId, tenantId))
+            .where(
+              and(
+                eq(aiReports.tenantId, tenantId),
+                eq(aiReports.scopeKey, targetScopeKey),
+              ),
+            )
             .orderBy(desc(aiReports.period), desc(aiReports.generatedAt))
             .limit(200);
 
           if (baseReports.length === 0) {
-            await ensureRealReportsCompiled(tenantId);
+            await ensureRealReportsCompiled(tenantId, reportScope);
             baseReports = await db
               .select()
               .from(aiReports)
-              .where(eq(aiReports.tenantId, tenantId))
+              .where(
+                and(
+                  eq(aiReports.tenantId, tenantId),
+                  eq(aiReports.scopeKey, targetScopeKey),
+                ),
+              )
               .orderBy(desc(aiReports.period), desc(aiReports.generatedAt))
               .limit(200);
           }
@@ -335,6 +376,8 @@ export const Route = createFileRoute("/api/gestao/reports-v2")({
             return {
               ...base,
               id: row.id,
+              scopeKey: row.scopeKey ?? "all",
+              scopeLabel: row.scopeLabel ?? base.scopeLabel ?? null,
               stage: row.stage,
               currentVersion: row.currentVersion,
               versions: reportVersions.length > 0 ? reportVersions : (base.versions ?? []),

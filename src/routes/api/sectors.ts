@@ -27,7 +27,8 @@ async function ensureSectorCopilotColumns() {
     await db.execute(sql`
       ALTER TABLE sectors
         ADD COLUMN IF NOT EXISTS copilot_welcome_message text,
-        ADD COLUMN IF NOT EXISTS copilot_suggestions jsonb DEFAULT '[]'::jsonb;
+        ADD COLUMN IF NOT EXISTS copilot_suggestions jsonb DEFAULT '[]'::jsonb,
+        ADD COLUMN IF NOT EXISTS manager_ids jsonb NOT NULL DEFAULT '[]'::jsonb;
     `);
     sectorCopilotColumnsReady = true;
   } catch (err) {
@@ -56,15 +57,22 @@ export async function sanitizeAndRepairTenantSectors(tenantId: string) {
         rawIds.filter((id): id is string => typeof id === "string" && validOpIds.has(id)),
       ),
     );
+    const rawManagerIds = Array.isArray((sec as any).managerIds) ? (sec as any).managerIds : [];
+    const cleanManagerIds = Array.from(
+      new Set(
+        rawManagerIds.filter((id: unknown): id is string => typeof id === "string" && validOpIds.has(id)),
+      ),
+    );
     return {
       row: sec,
       cleanIds,
+      cleanManagerIds,
     };
   });
 
   // Passo 2: Persistir alterações no banco e enriquecer config do Copiloto
   const enrichedList = await Promise.all(
-    workingSectors.map(async ({ row, cleanIds }) => {
+    workingSectors.map(async ({ row, cleanIds, cleanManagerIds }) => {
       const resolved = resolveSectorCopilotConfig(row, tenantId);
       const needsCopilotBackfill =
         !row.copilotWelcomeMessage ||
@@ -77,12 +85,18 @@ export async function sanitizeAndRepairTenantSectors(tenantId: string) {
         origIds.length !== cleanIds.length ||
         origIds.some((id, idx) => id !== cleanIds[idx]);
 
-      if (needsCopilotBackfill || idsChanged) {
+      const origManagerIds = Array.isArray((row as any).managerIds) ? (row as any).managerIds : [];
+      const managerIdsChanged =
+        origManagerIds.length !== cleanManagerIds.length ||
+        origManagerIds.some((id: string, idx: number) => id !== cleanManagerIds[idx]);
+
+      if (needsCopilotBackfill || idsChanged || managerIdsChanged) {
         try {
           await db
             .update(sectors)
             .set({
               operatorIds: cleanIds,
+              managerIds: cleanManagerIds,
               copilotWelcomeMessage: resolved.welcomeMessage,
               copilotSuggestions: resolved.suggestions,
             })
@@ -95,6 +109,7 @@ export async function sanitizeAndRepairTenantSectors(tenantId: string) {
       return {
         ...row,
         operatorIds: cleanIds,
+        managerIds: cleanManagerIds,
         copilotWelcomeMessage: resolved.welcomeMessage,
         copilotSuggestions: resolved.suggestions,
       };
@@ -231,7 +246,84 @@ export const Route = createFileRoute("/api/sectors")({
             );
           }
 
-          const { id, name, operatorIds, copilotWelcomeMessage, copilotSuggestions } = body;
+          // Ação atômica para definir os setores gerenciados por um operador (um gestor pode liderar N setores)
+          if (body?.action === "set_operator_managed_sectors") {
+            const operatorId = typeof body.operatorId === "string" ? body.operatorId.trim() : "";
+            const targetSectorIds = new Set<string>(
+              Array.isArray(body.sectorIds)
+                ? body.sectorIds.filter((s: unknown): s is string => typeof s === "string" && s.trim().length > 0)
+                : [],
+            );
+
+            if (!operatorId) {
+              return new Response(JSON.stringify({ error: "operatorId é obrigatório" }), {
+                status: 400,
+                headers: { ...corsHeaders, "Content-Type": "application/json" },
+              });
+            }
+
+            const targetOp = await db.query.operators.findFirst({
+              where: and(eq(operators.id, operatorId), eq(operators.tenantId, tenantId)),
+            });
+            if (!targetOp) {
+              return new Response(JSON.stringify({ error: "Operador não encontrado neste tenant." }), {
+                status: 404,
+                headers: { ...corsHeaders, "Content-Type": "application/json" },
+              });
+            }
+
+            const [tenantSectors, tenantOperators] = await Promise.all([
+              db.select().from(sectors).where(eq(sectors.tenantId, tenantId)),
+              db.select({ id: operators.id }).from(operators).where(eq(operators.tenantId, tenantId)),
+            ]);
+            const validOpIds = new Set(tenantOperators.map((o) => o.id));
+
+            for (const sec of tenantSectors) {
+              const currentClean = Array.from(
+                new Set(
+                  (Array.isArray(sec.managerIds) ? sec.managerIds : []).filter(
+                    (id): id is string => typeof id === "string" && validOpIds.has(id),
+                  ),
+                ),
+              );
+              const shouldManage = targetSectorIds.has(sec.id);
+              const nextManagerIds = shouldManage
+                ? currentClean.includes(operatorId)
+                  ? currentClean
+                  : [...currentClean, operatorId]
+                : currentClean.filter((id) => id !== operatorId);
+
+              const origManagerIds = Array.isArray(sec.managerIds) ? sec.managerIds : [];
+              const changed =
+                origManagerIds.length !== nextManagerIds.length ||
+                origManagerIds.some((id, idx) => id !== nextManagerIds[idx]);
+              if (changed) {
+                await db
+                  .update(sectors)
+                  .set({ managerIds: nextManagerIds })
+                  .where(and(eq(sectors.id, sec.id), eq(sectors.tenantId, tenantId)));
+              }
+            }
+
+            const updatedList = await sanitizeAndRepairTenantSectors(tenantId);
+            SessionManager.getInstance().notifyPublic(tenantId, { type: "sectors_updated" });
+
+            return new Response(
+              JSON.stringify({
+                success: true,
+                sectors: updatedList,
+              }),
+              {
+                headers: {
+                  ...corsHeaders,
+                  "Content-Type": "application/json",
+                  "Cache-Control": "no-store",
+                },
+              },
+            );
+          }
+
+          const { id, name, operatorIds, managerIds, copilotWelcomeMessage, copilotSuggestions } = body;
 
           if (!id || !name) {
             return new Response(JSON.stringify({ error: "id e name são obrigatórios" }), {
@@ -252,6 +344,17 @@ export const Route = createFileRoute("/api/sectors")({
             ? Array.from(
                 new Set(
                   operatorIds.filter(
+                    (opId: unknown): opId is string =>
+                      typeof opId === "string" && validOpIds.has(opId),
+                  ),
+                ),
+              )
+            : undefined;
+
+          const sanitizedManagerIds = Array.isArray(managerIds)
+            ? Array.from(
+                new Set(
+                  managerIds.filter(
                     (opId: unknown): opId is string =>
                       typeof opId === "string" && validOpIds.has(opId),
                   ),
@@ -305,17 +408,28 @@ export const Route = createFileRoute("/api/sectors")({
                 ? existing.copilotSuggestions
                 : defaults.suggestions;
 
+            const existingCleanManagerIds = Array.from(
+              new Set(
+                (Array.isArray(existing.managerIds) ? existing.managerIds : []).filter(
+                  (opId): opId is string => typeof opId === "string" && validOpIds.has(opId),
+                ),
+              ),
+            );
+            const finalManagerIds = sanitizedManagerIds ?? existingCleanManagerIds;
+
             await db
               .update(sectors)
               .set({
                 name,
                 operatorIds: finalOperatorIds,
+                managerIds: finalManagerIds,
                 copilotWelcomeMessage: nextWelcome,
                 copilotSuggestions: nextSuggestions,
               })
               .where(and(eq(sectors.id, id), eq(sectors.tenantId, tenantId)));
           } else {
             finalOperatorIds = sanitizedOperatorIds || [];
+            const initManagerIds = sanitizedManagerIds || [];
             newlyAddedOpIds = [...finalOperatorIds];
             const initWelcome =
               typeof copilotWelcomeMessage === "string" && copilotWelcomeMessage.trim()
@@ -331,6 +445,7 @@ export const Route = createFileRoute("/api/sectors")({
               tenantId,
               name,
               operatorIds: finalOperatorIds,
+              managerIds: initManagerIds,
               copilotWelcomeMessage: initWelcome,
               copilotSuggestions: initSuggestions,
               createdAt: new Date(),

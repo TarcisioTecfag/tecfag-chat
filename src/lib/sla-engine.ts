@@ -402,12 +402,13 @@ export class SlaEngine {
       const isPast6PM = brtHour >= 18;
 
       if (isPast6PM) {
-        // 1. Relatório Diário (sempre compila para o painel de BI após 18h BRT)
+        // 1. Relatório Diário Global (sempre compila para o painel de BI após 18h BRT)
         const exists = await db.query.aiReports.findFirst({
           where: and(
             eq(aiReports.tenantId, t.id),
             eq(aiReports.type, "daily"),
-            eq(aiReports.period, todayStr)
+            eq(aiReports.period, todayStr),
+            eq(aiReports.scopeKey, "all"),
           ),
         });
 
@@ -418,6 +419,9 @@ export class SlaEngine {
           await this.generateAndSendReport(t.id, "daily", todayStr, config);
         }
 
+        // 1.5. Relatórios Diários segmentados por grupo de gestão (sem disparo externo automático)
+        await this.compileScopedManagerReports(t.id, "daily", todayStr);
+
         // 2. Relatório Semanal (compila na Sexta-feira após as 18h BRT)
         const brtDow = new Date(`${todayStr}T12:00:00.000-03:00`).getDay();
         const isFriday = brtDow === 5;
@@ -427,7 +431,8 @@ export class SlaEngine {
             where: and(
               eq(aiReports.tenantId, t.id),
               eq(aiReports.type, "weekly"),
-              eq(aiReports.period, weekStr)
+              eq(aiReports.period, weekStr),
+              eq(aiReports.scopeKey, "all"),
             ),
           });
 
@@ -437,8 +442,103 @@ export class SlaEngine {
             );
             await this.generateAndSendReport(t.id, "weekly", weekStr, config);
           }
+
+          await this.compileScopedManagerReports(t.id, "weekly", weekStr);
         }
       }
+    }
+  }
+
+  /**
+   * Compila 1 relatório IA segmentado por conjunto único de gestão cadastrado nos setores do tenant.
+   * Mantém o disparo externo (WhatsApp/E-mail) exclusivo do relatório global conforme arquitetura.
+   */
+  private async compileScopedManagerReports(
+    tenantId: string,
+    type: "daily" | "weekly",
+    period: string,
+  ) {
+    try {
+      const { getUniqueManagementScopesForTenant } = await import("./gestao-scope");
+      const { buildStoredReport } = await import("./report-builder");
+      const { aiReportVersions } = await import("../db/schema");
+
+      const scopes = await getUniqueManagementScopesForTenant(tenantId);
+      if (scopes.length === 0) return;
+
+      const now = new Date();
+      for (const sc of scopes) {
+        const exists = await db.query.aiReports.findFirst({
+          where: and(
+            eq(aiReports.tenantId, tenantId),
+            eq(aiReports.type, type),
+            eq(aiReports.period, period),
+            eq(aiReports.scopeKey, sc.scopeKey),
+          ),
+        });
+        if (exists) continue;
+
+        const { storedReport, markdown } = await buildStoredReport(
+          tenantId,
+          type,
+          period,
+          now,
+          {
+            scope: {
+              scopeKey: sc.scopeKey,
+              scopeLabel: sc.scopeLabel,
+              sectorIds: sc.sectorIds,
+              operatorIds: sc.operatorIds,
+              includeUnassigned: false,
+            },
+          },
+        );
+
+        await db
+          .insert(aiReports)
+          .values({
+            id: storedReport.id,
+            tenantId,
+            type,
+            period,
+            scopeKey: sc.scopeKey,
+            scopeLabel: sc.scopeLabel,
+            scopeSectorIds: sc.sectorIds,
+            reportMarkdown: markdown,
+            reportData: storedReport as any,
+            stage: "rascunho",
+            currentVersion: "v1",
+            headline: storedReport.headline,
+            summary: storedReport.summary,
+            confidence: storedReport.confidence,
+            generatedAt: now,
+          })
+          .onConflictDoNothing();
+
+        await db
+          .insert(aiReportVersions)
+          .values({
+            id: `rev-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+            reportId: storedReport.id,
+            tenantId,
+            version: "v1",
+            createdAt: storedReport.versions[0]?.createdAt ?? storedReport.syncedAt,
+            author: storedReport.versions[0]?.author ?? "IA · sla_advisor",
+            note: `Síntese automática segmentada (${sc.scopeLabel}).`,
+            stage: "rascunho",
+            reportData: storedReport as any,
+          })
+          .onConflictDoNothing();
+
+        console.log(
+          `[SlaEngine] ✓ Relatório segmentado salvo (${storedReport.id} · ${sc.scopeLabel})`,
+        );
+      }
+    } catch (err: any) {
+      console.warn(
+        `[SlaEngine] Aviso ao compilar relatórios segmentados (${tenantId}/${type}/${period}):`,
+        err?.message,
+      );
     }
   }
 
@@ -477,6 +577,9 @@ export class SlaEngine {
           tenantId,
           type,
           period,
+          scopeKey: "all",
+          scopeLabel: null,
+          scopeSectorIds: [],
           reportMarkdown: markdownReport,
           reportData: storedReport as any,
           stage: "rascunho",

@@ -24,6 +24,13 @@ import { eq, and, or, exists, gte, lte, isNotNull, isNull, inArray, count, avg, 
 import { requireSession } from "../../../lib/auth-session";
 import { conversationReadCondition } from "../../../lib/access-control/conversation-access";
 import { buildConsultantAvatarResolver } from "../../../lib/commercial/avatar-matcher";
+import { getAiPersona } from "../../../lib/ai-persona";
+import {
+  resolveGestaoScope,
+  matchesScopedConversation,
+  matchesScopedOperator,
+  serializeGestaoScopeMeta,
+} from "../../../lib/gestao-scope";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -119,6 +126,7 @@ export const Route = createFileRoute("/api/gestao/performance")({
         const channelFilterParam = url.searchParams.get("channel") || "all";
 
         try {
+          const gestaoScope = await resolveGestaoScope(session, url.searchParams);
           const now = new Date();
           const todayBrt = getBrtDateKey(now);
 
@@ -622,25 +630,24 @@ export const Route = createFileRoute("/api/gestao/performance")({
             }
           }
 
-          // Filtrar conversas pelo filtro opcional de setor/canal na barra executiva
-          const sectorFilterObj =
-            sectorFilterParam !== "all" ? allSectors.find((s) => s.id === sectorFilterParam || s.name === sectorFilterParam) : null;
-          const sectorFilterOpIds = new Set<string>(
-            sectorFilterObj && Array.isArray(sectorFilterObj.operatorIds) ? sectorFilterObj.operatorIds : []
-          );
-
+          // Filtrar conversas pelo escopo global de gestão (multi-setor + trava server-side) + divisão/canal
           const matchesConvFilters = (conv: (typeof visibleConvs)[number] | undefined): boolean => {
             if (!conv) return false;
-            if (sectorFilterParam !== "all") {
+            if (gestaoScope.isFiltered || gestaoScope.requestedOperatorId || gestaoScope.isLocked) {
+              if (
+                !matchesScopedConversation(gestaoScope, {
+                  operatorId: conv.operatorId,
+                  sectorId: conv.sectorId,
+                  queueState: conv.queueState,
+                })
+              ) {
+                return false;
+              }
+            } else if (sectorFilterParam !== "all") {
               if (sectorFilterParam === "division:maquinas") {
                 if (!conv.operatorId || divisionByOperatorId.get(conv.operatorId) !== "maquinas") return false;
               } else if (sectorFilterParam === "division:personnalite") {
                 if (!conv.operatorId || divisionByOperatorId.get(conv.operatorId) !== "personnalite") return false;
-              } else if (sectorFilterObj) {
-                const inSector =
-                  conv.sectorId === sectorFilterObj.id ||
-                  (!conv.sectorId && Boolean(conv.operatorId && sectorFilterOpIds.has(conv.operatorId)));
-                if (!inSector) return false;
               }
             }
             if (channelFilterParam === "meta_official" && conv.whatsappConnectionId !== null) return false;
@@ -650,6 +657,11 @@ export const Route = createFileRoute("/api/gestao/performance")({
 
           const filteredConvs = visibleConvs.filter((c) => matchesConvFilters(c));
           const filteredConvIds = new Set(filteredConvs.map((c) => c.id));
+          const hasGestaoDealScope =
+            gestaoScope.isFiltered || Boolean(gestaoScope.requestedOperatorId) || gestaoScope.isLocked;
+          const scopedCrmDealsRows = hasGestaoDealScope
+            ? crmDealsRows.filter((d) => matchesScopedOperator(gestaoScope, d.operatorId))
+            : crmDealsRows;
 
           // ── 5. Enriquecer Volumetria Diária e Demanda Horária (07h–22h BRT) ─
           const volumeByDateMap = new Map(baseVolumes.map((v) => [v.dateStr, v]));
@@ -1040,28 +1052,28 @@ export const Route = createFileRoute("/api/gestao/performance")({
             0
           );
 
-          // Métricas Comerciais do CRM no período
-          const dealsCreatedInPeriod = crmDealsRows.filter(
+          // Métricas Comerciais do CRM no período (escopadas por gestão)
+          const dealsCreatedInPeriod = scopedCrmDealsRows.filter(
             (d) => d.createdAt && new Date(d.createdAt) >= periodStart && new Date(d.createdAt) <= periodEnd
           );
-          const prevDealsCreatedCount = crmDealsRows.filter(
+          const prevDealsCreatedCount = scopedCrmDealsRows.filter(
             (d) => d.createdAt && new Date(d.createdAt) >= prevPeriodStart && new Date(d.createdAt) <= prevPeriodEnd
           ).length;
 
-          const openDeals = crmDealsRows.filter((d) => d.status === "open");
+          const openDeals = scopedCrmDealsRows.filter((d) => d.status === "open");
           const openPipelineValue = openDeals.reduce((sum, d) => sum + Number(d.value || 0), 0);
 
-          const wonDealsInPeriod = crmDealsRows.filter((d) => {
+          const wonDealsInPeriod = scopedCrmDealsRows.filter((d) => {
             if (d.status !== "won") return false;
             const ref = d.closedAt || d.updatedAt || d.createdAt;
             return ref ? new Date(ref) >= periodStart && new Date(ref) <= periodEnd : true;
           });
-          const prevWonDealsInPeriod = crmDealsRows.filter((d) => {
+          const prevWonDealsInPeriod = scopedCrmDealsRows.filter((d) => {
             if (d.status !== "won") return false;
             const ref = d.closedAt || d.updatedAt || d.createdAt;
             return ref ? new Date(ref) >= prevPeriodStart && new Date(ref) <= prevPeriodEnd : false;
           });
-          const lostDealsInPeriod = crmDealsRows.filter((d) => {
+          const lostDealsInPeriod = scopedCrmDealsRows.filter((d) => {
             if (d.status !== "lost") return false;
             const ref = d.closedAt || d.updatedAt || d.createdAt;
             return ref ? new Date(ref) >= periodStart && new Date(ref) <= periodEnd : true;
@@ -1233,20 +1245,29 @@ export const Route = createFileRoute("/api/gestao/performance")({
             };
           };
 
-          const sectorDetails = allSectors.map((sec, idx) => {
-            const secOpIds = Array.isArray(sec.operatorIds) ? sec.operatorIds.filter(Boolean) : [];
-            const secOpSet = new Set(secOpIds);
-            const basic = sectorMetrics[idx];
-            return buildSectorDetailRow({
-              id: sec.id,
-              name: sec.name,
-              kind: "sector",
-              memberOpIds: secOpIds,
-              matchConv: (c) =>
-                c.sectorId === sec.id || (!c.sectorId && Boolean(c.operatorId && secOpSet.has(c.operatorId))),
-              fallbackBasic: basic,
+          const visibleSectorIdsForPerf = gestaoScope.isFiltered
+            ? gestaoScope.allowedSectorIds
+            : gestaoScope.isLocked
+              ? new Set(gestaoScope.managedSectorIds)
+              : null;
+
+          const sectorDetails = allSectors
+            .filter((sec) => !visibleSectorIdsForPerf || visibleSectorIdsForPerf.has(sec.id))
+            .map((sec) => {
+              const secOpIds = Array.isArray(sec.operatorIds) ? sec.operatorIds.filter(Boolean) : [];
+              const secOpSet = new Set(secOpIds);
+              const idx = allSectors.findIndex((s) => s.id === sec.id);
+              const basic = idx >= 0 ? sectorMetrics[idx] : undefined;
+              return buildSectorDetailRow({
+                id: sec.id,
+                name: sec.name,
+                kind: "sector",
+                memberOpIds: secOpIds,
+                matchConv: (c) =>
+                  c.sectorId === sec.id || (!c.sectorId && Boolean(c.operatorId && secOpSet.has(c.operatorId))),
+                fallbackBasic: basic,
+              });
             });
-          });
 
           // Adicionar divisões comerciais (Máquinas / Personnalité) se houver operadores configurados
           const maquinasOpIds = Array.from(divisionByOperatorId.entries())
@@ -1292,7 +1313,7 @@ export const Route = createFileRoute("/api/gestao/performance")({
           const unassignedConvs = visibleConvs.filter(
             (c) => !c.sectorId && (!c.operatorId || !allAssignedSectorOpIds.has(c.operatorId))
           );
-          if (unassignedConvs.length > 0 && allSectors.length > 0) {
+          if (unassignedConvs.length > 0 && allSectors.length > 0 && gestaoScope.includeUnassigned) {
             sectorDetails.push(
               buildSectorDetailRow({
                 id: "unassigned",
@@ -1314,7 +1335,11 @@ export const Route = createFileRoute("/api/gestao/performance")({
 
           const avatarResolver = buildConsultantAvatarResolver([allOperatorsRows]);
 
-          const consultantProductivity = allOperatorsRows
+          const scopedOperatorsRows = hasGestaoDealScope
+            ? allOperatorsRows.filter((op) => matchesScopedOperator(gestaoScope, op.id))
+            : allOperatorsRows;
+
+          const consultantProductivity = scopedOperatorsRows
             .map((op) => {
               const opConvs = visibleConvs.filter((c) => c.operatorId === op.id);
               const activeChatsNow = opConvs.filter((c) => c.queueState === "meus").length;
@@ -1454,7 +1479,7 @@ export const Route = createFileRoute("/api/gestao/performance")({
             });
 
           // ── 11. Eficiência da Triagem IA (Fagner / Valentina) ──────────────
-          const aiPersonaName = tenantId === "valem" ? "Valentina" : "Fagner";
+          const aiPersonaName = getAiPersona(tenantId).name;
           const sdrFlows = flowStatesRows.filter((f) => !f.agentType || f.agentType === "sdr");
           const sdrFlowsInPeriod = sdrFlows.filter((f) => {
             const ref = f.lastInteractionAt || f.startedAt;
@@ -1490,11 +1515,13 @@ export const Route = createFileRoute("/api/gestao/performance")({
           };
 
           const filterOptions = {
-            sectors: allSectors.map((s) => ({ id: s.id, name: s.name })),
-            divisions: [
-              ...(maquinasOpIds.length > 0 ? [{ id: "division:maquinas", name: "Divisão Máquinas" }] : []),
-              ...(personnaliteOpIds.length > 0 ? [{ id: "division:personnalite", name: "Divisão Personnalité" }] : []),
-            ],
+            sectors: gestaoScope.visibleSectors.map((s) => ({ id: s.id, name: s.name })),
+            divisions: !gestaoScope.isLocked
+              ? [
+                  ...(maquinasOpIds.length > 0 ? [{ id: "division:maquinas", name: "Divisão Máquinas" }] : []),
+                  ...(personnaliteOpIds.length > 0 ? [{ id: "division:personnalite", name: "Divisão Personnalité" }] : []),
+                ]
+              : [],
             channels: [
               { id: "all", name: "Todos os Canais" },
               { id: "meta_official", name: "WhatsApp Oficial" },
@@ -1507,7 +1534,9 @@ export const Route = createFileRoute("/api/gestao/performance")({
               period: periodParam,
               volumes,
               channels,
-              sectors: sectorMetrics,
+              sectors: visibleSectorIdsForPerf
+                ? sectorMetrics.filter((_, idx) => visibleSectorIdsForPerf.has(allSectors[idx]?.id))
+                : sectorMetrics,
               sectorDetails,
               kpis,
               operationalFunnel,
@@ -1515,6 +1544,7 @@ export const Route = createFileRoute("/api/gestao/performance")({
               consultantProductivity,
               triageSummary,
               filterOptions,
+              scopeMeta: serializeGestaoScopeMeta(gestaoScope),
             }),
             {
               headers: { ...corsHeaders, "Content-Type": "application/json" },

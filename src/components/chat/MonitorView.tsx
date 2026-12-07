@@ -86,6 +86,8 @@ import { SiteVisitorsTab } from "./SiteVisitorsTab";
 import { MarketingAuditTab } from "@/components/monitoring/marketing-audit/MarketingAuditTab";
 import { WhatsappLogo } from "./ChatList";
 import { usePermissions } from "@/hooks/usePermissions";
+import { useGestaoScope } from "@/hooks/useGestaoScope";
+import { GestaoScopeBar } from "@/components/chat/GestaoScopeBar";
 import { AudioWithSpeed } from "@/components/ui/audio-with-speed";
 import {
   ResponsiveContainer,
@@ -791,6 +793,7 @@ function AlertsTab({
   const [selectedOperatorId, setSelectedOperatorId] = useState<string>("");
   const [searchQuery, setSearchQuery] = useState("");
   const [sortBy, setSortBy] = useState<AlertSortMode>("severity");
+  const [compactMode, setCompactMode] = useState<boolean>(false);
 
   // Estados por card: Inspeção Inline da Conversa e Sussurro de Cobrança
   const [expandedConvId, setExpandedConvId] = useState<string | null>(null);
@@ -1393,6 +1396,17 @@ function AlertsTab({
                         <span className="text-xs font-extrabold truncate max-w-[130px]">
                           {b.operatorName}
                         </span>
+                        {b.sectorName && !isQueue && (
+                          <span
+                            className={`text-[8px] font-bold px-1.5 py-0.2 rounded truncate max-w-[80px] ${
+                              isSelected
+                                ? "bg-white/20 text-white"
+                                : "bg-primary/10 text-primary border border-primary/20"
+                            }`}
+                          >
+                            {b.sectorName}
+                          </span>
+                        )}
                         {!isQueue && !b.isOnline && (
                           <span
                             className={`text-[8px] font-extrabold px-1 py-0.2 rounded uppercase ${
@@ -1564,6 +1578,27 @@ function AlertsTab({
 
           <AlertsSortSelect value={sortBy} onChange={setSortBy} />
 
+          <SystemTooltip
+            content={
+              compactMode
+                ? "Voltar para visão completa de cards"
+                : "Ativar lista compacta de foco rápido para varrer muitos alertas em segundos"
+            }
+          >
+            <button
+              type="button"
+              onClick={() => setCompactMode((prev) => !prev)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition cursor-pointer shrink-0 ${
+                compactMode
+                  ? "bg-primary text-primary-foreground border-primary shadow-2xs"
+                  : "border-border bg-card hover:bg-muted text-foreground"
+              }`}
+            >
+              <ListTodo className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{compactMode ? "Modo Compacto" : "Compacto"}</span>
+            </button>
+          </SystemTooltip>
+
           {onRefresh && (
             <SystemTooltip content="Atualizar alertas agora">
               <button
@@ -1610,7 +1645,7 @@ function AlertsTab({
           )}
         </div>
       ) : (
-        <div className="space-y-3.5">
+        <div className={compactMode ? "space-y-2" : "space-y-3.5"}>
           {filteredAlerts.map((alert) => {
             const assignedOverride = assignedOpOverrideByConv[alert.conversationId];
             const effectiveOperatorId =
@@ -1678,6 +1713,107 @@ function AlertsTab({
                 )
               : null;
 
+            if (compactMode && !isExpanded && !isWhisperOpen) {
+              return (
+                <div
+                  key={alert.logId}
+                  className={`bg-card rounded-xl border px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 transition-all ${
+                    alert.isCritical
+                      ? "border-primary/45 bg-primary/[0.03]"
+                      : isConflict || isDeliveryFailed
+                      ? "border-primary/25"
+                      : "border-border hover:border-muted-foreground/30"
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                    <Avatar name={alert.contactName} avatar={alert.contactAvatar} size="sm" />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-xs font-extrabold text-foreground truncate max-w-[180px]">
+                          {alert.contactName}
+                        </span>
+                        {alert.sectorName && (
+                          <span className="inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded bg-primary/10 text-primary border border-primary/20">
+                            {alert.sectorName}
+                          </span>
+                        )}
+                        {alert.isCritical && (
+                          <span className="text-[9px] font-extrabold text-primary-foreground bg-primary px-1.5 py-0.5 rounded">
+                            CRÍTICO
+                          </span>
+                        )}
+                        {isConflict && (
+                          <span className="text-[9px] font-extrabold text-primary bg-primary/15 px-1.5 py-0.5 rounded">
+                            Atrito
+                          </span>
+                        )}
+                        {isQueue && (
+                          <span className="text-[9px] font-extrabold text-primary bg-primary/10 px-1.5 py-0.5 rounded">
+                            Fila
+                          </span>
+                        )}
+                        {isDeliveryFailed && (
+                          <span className="text-[9px] font-extrabold text-primary bg-primary/10 px-1.5 py-0.5 rounded">
+                            Falha envio
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-muted-foreground truncate mt-0.5">
+                        {alert.lastMessagePreview || "Aguardando retorno do consultor"}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-muted/60 border border-border text-[11px] font-bold text-foreground">
+                      {hasHumanConsultant && (
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full ${
+                            alert.operatorIsOnline ? "bg-emerald-500" : "bg-muted-foreground/45"
+                          }`}
+                        />
+                      )}
+                      <span className="truncate max-w-[120px]">{effectiveOperatorName}</span>
+                    </span>
+                    <WaitBadge minutes={alert.waitingMinutes} isCritical={alert.isCritical} />
+                    <SystemTooltip content="Expandir conversa e detalhes completos">
+                      <button
+                        type="button"
+                        onClick={() => void handleToggleExpandAlert(alert.conversationId)}
+                        className="h-7 px-2 rounded-lg border border-border bg-card hover:bg-muted text-[11px] font-bold text-foreground transition cursor-pointer inline-flex items-center gap-1"
+                      >
+                        <Eye className="h-3 w-3 text-primary" />
+                        <span>Espiar</span>
+                      </button>
+                    </SystemTooltip>
+                    <SystemTooltip content="Cobrar ou orientar consultor agora">
+                      <button
+                        type="button"
+                        onClick={() => setWhisperOpenConvId(alert.conversationId)}
+                        className="h-7 px-2 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary border border-primary/25 text-[11px] font-bold transition cursor-pointer inline-flex items-center gap-1"
+                      >
+                        <Megaphone className="h-3 w-3" />
+                        <span>Cobrar</span>
+                      </button>
+                    </SystemTooltip>
+                    <SystemTooltip content="Abrir atendimento direto no Chat">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedChatId(alert.conversationId);
+                          setActiveView("chat");
+                          navigate({ to: "/conversas" });
+                        }}
+                        className="h-7 w-7 rounded-lg border border-border bg-card hover:bg-muted text-muted-foreground hover:text-primary transition cursor-pointer inline-flex items-center justify-center"
+                      >
+                        <ExternalLink className="h-3 w-3" />
+                      </button>
+                    </SystemTooltip>
+                  </div>
+                </div>
+              );
+            }
+
             return (
               <div
                 key={alert.logId}
@@ -1707,6 +1843,13 @@ function AlertsTab({
                           <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md bg-muted text-foreground border border-border truncate max-w-[210px]">
                             <Building2 className="h-2.5 w-2.5 text-primary shrink-0" />
                             {alert.accountName}
+                          </span>
+                        )}
+
+                        {alert.sectorName && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md bg-primary/10 text-primary border border-primary/20 truncate max-w-[150px]">
+                            <Layers className="h-2.5 w-2.5 shrink-0" />
+                            {alert.sectorName}
                           </span>
                         )}
 
@@ -2691,10 +2834,14 @@ function AuditsTab({
   selectedAuditId,
   onSelectAudit,
   operators = [],
+  scopeQueryString = "",
+  scopeInitialized = true,
 }: {
   selectedAuditId?: string | null;
   onSelectAudit?: (id: string | null) => void;
   operators?: OperatorMetric[];
+  scopeQueryString?: string;
+  scopeInitialized?: boolean;
 }) {
   const { tenant } = useChat();
   const aiPersona = getAiPersona(tenant);
@@ -2775,15 +2922,15 @@ function AuditsTab({
   // ── Fetch principal com sumário executivo ─────────────────────────────────
   const fetchAudits = useCallback(
     async (silent = false) => {
+      if (!scopeInitialized) return;
       if (!silent) setLoading(true);
       try {
-        const params = new URLSearchParams({
-          tenantId: tenant,
-          limit: "100",
-          summary: "1",
-          status: statusFilter,
-          period: periodFilter,
-        });
+        const params = new URLSearchParams(scopeQueryString);
+        params.set("tenantId", tenant);
+        params.set("limit", "100");
+        params.set("summary", "1");
+        params.set("status", statusFilter);
+        params.set("period", periodFilter);
         if (dateFilter) params.set("date", dateFilter);
         if (operatorIdFilter) params.set("operatorId", operatorIdFilter);
 
@@ -2817,7 +2964,7 @@ function AuditsTab({
         if (!silent) setLoading(false);
       }
     },
-    [tenant, dateFilter, periodFilter, operatorIdFilter, statusFilter],
+    [tenant, dateFilter, periodFilter, operatorIdFilter, statusFilter, scopeQueryString, scopeInitialized],
   );
 
   useEffect(() => {
@@ -6837,7 +6984,17 @@ const SUPERVISOR_WHISPER_TEMPLATES = [
   "Verificar condição comercial",
 ] as const;
 
-function LiveTab({ demoMode }: { demoMode: boolean }) {
+function LiveTab({
+  demoMode,
+  scopeQueryString = "",
+  hideInactive = false,
+  scopeInitialized = true,
+}: {
+  demoMode: boolean;
+  scopeQueryString?: string;
+  hideInactive?: boolean;
+  scopeInitialized?: boolean;
+}) {
   const {
     tenant,
     setSelectedChatId,
@@ -7006,10 +7163,15 @@ function LiveTab({ demoMode }: { demoMode: boolean }) {
       setIsRefreshing(true);
 
       try {
-        const params = new URLSearchParams({ tenantId: tenant });
+        if (!scopeInitialized) return;
+        const params = new URLSearchParams(scopeQueryString);
+        params.set("tenantId", tenant);
         if (dateFilter) params.set("date", dateFilter);
         if (opIdFilter) params.set("opId", opIdFilter);
-        if (sectorIdFilter) params.set("sectorId", sectorIdFilter);
+        if (sectorIdFilter) {
+          params.set("sectorId", sectorIdFilter);
+          params.set("sectorIds", sectorIdFilter);
+        }
         if (pipelineFilter) params.set("pipelineId", pipelineFilter);
         if (debouncedSearch.length >= 2) params.set("search", debouncedSearch);
 
@@ -7047,7 +7209,7 @@ function LiveTab({ demoMode }: { demoMode: boolean }) {
         }
       }
     },
-    [tenant, demoMode, dateFilter, opIdFilter, sectorIdFilter, pipelineFilter, debouncedSearch]
+    [tenant, demoMode, dateFilter, opIdFilter, sectorIdFilter, pipelineFilter, debouncedSearch, scopeQueryString, scopeInitialized]
   );
 
   useEffect(() => {
@@ -7154,16 +7316,21 @@ function LiveTab({ demoMode }: { demoMode: boolean }) {
   );
 
   // Dataset único e estritamente filtrado — compartilhado entre Sidebar, Cockpit, Radar e Equipe
-  const filteredDataset: FilteredLiveDataset = useMemo(
-    () =>
-      filterLiveDataset(liveData, {
-        opIdFilter,
-        sectorIdFilter,
-        pipelineFilter,
-        searchTerm,
-      }),
-    [liveData, opIdFilter, sectorIdFilter, pipelineFilter, searchTerm]
-  );
+  const filteredDataset: FilteredLiveDataset = useMemo(() => {
+    const base = filterLiveDataset(liveData, {
+      opIdFilter,
+      sectorIdFilter,
+      pipelineFilter,
+      searchTerm,
+    });
+    if (!hideInactive) return base;
+    return {
+      ...base,
+      operators: base.operators.filter(
+        (op) => op.isOnline || op.conversations.length > 0 || (op.waitingReplyCount ?? 0) > 0,
+      ),
+    };
+  }, [liveData, opIdFilter, sectorIdFilter, pipelineFilter, searchTerm, hideInactive]);
 
   // Diretório completo de operadores do tenant (preserva dropdowns e transferências mesmo filtrando 1 consultor)
   const directoryOperators: LiveOperatorDirectoryItem[] = useMemo(() => {
@@ -9835,10 +10002,16 @@ function toGlobalLocalDayKey(date: Date): string {
 function GlobalTasksTab({
   demoMode,
   onOverdueCountChange,
+  scopeQueryString = "",
+  hideInactive = false,
+  scopeInitialized = true,
 }: {
   demoMode?: boolean;
   refreshTick?: number;
   onOverdueCountChange?: (count: number) => void;
+  scopeQueryString?: string;
+  hideInactive?: boolean;
+  scopeInitialized?: boolean;
 }) {
   const { tenant, setSelectedChatId, setActiveView } = useChat();
   const navigate = useNavigate();
@@ -9954,10 +10127,12 @@ function GlobalTasksTab({
 
   // ─── Carregar Tarefas Globais com Cache React Query (instantâneo ao voltar) ──
   const globalTasksQuery = useQuery<GlobalTasksApiResponse>({
-    queryKey: ["gestao-global-tasks", tenantStateKey],
-    enabled: !demoMode,
+    queryKey: ["gestao-global-tasks", tenantStateKey, scopeQueryString],
+    enabled: !demoMode && scopeInitialized,
     queryFn: async ({ signal }) => {
-      const qs = tenant ? `?tenantId=${encodeURIComponent(tenant)}` : "";
+      const params = new URLSearchParams(scopeQueryString);
+      if (tenant) params.set("tenantId", tenant);
+      const qs = params.toString() ? `?${params.toString()}` : "";
       const res = await fetch(`/api/gestao/tasks${qs}`, { signal });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data?.error) {
@@ -9982,9 +10157,18 @@ function GlobalTasksTab({
 
   const tasks = demoMode ? demoTasks : globalTasksQuery.data?.tasks ?? [];
   const summary = demoMode ? MOCK_GLOBAL_TASKS_RESPONSE.summary : globalTasksQuery.data?.summary ?? null;
-  const operatorBreakdown = demoMode
+  const rawOperatorBreakdown = demoMode
     ? MOCK_GLOBAL_TASKS_RESPONSE.operatorBreakdown
     : globalTasksQuery.data?.operatorBreakdown ?? [];
+  const operatorBreakdown = useMemo(
+    () =>
+      hideInactive
+        ? rawOperatorBreakdown.filter(
+            (op) => op.isOnline || op.overdueCount > 0 || op.totalPending > 0 || op.todayTotal > 0,
+          )
+        : rawOperatorBreakdown,
+    [rawOperatorBreakdown, hideInactive],
+  );
   const pipelines = demoMode
     ? MOCK_GLOBAL_TASKS_RESPONSE.pipelines
     : globalTasksQuery.data?.pipelines ?? [];
@@ -13072,6 +13256,7 @@ import { AppNavLink, MotionAppNavLink } from "@/components/ui/AppNavLink";
 export function MonitorView() {
   const { tenant, sessionRole } = useChat();
   const { canAccessMonitorTab } = usePermissions();
+  const gestaoScope = useGestaoScope();
   const [whisperModalOpen, setWhisperModalOpen] = useState(false);
   const [overview, setOverview] = useState<OverviewData | null>(null);
   const [alerts, setAlerts] = useState<AlertItem[]>([]);
@@ -13122,7 +13307,7 @@ export function MonitorView() {
     }
   }, [allowedTabs, activeTab]);
 
-  const fetchInFlightRef = useRef(false);
+  const fetchSeqRef = useRef(0);
 
   const fetchData = useCallback(async () => {
     // ── DEMO MODE: usa dados simulados sem chamar a API ────────────────────────
@@ -13135,15 +13320,25 @@ export function MonitorView() {
       setLoadingAudits(false);
       return;
     }
-    if (fetchInFlightRef.current) return;
-    fetchInFlightRef.current = true;
-    // ── MODO REAL: busca da API ────────────────────────────────────────────────
+    if (!gestaoScope.initialized) return;
+    const seq = ++fetchSeqRef.current;
+    // ── MODO REAL: busca da API já escopada pela Barra Global Fixa ─────────────
     try {
+      const baseParams = new URLSearchParams(gestaoScope.queryString);
+      baseParams.set("tenantId", tenant);
+
+      const alertsParams = new URLSearchParams(baseParams);
+      alertsParams.set("summary", "1");
+
+      const auditsParams = new URLSearchParams(baseParams);
+      auditsParams.set("limit", "50");
+
       const [ovRes, alRes, auRes] = await Promise.all([
-        fetch(`/api/gestao/overview?tenantId=${tenant}`),
-        fetch(`/api/gestao/alerts?tenantId=${tenant}&summary=1`),
-        fetch(`/api/gestao/audits?tenantId=${tenant}&limit=50`),
+        fetch(`/api/gestao/overview?${baseParams.toString()}`),
+        fetch(`/api/gestao/alerts?${alertsParams.toString()}`),
+        fetch(`/api/gestao/audits?${auditsParams.toString()}`),
       ]);
+      if (seq !== fetchSeqRef.current) return;
       if (ovRes.ok) setOverview(await ovRes.json());
       if (alRes.ok) {
         const alData = await alRes.json();
@@ -13162,11 +13357,34 @@ export function MonitorView() {
     } catch (e) {
       console.error("[MonitorView] Erro ao buscar dados:", e);
     } finally {
-      fetchInFlightRef.current = false;
-      setLoadingAlerts(false);
-      setLoadingAudits(false);
+      if (seq === fetchSeqRef.current) {
+        setLoadingAlerts(false);
+        setLoadingAudits(false);
+      }
     }
-  }, [tenant]);
+  }, [tenant, gestaoScope.initialized, gestaoScope.queryString]);
+
+  const scopedOverview = useMemo(() => {
+    if (!overview) return null;
+    if (!gestaoScope.selection.hideInactive) return overview;
+    return {
+      ...overview,
+      operators: (overview.operators || []).filter(
+        (op: any) => op.isOnline || (op.totalConversations ?? 0) > 0 || (op.overdueCount ?? 0) > 0,
+      ),
+    };
+  }, [overview, gestaoScope.selection.hideInactive]);
+
+  const whisperAllowedOperatorIds = useMemo(() => {
+    if (gestaoScope.selection.mode === "all" && !gestaoScope.catalog?.isLocked) return null;
+    return gestaoScope.cascadedOperators.map((op) => op.id);
+  }, [gestaoScope.selection.mode, gestaoScope.catalog?.isLocked, gestaoScope.cascadedOperators]);
+
+  const whisperAllowedSectorIds = useMemo(() => {
+    if (gestaoScope.selection.mode === "all" && !gestaoScope.catalog?.isLocked) return null;
+    if (gestaoScope.selection.sectorIds.length > 0) return gestaoScope.selection.sectorIds;
+    return gestaoScope.catalog?.managedSectorIds ?? null;
+  }, [gestaoScope.selection.mode, gestaoScope.selection.sectorIds, gestaoScope.catalog?.isLocked, gestaoScope.catalog?.managedSectorIds]);
 
   useEffect(() => {
     fetchData();
@@ -13261,6 +13479,21 @@ export function MonitorView() {
         })}
       </div>
 
+      {/* Barra Global Fixa de Gestão (sincronizada entre todas as abas operacionais) */}
+      {(activeTab === "live" ||
+        activeTab === "alerts" ||
+        activeTab === "operators" ||
+        activeTab === "audits" ||
+        activeTab === "tasks") && (
+        <GestaoScopeBar
+          scope={gestaoScope}
+          showHideInactive={
+            activeTab === "live" || activeTab === "operators" || activeTab === "tasks"
+          }
+          showUnassignedToggle={activeTab === "live" || activeTab === "alerts"}
+        />
+      )}
+
       {/* Tab Content */}
       <div className={`flex-1 ${activeTab === "operators" ? "overflow-y-auto min-h-0" : "overflow-hidden"} px-5 py-4 flex flex-col`}>
         <AnimatePresence mode="wait">
@@ -13273,7 +13506,12 @@ export function MonitorView() {
             className={`flex flex-col flex-1 ${activeTab === "operators" ? "min-h-0 overflow-visible" : "overflow-hidden"}`}
           >
             {activeTab === "live" && (
-              <LiveTab demoMode={DEMO_MODE} />
+              <LiveTab
+                demoMode={DEMO_MODE}
+                scopeQueryString={gestaoScope.queryString}
+                hideInactive={gestaoScope.selection.hideInactive}
+                scopeInitialized={gestaoScope.initialized}
+              />
             )}
             {activeTab === "alerts" && (
               <AlertsTab
@@ -13287,7 +13525,7 @@ export function MonitorView() {
             )}
             {activeTab === "operators" && (
               <OperatorsRankingTab 
-                overview={overview} 
+                overview={scopedOverview} 
                 audits={audits}
                 onSelectAudit={(auditId) => {
                   setSelectedAuditId(auditId);
@@ -13303,6 +13541,8 @@ export function MonitorView() {
                 selectedAuditId={selectedAuditId}
                 onSelectAudit={setSelectedAuditId}
                 operators={overview?.operators ?? []}
+                scopeQueryString={gestaoScope.queryString}
+                scopeInitialized={gestaoScope.initialized}
               />
             )}
             {activeTab === "tasks" && (
@@ -13310,6 +13550,9 @@ export function MonitorView() {
                 demoMode={DEMO_MODE}
                 refreshTick={lastRefresh.getTime()}
                 onOverdueCountChange={setOverdueGlobalTasksBadge}
+                scopeQueryString={gestaoScope.queryString}
+                hideInactive={gestaoScope.selection.hideInactive}
+                scopeInitialized={gestaoScope.initialized}
               />
             )}
             {activeTab === "site" && <SiteVisitorsTab tenantId={tenant} />}
@@ -13332,6 +13575,8 @@ export function MonitorView() {
         open={whisperModalOpen}
         onClose={() => setWhisperModalOpen(false)}
         source="ui_monitor"
+        allowedOperatorIds={whisperAllowedOperatorIds}
+        allowedSectorIds={whisperAllowedSectorIds}
       />
     </div>
   );

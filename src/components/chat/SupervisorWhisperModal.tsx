@@ -40,6 +40,8 @@ export interface SupervisorWhisperModalProps {
   defaultOperatorId?: string | null;
   defaultDeal?: SupervisorWhisperDealRef | null;
   defaultConversationId?: string | null;
+  allowedOperatorIds?: string[] | null;
+  allowedSectorIds?: string[] | null;
   onSent?: (result: any) => void;
 }
 
@@ -56,17 +58,35 @@ export function SupervisorWhisperModal({
   defaultOperatorId = null,
   defaultDeal = null,
   defaultConversationId = null,
+  allowedOperatorIds = null,
+  allowedSectorIds = null,
   onSent,
 }: SupervisorWhisperModalProps) {
   const { tenant, operators, sectors } = useChat();
   const persona = getAiPersona(tenant || "valem");
 
+  const allowedOpSet = useMemo(
+    () => (Array.isArray(allowedOperatorIds) ? new Set(allowedOperatorIds) : null),
+    [allowedOperatorIds],
+  );
+  const allowedSectorSet = useMemo(
+    () => (Array.isArray(allowedSectorIds) ? new Set(allowedSectorIds) : null),
+    [allowedSectorIds],
+  );
+
+  const visibleSectors = useMemo(
+    () =>
+      (sectors || []).filter((sec) => !allowedSectorSet || allowedSectorSet.has(sec.id)),
+    [sectors, allowedSectorSet],
+  );
+
   const humanOperators = useMemo(
     () =>
       (operators || [])
         .filter((op) => !op.id.startsWith("bot-") && !op.name.toLowerCase().includes("robô"))
+        .filter((op) => !allowedOpSet || allowedOpSet.has(op.id))
         .sort((a, b) => a.name.localeCompare(b.name, "pt-BR")),
-    [operators],
+    [operators, allowedOpSet],
   );
 
   const [targetMode, setTargetMode] = useState<TargetMode>("single");
@@ -506,7 +526,7 @@ export function SupervisorWhisperModal({
                   className="w-[var(--radix-popover-trigger-width)] p-1.5 z-[120]"
                 >
                   <div className="max-h-52 overflow-y-auto space-y-0.5">
-                    {(sectors || []).map((sec) => {
+                    {visibleSectors.map((sec) => {
                       const active = sec.id === selectedSectorId;
                       return (
                         <button

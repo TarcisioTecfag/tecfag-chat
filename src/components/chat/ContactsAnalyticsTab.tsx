@@ -334,10 +334,16 @@ export function ContactsAnalyticsTab({
   initialData,
   tenant,
   refreshTrigger,
+  scopeQueryString = "",
+  globalPeriod,
+  scopeInitialized = true,
 }: {
   initialData?: ContactsAnalyticsPayload;
   tenant: string | null;
   refreshTrigger?: number;
+  scopeQueryString?: string;
+  globalPeriod?: string;
+  scopeInitialized?: boolean;
 }) {
   const navigate = useNavigate();
   const { setActiveQueue, setSelectedChatId, setActiveView } = useChat();
@@ -347,6 +353,17 @@ export function ContactsAnalyticsTab({
   const [channelFilter, setChannelFilter] = useState<string>("all");
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState<ContactsAnalyticsPayload | null>(initialData || null);
+
+  useEffect(() => {
+    if (!globalPeriod) return;
+    const mapped: "7d" | "30d" | "90d" | "month" | "all" =
+      globalPeriod === "7d" || globalPeriod === "30d" || globalPeriod === "90d" || globalPeriod === "month" || globalPeriod === "all"
+        ? globalPeriod
+        : globalPeriod === "today"
+          ? "7d"
+          : "30d";
+    setPeriod(mapped);
+  }, [globalPeriod]);
 
   // Estados de interação das seções inferiores
   const [acqMode, setAcqMode] = useState<"sources" | "campaigns">("sources");
@@ -367,15 +384,18 @@ export function ContactsAnalyticsTab({
   }, [initialData, period, operatorFilter, channelFilter]);
 
   const loadAnalytics = useCallback(async () => {
-    if (!tenant) return;
+    if (!tenant || !scopeInitialized) return;
     setLoading(true);
     try {
-      const params = new URLSearchParams({
-        tenantId: tenant,
-        period,
-        operatorId: operatorFilter,
-        channel: channelFilter,
-      });
+      const params = new URLSearchParams(scopeQueryString);
+      params.set("tenantId", tenant);
+      params.set("period", period);
+      if (operatorFilter !== "all") {
+        params.set("operatorId", operatorFilter);
+      } else if (!params.has("operatorId")) {
+        params.set("operatorId", "all");
+      }
+      params.set("channel", channelFilter);
       const res = await fetch(`/api/gestao/contacts-analytics?${params.toString()}`);
       if (res.ok) {
         const json = await res.json();
@@ -386,7 +406,7 @@ export function ContactsAnalyticsTab({
     } finally {
       setLoading(false);
     }
-  }, [tenant, period, operatorFilter, channelFilter]);
+  }, [tenant, period, operatorFilter, channelFilter, scopeQueryString, scopeInitialized]);
 
   useEffect(() => {
     void loadAnalytics();

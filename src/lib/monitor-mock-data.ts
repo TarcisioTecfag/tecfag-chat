@@ -239,6 +239,8 @@ export type AlertItem = {
   accountName?: string | null;
   accountDocument?: string | null;
   operatorId?: string | null;
+  sectorId?: string | null;
+  sectorName?: string | null;
   suggestedOperatorId?: string | null;
   suggestedOperatorName?: string | null;
   operatorName: string;
@@ -281,6 +283,8 @@ export type AlertOperatorBottleneck = {
   operatorId: string;
   operatorName: string;
   operatorAvatar?: string | null;
+  sectorId?: string | null;
+  sectorName?: string | null;
   isOnline: boolean;
   status: "disponivel" | "ocupado" | "ausente";
   totalAlerts: number;
@@ -371,6 +375,8 @@ export type AuditItem = {
   queueState?: string;
   operatorName: string;
   operatorAvatar?: string | null;
+  sectorId?: string | null;
+  sectorName?: string | null;
   performanceScore: number | null;
   clientSentiment: string | null;
   hadLongResponseGap: boolean;
@@ -411,6 +417,8 @@ export type AuditOperatorRankingItem = {
   operatorId: string;
   operatorName: string;
   operatorAvatar: string | null;
+  sectorId?: string | null;
+  sectorName?: string | null;
   isOnline: boolean;
   auditedCount: number;
   avgScore: number;
@@ -1081,6 +1089,8 @@ export type GlobalTaskOperatorBreakdown = {
   operatorName: string;
   operatorEmail: string | null;
   operatorAvatar: string | null;
+  sectorId?: string | null;
+  sectorName?: string | null;
   isOnline: boolean;
   presenceLabel: string;
   overdueCount: number;

@@ -3,7 +3,12 @@ import { and, asc, eq, gte, lte, or, sql } from "drizzle-orm";
 import { db } from "../../../db";
 import { crmDealActivities, crmDeals, crmPipelines, operators } from "../../../db/schema";
 import { requireSession } from "../../../lib/auth-session";
-import { getComercialOperatorIds } from "../../../lib/gestao-filter";
+import {
+  resolveGestaoScope,
+  matchesScopedDealOrTask,
+  matchesScopedOperator,
+  serializeGestaoScopeMeta,
+} from "../../../lib/gestao-scope";
 import { computeOperatorPresenceSnapshot, getBrtDateKey } from "../../../lib/operator-presence";
 import type {
   GlobalTaskItem,
@@ -90,7 +95,7 @@ export const Route = createFileRoute("/api/gestao/tasks")({
           const [
             tasksResult,
             tenantOperators,
-            comercialOpIds,
+            gestaoScope,
             tenantPipelines,
             globalCountsResult,
             activeAndTodayRows,
@@ -126,7 +131,9 @@ export const Route = createFileRoute("/api/gestao/tasks")({
               .from(operators)
               .where(eq(operators.tenantId, tenantId)),
 
-            getComercialOperatorIds(tenantId).catch(() => null),
+            resolveGestaoScope(session, url.searchParams, {
+              allowLegacyComercialFallback: true,
+            }),
 
             // 3. Funis do tenant
             db
@@ -168,6 +175,7 @@ export const Route = createFileRoute("/api/gestao/tasks")({
             db
               .select({
                 status: crmDealActivities.status,
+                type: crmDealActivities.type,
                 dueDate: crmDealActivities.dueDate,
                 dealId: crmDealActivities.dealId,
                 dealStatus: crmDeals.status,
@@ -270,8 +278,20 @@ export const Route = createFileRoute("/api/gestao/tasks")({
             });
           }
 
+          const hasScopeFilter = gestaoScope.isFiltered || Boolean(gestaoScope.requestedOperatorId);
+
+          // Filtrar tarefas pelo escopo de gestão (suporta funis compartilhados como FUNIL CWR)
+          const scopedRawTasks = hasScopeFilter
+            ? tasksResult.tasks.filter((t) =>
+                matchesScopedDealOrTask(gestaoScope, {
+                  operatorId: t.operatorId,
+                  assignedOperatorIds: (t as any).assignedToOperatorIds ?? null,
+                }),
+              )
+            : tasksResult.tasks;
+
           // Enriquecer cada tarefa exibida com presença (mensagens carregam sob demanda ao clicar em "Espiar Conversa")
-          const enrichedTasks: GlobalTaskItem[] = tasksResult.tasks.map((t) => {
+          const enrichedTasks: GlobalTaskItem[] = scopedRawTasks.map((t) => {
             const opPresence = t.operatorId ? operatorPresenceMap.get(t.operatorId) : undefined;
             return {
               ...t,
@@ -286,7 +306,7 @@ export const Route = createFileRoute("/api/gestao/tasks")({
             };
           });
 
-          // Estatísticas agregadas de negociações abertas por operador
+          // Estatísticas agregadas de negociações abertas por operador (filtradas pelo escopo)
           const openDealsRows = extractRows<{
             operatorId: string | null;
             totalOpen: number;
@@ -298,6 +318,9 @@ export const Route = createFileRoute("/api/gestao/tasks")({
           const openDealsByOp = new Map<string, { total: number; withoutTask: number }>();
 
           for (const row of openDealsRows) {
+            if (hasScopeFilter && !matchesScopedOperator(gestaoScope, row.operatorId)) {
+              continue;
+            }
             const total = Number(row.totalOpen || 0);
             const withoutTask = Number(row.withoutTask || 0);
             globalOpenDealsCount += total;
@@ -307,21 +330,62 @@ export const Route = createFileRoute("/api/gestao/tasks")({
             }
           }
 
-          // Contadores globais SQL
+          // Filtrar linhas ativas/hoje e concluídas pelo escopo
+          const scopedActiveAndTodayRows = hasScopeFilter
+            ? activeAndTodayRows.filter((row) =>
+                matchesScopedDealOrTask(gestaoScope, {
+                  operatorId: row.dealOperatorId,
+                  assignedOperatorId: row.assignedOperatorId,
+                  assignedOperatorIds: Array.isArray(row.assignedOperatorIds)
+                    ? row.assignedOperatorIds
+                    : null,
+                  creatorOperatorId: row.creatorOperatorId,
+                }),
+              )
+            : activeAndTodayRows;
+
+          // Contadores globais (quando filtrado por gestão, recalcula estritamente sobre o escopo)
           const gRow = globalCountsResult[0];
-          const totalTasks = Number(gRow?.totalTasks ?? 0);
-          const pendingTasksCount = Number(gRow?.pendingTasksCount ?? 0);
-          const completedTasksCount = Number(gRow?.completedTasksCount ?? 0);
-          const typeCall = Number(gRow?.typeCall ?? 0);
-          const typeWhatsapp = Number(gRow?.typeWhatsapp ?? 0);
-          const typeMeeting = Number(gRow?.typeMeeting ?? 0);
-          const typeVisit = Number(gRow?.typeVisit ?? 0);
-          const typeEmail = Number(gRow?.typeEmail ?? 0);
-          const typeLunch = Number(gRow?.typeLunch ?? 0);
-          const typeTaskOther = Math.max(
+          let totalTasks = Number(gRow?.totalTasks ?? 0);
+          let pendingTasksCount = Number(gRow?.pendingTasksCount ?? 0);
+          let completedTasksCount = Number(gRow?.completedTasksCount ?? 0);
+          let typeCall = Number(gRow?.typeCall ?? 0);
+          let typeWhatsapp = Number(gRow?.typeWhatsapp ?? 0);
+          let typeMeeting = Number(gRow?.typeMeeting ?? 0);
+          let typeVisit = Number(gRow?.typeVisit ?? 0);
+          let typeEmail = Number(gRow?.typeEmail ?? 0);
+          let typeLunch = Number(gRow?.typeLunch ?? 0);
+          let typeTaskOther = Math.max(
             0,
             totalTasks - (typeCall + typeWhatsapp + typeMeeting + typeVisit + typeEmail + typeLunch),
           );
+
+          const completedRows = extractRows<{ operatorId: string | null; doneCount: number }>(
+            completedByOpResult,
+          ).filter((r) => !hasScopeFilter || matchesScopedOperator(gestaoScope, r.operatorId));
+
+          if (hasScopeFilter) {
+            completedTasksCount = completedRows.reduce((acc, r) => acc + Number(r.doneCount || 0), 0);
+            pendingTasksCount = scopedActiveAndTodayRows.filter((r) => r.status !== "completed").length;
+            totalTasks = pendingTasksCount + completedTasksCount;
+            typeCall = 0;
+            typeWhatsapp = 0;
+            typeMeeting = 0;
+            typeVisit = 0;
+            typeEmail = 0;
+            typeLunch = 0;
+            typeTaskOther = 0;
+            for (const r of scopedActiveAndTodayRows) {
+              const t = String((r as any).type || "task").toLowerCase();
+              if (t === "call") typeCall++;
+              else if (t === "whatsapp") typeWhatsapp++;
+              else if (t === "meeting") typeMeeting++;
+              else if (t === "visit") typeVisit++;
+              else if (t === "email") typeEmail++;
+              else if (t === "lunch") typeLunch++;
+              else typeTaskOther++;
+            }
+          }
 
           const byType = {
             call: typeCall,
@@ -377,14 +441,12 @@ export const Route = createFileRoute("/api/gestao/tasks")({
             return entry;
           };
 
-          for (const row of extractRows<{ operatorId: string | null; doneCount: number }>(
-            completedByOpResult,
-          )) {
+          for (const row of completedRows) {
             if (!row.operatorId) continue;
             ensureOpStats(row.operatorId).totalDone += Number(row.doneCount || 0);
           }
 
-          for (const row of activeAndTodayRows) {
+          for (const row of scopedActiveAndTodayRows) {
             const isDone = row.status === "completed";
             const dueMs = row.dueDate ? row.dueDate.getTime() : NaN;
             const hasValidDue = !Number.isNaN(dueMs);
@@ -469,15 +531,15 @@ export const Route = createFileRoute("/api/gestao/tasks")({
           const todayExecutionRatePct =
             todayTotalCount > 0 ? Math.round((todayCompletedCount / todayTotalCount) * 100) : 0;
 
-          // Montar breakdown de consultores
+          // Montar breakdown de consultores estritamente dentro do escopo resolvido
           const relevantOperatorIds = new Set<string>();
-          if (comercialOpIds && comercialOpIds.length > 0) {
-            for (const id of comercialOpIds) relevantOperatorIds.add(id);
+          if (gestaoScope.effectiveOperatorIds !== null) {
+            for (const id of gestaoScope.effectiveOperatorIds) relevantOperatorIds.add(id);
           } else {
             for (const op of tenantOperators) relevantOperatorIds.add(op.id);
+            for (const opId of opStatsMap.keys()) relevantOperatorIds.add(opId);
+            for (const opId of openDealsByOp.keys()) relevantOperatorIds.add(opId);
           }
-          for (const opId of opStatsMap.keys()) relevantOperatorIds.add(opId);
-          for (const opId of openDealsByOp.keys()) relevantOperatorIds.add(opId);
 
           const operatorBreakdown: GlobalTaskOperatorBreakdown[] = [];
           let consultantsWithoutFutureTasksCount = 0;
@@ -516,11 +578,14 @@ export const Route = createFileRoute("/api/gestao/tasks")({
               continue;
             }
 
+            const opSecInfo = gestaoScope.operatorSectorMap.get(opInfo.id) ?? null;
             operatorBreakdown.push({
               operatorId: opInfo.id,
               operatorName: opInfo.name,
               operatorEmail: opInfo.email,
               operatorAvatar: null,
+              sectorId: opSecInfo?.sectorId ?? null,
+              sectorName: opSecInfo?.sectorName ?? null,
               isOnline: opInfo.isOnline,
               presenceLabel: opInfo.presenceLabel,
               overdueCount,
@@ -569,6 +634,11 @@ export const Route = createFileRoute("/api/gestao/tasks")({
 
           const operatorsList = Array.from(operatorPresenceMap.values())
             .filter((op) => !/^(valentina|fagner)$/i.test(op.name.trim()))
+            .filter((op) =>
+              gestaoScope.allowedOperatorIds !== null
+                ? gestaoScope.allowedOperatorIds.has(op.id)
+                : true,
+            )
             .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"))
             .map((op) => ({
               id: op.id,
@@ -581,12 +651,13 @@ export const Route = createFileRoute("/api/gestao/tasks")({
           return new Response(
             JSON.stringify({
               tasks: enrichedTasks,
-              totalMatching: tasksResult.totalMatching,
-              hasMore: tasksResult.hasMore,
+              totalMatching: hasScopeFilter ? enrichedTasks.length : tasksResult.totalMatching,
+              hasMore: hasScopeFilter ? false : tasksResult.hasMore,
               summary,
               operatorBreakdown,
               pipelines: tenantPipelines,
               operators: operatorsList,
+              scopeMeta: serializeGestaoScopeMeta(gestaoScope),
             }),
             {
               headers: { ...corsHeaders, "Content-Type": "application/json" },

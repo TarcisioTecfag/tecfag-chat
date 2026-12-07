@@ -1,6 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { requireSession } from "../../../lib/auth-session";
 import {
+  resolveGestaoScope,
+  matchesScopedOperator,
+} from "../../../lib/gestao-scope";
+import {
   listOperatorWhispers,
   sendOperatorWhisper,
 } from "../../../lib/valentina/operator-whisper-service";
@@ -53,9 +57,10 @@ export const Route = createFileRoute("/api/gestao/whispers")({
 
         const url = new URL(request.url);
         try {
+          const gestaoScope = await resolveGestaoScope(session, url.searchParams);
           const result = await listOperatorWhispers({
             tenantId,
-            operatorId: url.searchParams.get("operatorId"),
+            operatorId: gestaoScope.requestedOperatorId ?? (gestaoScope.isLocked ? null : url.searchParams.get("operatorId")),
             operatorName: url.searchParams.get("operatorName"),
             dealId: url.searchParams.get("dealId"),
             conversationId: url.searchParams.get("conversationId"),
@@ -65,6 +70,15 @@ export const Route = createFileRoute("/api/gestao/whispers")({
             dateTo: url.searchParams.get("dateTo"),
             limit: url.searchParams.get("limit") ? Number(url.searchParams.get("limit")) : 30,
           });
+          if (gestaoScope.isFiltered && Array.isArray((result as any)?.whispers)) {
+            const filtered = (result as any).whispers.filter((w: any) =>
+              matchesScopedOperator(gestaoScope, w.operatorId ?? w.targetOperatorId ?? null),
+            );
+            return new Response(
+              JSON.stringify({ ...result, whispers: filtered, total: filtered.length }),
+              { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+            );
+          }
           return new Response(JSON.stringify(result), {
             status: 200,
             headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -95,6 +109,28 @@ export const Route = createFileRoute("/api/gestao/whispers")({
 
         try {
           const body = (await request.json().catch(() => ({}))) as Record<string, any>;
+          const gestaoScope = await resolveGestaoScope(session, null);
+          if (gestaoScope.isLocked) {
+            const allowedOps = gestaoScope.allowedOperatorIds ?? new Set<string>();
+            if (body.sectorId && !gestaoScope.allowedSectorIds.has(String(body.sectorId))) {
+              return new Response(
+                JSON.stringify({ error: "Você só pode enviar cobranças para setores sob sua gestão.", code: "FORBIDDEN" }),
+                { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+              );
+            }
+            if (body.operatorId && !allowedOps.has(String(body.operatorId))) {
+              return new Response(
+                JSON.stringify({ error: "Você só pode enviar cobranças para operadores sob sua gestão.", code: "FORBIDDEN" }),
+                { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+              );
+            }
+            if (Array.isArray(body.operatorIds) && body.operatorIds.some((id: unknown) => !allowedOps.has(String(id)))) {
+              return new Response(
+                JSON.stringify({ error: "Um ou mais operadores selecionados estão fora dos setores sob sua gestão.", code: "FORBIDDEN" }),
+                { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+              );
+            }
+          }
           const source =
             body.source === "ui_crm" || body.source === "ui_monitor"
               ? body.source

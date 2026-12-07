@@ -418,6 +418,7 @@ export const sectors = pgTable("sectors", {
   tenantId: text("tenant_id").references(() => tenants.id, { onDelete: "cascade" }).notNull(),
   name: text("name").notNull(),
   operatorIds: jsonb("operator_ids").$type<string[]>().default([]).notNull(),
+  managerIds: jsonb("manager_ids").$type<string[]>().default([]).notNull(),
   copilotWelcomeMessage: text("copilot_welcome_message"),
   copilotSuggestions: jsonb("copilot_suggestions").$type<string[]>().default([]),
   createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -440,6 +441,7 @@ export const operators = pgTable("operators", {
   usageDate: text("usage_date"), // 'YYYY-MM-DD' no fuso America/Sao_Paulo
   usageSecondsToday: integer("usage_seconds_today").default(0).notNull(),
   mustChangePassword: boolean("must_change_password").default(false).notNull(),
+  restrictGestaoToManagedSectors: boolean("restrict_gestao_to_managed_sectors").default(false).notNull(),
   seenFeatureAnnouncements: jsonb("seen_feature_announcements")
     .$type<Record<string, string>>()
     .default({})
@@ -903,6 +905,9 @@ export const aiReports = pgTable("ai_reports", {
   tenantId: text("tenant_id").references(() => tenants.id, { onDelete: "cascade" }).notNull(),
   type: text("type").notNull(),           // 'daily' | 'weekly'
   period: text("period").notNull(),       // 'YYYY-MM-DD' para daily, 'YYYY-WNN' para weekly
+  scopeKey: text("scope_key").default("all").notNull(), // 'all' ou chave determinística dos setores
+  scopeLabel: text("scope_label"),        // Ex: "Minha Gestão (Suporte Técnico, Pós venda)"
+  scopeSectorIds: jsonb("scope_sector_ids").$type<string[]>().default([]).notNull(),
 
   reportMarkdown: text("report_markdown").notNull(), // Markdown para envio WhatsApp/Email
   reportData: jsonb("report_data"),                  // StoredReport JSON completo (v2)

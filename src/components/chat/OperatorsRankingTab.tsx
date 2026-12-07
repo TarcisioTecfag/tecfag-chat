@@ -16,6 +16,8 @@ export type OperatorMetric = {
   presenceLabel?: "ONLINE" | "EM ATENDIMENTO" | "EM PAUSA" | "OFFLINE";
   lastSeenAt?: string | null;
   usageSecondsToday?: number;
+  sectorId?: string | null;
+  sectorName?: string | null;
   roleSubtitle?: string;
   scoreSourceLabel?: "Auditoria IA" | "Índice Operacional" | "Sem dados";
 
@@ -786,7 +788,9 @@ export function OperatorsRankingTab({
                     {atual.operatorName}
                   </h2>
                   <p className="max-w-[64ch] text-pretty text-sm text-muted-foreground lg:text-base font-medium mt-1">
-                    {atual.roleSubtitle ?? "Consultor(a) Comercial • Comercial"}
+                    {atual.sectorName
+                      ? `${atual.sectorName} • ${atual.roleSubtitle ?? "Equipe Operacional"}`
+                      : (atual.roleSubtitle ?? "Consultor(a) Comercial • Comercial")}
                   </p>
                   <div className="mt-4 flex flex-wrap gap-3">
                     <button

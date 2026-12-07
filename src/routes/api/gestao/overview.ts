@@ -6,8 +6,12 @@ import {
   aiConversationAudits,
   conversations,
 } from "../../../db/schema";
-import { eq, and, isNull, isNotNull, avg, count, ne, gte, lte, inArray } from "drizzle-orm";
-import { getComercialOperatorIds } from "../../../lib/gestao-filter";
+import { eq, and, or, isNull, isNotNull, avg, count, ne, gte, lte, inArray, sql } from "drizzle-orm";
+import {
+  resolveGestaoScope,
+  matchesScopedOperator,
+  serializeGestaoScopeMeta,
+} from "../../../lib/gestao-scope";
 import { requireSession } from "../../../lib/auth-session.js";
 import { conversationReadCondition } from "../../../lib/access-control/conversation-access";
 import { conversationReadRules } from "../../../lib/access-control/conversation-policy";
@@ -51,7 +55,12 @@ export const Route = createFileRoute("/api/gestao/overview")({
         const rules = conversationReadRules(session);
         const restrictOperatorScope = rules.ownOnly || !rules.others;
 
-        const cacheKey = `${tenantId}:${session.operator.id}:${restrictOperatorScope ? "own" : "all"}`;
+        const url = new URL(request.url);
+        const gestaoScope = await resolveGestaoScope(session, url.searchParams, {
+          allowLegacyComercialFallback: true,
+        });
+
+        const cacheKey = `${tenantId}:${session.operator.id}:${restrictOperatorScope ? "own" : "all"}:${gestaoScope.scopeKey}:${gestaoScope.requestedOperatorId ?? "all"}:${gestaoScope.includeUnassigned ? "u1" : "u0"}:${gestaoScope.isLocked ? "L" : "U"}`;
         const cached = overviewResponseCache.get(cacheKey);
         if (cached && cached.expiresAt > Date.now()) {
           return new Response(cached.payload, {
@@ -72,9 +81,11 @@ export const Route = createFileRoute("/api/gestao/overview")({
           const todayStart = new Date(today + "T00:00:00.000Z");
           const todayEnd   = new Date(today + "T23:59:59.999Z");
 
-          // ── 0. IDs dos operadores do setor Comercial (regra de negócio) ──────
-          const comercialIds = await getComercialOperatorIds(tenantId);
-          if (comercialIds !== null && comercialIds.length === 0) {
+          // ── 0. Escopo de gestão resolvido (multi-setor + retrocompatibilidade) ──
+          const scopedOpIds = gestaoScope.effectiveOperatorIds
+            ? Array.from(gestaoScope.effectiveOperatorIds)
+            : null;
+          if (scopedOpIds !== null && scopedOpIds.length === 0 && !gestaoScope.includeUnassigned) {
             return JSON.stringify({
               today,
               activeConversations: 0,
@@ -83,7 +94,36 @@ export const Route = createFileRoute("/api/gestao/overview")({
               avgResponseTimeFormatted: "–",
               teamPerformanceScore: null,
               operators: [],
+              scopeMeta: serializeGestaoScopeMeta(gestaoScope),
             });
+          }
+
+          // Condição SQL para alinhar KPIs agregados ao escopo selecionado
+          let convGestaoCondition: any = undefined;
+          if (gestaoScope.requestedOperatorId) {
+            convGestaoCondition = eq(conversations.operatorId, gestaoScope.requestedOperatorId);
+          } else if (gestaoScope.isFiltered) {
+            const branches: any[] = [];
+            if (scopedOpIds && scopedOpIds.length > 0) {
+              branches.push(inArray(conversations.operatorId, scopedOpIds));
+            }
+            if (gestaoScope.selectedSectorIds.length > 0) {
+              branches.push(
+                and(
+                  isNull(conversations.operatorId),
+                  inArray(conversations.sectorId, gestaoScope.selectedSectorIds),
+                ),
+              );
+            }
+            if (gestaoScope.includeUnassigned) {
+              branches.push(and(isNull(conversations.operatorId), isNull(conversations.sectorId)));
+            }
+            convGestaoCondition = branches.length > 0 ? or(...branches) : sql`FALSE`;
+          } else if (gestaoScope.legacyComercialOperatorIds !== null && scopedOpIds && scopedOpIds.length > 0) {
+            convGestaoCondition = or(
+              inArray(conversations.operatorId, scopedOpIds),
+              and(isNull(conversations.operatorId), eq(conversations.queueState, "fila")),
+            );
           }
 
           // ── 1-5. Consultas independentes em paralelo ─────────────────────────
@@ -97,7 +137,7 @@ export const Route = createFileRoute("/api/gestao/overview")({
             db
               .select({ count: count() })
               .from(conversations)
-              .where(and(eq(conversations.tenantId, tenantId), readScope, ne(conversations.queueState, "finalizados")))
+              .where(and(eq(conversations.tenantId, tenantId), readScope, convGestaoCondition, ne(conversations.queueState, "finalizados")))
               .then((r) => Number(r[0]?.count ?? 0))
               .catch((e: any) => {
                 console.warn("[overview] conversas ativas falhou:", e?.message);
@@ -110,6 +150,7 @@ export const Route = createFileRoute("/api/gestao/overview")({
               .where(and(
                 eq(responseTimeLogs.tenantId, tenantId),
                 readScope,
+                convGestaoCondition,
                 isNull(responseTimeLogs.agentResponseId),
                 eq(responseTimeLogs.isOverdue, true)
               ))
@@ -125,6 +166,7 @@ export const Route = createFileRoute("/api/gestao/overview")({
               .where(and(
                 eq(responseTimeLogs.tenantId, tenantId),
                 readScope,
+                convGestaoCondition,
                 isNotNull(responseTimeLogs.responseTimeSeconds),
                 gte(responseTimeLogs.createdAt, todayStart),
                 lte(responseTimeLogs.createdAt, todayEnd)
@@ -141,6 +183,7 @@ export const Route = createFileRoute("/api/gestao/overview")({
               .where(and(
                 eq(aiConversationAudits.tenantId, tenantId),
                 readScope,
+                convGestaoCondition,
                 eq(aiConversationAudits.status, "done"),
                 gte(aiConversationAudits.auditedAt, todayStart),
                 lte(aiConversationAudits.auditedAt, todayEnd)
@@ -167,9 +210,14 @@ export const Route = createFileRoute("/api/gestao/overview")({
               .from(operators)
               .where(and(
                 eq(operators.tenantId, tenantId),
-                comercialIds !== null ? inArray(operators.id, comercialIds) : undefined,
+                scopedOpIds !== null
+                  ? scopedOpIds.length > 0
+                    ? inArray(operators.id, scopedOpIds)
+                    : sql`FALSE`
+                  : undefined,
                 restrictOperatorScope ? eq(operators.id, session.operator.id) : undefined,
               ))
+              .then((rows) => rows.filter((op) => matchesScopedOperator(gestaoScope, op.id)))
               .catch((e: any) => {
                 console.warn("[overview] operadores falhou:", e?.message);
                 return [];
@@ -184,6 +232,15 @@ export const Route = createFileRoute("/api/gestao/overview")({
             allOperators,
           });
 
+          const enrichedOperators = analytics.operators.map((op) => {
+            const sec = gestaoScope.operatorSectorMap.get(op.operatorId) ?? null;
+            return {
+              ...op,
+              sectorId: sec?.sectorId ?? null,
+              sectorName: sec?.sectorName ?? null,
+            };
+          });
+
           const avgResponseSeconds = analytics.avgResponseSecondsToday ?? logAvgResponseSeconds;
           const overdueAlerts = Math.max(analytics.overdueAlertsCount, logOverdueAlerts);
           const teamPerformanceScore = auditTeamScore ?? analytics.teamPerformanceScore;
@@ -195,7 +252,8 @@ export const Route = createFileRoute("/api/gestao/overview")({
             avgResponseTimeSeconds: avgResponseSeconds,
             avgResponseTimeFormatted: formatSecondsPt(avgResponseSeconds),
             teamPerformanceScore,
-            operators: analytics.operators,
+            operators: enrichedOperators,
+            scopeMeta: serializeGestaoScopeMeta(gestaoScope),
           });
         })();
 

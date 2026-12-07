@@ -4,6 +4,7 @@ import { aiReports, aiReportVersions, aiReportFeedback } from "../../../db/schem
 import { eq, and } from "drizzle-orm";
 import { requireSession } from "../../../lib/auth-session";
 import { getAiPersona } from "../../../lib/ai-persona";
+import { resolveGestaoScope } from "../../../lib/gestao-scope";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -112,11 +113,44 @@ export const Route = createFileRoute("/api/gestao/report-workflow")({
               body.period ||
               (reqType === "weekly" ? getWeekString(now) : getBrtTodayStr());
 
+            const scopeSearch = new URLSearchParams();
+            if (typeof body.scopeQueryString === "string" && body.scopeQueryString.trim()) {
+              for (const [k, v] of new URLSearchParams(body.scopeQueryString).entries()) {
+                scopeSearch.set(k, v);
+              }
+            } else {
+              if (typeof body.scope === "string") scopeSearch.set("scope", body.scope);
+              if (Array.isArray(body.sectorIds) && body.sectorIds.length > 0) {
+                scopeSearch.set("sectorIds", body.sectorIds.join(","));
+              }
+              if (typeof body.presetManagerId === "string") {
+                scopeSearch.set("presetManagerId", body.presetManagerId);
+              }
+            }
+            const gestaoScope = await resolveGestaoScope(session, scopeSearch);
+            const targetScopeKey = gestaoScope.scopeKey || "all";
+            const targetScopeLabel = targetScopeKey !== "all" ? gestaoScope.scopeLabel : null;
+            const targetScopeSectorIds =
+              targetScopeKey !== "all" ? gestaoScope.selectedSectorIds : [];
+            const reportScope =
+              targetScopeKey !== "all"
+                ? {
+                    scopeKey: targetScopeKey,
+                    scopeLabel: targetScopeLabel,
+                    sectorIds: targetScopeSectorIds,
+                    operatorIds: gestaoScope.effectiveOperatorIds
+                      ? Array.from(gestaoScope.effectiveOperatorIds)
+                      : [],
+                    includeUnassigned: gestaoScope.includeUnassigned,
+                  }
+                : null;
+
             const existing = await db.query.aiReports.findFirst({
               where: and(
                 eq(aiReports.tenantId, tenantId),
                 eq(aiReports.type, reqType),
                 eq(aiReports.period, targetPeriod),
+                eq(aiReports.scopeKey, targetScopeKey),
               ),
             });
 
@@ -125,6 +159,7 @@ export const Route = createFileRoute("/api/gestao/report-workflow")({
               reqType,
               targetPeriod,
               now,
+              { scope: reportScope },
             );
 
             if (existing) {
@@ -141,6 +176,9 @@ export const Route = createFileRoute("/api/gestao/report-workflow")({
               await db
                 .update(aiReports)
                 .set({
+                  scopeKey: targetScopeKey,
+                  scopeLabel: targetScopeLabel,
+                  scopeSectorIds: targetScopeSectorIds,
                   reportData: updatedData as any,
                   reportMarkdown: markdown,
                   headline: storedReport.headline,
@@ -178,6 +216,9 @@ export const Route = createFileRoute("/api/gestao/report-workflow")({
                 tenantId,
                 type: reqType,
                 period: targetPeriod,
+                scopeKey: targetScopeKey,
+                scopeLabel: targetScopeLabel,
+                scopeSectorIds: targetScopeSectorIds,
                 reportMarkdown: markdown,
                 reportData: storedReport as any,
                 stage: "rascunho",

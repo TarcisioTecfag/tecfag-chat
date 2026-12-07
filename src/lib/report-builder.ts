@@ -13,6 +13,7 @@
  *  5. Monta o StoredReport completo com ID isolado por tenant
  */
 
+import { createHash } from "crypto";
 import { and, eq, gte, lt, desc, or, sql } from "drizzle-orm";
 import { db } from "../db";
 import {
@@ -87,12 +88,34 @@ type ReportKpis = {
   satisfied: number;
 };
 
+export interface ReportScopeFilter {
+  scopeKey: string;
+  scopeLabel?: string | null;
+  sectorIds?: string[];
+  operatorIds?: string[] | null;
+  includeUnassigned?: boolean;
+}
+
+export function buildScopedReportId(
+  tenantId: string,
+  type: "daily" | "weekly",
+  period: string,
+  scopeKey: string = "all",
+): string {
+  const base = type === "daily" ? `d-${period}-${tenantId}` : `${period}-${tenantId}`;
+  if (!scopeKey || scopeKey === "all") return base;
+  const hash = createHash("sha256").update(scopeKey).digest("hex").slice(0, 10);
+  return `${base}-sc-${hash}`;
+}
+
 export type StoredReport = {
   id: string;
   kind: "Semanal" | "Diário";
   code: string;
   date: string;
   period: string;
+  scopeKey?: string;
+  scopeLabel?: string | null;
   generatedAt: string;
   syncedAt: string;
   confidence: number;
@@ -320,16 +343,47 @@ type RawKpis = {
   sources: string[];
 };
 
-async function aggregateKpis(tenantId: string, start: Date, end: Date): Promise<RawKpis> {
+async function aggregateKpis(
+  tenantId: string,
+  start: Date,
+  end: Date,
+  scope?: ReportScopeFilter | null,
+): Promise<RawKpis> {
+  const isScoped = Boolean(scope && scope.scopeKey && scope.scopeKey !== "all");
+  const scopedOpSet =
+    isScoped && Array.isArray(scope?.operatorIds) ? new Set(scope.operatorIds) : null;
+  const scopedSecSet =
+    isScoped && Array.isArray(scope?.sectorIds) ? new Set(scope.sectorIds) : null;
+  const includeUnassigned = Boolean(scope?.includeUnassigned);
+
+  const matchesConvScope = (c: { operatorId?: string | null; sectorId?: string | null }) => {
+    if (!isScoped) return true;
+    if (c.operatorId) return Boolean(scopedOpSet?.has(c.operatorId));
+    if (c.sectorId) return Boolean(scopedSecSet?.has(c.sectorId));
+    return includeUnassigned;
+  };
+  const matchesOpScope = (opId?: string | null) => {
+    if (!isScoped) return true;
+    if (!opId) return includeUnassigned;
+    return Boolean(scopedOpSet?.has(opId));
+  };
+
   // 1. Operadores do tenant
-  const tenantOperators = await db
-    .select({ id: operators.id, name: operators.name })
+  const rawTenantOperators = await db
+    .select({ id: operators.id, name: operators.name, email: operators.email })
     .from(operators)
     .where(eq(operators.tenantId, tenantId));
+  const opIdByEmail = new Map<string, string>();
+  for (const op of rawTenantOperators) {
+    if (op.email) opIdByEmail.set(op.email.trim().toLowerCase(), op.id);
+  }
+  const tenantOperators = isScoped
+    ? rawTenantOperators.filter((o) => matchesOpScope(o.id))
+    : rawTenantOperators;
   const opNameById = new Map<string, string>(tenantOperators.map((o) => [o.id, o.name]));
 
   // 2. Conversas ativas ou criadas no período
-  const convs = await db
+  const rawConvs = await db
     .select()
     .from(conversations)
     .where(
@@ -342,9 +396,11 @@ async function aggregateKpis(tenantId: string, start: Date, end: Date): Promise<
         ),
       ),
     );
+  const convs = isScoped ? rawConvs.filter((c) => matchesConvScope(c)) : rawConvs;
+  const scopedConvIdSet = new Set(convs.map((c) => c.id));
 
   // Mensagens enviadas/recebidas no período
-  const periodMessages = await db
+  const rawPeriodMessages = await db
     .select({
       id: messages.id,
       conversationId: messages.conversationId,
@@ -360,6 +416,9 @@ async function aggregateKpis(tenantId: string, start: Date, end: Date): Promise<
         lt(messages.sentAt, end),
       ),
     );
+  const periodMessages = isScoped
+    ? rawPeriodMessages.filter((m) => scopedConvIdSet.has(m.conversationId))
+    : rawPeriodMessages;
 
   const uniqueActiveConvIds = new Set<string>([
     ...convs.map((c) => c.id),
@@ -371,7 +430,7 @@ async function aggregateKpis(tenantId: string, start: Date, end: Date): Promise<
   const unansweredChats = convs.filter((c) => c.queueState !== "finalizados" && (c.unreadCount ?? 0) > 0).length;
 
   // 3. SLA e Tempo de 1ª Resposta
-  const slaLogs = await db
+  const rawSlaLogs = await db
     .select()
     .from(responseTimeLogs)
     .where(
@@ -381,10 +440,13 @@ async function aggregateKpis(tenantId: string, start: Date, end: Date): Promise<
         lt(responseTimeLogs.clientMessageAt, end),
       ),
     );
+  const slaLogs = isScoped
+    ? rawSlaLogs.filter((l) => matchesOpScope(l.operatorId) || scopedConvIdSet.has(l.conversationId))
+    : rawSlaLogs;
 
   const startIsoDate = start.toISOString().slice(0, 10);
   const endIsoDate = end.toISOString().slice(0, 10);
-  const dailyMetricsRows = await db
+  const rawDailyMetricsRows = await db
     .select()
     .from(operatorDailyMetrics)
     .where(
@@ -394,12 +456,18 @@ async function aggregateKpis(tenantId: string, start: Date, end: Date): Promise<
         lt(operatorDailyMetrics.date, `${endIsoDate}Z`),
       ),
     );
+  const dailyMetricsRows = isScoped
+    ? rawDailyMetricsRows.filter((r) => matchesOpScope(r.operatorId))
+    : rawDailyMetricsRows;
 
   // 4. Negociações CRM e Atividades no período
-  const allTenantDeals = await db
+  const rawTenantDeals = await db
     .select()
     .from(crmDeals)
     .where(eq(crmDeals.tenantId, tenantId));
+  const allTenantDeals = isScoped
+    ? rawTenantDeals.filter((d) => matchesOpScope(d.operatorId))
+    : rawTenantDeals;
 
   const dealsCreated = allTenantDeals.filter(
     (d) => d.createdAt >= start && d.createdAt < end,
@@ -444,7 +512,7 @@ async function aggregateKpis(tenantId: string, start: Date, end: Date): Promise<
   const topLossReasons = [...lossMap.values()].sort((a, b) => b.count - a.count).slice(0, 3);
 
   // Atividades do CRM e Tarefas
-  const periodActivities = await db
+  const rawPeriodActivities = await db
     .select()
     .from(crmDealActivities)
     .where(
@@ -456,8 +524,13 @@ async function aggregateKpis(tenantId: string, start: Date, end: Date): Promise<
         ),
       ),
     );
+  const periodActivities = isScoped
+    ? rawPeriodActivities.filter((a) =>
+        matchesOpScope(a.assignedToOperatorId || a.operatorId),
+      )
+    : rawPeriodActivities;
 
-  const allPendingActivities = await db
+  const rawPendingActivities = await db
     .select()
     .from(crmDealActivities)
     .where(
@@ -467,11 +540,25 @@ async function aggregateKpis(tenantId: string, start: Date, end: Date): Promise<
         lt(crmDealActivities.dueDate, end),
       ),
     );
+  const allPendingActivities = isScoped
+    ? rawPendingActivities.filter((a) =>
+        matchesOpScope(a.assignedToOperatorId || a.operatorId),
+      )
+    : rawPendingActivities;
 
-  const periodTasks = await db
+  const rawPeriodTasks = await db
     .select()
     .from(tasks)
     .where(eq(tasks.tenantId, tenantId));
+  const periodTasks = isScoped
+    ? rawPeriodTasks.filter((t) => {
+        const emailKey = t.operatorEmail ? t.operatorEmail.trim().toLowerCase() : "";
+        const resolvedOpId = emailKey ? (opIdByEmail.get(emailKey) ?? null) : null;
+        if (resolvedOpId) return matchesOpScope(resolvedOpId);
+        if (t.chatConversationId && scopedConvIdSet.has(t.chatConversationId)) return true;
+        return !emailKey && includeUnassigned;
+      })
+    : rawPeriodTasks;
 
   const tasksCompletedCount =
     periodActivities.filter((a) => a.status === "completed").length +
@@ -515,7 +602,7 @@ async function aggregateKpis(tenantId: string, start: Date, end: Date): Promise<
   }
 
   // 5. Auditorias de QA e Sentimento (ignorando testes descartados)
-  const audits = await db
+  const rawAudits = await db
     .select()
     .from(aiConversationAudits)
     .where(
@@ -526,9 +613,12 @@ async function aggregateKpis(tenantId: string, start: Date, end: Date): Promise<
         sql`COALESCE(${aiConversationAudits.rawAiResponse}->>'dismissedAsTest', 'false') != 'true'`,
       ),
     );
+  const audits = isScoped
+    ? rawAudits.filter((a) => matchesOpScope(a.operatorId) || scopedConvIdSet.has(a.conversationId))
+    : rawAudits;
 
-  // Se não houver auditoria exatamente na janela, busca amostra recente do tenant para não exibir números vazios
-  const effectiveAudits =
+  // Se não houver auditoria exatamente na janela, busca amostra recente do escopo
+  const fallbackAudits =
     audits.length > 0
       ? audits
       : await db
@@ -541,7 +631,13 @@ async function aggregateKpis(tenantId: string, start: Date, end: Date): Promise<
             ),
           )
           .orderBy(desc(aiConversationAudits.auditedAt))
-          .limit(25);
+          .limit(isScoped ? 80 : 25);
+
+  const effectiveAudits = isScoped
+    ? fallbackAudits
+        .filter((a) => matchesOpScope(a.operatorId) || scopedConvIdSet.has(a.conversationId))
+        .slice(0, 25)
+    : fallbackAudits;
 
   const scores = effectiveAudits
     .map((a) => a.performanceScore)
@@ -698,9 +794,22 @@ async function buildVolumeSeries(
   start: Date,
   end: Date,
   type: "daily" | "weekly",
+  scope?: ReportScopeFilter | null,
 ) {
-  const convs = await db
-    .select({ createdAt: conversations.createdAt, lastMessageTime: conversations.lastMessageTime })
+  const isScoped = Boolean(scope && scope.scopeKey && scope.scopeKey !== "all");
+  const scopedOpSet =
+    isScoped && Array.isArray(scope?.operatorIds) ? new Set(scope.operatorIds) : null;
+  const scopedSecSet =
+    isScoped && Array.isArray(scope?.sectorIds) ? new Set(scope.sectorIds) : null;
+  const includeUnassigned = Boolean(scope?.includeUnassigned);
+
+  const rawConvs = await db
+    .select({
+      createdAt: conversations.createdAt,
+      lastMessageTime: conversations.lastMessageTime,
+      operatorId: conversations.operatorId,
+      sectorId: conversations.sectorId,
+    })
     .from(conversations)
     .where(
       and(
@@ -711,9 +820,20 @@ async function buildVolumeSeries(
         ),
       ),
     );
+  const convs = isScoped
+    ? rawConvs.filter((c) => {
+        if (c.operatorId) return Boolean(scopedOpSet?.has(c.operatorId));
+        if (c.sectorId) return Boolean(scopedSecSet?.has(c.sectorId));
+        return includeUnassigned;
+      })
+    : rawConvs;
 
-  const deals = await db
-    .select({ createdAt: crmDeals.createdAt, updatedAt: crmDeals.updatedAt })
+  const rawDeals = await db
+    .select({
+      createdAt: crmDeals.createdAt,
+      updatedAt: crmDeals.updatedAt,
+      operatorId: crmDeals.operatorId,
+    })
     .from(crmDeals)
     .where(
       and(
@@ -724,6 +844,11 @@ async function buildVolumeSeries(
         ),
       ),
     );
+  const deals = isScoped
+    ? rawDeals.filter((d) =>
+        d.operatorId ? Boolean(scopedOpSet?.has(d.operatorId)) : includeUnassigned,
+      )
+    : rawDeals;
 
   const eventDates: Date[] = [];
   for (const c of convs) {
@@ -836,6 +961,7 @@ async function generateAiAnalysis(
   period: string,
   current: RawKpis,
   previous: RawKpis,
+  scope?: ReportScopeFilter | null,
 ): Promise<AiAnalysis> {
   try {
     const { vertexAi } = await import("./vertex-ai");
@@ -864,8 +990,13 @@ async function generateAiAnalysis(
             .join("; ")
         : "Sem perdas registradas no período";
 
+    const scopeContextBlock =
+      scope && scope.scopeKey !== "all" && scope.scopeLabel
+        ? `\nESCOPO SEGMENTADO DESTE RELATÓRIO: ${scope.scopeLabel}.\nAnalise exclusivamente os resultados, SLA, equipe e gargalos deste recorte gerencial, direcionando as recomendações ao gestor desta área.\n`
+        : "";
+
     const prompt = `Você é ${persona.name}, a Inteligência Artificial Analítica Executiva da ${persona.company} (${persona.segment}).
-Sua missão é gerar o Relatório Executivo ${type === "weekly" ? "Semanal" : "Diário"} (${period}) para a Diretoria com visão 360º da operação (Atendimento, SLA, Qualidade QA, Funil Comercial CRM e Equipe).
+Sua missão é gerar o Relatório Executivo ${type === "weekly" ? "Semanal" : "Diário"} (${period}) para a Gestão/Diretoria com visão 360º da operação (Atendimento, SLA, Qualidade QA, Funil Comercial CRM e Equipe).${scopeContextBlock}
 
 DADOS CONSOLIDADOS DO PERÍODO (${period}):
 - Volume Operacional (Conversas/Interações): ${current.volume} (anterior: ${previous.volume})
@@ -901,7 +1032,7 @@ Gere 3 highlights, 3 gaps e 3 actions baseados nos dados reais acima. Cite valor
     const result = await vertexAi.generateText(prompt, "gemini-2.5-pro", undefined, {
       tenantId,
       feature: "sla_advisor",
-      metadata: { period, type, reportBuilder: true },
+      metadata: { period, type, scopeKey: scope?.scopeKey ?? "all", reportBuilder: true },
     });
 
     if (result) {
@@ -1103,10 +1234,13 @@ export async function buildStoredReport(
   type: "daily" | "weekly",
   period: string,
   date: Date = new Date(),
-  options?: { skipAi?: boolean },
+  options?: { skipAi?: boolean; scope?: ReportScopeFilter | null },
 ): Promise<{ storedReport: StoredReport; markdown: string }> {
   const now = new Date();
   const persona = getAiPersona(tenantId);
+  const scope = options?.scope ?? null;
+  const scopeKey = scope?.scopeKey || "all";
+  const scopeLabel = scopeKey !== "all" ? (scope?.scopeLabel ?? null) : null;
 
   // Resolve a janela exata do período em BRT (America/Sao_Paulo)
   const {
@@ -1117,17 +1251,17 @@ export async function buildStoredReport(
     dateIso,
   } = resolvePeriodWindow(type, period, date);
 
-  // Agrega KPIs
-  const current = await aggregateKpis(tenantId, startCurrent, endCurrent);
-  const previous = await aggregateKpis(tenantId, startPrevious, endPrevious);
+  // Agrega KPIs (escopados quando houver recorte por gestor/setor)
+  const current = await aggregateKpis(tenantId, startCurrent, endCurrent, scope);
+  const previous = await aggregateKpis(tenantId, startPrevious, endPrevious, scope);
 
   // Volume series
-  const volumeSeries = await buildVolumeSeries(tenantId, startCurrent, endCurrent, type);
+  const volumeSeries = await buildVolumeSeries(tenantId, startCurrent, endCurrent, type, scope);
 
   // IA analysis (ou síntese analítica rápida quando em backfill em lote)
   const analysis = options?.skipAi
     ? buildFallbackAnalysis(current, previous, type)
-    : await generateAiAnalysis(tenantId, type, period, current, previous);
+    : await generateAiAnalysis(tenantId, type, period, current, previous, scope);
 
   // Monta as 4 métricas (MetricCards do layout original)
   const metrics: Metric[] = [
@@ -1172,8 +1306,8 @@ export async function buildStoredReport(
     { label: "Frustrado", value: current.frustrated, signal: "critical" },
   ];
 
-  // IDs isolados por tenant para nunca colidir na PK de ai_reports
-  const reportId = type === "daily" ? `d-${period}-${tenantId}` : `${period}-${tenantId}`;
+  // IDs isolados por tenant e escopo para nunca colidir na PK de ai_reports
+  const reportId = buildScopedReportId(tenantId, type, period, scopeKey);
   const code = period;
 
   const storedReport: StoredReport = {
@@ -1182,6 +1316,8 @@ export async function buildStoredReport(
     code,
     date: dateIso,
     period: formatPeriodLabel(startCurrent, endCurrent, type),
+    scopeKey,
+    scopeLabel,
     generatedAt: formatBR(now),
     syncedAt: formatBRTime(now),
     confidence: analysis.confidence,
@@ -1232,6 +1368,9 @@ export async function buildStoredReport(
 export function buildMarkdownFromStoredReport(r: StoredReport): string {
   const lines: string[] = [];
   lines.push(`## Relatório Analítico Executivo (${r.kind})`);
+  if (r.scopeLabel) {
+    lines.push(`**Escopo:** ${r.scopeLabel}`);
+  }
   lines.push(`**Período:** ${r.period}`);
   lines.push("");
   lines.push(`### 1. Visão Geral da Operação`);

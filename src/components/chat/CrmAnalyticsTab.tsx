@@ -465,14 +465,37 @@ function DeltaPill({
 interface CrmAnalyticsTabProps {
   tenant: string | null;
   refreshTrigger?: number;
+  scopeQueryString?: string;
+  globalPeriod?: string;
+  scopeInitialized?: boolean;
 }
 
-export function CrmAnalyticsTab({ tenant, refreshTrigger }: CrmAnalyticsTabProps) {
+export function CrmAnalyticsTab({
+  tenant,
+  refreshTrigger,
+  scopeQueryString = "",
+  globalPeriod,
+  scopeInitialized = true,
+}: CrmAnalyticsTabProps) {
   const [data, setData] = useState<CrmAnalyticsPayload | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
   const [period, setPeriod] = useState<CrmPeriodKey>("30d");
+
+  useEffect(() => {
+    if (!globalPeriod) return;
+    const mapped: CrmPeriodKey =
+      globalPeriod === "7d" ||
+      globalPeriod === "15d" ||
+      globalPeriod === "30d" ||
+      globalPeriod === "month" ||
+      globalPeriod === "90d" ||
+      globalPeriod === "all"
+        ? globalPeriod
+        : "7d";
+    setPeriod(mapped);
+  }, [globalPeriod]);
   const [pipelineId, setPipelineId] = useState<string>("all");
   const [operatorId, setOperatorId] = useState<string>("all");
   const [source, setSource] = useState<string>("all");
@@ -495,18 +518,21 @@ export function CrmAnalyticsTab({ tenant, refreshTrigger }: CrmAnalyticsTabProps
       nextOperatorId: string,
       nextSource: string
     ) => {
-      if (!tenant) return;
+      if (!tenant || !scopeInitialized) return;
       setLoading(true);
       setError(null);
       try {
         const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || "";
-        const params = new URLSearchParams({
-          tenantId: tenant,
-          period: nextPeriod,
-          pipelineId: nextPipelineId,
-          operatorId: nextOperatorId,
-          source: nextSource,
-        });
+        const params = new URLSearchParams(scopeQueryString);
+        params.set("tenantId", tenant);
+        params.set("period", nextPeriod);
+        params.set("pipelineId", nextPipelineId);
+        if (nextOperatorId !== "all") {
+          params.set("operatorId", nextOperatorId);
+        } else if (!params.has("operatorId")) {
+          params.set("operatorId", "all");
+        }
+        params.set("source", nextSource);
         const res = await fetch(`${BACKEND_URL}/api/gestao/crm-analytics?${params.toString()}`);
         if (!res.ok) {
           throw new Error(`HTTP ${res.status}`);
@@ -520,7 +546,7 @@ export function CrmAnalyticsTab({ tenant, refreshTrigger }: CrmAnalyticsTabProps
         setLoading(false);
       }
     },
-    [tenant]
+    [tenant, scopeQueryString, scopeInitialized]
   );
 
   useEffect(() => {

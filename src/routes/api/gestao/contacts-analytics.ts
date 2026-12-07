@@ -15,6 +15,11 @@ import {
 } from "../../../db/schema";
 import { eq, and, gte, sql } from "drizzle-orm";
 import { requireSession } from "../../../lib/auth-session";
+import {
+  resolveGestaoScope,
+  matchesScopedOperator,
+  serializeGestaoScopeMeta,
+} from "../../../lib/gestao-scope";
 import { conversationReadCondition } from "../../../lib/access-control/conversation-access";
 import { buildConsultantAvatarResolver } from "../../../lib/commercial/avatar-matcher";
 
@@ -124,6 +129,7 @@ export const Route = createFileRoute("/api/gestao/contacts-analytics")({
         const filterChannel = url.searchParams.get("channel") || "all";
 
         try {
+          const gestaoScope = await resolveGestaoScope(session, url.searchParams);
           const now = new Date();
           const dayMs = 24 * 60 * 60 * 1000;
           const thirtyDaysAgo = new Date(now.getTime() - 30 * dayMs);
@@ -447,8 +453,22 @@ export const Route = createFileRoute("/api/gestao/contacts-analytics")({
               const ch = normalizeChannelKey(c.mainChannel);
               if (ch !== filterChannel) return false;
             }
+            const resolvedOpId = ResolveContactOperatorId(c);
+            const convs = convsByContact.get(c.id) || [];
+            const convSectorId = convs.find((cv) => cv.sectorId)?.sectorId ?? null;
+
+            // Aplicar escopo de gestão (multi-setor / trava server-side)
+            if (gestaoScope.isFiltered || gestaoScope.isLocked) {
+              if (resolvedOpId) {
+                if (!matchesScopedOperator(gestaoScope, resolvedOpId)) return false;
+              } else if (convSectorId) {
+                if (!gestaoScope.allowedSectorIds.has(convSectorId)) return false;
+              } else if (!gestaoScope.includeUnassigned) {
+                return false;
+              }
+            }
+
             if (filterOperatorId !== "all") {
-              const resolvedOpId = ResolveContactOperatorId(c);
               if (filterOperatorId === "unassigned") {
                 if (resolvedOpId !== null) return false;
               } else if (resolvedOpId !== filterOperatorId) {

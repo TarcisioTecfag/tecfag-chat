@@ -18,6 +18,11 @@ import {
 import { and, asc, eq, sql } from "drizzle-orm";
 import { requireSession } from "../../../lib/auth-session";
 import {
+  resolveGestaoScope,
+  matchesScopedOperator,
+  serializeGestaoScopeMeta,
+} from "../../../lib/gestao-scope";
+import {
   getAllowedPipelineIds,
   isStageVisibleToSession,
 } from "../../../lib/access-control/crm-record-access";
@@ -148,6 +153,7 @@ export const Route = createFileRoute("/api/gestao/crm-analytics")({
         const filterSource = (url.searchParams.get("source") || "all").trim();
 
         try {
+          const gestaoScope = await resolveGestaoScope(session, url.searchParams);
           const now = new Date();
           const dayMs = 24 * 60 * 60 * 1000;
           const periodRange = resolvePeriodRange(periodKey, now);
@@ -386,11 +392,18 @@ export const Route = createFileRoute("/api/gestao/crm-analytics")({
             }
           }
 
-          // All deals accessible by this session
+          // All deals accessible by this session (RBAC + escopo de gestão multi-setor)
           const accessibleDeals = rawDeals.filter((d) => {
             if (!visiblePipelineIds.has(d.pipelineId)) return false;
             if (d.stageId && !visibleStageIds.has(d.stageId)) return false;
             if (restrictDealsToOwnOperator && d.operatorId !== session.operator.id) return false;
+            if (gestaoScope.isFiltered || gestaoScope.isLocked) {
+              if (d.operatorId) {
+                if (!gestaoScope.allowedOperatorIds?.has(d.operatorId)) return false;
+              } else if (!gestaoScope.includeUnassigned) {
+                return false;
+              }
+            }
             return true;
           });
 

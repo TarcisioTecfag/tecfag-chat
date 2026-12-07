@@ -28,6 +28,8 @@ import {
 } from "@/components/chat/ContactsAnalyticsTab";
 import { CrmAnalyticsTab } from "@/components/chat/CrmAnalyticsTab";
 import { usePermissions } from "@/hooks/usePermissions";
+import { useGestaoScope } from "@/hooks/useGestaoScope";
+import { GestaoScopeBar } from "@/components/chat/GestaoScopeBar";
 import { buildAppRoutePath, getInitialTabFromUrl, useSyncModuleTabWithUrl } from "@/lib/app-routes";
 import { AppNavLink } from "@/components/ui/AppNavLink";
 import { useEnhancedAvatarSrc } from "@/lib/avatar-image";
@@ -3029,6 +3031,7 @@ function ReportsTab({ reports, loading }: { reports: AiReportData[]; loading: bo
 export function AnalyticsView() {
   const { tenant } = useChat();
   const { canAccessAnalyticsTab } = usePermissions();
+  const gestaoScope = useGestaoScope({ defaultPeriod: "7d" });
   const [loading, setLoading] = useState(false);
   const [lastRefresh, setLastRefresh] = useState(new Date());
   const [performanceError, setPerformanceError] = useState<string | null>(null);
@@ -3086,21 +3089,31 @@ export function AnalyticsView() {
     conversionRate: number;
   } | null>(null);
 
+  // Sincroniza período global da GestaoScopeBar com a aba Desempenho
+  useEffect(() => {
+    const p = gestaoScope.selection.period;
+    const mapped: PerformancePeriod =
+      p === "today" || p === "7d" || p === "15d" || p === "30d" || p === "month" ? p : "30d";
+    setPerfPeriod(mapped);
+  }, [gestaoScope.selection.period]);
+
   const fetchPerformanceOnly = useCallback(
     async (
       periodArg: PerformancePeriod,
       sectorArg: string,
       channelArg: PerformanceChannelFilter
     ) => {
+      if (!gestaoScope.initialized) return;
       setPerfLoading(true);
       setPerformanceError(null);
       try {
-        const params = new URLSearchParams({
-          tenantId: String(tenant || ""),
-          period: periodArg,
-          sectorId: sectorArg,
-          channel: channelArg,
-        });
+        const params = new URLSearchParams(gestaoScope.queryString);
+        params.set("tenantId", String(tenant || ""));
+        params.set("period", periodArg);
+        if (sectorArg && sectorArg !== "all") {
+          params.set("sectorId", sectorArg);
+        }
+        params.set("channel", channelArg);
         const perfRes = await fetch(`/api/gestao/performance?${params.toString()}`);
         if (perfRes.ok) {
           const pData = await perfRes.json();
@@ -3124,28 +3137,38 @@ export function AnalyticsView() {
         setPerfLoading(false);
       }
     },
-    [tenant]
+    [tenant, gestaoScope.initialized, gestaoScope.queryString]
   );
 
   const fetchData = useCallback(async () => {
+    if (!gestaoScope.initialized) return;
     setLoading(true);
     setPerformanceError(null);
     try {
-      const perfParams = new URLSearchParams({
-        tenantId: String(tenant || ""),
-        period: perfPeriod,
-        sectorId: perfSectorFilter,
-        channel: perfChannelFilter,
-      });
+      const baseScopeParams = new URLSearchParams(gestaoScope.queryString);
+      baseScopeParams.set("tenantId", String(tenant || ""));
 
-      // Buscar dados reais de todas as APIs do módulo de estatísticas em paralelo
+      const perfParams = new URLSearchParams(baseScopeParams);
+      perfParams.set("period", perfPeriod);
+      if (perfSectorFilter && perfSectorFilter !== "all") {
+        perfParams.set("sectorId", perfSectorFilter);
+      }
+      perfParams.set("channel", perfChannelFilter);
+
+      const slaParams = new URLSearchParams(baseScopeParams);
+      slaParams.set("period", gestaoScope.selection.period);
+
+      const auditsParams = new URLSearchParams(baseScopeParams);
+      auditsParams.set("limit", "50");
+
+      // Buscar dados reais de todas as APIs do módulo de estatísticas em paralelo (já escopadas)
       const [ovRes, alRes, auRes, perfRes, slaRes, contRes, repRes] = await Promise.all([
-        fetch(`/api/gestao/overview?tenantId=${tenant}`),
-        fetch(`/api/gestao/alerts?tenantId=${tenant}`),
-        fetch(`/api/gestao/audits?tenantId=${tenant}&limit=50`),
+        fetch(`/api/gestao/overview?${baseScopeParams.toString()}`),
+        fetch(`/api/gestao/alerts?${baseScopeParams.toString()}`),
+        fetch(`/api/gestao/audits?${auditsParams.toString()}`),
         fetch(`/api/gestao/performance?${perfParams.toString()}`),
-        fetch(`/api/gestao/sla?tenantId=${tenant}`),
-        fetch(`/api/gestao/contacts-analytics?tenantId=${tenant}`),
+        fetch(`/api/gestao/sla?${slaParams.toString()}`),
+        fetch(`/api/gestao/contacts-analytics?${slaParams.toString()}`),
         fetch(`/api/gestao/reports?tenantId=${tenant}`),
       ]);
 
@@ -3211,12 +3234,30 @@ export function AnalyticsView() {
     } finally {
       setLoading(false);
     }
-  }, [tenant, perfPeriod, perfSectorFilter, perfChannelFilter]);
+  }, [tenant, perfPeriod, perfSectorFilter, perfChannelFilter, gestaoScope.initialized, gestaoScope.queryString, gestaoScope.selection.period]);
 
   useEffect(() => {
-    fetchData();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tenant]);
+    if (!gestaoScope.initialized) return;
+    void fetchData();
+  }, [fetchData, gestaoScope.initialized]);
+
+  const scopedSlaOperators = useMemo(() => {
+    if (!gestaoScope.selection.hideInactive) return slaData.operators;
+    return slaData.operators.filter(
+      (op) => (op.chats ?? 0) > 0 || (op.slaSampleCount ?? 0) > 0,
+    );
+  }, [slaData.operators, gestaoScope.selection.hideInactive]);
+
+  const scopedOverviewForAnalytics = useMemo(() => {
+    if (!overview) return null;
+    if (!gestaoScope.selection.hideInactive) return overview;
+    return {
+      ...overview,
+      operators: (overview.operators || []).filter(
+        (op: any) => op.isOnline || (op.totalConversations ?? 0) > 0 || (op.overdueCount ?? 0) > 0,
+      ),
+    };
+  }, [overview, gestaoScope.selection.hideInactive]);
 
   useEffect(() => {
     const load = async () => {
@@ -3346,15 +3387,37 @@ export function AnalyticsView() {
         })}
       </div>
 
+      {/* Barra Global Fixa de Gestão & Período Compartilhado */}
+      {activeTab !== "costs" && (
+        <GestaoScopeBar
+          scope={gestaoScope}
+          showPeriod={activeTab !== "reports"}
+          showHideInactive={activeTab === "sla" || activeTab === "overview"}
+          showUnassignedToggle={
+            activeTab === "overview" ||
+            activeTab === "performance" ||
+            activeTab === "contacts" ||
+            activeTab === "crm"
+          }
+        />
+      )}
+
       {/* Tab Content */}
       {activeTab === "reports" ? (
-        <ReportsIATab tenant={tenant} refreshTrigger={lastRefresh.getTime()} />
+        <ReportsIATab
+          tenant={tenant}
+          refreshTrigger={lastRefresh.getTime()}
+          scopeQueryString={gestaoScope.queryString}
+          scopeKey={gestaoScope.scopeKey}
+          scopeLabel={gestaoScope.scopeLabel}
+          scopeInitialized={gestaoScope.initialized}
+        />
       ) : (
         <div className="flex-1 overflow-y-auto scrollbar-thin px-3 md:px-5 py-4 flex flex-col">
           {activeTab === "overview" && (
             <>
               <OverviewTab
-                overview={overview}
+                overview={scopedOverviewForAnalytics}
                 alerts={alerts}
                 audits={audits}
                 onSwitchTab={(tab) => {
@@ -3432,7 +3495,7 @@ export function AnalyticsView() {
               totalSlaCount={slaData.totalSlaCount}
               withinSlaCount={slaData.withinSlaCount}
               overallAvgResponseSeconds={slaData.overallAvgResponseSeconds}
-              operators={slaData.operators}
+              operators={scopedSlaOperators}
             />
           )}
           {activeTab === "contacts" && (
@@ -3440,12 +3503,18 @@ export function AnalyticsView() {
               initialData={contactsData}
               tenant={tenant}
               refreshTrigger={lastRefresh.getTime()}
+              scopeQueryString={gestaoScope.queryString}
+              globalPeriod={gestaoScope.selection.period}
+              scopeInitialized={gestaoScope.initialized}
             />
           )}
           {activeTab === "crm" && (
             <CrmAnalyticsTab
               tenant={tenant}
               refreshTrigger={lastRefresh.getTime()}
+              scopeQueryString={gestaoScope.queryString}
+              globalPeriod={gestaoScope.selection.period}
+              scopeInitialized={gestaoScope.initialized}
             />
           )}
           {activeTab === "costs" && (

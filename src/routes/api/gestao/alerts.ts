@@ -8,7 +8,11 @@ import {
   operators,
 } from "../../../db/schema";
 import { eq, isNull, and, ne, desc, sql } from "drizzle-orm";
-import { getComercialOperatorIds } from "../../../lib/gestao-filter";
+import {
+  resolveGestaoScope,
+  matchesScopedConversation,
+  serializeGestaoScopeMeta,
+} from "../../../lib/gestao-scope";
 import { SlaEngine } from "../../../lib/sla-engine";
 import { AuditService } from "../../../lib/audit-service";
 import { SupervisorEngine } from "../../../lib/valentina/supervisor-engine";
@@ -201,11 +205,16 @@ export const Route = createFileRoute("/api/gestao/alerts")({
           const nowMs = now.getTime();
           const todayBrt = getBrtDateKey(now);
 
-          // 1. Operadores do tenant + presença online em tempo real + filtro comercial
-          const [opList, comercialIds] = await Promise.all([
+          // 1. Operadores do tenant + presença online em tempo real + escopo de gestão
+          const [opList, gestaoScope] = await Promise.all([
             db.select().from(operators).where(eq(operators.tenantId, tenantId)),
-            getComercialOperatorIds(tenantId),
+            resolveGestaoScope(session, url.searchParams, {
+              allowLegacyComercialFallback: true,
+            }),
           ]);
+          const sectorNameById = new Map(
+            gestaoScope.visibleSectors.map((s) => [s.id, s.name]),
+          );
 
           const opMap = new Map(
             opList.map((op) => {
@@ -226,6 +235,7 @@ export const Route = createFileRoute("/api/gestao/alerts")({
             .select({
               id: conversations.id,
               operatorId: conversations.operatorId,
+              sectorId: conversations.sectorId,
               contactId: conversations.contactId,
               queueState: conversations.queueState,
               lastMessageTime: conversations.lastMessageTime,
@@ -259,15 +269,20 @@ export const Route = createFileRoute("/api/gestao/alerts")({
             )
             .orderBy(desc(conversations.lastMessageTime));
 
-          // Filtrar conversas elegíveis ao monitoramento comercial:
-          // - Conversas na fila humana sem operador ("fila") SEMPRE entram
-          // - Conversas com operador entram se comercialIds === null ou operador está em comercialIds
+          // Pré-filtrar conversas elegíveis antes de buscar mensagens/deals:
+          // - Conversas com operador atribuído já podem ser filtradas imediatamente
+          // - Conversas sem operador e sem sectorId ficam para rechecagem após carregar dealOwnerByConvMap
           const eligibleConvs = activeConvs.filter((c) => {
-            if (!c.operatorId && c.queueState === "fila") return true;
-            if (c.operatorId && comercialIds !== null) {
-              return comercialIds.includes(c.operatorId);
+            if (!c.operatorId && !c.sectorId && gestaoScope.isFiltered) {
+              return true;
             }
-            return true;
+            return matchesScopedConversation(gestaoScope, {
+              operatorId: c.operatorId,
+              sectorId: c.sectorId,
+              queueState: c.queueState,
+              walletOperatorId: c.walletOperatorId,
+              dealOperatorId: null,
+            });
           });
 
           const eligibleIds = eligibleConvs.map((c) => c.id);
@@ -519,6 +534,19 @@ export const Route = createFileRoute("/api/gestao/alerts")({
 
             if (!hasRealInteraction) continue;
 
+            // Rechecagem definitiva do escopo agora que dealOwnerByConvMap foi hidratado
+            if (
+              !matchesScopedConversation(gestaoScope, {
+                operatorId: conv.operatorId,
+                sectorId: conv.sectorId,
+                queueState: conv.queueState,
+                walletOperatorId: conv.walletOperatorId,
+                dealOperatorId: dealOwnerByConvMap.get(conv.id) ?? null,
+              })
+            ) {
+              continue;
+            }
+
             const openLog = openLogByConv.get(conv.id);
             const thresholdSeconds = openLog?.overdueThresholdSeconds || 900; // 15 min padrão
 
@@ -764,6 +792,15 @@ export const Route = createFileRoute("/api/gestao/alerts")({
               minute: "2-digit",
             });
 
+            const resolvedSecInfo =
+              (conv.operatorId ? gestaoScope.operatorSectorMap.get(conv.operatorId) : null) ||
+              (conv.sectorId
+                ? { sectorId: conv.sectorId, sectorName: sectorNameById.get(conv.sectorId) ?? null }
+                : null) ||
+              (fallbackSuggestedOpId
+                ? gestaoScope.operatorSectorMap.get(fallbackSuggestedOpId) ?? null
+                : null);
+
             alerts.push({
               logId: openLog?.id || `alert-${conv.id}`,
               conversationId: conv.id,
@@ -774,6 +811,8 @@ export const Route = createFileRoute("/api/gestao/alerts")({
               accountName: conv.accountTradeName || conv.accountName || null,
               accountDocument: conv.accountDocument ?? null,
               operatorId: conv.operatorId ?? null,
+              sectorId: resolvedSecInfo?.sectorId ?? null,
+              sectorName: resolvedSecInfo?.sectorName ?? null,
               suggestedOperatorId: suggestedOpInfo?.id ?? null,
               suggestedOperatorName: suggestedOpInfo?.name ?? null,
               operatorName,
@@ -846,11 +885,23 @@ export const Route = createFileRoute("/api/gestao/alerts")({
             });
           }
 
-          // 6. Calcular Conformidade SLA de Hoje no fuso de Brasília
+          // 6. Calcular Conformidade SLA de Hoje no fuso de Brasília (escopado)
           let slaCyclesTodayTotal = 0;
           let slaCyclesTodayWithinLimit = 0;
           try {
             const todayStartBrtIso = new Date(`${todayBrt}T00:00:00.000-03:00`).toISOString();
+            const scopedOpList = gestaoScope.effectiveOperatorIds
+              ? Array.from(gestaoScope.effectiveOperatorIds)
+              : null;
+            const slaScopeClause =
+              scopedOpList !== null
+                ? scopedOpList.length > 0
+                  ? sql`AND operator_id IN (${sql.join(
+                      scopedOpList.map((id) => sql`${id}`),
+                      sql`, `,
+                    )})`
+                  : sql`AND FALSE`
+                : sql``;
             const slaStatsResult = await db.execute(sql`
               SELECT
                 COUNT(*)::int AS "total",
@@ -867,6 +918,7 @@ export const Route = createFileRoute("/api/gestao/alerts")({
               FROM response_time_logs
               WHERE tenant_id = ${tenantId}
                 AND client_message_at >= ${todayStartBrtIso}::timestamptz
+                ${slaScopeClause}
             `);
             const statRow = extractRows(slaStatsResult)[0];
             if (statRow) {
@@ -894,6 +946,8 @@ export const Route = createFileRoute("/api/gestao/alerts")({
               operatorId: key,
               operatorName: label,
               operatorAvatar: item.operatorAvatar ?? null,
+              sectorId: item.sectorId ?? null,
+              sectorName: item.sectorName ?? null,
               isOnline: item.operatorId ? Boolean(item.operatorIsOnline) : false,
               status: item.operatorStatus || "ausente",
               totalAlerts: 0,
@@ -990,6 +1044,7 @@ export const Route = createFileRoute("/api/gestao/alerts")({
               alerts,
               summary,
               operatorBottlenecks,
+              scopeMeta: serializeGestaoScopeMeta(gestaoScope),
             }),
             {
               headers: { ...corsHeaders, "Content-Type": "application/json" },

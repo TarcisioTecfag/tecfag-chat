@@ -19,6 +19,10 @@ import {
   computeFallbackPillarScores,
 } from "../../../lib/audit-service";
 import { requireSession } from "../../../lib/auth-session";
+import {
+  resolveGestaoScope,
+  serializeGestaoScopeMeta,
+} from "../../../lib/gestao-scope";
 import { conversationReadCondition } from "../../../lib/access-control/conversation-access";
 import {
   computeOperatorPresenceSnapshot,
@@ -191,6 +195,11 @@ export const Route = createFileRoute("/api/gestao/audits")({
           // Auto-descoberta inicial se o tenant ainda não tiver auditorias enfileiradas
           await AuditService.getInstance().ensureInitialTenantScan(tenantId);
 
+          const gestaoScope = await resolveGestaoScope(session, url.searchParams);
+          const effectiveOperatorId =
+            gestaoScope.requestedOperatorId ??
+            (!gestaoScope.isLocked && !gestaoScope.isFiltered ? operatorId : null);
+
           const visibleConvFilter = exists(
             db
               .select({ id: conversations.id })
@@ -237,9 +246,40 @@ export const Route = createFileRoute("/api/gestao/audits")({
             ...timeFilters,
           ];
 
+          // Aplica escopo de gestão (multi-setor / trava server-side) sobre lista, contadores e ranking
+          if (gestaoScope.allowedOperatorIds !== null && (gestaoScope.isFiltered || gestaoScope.isLocked)) {
+            const allowedList = Array.from(gestaoScope.allowedOperatorIds);
+            if (allowedList.length > 0) {
+              baseScopeFilters.push(
+                or(
+                  inArray(aiConversationAudits.operatorId, allowedList),
+                  exists(
+                    db
+                      .select({ id: conversations.id })
+                      .from(conversations)
+                      .where(
+                        and(
+                          eq(conversations.id, aiConversationAudits.conversationId),
+                          eq(conversations.tenantId, tenantId),
+                          or(
+                            inArray(conversations.operatorId, allowedList),
+                            gestaoScope.selectedSectorIds.length > 0
+                              ? inArray(conversations.sectorId, gestaoScope.selectedSectorIds)
+                              : sql`FALSE`,
+                          ),
+                        ),
+                      ),
+                  ),
+                ),
+              );
+            } else {
+              baseScopeFilters.push(sql`FALSE`);
+            }
+          }
+
           const listFilters: any[] = [...baseScopeFilters];
-          if (operatorId) {
-            listFilters.push(eq(aiConversationAudits.operatorId, operatorId));
+          if (effectiveOperatorId) {
+            listFilters.push(eq(aiConversationAudits.operatorId, effectiveOperatorId));
           }
 
           if (statusParam === "pending") {
@@ -723,12 +763,16 @@ export const Route = createFileRoute("/api/gestao/audits")({
               weaknesses: a.weaknesses,
             });
 
+            const secInfo = effectiveOpId ? gestaoScope.operatorSectorMap.get(effectiveOpId) ?? null : null;
+
             return {
               id: a.id,
               conversationId: a.conversationId,
               operatorId: effectiveOpId,
               operatorName: effectiveOperatorName,
               operatorAvatar: opInfo?.avatar ?? null,
+              sectorId: secInfo?.sectorId ?? null,
+              sectorName: secInfo?.sectorName ?? null,
               contactId: convMeta?.contactId ?? null,
               contactName: rawName,
               contactPhone: convMeta?.contactPhone ?? null,

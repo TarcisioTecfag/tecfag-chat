@@ -1,5 +1,6 @@
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger, SystemTooltip } from "@/components/ui/tooltip";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Switch } from "@/components/ui/switch";
 import {
   Select,
   SelectContent,
@@ -408,6 +409,7 @@ import {
   Clock,
   LogOut,
   RotateCcw,
+  Crown,
 } from "lucide-react";
 import { toast } from "sonner";
 import { motion, AnimatePresence } from "framer-motion";
@@ -440,6 +442,7 @@ export function GroupsView() {
     updateSector,
     deleteSector,
     setOperatorSectors,
+    setOperatorManagedSectors,
     refreshSectors,
     conversations,
     updateContactWallet,
@@ -731,6 +734,7 @@ export function GroupsView() {
   const [operatorViewMode, setOperatorViewMode] = useState<"folders" | "grid">("folders");
   const [collapsedFolders, setCollapsedFolders] = useState<Record<string, boolean>>({});
   const [sectorMemberSearch, setSectorMemberSearch] = useState("");
+  const [sectorManagerSearch, setSectorManagerSearch] = useState("");
   const [walletOperatorSearch, setWalletOperatorSearch] = useState("");
 
   // Edit Operator Modal State
@@ -743,6 +747,8 @@ export function GroupsView() {
     status: "disponivel" | "pausa" | "desconectado";
     password: string;
     sectorIds: string[];
+    managedSectorIds: string[];
+    restrictGestaoToManagedSectors: boolean;
   } | null>(null);
   const [showEditPassword, setShowEditPassword] = useState(false);
   const [isSavingOperatorEdit, setIsSavingOperatorEdit] = useState(false);
@@ -955,6 +961,9 @@ export function GroupsView() {
     const opSectorIds = sectors
       .filter((s) => s.operatorIds.includes(op.id))
       .map((s) => s.id);
+    const opManagedSectorIds = sectors
+      .filter((s) => Array.isArray(s.managerIds) && s.managerIds.includes(op.id))
+      .map((s) => s.id);
     setEditingOperator({
       id: op.id,
       name: op.name,
@@ -964,6 +973,8 @@ export function GroupsView() {
       status: op.status || "disponivel",
       password: "",
       sectorIds: opSectorIds.slice(0, 1),
+      managedSectorIds: opManagedSectorIds,
+      restrictGestaoToManagedSectors: Boolean(op.restrictGestaoToManagedSectors),
     });
     setShowEditPassword(false);
   };
@@ -979,19 +990,26 @@ export function GroupsView() {
     setIsSavingOperatorEdit(true);
     try {
       const cleanPassword = editingOperator.password.trim();
+      const hasManagedSectors = editingOperator.managedSectorIds.length > 0;
       const res = await updateOperator(editingOperator.id, {
         name: editingOperator.name.trim(),
         email: editingOperator.email.trim().toLowerCase(),
         avatar: editingOperator.avatar.trim() || undefined,
         groupId: editingOperator.groupId,
         status: editingOperator.status,
+        restrictGestaoToManagedSectors: hasManagedSectors
+          ? editingOperator.restrictGestaoToManagedSectors
+          : false,
         ...(cleanPassword ? { password: cleanPassword } : {}),
       });
 
       if (!res.success) return;
 
-      // Sincronizar vínculo exclusivo com o setor selecionado (remove automaticamente de qualquer outro setor)
-      await setOperatorSectors(editingOperator.id, editingOperator.sectorIds);
+      // Sincronizar vínculo exclusivo com o setor operacional + setores gerenciados (N setores)
+      await Promise.all([
+        setOperatorSectors(editingOperator.id, editingOperator.sectorIds),
+        setOperatorManagedSectors(editingOperator.id, editingOperator.managedSectorIds),
+      ]);
 
       toast.success(
         cleanPassword
@@ -1529,6 +1547,33 @@ export function GroupsView() {
                             </button>
                           </SystemTooltip>
                         )}
+
+                        {(() => {
+                          const managedList = sectors.filter(
+                            (s) => Array.isArray(s.managerIds) && s.managerIds.includes(op.id),
+                          );
+                          if (managedList.length === 0) return null;
+                          const managedNames = managedList.map((s) => s.name).join(", ");
+                          return (
+                            <SystemTooltip
+                              content={`Gestor de: ${managedNames}${op.restrictGestaoToManagedSectors ? " (visão restrita apenas a estes setores)" : " (entra filtrado em Minha Gestão, pode expandir)"}`}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEditOperator(op)}
+                                className="inline-flex items-center gap-1 rounded-md bg-amber-500/12 hover:bg-amber-500/20 text-amber-700 dark:text-amber-400 border border-amber-500/30 px-1.5 py-0.5 text-[9px] font-extrabold transition cursor-pointer"
+                              >
+                                <Crown className="h-2.5 w-2.5 shrink-0" />
+                                <span>
+                                  Gestor ({managedList.length})
+                                </span>
+                                {op.restrictGestaoToManagedSectors && (
+                                  <Lock className="h-2.5 w-2.5 shrink-0 opacity-80" />
+                                )}
+                              </button>
+                            </SystemTooltip>
+                          );
+                        })()}
 
                         {group?.allowedChannels.map((c) => (
                           <span
@@ -3609,6 +3654,9 @@ export function GroupsView() {
                 const validMembersCount = operators.filter((op) =>
                   s.operatorIds.includes(op.id),
                 ).length;
+                const validManagersCount = operators.filter((op) =>
+                  Array.isArray(s.managerIds) && s.managerIds.includes(op.id),
+                ).length;
                 
                 return (
                   <button
@@ -3628,7 +3676,10 @@ export function GroupsView() {
                       </div>
                       <div>
                         <span className="font-extrabold text-xs block text-foreground">{s.name}</span>
-                        <span className="text-[10px] text-muted-foreground">{validMembersCount} operador(es)</span>
+                        <span className="text-[10px] text-muted-foreground">
+                          {validMembersCount} operador(es)
+                          {validManagersCount > 0 ? ` · ${validManagersCount} gestor(es)` : ""}
+                        </span>
                       </div>
                     </div>
                     
@@ -3848,6 +3899,14 @@ export function GroupsView() {
 
                 {(() => {
                   const validOpIdsSet = new Set(operators.map((o) => o.id));
+                  const cleanSelectedSectorManagerIds = Array.from(
+                    new Set(
+                      (selectedSectorObj.managerIds || []).filter((id) => validOpIdsSet.has(id)),
+                    ),
+                  );
+                  const selectedSectorManagers = operators.filter((op) =>
+                    cleanSelectedSectorManagerIds.includes(op.id),
+                  );
                   const cleanSelectedSectorOpIds = Array.from(
                     new Set(
                       (selectedSectorObj.operatorIds || []).filter((id) => validOpIdsSet.has(id)),
@@ -3858,7 +3917,166 @@ export function GroupsView() {
                   );
 
                   return (
-                    <div className="space-y-4">
+                    <div className="space-y-6">
+                      {/* Gestores do Setor (Monitoramento & Estatísticas) */}
+                      <div className="rounded-2xl border border-amber-500/25 bg-amber-500/[0.04] p-4 sm:p-5 space-y-4">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                          <div>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <Crown className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                              <h5 className="text-xs font-black text-foreground uppercase tracking-wide">
+                                Gestores do Setor (Monitoramento &amp; Estatísticas)
+                              </h5>
+                              <span className="inline-flex items-center rounded-full bg-amber-500/15 border border-amber-500/30 px-2.5 py-0.5 text-[10px] font-extrabold text-amber-700 dark:text-amber-400">
+                                {selectedSectorManagers.length} gestor(es)
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-muted-foreground mt-0.5">
+                              Defina quem lidera <strong>{selectedSectorObj.name}</strong>. Ao abrir Monitoramento e Estatísticas, estes gestores já entram filtrados automaticamente em <em>Minha Gestão</em> (um gestor pode liderar múltiplos setores sem sair do seu setor atual).
+                            </p>
+                          </div>
+                          <div className="relative w-full sm:w-64">
+                            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
+                            <input
+                              type="text"
+                              placeholder="Buscar gestor..."
+                              value={sectorManagerSearch}
+                              onChange={(e) => setSectorManagerSearch(e.target.value)}
+                              className="h-9 w-full rounded-xl bg-card pl-8 pr-8 text-xs text-foreground placeholder:text-muted-foreground outline-none border border-border focus:border-primary transition"
+                            />
+                            {sectorManagerSearch && (
+                              <button
+                                type="button"
+                                onClick={() => setSectorManagerSearch("")}
+                                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="rounded-xl border border-border/80 bg-card/80 p-3 space-y-2">
+                          <span className="text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground block">
+                            Gestores vinculados a {selectedSectorObj.name} ({selectedSectorManagers.length})
+                          </span>
+                          {selectedSectorManagers.length > 0 ? (
+                            <div className="flex flex-wrap gap-2">
+                              {selectedSectorManagers.map((manager) => (
+                                <div
+                                  key={manager.id}
+                                  className="inline-flex items-center gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-2.5 py-1 text-xs font-bold text-foreground"
+                                >
+                                  <img
+                                    src={manager.avatar}
+                                    alt={manager.name}
+                                    className="h-5 w-5 rounded-full object-cover border border-border shrink-0"
+                                  />
+                                  <span className="truncate max-w-[180px]">{manager.name}</span>
+                                  {manager.restrictGestaoToManagedSectors && (
+                                    <SystemTooltip content="Acesso restrito apenas aos setores que gerencia">
+                                      <Lock className="h-3 w-3 text-amber-600 dark:text-amber-400 shrink-0" />
+                                    </SystemTooltip>
+                                  )}
+                                  <SystemTooltip content={`Remover ${manager.name} da gestão de ${selectedSectorObj.name}`}>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const nextIds = cleanSelectedSectorManagerIds.filter(
+                                          (id) => id !== manager.id,
+                                        );
+                                        void updateSector(selectedSectorObj.id, {
+                                          managerIds: nextIds,
+                                        });
+                                      }}
+                                      className="grid h-4 w-4 place-items-center rounded-full hover:bg-destructive/20 text-muted-foreground hover:text-destructive transition cursor-pointer"
+                                    >
+                                      <X className="h-3 w-3" />
+                                    </button>
+                                  </SystemTooltip>
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <p className="text-xs text-muted-foreground italic">
+                              Nenhum gestor definido para este setor ainda.
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 max-h-56 overflow-y-auto scrollbar-thin pr-1">
+                          {[...operators]
+                            .filter((op) => {
+                              const q = sectorManagerSearch.toLowerCase().trim();
+                              if (!q) return true;
+                              const group = accessGroups.find((g) => g.id === op.groupId);
+                              return (
+                                op.name.toLowerCase().includes(q) ||
+                                op.email.toLowerCase().includes(q) ||
+                                (group?.name || "").toLowerCase().includes(q)
+                              );
+                            })
+                            .sort((a, b) => {
+                              const aMgr = cleanSelectedSectorManagerIds.includes(a.id) ? 0 : 1;
+                              const bMgr = cleanSelectedSectorManagerIds.includes(b.id) ? 0 : 1;
+                              if (aMgr !== bMgr) return aMgr - bMgr;
+                              return a.name.localeCompare(b.name, "pt-BR");
+                            })
+                            .map((op) => {
+                              const isManager = cleanSelectedSectorManagerIds.includes(op.id);
+                              const group = accessGroups.find((g) => g.id === op.groupId);
+                              const managedTotal = sectors.filter(
+                                (s) => Array.isArray(s.managerIds) && s.managerIds.includes(op.id),
+                              ).length;
+
+                              return (
+                                <label
+                                  key={op.id}
+                                  className={`flex items-center gap-3 rounded-xl border p-2.5 hover:bg-muted/30 transition cursor-pointer ${
+                                    isManager
+                                      ? "border-amber-500/50 bg-amber-500/10"
+                                      : "border-border bg-card"
+                                  }`}
+                                >
+                                  <Checkbox
+                                    checked={isManager}
+                                    onCheckedChange={(checked) => {
+                                      const isChecked = !!checked;
+                                      const newManagerIds = isChecked
+                                        ? Array.from(new Set([...cleanSelectedSectorManagerIds, op.id]))
+                                        : cleanSelectedSectorManagerIds.filter((id) => id !== op.id);
+                                      void updateSector(selectedSectorObj.id, {
+                                        managerIds: newManagerIds,
+                                      });
+                                    }}
+                                  />
+                                  <img
+                                    src={op.avatar}
+                                    alt={op.name}
+                                    className="h-7 w-7 rounded-full object-cover shrink-0 border border-border"
+                                  />
+                                  <div className="min-w-0 flex-1">
+                                    <span className="text-xs font-bold block text-foreground truncate">
+                                      {op.name}
+                                    </span>
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                      <span className="text-[10px] text-muted-foreground truncate">
+                                        {group?.name || "Sem Grupo"}
+                                      </span>
+                                      {managedTotal > 0 && (
+                                        <span className="text-[9px] font-bold text-amber-700 dark:text-amber-400 bg-amber-500/10 px-1.5 py-0.2 rounded border border-amber-500/25 truncate">
+                                          Gerencia {managedTotal} {managedTotal === 1 ? "setor" : "setores"}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                </label>
+                              );
+                            })}
+                        </div>
+                      </div>
+
+                      <div className="space-y-4">
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                         <div>
                           <div className="flex items-center gap-2 flex-wrap">
@@ -4014,6 +4232,7 @@ export function GroupsView() {
                               </label>
                             );
                           })}
+                      </div>
                       </div>
                     </div>
                   );
@@ -4440,6 +4659,89 @@ export function GroupsView() {
                     <p className="text-[11px] text-muted-foreground">
                       Nenhum setor criado. Crie setores na aba Setores para organizá-los em pastas.
                     </p>
+                  )}
+                </div>
+
+                {/* Gestão de Setores (Monitoramento & Estatísticas) */}
+                <div className="space-y-3 rounded-xl border border-amber-500/30 bg-amber-500/[0.04] p-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-[10px] font-extrabold uppercase text-foreground tracking-wider flex items-center gap-1.5">
+                      <Crown className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                      Setores que Gerencia (Monitoramento &amp; Estatísticas)
+                    </label>
+                    <span className="text-[10px] font-bold text-amber-700 dark:text-amber-400">
+                      {editingOperator.managedSectorIds.length > 0
+                        ? `${editingOperator.managedSectorIds.length} ${editingOperator.managedSectorIds.length === 1 ? "setor" : "setores"}`
+                        : "Nenhum"}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-muted-foreground leading-snug">
+                    Marque os setores sob responsabilidade deste gestor. Ao abrir Monitoramento e Estatísticas, o painel já entra filtrado em <strong>Minha Gestão</strong> (incluindo os atendimentos dele).
+                  </p>
+                  {sectors.length > 0 ? (
+                    <div className="flex flex-wrap gap-2">
+                      {sectors.map((sec) => {
+                        const isManaged = editingOperator.managedSectorIds.includes(sec.id);
+                        return (
+                          <button
+                            key={sec.id}
+                            type="button"
+                            onClick={() => {
+                              const nextIds = isManaged
+                                ? editingOperator.managedSectorIds.filter((id) => id !== sec.id)
+                                : [...editingOperator.managedSectorIds, sec.id];
+                              setEditingOperator({
+                                ...editingOperator,
+                                managedSectorIds: nextIds,
+                                ...(nextIds.length === 0 ? { restrictGestaoToManagedSectors: false } : {}),
+                              });
+                            }}
+                            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold border transition cursor-pointer ${
+                              isManaged
+                                ? "bg-amber-500 text-white border-amber-600 shadow-soft"
+                                : "bg-card text-muted-foreground border-border hover:border-amber-500/40 hover:text-foreground"
+                            }`}
+                          >
+                            <Crown className="h-3 w-3" />
+                            <span>{sec.name}</span>
+                            {isManaged && <Check className="h-3 w-3 ml-0.5" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-muted-foreground">
+                      Nenhum setor criado ainda.
+                    </p>
+                  )}
+
+                  {editingOperator.managedSectorIds.length > 0 && (
+                    <div className="flex items-start justify-between gap-3 pt-2.5 border-t border-amber-500/20">
+                      <div className="space-y-0.5">
+                        <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                          <Lock className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                          Restringir visão apenas aos setores gerenciados
+                        </span>
+                        <p className="text-[10px] text-muted-foreground leading-snug">
+                          {editingOperator.restrictGestaoToManagedSectors
+                            ? "Trava ativa no servidor: este gestor só enxerga seus setores em Monitoramento e Estatísticas (não consegue expandir para outras áreas)."
+                            : "Modo expansível: já abre filtrado em Minha Gestão para praticidade, mas pode alternar para outros setores ou empresa toda quando precisar."}
+                        </p>
+                      </div>
+                      <SystemTooltip content="Ativar/desativar bloqueio rígido de escopo no Monitoramento e Estatísticas">
+                        <div>
+                          <Switch
+                            checked={editingOperator.restrictGestaoToManagedSectors}
+                            onCheckedChange={(checked) =>
+                              setEditingOperator({
+                                ...editingOperator,
+                                restrictGestaoToManagedSectors: Boolean(checked),
+                              })
+                            }
+                          />
+                        </div>
+                      </SystemTooltip>
+                    </div>
                   )}
                 </div>
 

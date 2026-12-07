@@ -87,6 +87,7 @@ export interface SanitizedOperator {
   usageDate: string | null;
   usageSecondsToday: number;
   mustChangePassword: boolean;
+  restrictGestaoToManagedSectors: boolean;
   seenFeatureAnnouncements: Record<string, string>;
   createdAt: Date;
 }
@@ -128,6 +129,7 @@ export function sanitizeOperator(op: any): SanitizedOperator {
     usageSecondsToday:
       op.usageDate === todayBrt ? Math.max(0, Number(op.usageSecondsToday ?? 0)) : 0,
     mustChangePassword: !!op.mustChangePassword,
+    restrictGestaoToManagedSectors: !!op.restrictGestaoToManagedSectors,
     seenFeatureAnnouncements:
       op.seenFeatureAnnouncements && typeof op.seenFeatureAnnouncements === "object" && !Array.isArray(op.seenFeatureAnnouncements)
         ? (op.seenFeatureAnnouncements as Record<string, string>)
