@@ -18,6 +18,7 @@ import { PipelineSettingsModal } from "@/components/crm/PipelineSettingsModal";
 import { CrmCatalogSettingsModal } from "@/components/crm/CrmCatalogSettingsModal";
 import { CrmProductsSettingsModal } from "@/components/crm/CrmProductsSettingsModal";
 import { CrmActionHistoryModal } from "@/components/crm/CrmActionHistoryModal";
+import { CrmReportsModal } from "@/components/crm/CrmReportsModal";
 import type { CatalogKind } from "@/lib/crm/catalogs";
 import type { CustomFieldEntity } from "@/lib/crm/custom-fields";
 import { toast } from "sonner";
@@ -60,6 +61,7 @@ export function SettingsView() {
   const [segmentsOpen, setSegmentsOpen] = useState(false);
   const [catalogKind, setCatalogKind] = useState<CatalogKind | null>(null);
   const [actionHistoryOpen, setActionHistoryOpen] = useState(false);
+  const [reportsOpen, setReportsOpen] = useState(false);
 
   useEffect(() => {
     const checkRouteOpenPipeline = () => {
@@ -588,7 +590,8 @@ export function SettingsView() {
     </motion.div>
   );
 
-  const { canAccessSettingsTab, canAccessView } = usePermissions();
+  const { canAccessSettingsTab, canAccessView, canExportDeals, canViewAllChats } = usePermissions();
+  const canAccessCrmReports = sessionRole === "admin" || (canExportDeals && canViewAllChats);
 
   const allTabs = [
     { id: "whatsapp" as const, label: "WhatsApp (Meta / Baileys)", icon: Smartphone },
@@ -1406,6 +1409,23 @@ export function SettingsView() {
                 Configurar motivos de perda
               </button>
             </div>
+            {canAccessCrmReports && (
+              <div className="rounded-2xl border border-border bg-card p-6 shadow-soft flex flex-col justify-between">
+                <div>
+                  <h3 className="text-base font-bold text-foreground">Relatórios</h3>
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    Baixe relatórios completos do sistema em planilha Excel, CSV ou JSON direto do banco de dados, incluindo histórico completo de conversas e mensagens.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setReportsOpen(true)}
+                  className="mt-5 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground transition hover:opacity-90 cursor-pointer self-start shadow-soft"
+                >
+                  Acessar relatórios
+                </button>
+              </div>
+            )}
             {sessionRole === "admin" && (
               <div className="rounded-2xl border border-border bg-card p-6 shadow-soft flex flex-col justify-between">
                 <div>
@@ -1837,6 +1857,7 @@ export function SettingsView() {
         }}
       />
       <CrmActionHistoryModal isOpen={actionHistoryOpen} onClose={() => setActionHistoryOpen(false)} />
+      <CrmReportsModal isOpen={reportsOpen} onClose={() => setReportsOpen(false)} />
       <PipelineSettingsModal isOpen={pipelineSettingsOpen} onClose={() => setPipelineSettingsOpen(false)} />
       <CrmCatalogSettingsModal
         isOpen={sourcesCampaignsOpen}
