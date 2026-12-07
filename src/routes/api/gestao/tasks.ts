@@ -16,6 +16,13 @@ import type {
   GlobalTasksExecutiveSummary,
 } from "../../../lib/monitor-mock-data";
 import { getNativeKanbanTasksWithMeta } from "../tasks";
+import { getGestaoResponseCache } from "../../../lib/gestao-response-cache";
+
+const tasksCache = getGestaoResponseCache<string>("gestao:tasks", {
+  ttlMs: 20_000,
+  staleWindowMs: 60_000,
+  maxEntries: 100,
+});
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -83,19 +90,38 @@ export const Route = createFileRoute("/api/gestao/tasks")({
           Number.isFinite(parsedLimit) && parsedLimit > 0
             ? Math.min(Math.floor(parsedLimit), MAX_GLOBAL_TASKS_LIMIT)
             : DEFAULT_GLOBAL_TASKS_LIMIT;
-
-        const now = new Date();
-        const nowMs = now.getTime();
-        const todayBrt = getBrtDateKey(now);
-        const { startUtc: todayStartUtc, endUtc: todayEndUtc } = getBrtTodayBoundsUtc(now);
-        const sevenDaysAheadMs = nowMs + 7 * 24 * 3600_000;
+        const bypassCache = url.searchParams.get("refresh") === "1";
 
         try {
+          const gestaoScope = await resolveGestaoScope(session, url.searchParams, {
+            allowLegacyComercialFallback: true,
+          });
+
+          const cacheKey = [
+            "sc",
+            gestaoScope.scopeKey,
+            "from",
+            validFromDate ? validFromDate.toISOString() : "none",
+            "to",
+            validToDate ? validToDate.toISOString() : "none",
+            "lim",
+            safeLimit,
+          ].join("|");
+
+          const { payload, status: cacheStatus } = await tasksCache.getOrCompute(
+            tenantId,
+            cacheKey,
+            async () => {
+          const now = new Date();
+          const nowMs = now.getTime();
+          const todayBrt = getBrtDateKey(now);
+          const { startUtc: todayStartUtc, endUtc: todayEndUtc } = getBrtTodayBoundsUtc(now);
+          const sevenDaysAheadMs = nowMs + 7 * 24 * 3600_000;
+
           // Execução 100% paralela com agregações em banco (zero leitura de messages de 2,8M linhas e zero Base64 de avatares)
           const [
             tasksResult,
             tenantOperators,
-            gestaoScope,
             tenantPipelines,
             globalCountsResult,
             activeAndTodayRows,
@@ -130,10 +156,6 @@ export const Route = createFileRoute("/api/gestao/tasks")({
               })
               .from(operators)
               .where(eq(operators.tenantId, tenantId)),
-
-            resolveGestaoScope(session, url.searchParams, {
-              allowLegacyComercialFallback: true,
-            }),
 
             // 3. Funis do tenant
             db
@@ -648,8 +670,7 @@ export const Route = createFileRoute("/api/gestao/tasks")({
               isOnline: op.isOnline,
             }));
 
-          return new Response(
-            JSON.stringify({
+          return JSON.stringify({
               tasks: enrichedTasks,
               totalMatching: hasScopeFilter ? enrichedTasks.length : tasksResult.totalMatching,
               hasMore: hasScopeFilter ? false : tasksResult.hasMore,
@@ -658,11 +679,18 @@ export const Route = createFileRoute("/api/gestao/tasks")({
               pipelines: tenantPipelines,
               operators: operatorsList,
               scopeMeta: serializeGestaoScopeMeta(gestaoScope),
-            }),
-            {
-              headers: { ...corsHeaders, "Content-Type": "application/json" },
+            });
             },
+            { bypassCache },
           );
+
+          return new Response(payload, {
+            headers: {
+              ...corsHeaders,
+              "Content-Type": "application/json",
+              "X-Cache": cacheStatus,
+            },
+          });
         } catch (e: any) {
           console.error("[gestao/tasks] ERRO:", e?.message || e);
           return new Response(JSON.stringify({ error: e?.message || "Erro interno" }), {

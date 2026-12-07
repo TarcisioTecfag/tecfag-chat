@@ -15,6 +15,13 @@ import {
 import { conversationReadCondition } from "../../../lib/access-control/conversation-access";
 import { conversationReadRules } from "../../../lib/access-control/conversation-policy";
 import { buildConsultantAvatarResolver } from "../../../lib/commercial/avatar-matcher";
+import { getGestaoResponseCache } from "../../../lib/gestao-response-cache";
+
+const slaCache = getGestaoResponseCache("sla", {
+  ttlMs: 30_000,
+  staleWindowMs: 90_000,
+  maxEntries: 80,
+});
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -71,6 +78,7 @@ export const Route = createFileRoute("/api/gestao/sla")({
         }
 
         const rawPeriod = (url.searchParams.get("period") || "all").toLowerCase();
+        const bypassCache = url.searchParams.get("fresh") === "1";
         const periodSinceDate = (() => {
           const now = Date.now();
           if (rawPeriod === "today" || rawPeriod === "1d") {
@@ -95,6 +103,12 @@ export const Route = createFileRoute("/api/gestao/sla")({
 
         try {
           const gestaoScope = await resolveGestaoScope(session, url.searchParams);
+          const cacheKey = `${restrictOperatorScope || gestaoScope.isLocked ? session.operator.id : "shared"}:${rawPeriod}:${gestaoScope.scopeKey}:${gestaoScope.requestedOperatorId ?? "all"}:${gestaoScope.includeUnassigned ? "u1" : "u0"}:${gestaoScope.isLocked ? "L" : "U"}`;
+
+          const { payload, status: cacheStatus } = await slaCache.getOrCompute(
+            tenantId,
+            cacheKey,
+            async () => {
           const scopedOpIds = gestaoScope.effectiveOperatorIds
             ? Array.from(gestaoScope.effectiveOperatorIds)
             : null;
@@ -215,20 +229,22 @@ export const Route = createFileRoute("/api/gestao/sla")({
             return a.name.localeCompare(b.name, "pt-BR");
           });
 
-          return new Response(
-            JSON.stringify({
-              overallSlaPct,
-              overdueCount,
-              totalSlaCount,
-              withinSlaCount,
-              overallAvgResponseSeconds,
-              operators: operatorSlaMetrics,
-              scopeMeta: serializeGestaoScopeMeta(gestaoScope),
-            }),
-            {
-              headers: { ...corsHeaders, "Content-Type": "application/json" },
-            }
+          return JSON.stringify({
+            overallSlaPct,
+            overdueCount,
+            totalSlaCount,
+            withinSlaCount,
+            overallAvgResponseSeconds,
+            operators: operatorSlaMetrics,
+            scopeMeta: serializeGestaoScopeMeta(gestaoScope),
+          });
+            },
+            { bypassCache },
           );
+
+          return new Response(payload, {
+            headers: { ...corsHeaders, "Content-Type": "application/json", "X-Cache": cacheStatus },
+          });
         } catch (e: any) {
           console.error("[gestao/sla] Erro GET:", e);
           return new Response(

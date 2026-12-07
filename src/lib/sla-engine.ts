@@ -490,6 +490,7 @@ export class SlaEngine {
               sectorIds: sc.sectorIds,
               operatorIds: sc.operatorIds,
               includeUnassigned: false,
+              reportProfile: sc.reportProfile,
             },
           },
         );

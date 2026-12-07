@@ -148,6 +148,7 @@ export type Sector = {
   name: string;
   operatorIds: string[];
   managerIds?: string[];
+  reportProfile?: "comercial" | "pos_venda" | "financeiro" | "geral";
   tenantId?: "tecfag" | "valem";
   copilotWelcomeMessage?: string | null;
   copilotSuggestions?: string[] | null;

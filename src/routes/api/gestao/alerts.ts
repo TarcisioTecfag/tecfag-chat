@@ -7,17 +7,25 @@ import {
   crmAccounts,
   operators,
 } from "../../../db/schema";
-import { eq, isNull, and, ne, desc, sql } from "drizzle-orm";
+import { eq, isNull, and, or, inArray, ne, desc, sql } from "drizzle-orm";
 import {
   resolveGestaoScope,
   matchesScopedConversation,
   serializeGestaoScopeMeta,
 } from "../../../lib/gestao-scope";
+import { getGestaoResponseCache } from "../../../lib/gestao-response-cache";
 import { SlaEngine } from "../../../lib/sla-engine";
 import { AuditService } from "../../../lib/audit-service";
 import { SupervisorEngine } from "../../../lib/valentina/supervisor-engine";
 import { requireSession } from "../../../lib/auth-session";
 import { conversationReadCondition } from "../../../lib/access-control/conversation-access";
+import { conversationReadRules } from "../../../lib/access-control/conversation-policy";
+
+const alertsCache = getGestaoResponseCache("alerts", {
+  ttlMs: 15_000,
+  staleWindowMs: 45_000,
+  maxEntries: 80,
+});
 import { computeOperatorPresenceSnapshot, getBrtDateKey } from "../../../lib/operator-presence";
 import type {
   AlertCategoryTag,
@@ -199,19 +207,26 @@ export const Route = createFileRoute("/api/gestao/alerts")({
         }
 
         const includeSummary = url.searchParams.get("summary") === "1";
+        const bypassCache = url.searchParams.get("fresh") === "1";
 
         try {
+          const rules = conversationReadRules(session);
+          const isRestrictedReader = rules.ownOnly || !rules.others;
+          const gestaoScope = await resolveGestaoScope(session, url.searchParams, {
+            allowLegacyComercialFallback: true,
+          });
+          const cacheKey = `${isRestrictedReader || gestaoScope.isLocked ? session.operator.id : "shared"}:${includeSummary ? "sum" : "raw"}:${gestaoScope.scopeKey}:${gestaoScope.requestedOperatorId ?? "all"}:${gestaoScope.includeUnassigned ? "u1" : "u0"}:${gestaoScope.isLocked ? "L" : "U"}`;
+
+          const { payload, status: cacheStatus } = await alertsCache.getOrCompute(
+            tenantId,
+            cacheKey,
+            async () => {
           const now = new Date();
           const nowMs = now.getTime();
           const todayBrt = getBrtDateKey(now);
 
-          // 1. Operadores do tenant + presença online em tempo real + escopo de gestão
-          const [opList, gestaoScope] = await Promise.all([
-            db.select().from(operators).where(eq(operators.tenantId, tenantId)),
-            resolveGestaoScope(session, url.searchParams, {
-              allowLegacyComercialFallback: true,
-            }),
-          ]);
+          // 1. Operadores do tenant + presença online em tempo real
+          const opList = await db.select().from(operators).where(eq(operators.tenantId, tenantId));
           const sectorNameById = new Map(
             gestaoScope.visibleSectors.map((s) => [s.id, s.name]),
           );
@@ -230,7 +245,19 @@ export const Route = createFileRoute("/api/gestao/alerts")({
             })
           );
 
-          // 2. Buscar todas as conversas ativas (não finalizadas) do tenant respeitando RBAC
+          // 2. Buscar conversas ativas (não finalizadas) já pré-filtradas por escopo no SQL
+          // (descarta conversas de operadores fora do escopo antes de fazer join e LATERAL)
+          const sqlScopedOpIds =
+            gestaoScope.isFiltered && gestaoScope.effectiveOperatorIds
+              ? Array.from(gestaoScope.effectiveOperatorIds)
+              : null;
+          const sqlPrefilterCond =
+            sqlScopedOpIds !== null
+              ? sqlScopedOpIds.length > 0
+                ? or(inArray(conversations.operatorId, sqlScopedOpIds), isNull(conversations.operatorId))
+                : isNull(conversations.operatorId)
+              : undefined;
+
           const activeConvs = await db
             .select({
               id: conversations.id,
@@ -264,6 +291,7 @@ export const Route = createFileRoute("/api/gestao/alerts")({
               and(
                 eq(conversations.tenantId, tenantId),
                 conversationReadCondition(session),
+                sqlPrefilterCond,
                 ne(conversations.queueState, "finalizados")
               )
             )
@@ -355,7 +383,7 @@ export const Route = createFileRoute("/api/gestao/alerts")({
                       m.conversation_id,
                       m.sender_type,
                       m.sender_name,
-                      m.content,
+                      LEFT(COALESCE(m.content, ''), 800) AS content,
                       m.sent_at,
                       m.is_internal_note,
                       m.media_interpretation,
@@ -369,7 +397,7 @@ export const Route = createFileRoute("/api/gestao/alerts")({
                     WHERE m.tenant_id = ${tenantId}
                       AND m.conversation_id = c.id
                     ORDER BY m.sent_at DESC, m.id DESC
-                    LIMIT 18
+                    LIMIT 12
                   ) m
                   WHERE c.tenant_id = ${tenantId}
                     AND c.id IN (${idParams})
@@ -880,9 +908,7 @@ export const Route = createFileRoute("/api/gestao/alerts")({
           });
 
           if (!includeSummary) {
-            return new Response(JSON.stringify(alerts), {
-              headers: { ...corsHeaders, "Content-Type": "application/json" },
-            });
+            return JSON.stringify(alerts);
           }
 
           // 6. Calcular Conformidade SLA de Hoje no fuso de Brasília (escopado)
@@ -1039,17 +1065,23 @@ export const Route = createFileRoute("/api/gestao/alerts")({
             slaCyclesTodayWithinLimit,
           };
 
-          return new Response(
-            JSON.stringify({
-              alerts,
-              summary,
-              operatorBottlenecks,
-              scopeMeta: serializeGestaoScopeMeta(gestaoScope),
-            }),
-            {
-              headers: { ...corsHeaders, "Content-Type": "application/json" },
-            }
+          return JSON.stringify({
+            alerts,
+            summary,
+            operatorBottlenecks,
+            scopeMeta: serializeGestaoScopeMeta(gestaoScope),
+          });
+            },
+            { bypassCache },
           );
+
+          return new Response(payload, {
+            headers: {
+              ...corsHeaders,
+              "Content-Type": "application/json",
+              "X-Cache": cacheStatus,
+            },
+          });
         } catch (e: any) {
           const errDetail = {
             message: e?.message,

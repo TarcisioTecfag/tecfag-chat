@@ -9,6 +9,7 @@ import {
 import { eq, and, sql } from "drizzle-orm";
 import { requireSession } from "../../lib/auth-session.js";
 import { SessionManager } from "../../lib/baileys/session-manager.js";
+import { invalidateAllGestaoCachesForTenant } from "../../lib/gestao-response-cache";
 import {
   resolveSectorCopilotConfig,
   getDefaultSectorCopilotConfig,
@@ -28,7 +29,8 @@ async function ensureSectorCopilotColumns() {
       ALTER TABLE sectors
         ADD COLUMN IF NOT EXISTS copilot_welcome_message text,
         ADD COLUMN IF NOT EXISTS copilot_suggestions jsonb DEFAULT '[]'::jsonb,
-        ADD COLUMN IF NOT EXISTS manager_ids jsonb NOT NULL DEFAULT '[]'::jsonb;
+        ADD COLUMN IF NOT EXISTS manager_ids jsonb NOT NULL DEFAULT '[]'::jsonb,
+        ADD COLUMN IF NOT EXISTS report_profile text NOT NULL DEFAULT 'comercial';
     `);
     sectorCopilotColumnsReady = true;
   } catch (err) {
@@ -41,6 +43,21 @@ async function ensureSectorCopilotColumns() {
  * 1. Remove IDs de operadores órfãos/excluídos/legados (ex.: op-tf-*) que não existem mais na tabela `operators` do tenant.
  * 2. Deduplica IDs repetidos dentro do mesmo setor.
  */
+const VALID_REPORT_PROFILES = new Set(["comercial", "pos_venda", "financeiro", "geral"]);
+function sanitizeReportProfile(raw: unknown, sectorName?: string): "comercial" | "pos_venda" | "financeiro" | "geral" {
+  if (typeof raw === "string" && VALID_REPORT_PROFILES.has(raw.trim())) {
+    return raw.trim() as "comercial" | "pos_venda" | "financeiro" | "geral";
+  }
+  const n = (sectorName || "").toLowerCase();
+  if (/(suporte|p[oó]s[\s-]*venda|assist[eê]ncia|atendimento\s+t[eé]cnico|recep[cç][aã]o|administrativo)/.test(n)) {
+    return "pos_venda";
+  }
+  if (/(financeiro|cobran[cç]a|faturamento|contas\s+a)/.test(n)) {
+    return "financeiro";
+  }
+  return "comercial";
+}
+
 export async function sanitizeAndRepairTenantSectors(tenantId: string) {
   const [rawSectors, tenantOperators] = await Promise.all([
     db.select().from(sectors).where(eq(sectors.tenantId, tenantId)),
@@ -110,6 +127,7 @@ export async function sanitizeAndRepairTenantSectors(tenantId: string) {
         ...row,
         operatorIds: cleanIds,
         managerIds: cleanManagerIds,
+        reportProfile: sanitizeReportProfile((row as any).reportProfile, row.name),
         copilotWelcomeMessage: resolved.welcomeMessage,
         copilotSuggestions: resolved.suggestions,
       };
@@ -229,6 +247,7 @@ export const Route = createFileRoute("/api/sectors")({
             }
 
             const updatedList = await sanitizeAndRepairTenantSectors(tenantId);
+            invalidateAllGestaoCachesForTenant(tenantId);
             SessionManager.getInstance().notifyPublic(tenantId, { type: "sectors_updated" });
 
             return new Response(
@@ -306,6 +325,7 @@ export const Route = createFileRoute("/api/sectors")({
             }
 
             const updatedList = await sanitizeAndRepairTenantSectors(tenantId);
+            invalidateAllGestaoCachesForTenant(tenantId);
             SessionManager.getInstance().notifyPublic(tenantId, { type: "sectors_updated" });
 
             return new Response(
@@ -323,7 +343,7 @@ export const Route = createFileRoute("/api/sectors")({
             );
           }
 
-          const { id, name, operatorIds, managerIds, copilotWelcomeMessage, copilotSuggestions } = body;
+          const { id, name, operatorIds, managerIds, reportProfile, copilotWelcomeMessage, copilotSuggestions } = body;
 
           if (!id || !name) {
             return new Response(JSON.stringify({ error: "id e name são obrigatórios" }), {
@@ -416,6 +436,10 @@ export const Route = createFileRoute("/api/sectors")({
               ),
             );
             const finalManagerIds = sanitizedManagerIds ?? existingCleanManagerIds;
+            const finalReportProfile =
+              typeof reportProfile === "string" && VALID_REPORT_PROFILES.has(reportProfile.trim())
+                ? reportProfile.trim()
+                : sanitizeReportProfile((existing as any).reportProfile, name);
 
             await db
               .update(sectors)
@@ -423,6 +447,7 @@ export const Route = createFileRoute("/api/sectors")({
                 name,
                 operatorIds: finalOperatorIds,
                 managerIds: finalManagerIds,
+                reportProfile: finalReportProfile,
                 copilotWelcomeMessage: nextWelcome,
                 copilotSuggestions: nextSuggestions,
               })
@@ -430,6 +455,7 @@ export const Route = createFileRoute("/api/sectors")({
           } else {
             finalOperatorIds = sanitizedOperatorIds || [];
             const initManagerIds = sanitizedManagerIds || [];
+            const initReportProfile = sanitizeReportProfile(reportProfile, name);
             newlyAddedOpIds = [...finalOperatorIds];
             const initWelcome =
               typeof copilotWelcomeMessage === "string" && copilotWelcomeMessage.trim()
@@ -446,6 +472,7 @@ export const Route = createFileRoute("/api/sectors")({
               name,
               operatorIds: finalOperatorIds,
               managerIds: initManagerIds,
+              reportProfile: initReportProfile,
               copilotWelcomeMessage: initWelcome,
               copilotSuggestions: initSuggestions,
               createdAt: new Date(),
@@ -485,6 +512,7 @@ export const Route = createFileRoute("/api/sectors")({
 
           const updatedList = await sanitizeAndRepairTenantSectors(tenantId);
           const updatedSector = updatedList.find((s) => s.id === id) || null;
+          invalidateAllGestaoCachesForTenant(tenantId);
           SessionManager.getInstance().notifyPublic(tenantId, { type: "sectors_updated" });
 
           return new Response(

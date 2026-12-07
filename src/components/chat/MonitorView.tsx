@@ -86,8 +86,9 @@ import { SiteVisitorsTab } from "./SiteVisitorsTab";
 import { MarketingAuditTab } from "@/components/monitoring/marketing-audit/MarketingAuditTab";
 import { WhatsappLogo } from "./ChatList";
 import { usePermissions } from "@/hooks/usePermissions";
-import { useGestaoScope } from "@/hooks/useGestaoScope";
+import { useGestaoScope, type ScopeReportProfile } from "@/hooks/useGestaoScope";
 import { GestaoScopeBar } from "@/components/chat/GestaoScopeBar";
+import { readGestaoClientCache, writeGestaoClientCache } from "@/lib/gestao-client-cache";
 import { AudioWithSpeed } from "@/components/ui/audio-with-speed";
 import {
   ResponsiveContainer,
@@ -777,6 +778,7 @@ function AlertsTab({
   operators = [],
   loading,
   onRefresh,
+  reportProfile = "comercial",
 }: {
   alerts: AlertItem[];
   summary: AlertsExecutiveSummary | null;
@@ -784,7 +786,9 @@ function AlertsTab({
   operators?: OperatorOverviewItem[];
   loading: boolean;
   onRefresh?: () => void;
+  reportProfile?: ScopeReportProfile;
 }) {
+  const isServiceProfile = reportProfile === "pos_venda" || reportProfile === "financeiro";
   const { tenant, setActiveView, setSelectedChatId } = useChat();
   const navigate = useNavigate();
 
@@ -1208,39 +1212,76 @@ function AlertsTab({
           </p>
         </button>
 
-        {/* KPI 2: Receita em Risco no Pipeline (R$) */}
+        {/* KPI 2: Receita em Risco (Comercial) ou Chamados/Demandas em Risco (Pós-Venda / Financeiro) */}
         <button
           type="button"
           onClick={() =>
-            setSortBy((prev) => (prev === "deal_value" ? "severity" : "deal_value"))
+            setSortBy((prev) =>
+              isServiceProfile
+                ? prev === "wait_desc"
+                  ? "severity"
+                  : "wait_desc"
+                : prev === "deal_value"
+                ? "severity"
+                : "deal_value",
+            )
           }
           className={`text-left bg-card rounded-2xl p-4 border shadow-soft transition cursor-pointer flex flex-col justify-between gap-2 ${
-            sortBy === "deal_value"
+            (isServiceProfile ? sortBy === "wait_desc" : sortBy === "deal_value")
               ? "border-primary bg-primary/5"
               : "border-border hover:border-primary/40"
           }`}
         >
           <div className="flex items-center justify-between">
             <span className="text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground">
-              Receita em Risco no Pipeline
+              {reportProfile === "pos_venda"
+                ? "Chamados em Risco no Funil"
+                : reportProfile === "financeiro"
+                ? "Demandas em Risco no Funil"
+                : "Receita em Risco no Pipeline"}
             </span>
             <div className="h-7 w-7 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
               <Briefcase className="h-4 w-4" />
             </div>
           </div>
-          <div className="flex items-baseline gap-2">
-            <span className="text-xl font-black text-foreground truncate">
-              {computedSummary.pipelineAtRiskValue.toLocaleString("pt-BR", {
-                style: "currency",
-                currency: "BRL",
-                maximumFractionDigits: 0,
-              })}
-            </span>
-          </div>
-          <p className="text-[10px] text-muted-foreground">
-            <strong className="text-foreground">{computedSummary.dealsAtRiskCount}</strong>{" "}
-            negociação(ões) aberta(s) com alerta ativo
-          </p>
+          {isServiceProfile ? (
+            <>
+              <div className="flex items-baseline gap-2">
+                <span className="text-2xl font-black text-foreground tabular-nums">
+                  {computedSummary.dealsAtRiskCount}
+                </span>
+                <span className="text-[10px] font-semibold text-muted-foreground">
+                  {reportProfile === "financeiro" ? "demandas abertas" : "chamados abertos"}
+                </span>
+              </div>
+              <p className="text-[10px] text-muted-foreground">
+                {computedSummary.criticalCount > 0 ? (
+                  <>
+                    <strong className="text-foreground">{computedSummary.criticalCount}</strong>{" "}
+                    atendimento(s) crítico(s) aguardando retorno técnico
+                  </>
+                ) : (
+                  "Atendimentos / chamados vinculados com alerta ativo"
+                )}
+              </p>
+            </>
+          ) : (
+            <>
+              <div className="flex items-baseline gap-2">
+                <span className="text-xl font-black text-foreground truncate">
+                  {computedSummary.pipelineAtRiskValue.toLocaleString("pt-BR", {
+                    style: "currency",
+                    currency: "BRL",
+                    maximumFractionDigits: 0,
+                  })}
+                </span>
+              </div>
+              <p className="text-[10px] text-muted-foreground">
+                <strong className="text-foreground">{computedSummary.dealsAtRiskCount}</strong>{" "}
+                negociação(ões) aberta(s) com alerta ativo
+              </p>
+            </>
+          )}
         </button>
 
         {/* KPI 3: Riscos de Atrito, Fila Sem Consultor & Janela Meta */}
@@ -1438,7 +1479,7 @@ function AlertsTab({
                             {b.criticalCount} crít.
                           </span>
                         )}
-                        {b.pipelineAtRiskValue > 0 && (
+                        {!isServiceProfile && b.pipelineAtRiskValue > 0 && (
                           <span
                             className={`text-[9px] font-semibold ${
                               isSelected
@@ -13309,60 +13350,179 @@ export function MonitorView() {
 
   const fetchSeqRef = useRef(0);
 
-  const fetchData = useCallback(async () => {
-    // ── DEMO MODE: usa dados simulados sem chamar a API ────────────────────────
-    if (DEMO_MODE) {
-      setOverview(MOCK_OVERVIEW as any);
-      setAlerts(MOCK_ALERTS as any);
-      setAudits(MOCK_AUDITS as any);
-      setLastRefresh(new Date());
+  // Fallback instantâneo de operadores via catálogo de escopo (evita disparar /overview de 4s só para o dropdown de Alertas/Auditorias)
+  const scopedOperatorsFallback = useMemo<OperatorOverviewItem[]>(() => {
+    return gestaoScope.cascadedOperators.map((op) => ({
+      operatorId: op.id,
+      operatorName: op.name,
+      avatarUrl: op.avatar,
+      status: op.status,
+      isOnline: op.isOnline,
+      sectorId: op.sectorId,
+      sectorName: op.sectorName,
+      totalConversations: 0,
+      overdueCount: 0,
+      avgResponseTimeSeconds: 0,
+      avgResponseTimeFormatted: "–",
+      avgPerformanceScore: null,
+      satisfiedPct: null,
+    })) as OperatorOverviewItem[];
+  }, [gestaoScope.cascadedOperators]);
+
+  // Reidrata badge de alertas do cache de sessão ao montar/trocar escopo sem bloquear a aba ativa
+  useEffect(() => {
+    if (DEMO_MODE || !gestaoScope.initialized || !tenant) return;
+    const baseParams = new URLSearchParams(gestaoScope.queryString);
+    baseParams.set("tenantId", tenant);
+    const alertsParams = new URLSearchParams(baseParams);
+    alertsParams.set("summary", "1");
+    const cachedAlerts = readGestaoClientCache<{
+      alerts: AlertItem[];
+      summary: AlertsExecutiveSummary | null;
+      operatorBottlenecks: AlertOperatorBottleneck[];
+    }>(tenant, "monitor:alerts", alertsParams.toString());
+    if (cachedAlerts) {
+      setAlerts(cachedAlerts.alerts);
+      setAlertsSummary(cachedAlerts.summary);
+      setAlertBottlenecks(cachedAlerts.operatorBottlenecks);
       setLoadingAlerts(false);
-      setLoadingAudits(false);
-      return;
     }
-    if (!gestaoScope.initialized) return;
-    const seq = ++fetchSeqRef.current;
-    // ── MODO REAL: busca da API já escopada pela Barra Global Fixa ─────────────
-    try {
+  }, [tenant, gestaoScope.initialized, gestaoScope.queryString]);
+
+  const fetchData = useCallback(
+    async (forceRefresh = false) => {
+      // ── DEMO MODE: usa dados simulados sem chamar a API ────────────────────────
+      if (DEMO_MODE) {
+        setOverview(MOCK_OVERVIEW as any);
+        setAlerts(MOCK_ALERTS as any);
+        setAudits(MOCK_AUDITS as any);
+        setLastRefresh(new Date());
+        setLoadingAlerts(false);
+        setLoadingAudits(false);
+        return;
+      }
+      if (!gestaoScope.initialized) return;
+
+      // Abas autônomas fazem seu próprio fetch sob demanda (elimina 2–3 queries pesadas desperdiçadas)
+      if (activeTab !== "alerts" && activeTab !== "operators") {
+        if (forceRefresh) {
+          setLastRefresh(new Date());
+        }
+        return;
+      }
+
+      const seq = ++fetchSeqRef.current;
       const baseParams = new URLSearchParams(gestaoScope.queryString);
       baseParams.set("tenantId", tenant);
 
-      const alertsParams = new URLSearchParams(baseParams);
-      alertsParams.set("summary", "1");
+      try {
+        if (activeTab === "alerts") {
+          const alertsParams = new URLSearchParams(baseParams);
+          alertsParams.set("summary", "1");
+          const cacheKey = alertsParams.toString();
 
-      const auditsParams = new URLSearchParams(baseParams);
-      auditsParams.set("limit", "50");
+          const cached = !forceRefresh
+            ? readGestaoClientCache<{
+                alerts: AlertItem[];
+                summary: AlertsExecutiveSummary | null;
+                operatorBottlenecks: AlertOperatorBottleneck[];
+              }>(tenant, "monitor:alerts", cacheKey)
+            : null;
+          if (cached) {
+            setAlerts(cached.alerts);
+            setAlertsSummary(cached.summary);
+            setAlertBottlenecks(cached.operatorBottlenecks);
+            setLoadingAlerts(false);
+          } else {
+            setLoadingAlerts(true);
+          }
 
-      const [ovRes, alRes, auRes] = await Promise.all([
-        fetch(`/api/gestao/overview?${baseParams.toString()}`),
-        fetch(`/api/gestao/alerts?${alertsParams.toString()}`),
-        fetch(`/api/gestao/audits?${auditsParams.toString()}`),
-      ]);
-      if (seq !== fetchSeqRef.current) return;
-      if (ovRes.ok) setOverview(await ovRes.json());
-      if (alRes.ok) {
-        const alData = await alRes.json();
-        if (Array.isArray(alData)) {
-          setAlerts(alData);
-        } else if (alData && typeof alData === "object") {
-          setAlerts(Array.isArray(alData.alerts) ? alData.alerts : []);
-          setAlertsSummary(alData.summary ?? null);
-          setAlertBottlenecks(
-            Array.isArray(alData.operatorBottlenecks) ? alData.operatorBottlenecks : []
-          );
+          const reqParams = new URLSearchParams(alertsParams);
+          if (forceRefresh) reqParams.set("refresh", "1");
+          const alRes = await fetch(`/api/gestao/alerts?${reqParams.toString()}`);
+          if (seq !== fetchSeqRef.current) return;
+
+          if (alRes.ok) {
+            const alData = await alRes.json();
+            const nextAlerts = Array.isArray(alData)
+              ? alData
+              : Array.isArray(alData?.alerts)
+              ? alData.alerts
+              : [];
+            const nextSummary = !Array.isArray(alData) ? (alData?.summary ?? null) : null;
+            const nextBottlenecks =
+              !Array.isArray(alData) && Array.isArray(alData?.operatorBottlenecks)
+                ? alData.operatorBottlenecks
+                : [];
+            setAlerts(nextAlerts);
+            setAlertsSummary(nextSummary);
+            setAlertBottlenecks(nextBottlenecks);
+            writeGestaoClientCache(tenant, "monitor:alerts", cacheKey, {
+              alerts: nextAlerts,
+              summary: nextSummary,
+              operatorBottlenecks: nextBottlenecks,
+            });
+          }
+          setLastRefresh(new Date());
+          return;
+        }
+
+        if (activeTab === "operators") {
+          const cacheKey = baseParams.toString();
+          const cached = !forceRefresh
+            ? readGestaoClientCache<{ overview: OverviewData | null; audits: AuditItem[] }>(
+                tenant,
+                "monitor:operators",
+                cacheKey,
+              )
+            : null;
+          if (cached) {
+            setOverview(cached.overview);
+            setAudits(cached.audits);
+            setLoadingAudits(false);
+          } else {
+            setLoadingAudits(true);
+          }
+
+          const reqParams = new URLSearchParams(baseParams);
+          if (forceRefresh) reqParams.set("refresh", "1");
+          const auditsParams = new URLSearchParams(reqParams);
+          auditsParams.set("limit", "40");
+
+          const [ovRes, auRes] = await Promise.all([
+            fetch(`/api/gestao/overview?${reqParams.toString()}`),
+            fetch(`/api/gestao/audits?${auditsParams.toString()}`),
+          ]);
+          if (seq !== fetchSeqRef.current) return;
+
+          let nextOv = cached?.overview ?? null;
+          let nextAu = cached?.audits ?? [];
+          if (ovRes.ok) {
+            nextOv = await ovRes.json();
+            setOverview(nextOv);
+          }
+          if (auRes.ok) {
+            const auData = await auRes.json();
+            nextAu = Array.isArray(auData) ? auData : auData?.audits || [];
+            setAudits(nextAu);
+          }
+          writeGestaoClientCache(tenant, "monitor:operators", cacheKey, {
+            overview: nextOv,
+            audits: nextAu,
+          });
+          setLastRefresh(new Date());
+        }
+      } catch (e) {
+        console.error("[MonitorView] Erro ao buscar dados:", e);
+      } finally {
+        if (seq === fetchSeqRef.current) {
+          setLoadingAlerts(false);
+          setLoadingAudits(false);
         }
       }
-      if (auRes.ok) setAudits(await auRes.json());
-      setLastRefresh(new Date());
-    } catch (e) {
-      console.error("[MonitorView] Erro ao buscar dados:", e);
-    } finally {
-      if (seq === fetchSeqRef.current) {
-        setLoadingAlerts(false);
-        setLoadingAudits(false);
-      }
-    }
-  }, [tenant, gestaoScope.initialized, gestaoScope.queryString]);
+    },
+    [activeTab, tenant, gestaoScope.initialized, gestaoScope.queryString],
+  );
 
   const scopedOverview = useMemo(() => {
     if (!overview) return null;
@@ -13387,13 +13547,14 @@ export function MonitorView() {
   }, [gestaoScope.selection.mode, gestaoScope.selection.sectorIds, gestaoScope.catalog?.isLocked, gestaoScope.catalog?.managedSectorIds]);
 
   useEffect(() => {
-    fetchData();
+    void fetchData(false);
+    if (activeTab !== "alerts" && activeTab !== "operators") return;
     const interval = setInterval(() => {
       if (typeof document !== "undefined" && document.hidden) return;
-      fetchData();
-    }, 45_000); // Auto-refresh 45s com guarda anti-empilhamento
+      void fetchData(false);
+    }, 45_000); // Auto-refresh 45s apenas na aba ativa
     return () => clearInterval(interval);
-  }, [fetchData]);
+  }, [fetchData, activeTab]);
 
   const today = new Date().toLocaleDateString("pt-BR", {
     weekday: "long",
@@ -13437,7 +13598,7 @@ export function MonitorView() {
           <Tooltip>
             <TooltipTrigger asChild>
               <button
-                onClick={fetchData}
+                onClick={() => void fetchData(true)}
                 className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-primary transition cursor-pointer"
               >
                 <RefreshCw className="h-3.5 w-3.5" />
@@ -13518,9 +13679,10 @@ export function MonitorView() {
                 alerts={alerts}
                 summary={alertsSummary}
                 operatorBottlenecks={alertBottlenecks}
-                operators={overview?.operators ?? []}
+                operators={overview?.operators ?? scopedOperatorsFallback}
                 loading={loadingAlerts}
-                onRefresh={fetchData}
+                onRefresh={() => void fetchData(true)}
+                reportProfile={gestaoScope.activeReportProfile}
               />
             )}
             {activeTab === "operators" && (
@@ -13540,7 +13702,7 @@ export function MonitorView() {
               <AuditsTab 
                 selectedAuditId={selectedAuditId}
                 onSelectAudit={setSelectedAuditId}
-                operators={overview?.operators ?? []}
+                operators={overview?.operators ?? scopedOperatorsFallback}
                 scopeQueryString={gestaoScope.queryString}
                 scopeInitialized={gestaoScope.initialized}
               />

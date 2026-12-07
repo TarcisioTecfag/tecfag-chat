@@ -216,6 +216,7 @@ export async function computeOperatorsOverviewAnalytics(params: {
   tenantId: string;
   viewerOperatorId: string;
   readScope: any;
+  restrictConversationsToOperators?: boolean;
   allOperators: {
     id: string;
     name: string;
@@ -236,7 +237,7 @@ export async function computeOperatorsOverviewAnalytics(params: {
   overdueAlertsCount: number;
   operators: EnrichedOperatorOverviewMetric[];
 }> {
-  const { tenantId, viewerOperatorId, readScope, allOperators } = params;
+  const { tenantId, viewerOperatorId, readScope, allOperators, restrictConversationsToOperators = false } = params;
   const now = new Date();
   const nowMs = now.getTime();
   const todayBrt = getBrtDateKey(now);
@@ -331,6 +332,7 @@ export async function computeOperatorsOverviewAnalytics(params: {
       and(
         eq(conversations.tenantId, tenantId),
         readScope,
+        restrictConversationsToOperators ? inArray(conversations.operatorId, opIds) : undefined,
         sql`NOT (${conversations.id} LIKE 'conv-rdc-%' AND ${conversations.queueState} = 'finalizados')`,
         or(
           ne(conversations.queueState, "finalizados"),
@@ -479,32 +481,43 @@ export async function computeOperatorsOverviewAnalytics(params: {
     }
   }
 
-  // 5. Processar mensagens dos últimos 30 dias em chunks pequenos sem reter content completo na RAM
+  // 5. Processar mensagens dos últimos 30 dias em chunks com paralelismo controlado (4 chunks por lote)
   if (relevantConvIds.length > 0) {
-    const chunkSize = 250;
+    const chunkSize = 350;
+    const chunks: string[][] = [];
     for (let i = 0; i < relevantConvIds.length; i += chunkSize) {
-      const chunk = relevantConvIds.slice(i, i + chunkSize);
-      const chunkRows = await db
-        .select({
-          conversationId: messages.conversationId,
-          senderType: messages.senderType,
-          senderName: messages.senderName,
-          systemContent: sql<string>`CASE WHEN ${messages.senderType} = 'system' THEN LEFT(COALESCE(${messages.content}, ''), 160) ELSE '' END`,
-          sentAt: messages.sentAt,
-        })
-        .from(messages)
-        .where(
-          and(
-            eq(messages.tenantId, tenantId),
-            inArray(messages.conversationId, chunk),
-            eq(messages.isInternalNote, false),
-            gte(messages.sentAt, thirtyDaysAgo),
-            sql`COALESCE(${messages.provider}, '') <> 'rd_conversas'`,
-          ),
-        )
-        .orderBy(messages.conversationId, messages.sentAt)
-        .catch(() => []);
+      chunks.push(relevantConvIds.slice(i, i + chunkSize));
+    }
 
+    const CONCURRENCY = 4;
+    for (let batchStart = 0; batchStart < chunks.length; batchStart += CONCURRENCY) {
+      const batch = chunks.slice(batchStart, batchStart + CONCURRENCY);
+      const batchResults = await Promise.all(
+        batch.map((chunk) =>
+          db
+            .select({
+              conversationId: messages.conversationId,
+              senderType: messages.senderType,
+              senderName: messages.senderName,
+              systemContent: sql<string>`CASE WHEN ${messages.senderType} = 'system' THEN LEFT(COALESCE(${messages.content}, ''), 160) ELSE '' END`,
+              sentAt: messages.sentAt,
+            })
+            .from(messages)
+            .where(
+              and(
+                eq(messages.tenantId, tenantId),
+                inArray(messages.conversationId, chunk),
+                eq(messages.isInternalNote, false),
+                gte(messages.sentAt, thirtyDaysAgo),
+                sql`COALESCE(${messages.provider}, '') <> 'rd_conversas'`,
+              ),
+            )
+            .orderBy(messages.conversationId, messages.sentAt)
+            .catch(() => []),
+        ),
+      );
+
+      for (const chunkRows of batchResults) {
       const msgsByConv = new Map<string, typeof chunkRows>();
       for (const m of chunkRows) {
         if (m.senderType === "system" && BOILERPLATE_SYSTEM_RE.test((m.systemContent || "").trim())) {
@@ -612,6 +625,7 @@ export async function computeOperatorsOverviewAnalytics(params: {
             waitingByOperator.set(convOpId, wList);
           }
         }
+      }
       }
     }
   }

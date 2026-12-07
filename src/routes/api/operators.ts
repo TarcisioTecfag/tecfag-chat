@@ -32,6 +32,7 @@ import {
 } from "../../lib/onboarding/service.js";
 import { SessionManager } from "../../lib/baileys/session-manager.js";
 import { persistDataUrlToObjectStorage } from "../../lib/object-storage";
+import { invalidateAllGestaoCachesForTenant } from "../../lib/gestao-response-cache";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -585,6 +586,7 @@ export const Route = createFileRoute("/api/operators")({
               where: and(eq(operators.id, id), eq(operators.tenantId, tenantId)),
             });
             SessionManager.getInstance().notifyPublic(tenantId, { type: "operators_updated" });
+            invalidateAllGestaoCachesForTenant(tenantId);
             return new Response(
               JSON.stringify({ success: true, operator: sanitizeOperator(updatedOp) }),
               { headers: { ...corsHeaders, "Content-Type": "application/json" } }
@@ -632,6 +634,7 @@ export const Route = createFileRoute("/api/operators")({
             const createdOp = await db.query.operators.findFirst({
               where: and(eq(operators.id, id), eq(operators.tenantId, tenantId)),
             });
+            invalidateAllGestaoCachesForTenant(tenantId);
             return new Response(
               JSON.stringify({ success: true, operator: sanitizeOperator(createdOp) }),
               { headers: { ...corsHeaders, "Content-Type": "application/json" } }
@@ -831,6 +834,7 @@ export const Route = createFileRoute("/api/operators")({
 
           SessionManager.getInstance().notifyPublic(tenantId, { type: "operators_updated" });
           SessionManager.getInstance().notifyPublic(tenantId, { type: "sectors_updated" });
+          invalidateAllGestaoCachesForTenant(tenantId);
 
           // Registrar na auditoria do CRM
           await recordCrmAction({

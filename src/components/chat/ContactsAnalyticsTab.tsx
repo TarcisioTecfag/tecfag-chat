@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/select";
 import { useEnhancedAvatarSrc } from "@/lib/avatar-image";
 import { buildPhoneQueryPlan, matchesPhoneSearchQuery } from "@/lib/utils";
+import { readGestaoClientCache, writeGestaoClientCache } from "@/lib/gestao-client-cache";
 import {
   Users,
   Building2,
@@ -348,7 +349,15 @@ export function ContactsAnalyticsTab({
   const navigate = useNavigate();
   const { setActiveQueue, setSelectedChatId, setActiveView } = useChat();
 
-  const [period, setPeriod] = useState<"7d" | "30d" | "90d" | "month" | "all">("30d");
+  const mapGlobalPeriod = (gp?: string): "7d" | "30d" | "90d" | "month" | "all" => {
+    if (gp === "7d" || gp === "30d" || gp === "90d" || gp === "month" || gp === "all") return gp;
+    if (gp === "today") return "7d";
+    return "30d";
+  };
+
+  const [period, setPeriod] = useState<"7d" | "30d" | "90d" | "month" | "all">(() =>
+    mapGlobalPeriod(globalPeriod),
+  );
   const [operatorFilter, setOperatorFilter] = useState<string>("all");
   const [channelFilter, setChannelFilter] = useState<string>("all");
   const [loading, setLoading] = useState(false);
@@ -356,13 +365,8 @@ export function ContactsAnalyticsTab({
 
   useEffect(() => {
     if (!globalPeriod) return;
-    const mapped: "7d" | "30d" | "90d" | "month" | "all" =
-      globalPeriod === "7d" || globalPeriod === "30d" || globalPeriod === "90d" || globalPeriod === "month" || globalPeriod === "all"
-        ? globalPeriod
-        : globalPeriod === "today"
-          ? "7d"
-          : "30d";
-    setPeriod(mapped);
+    const mapped = mapGlobalPeriod(globalPeriod);
+    setPeriod((prev) => (prev === mapped ? prev : mapped));
   }, [globalPeriod]);
 
   // Estados de interação das seções inferiores
@@ -385,21 +389,33 @@ export function ContactsAnalyticsTab({
 
   const loadAnalytics = useCallback(async () => {
     if (!tenant || !scopeInitialized) return;
-    setLoading(true);
+    const params = new URLSearchParams(scopeQueryString);
+    params.set("tenantId", tenant);
+    params.set("period", period);
+    if (operatorFilter !== "all") {
+      params.set("operatorId", operatorFilter);
+    } else if (!params.has("operatorId")) {
+      params.set("operatorId", "all");
+    }
+    params.set("channel", channelFilter);
+
+    const cacheKey = params.toString();
+    const cached = readGestaoClientCache<ContactsAnalyticsPayload>(
+      tenant,
+      "contacts-analytics",
+      cacheKey,
+    );
+    if (cached) {
+      setData(cached);
+    } else {
+      setLoading(true);
+    }
     try {
-      const params = new URLSearchParams(scopeQueryString);
-      params.set("tenantId", tenant);
-      params.set("period", period);
-      if (operatorFilter !== "all") {
-        params.set("operatorId", operatorFilter);
-      } else if (!params.has("operatorId")) {
-        params.set("operatorId", "all");
-      }
-      params.set("channel", channelFilter);
-      const res = await fetch(`/api/gestao/contacts-analytics?${params.toString()}`);
+      const res = await fetch(`/api/gestao/contacts-analytics?${cacheKey}`);
       if (res.ok) {
         const json = await res.json();
         setData(json);
+        writeGestaoClientCache(tenant, "contacts-analytics", cacheKey, json);
       }
     } catch (e) {
       console.error("[ContactsAnalyticsTab] Erro ao carregar métricas de clientes:", e);

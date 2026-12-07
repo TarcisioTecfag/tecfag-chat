@@ -54,10 +54,23 @@ function getBrtDateString(date: Date): string {
   return fmt.format(date);
 }
 
+function isBrtWeekend(dateStr: string): boolean {
+  const dow = new Date(`${dateStr}T12:00:00.000-03:00`).getUTCDay();
+  return dow === 0 || dow === 6;
+}
+
+// Evita reexecutar auto-cura de rascunhos v1 no mesmo escopo/perfil/dia em toda requisição
+const ensuredScopeKeysToday = new Set<string>();
+
 /**
- * Compila automaticamente relatórios reais dos últimos dias e semana atual
+ * Compila automaticamente relatórios reais dos últimos dias úteis/ativos e semana atual
  * quando o tenant possui operação ativa (conversas ou negociações CRM) mas
  * ainda não tem registros em ai_reports.
+ *
+ * Também auto-corrige rascunhos automáticos v1 escopados que tenham ficado zerados
+ * (bug histórico anterior em lastMessageTime) ou com perfil operacional desatualizado
+ * (ex.: Pós-Venda/Suporte gerado antes do perfil pos_venda) e remove rascunhos v1
+ * vazios de fim de semana (sábado/domingo sem expediente).
  */
 async function ensureRealReportsCompiled(
   tenantId: string,
@@ -66,6 +79,12 @@ async function ensureRealReportsCompiled(
   const scopeKey = scope?.scopeKey || "all";
   const scopeLabel = scopeKey !== "all" ? (scope?.scopeLabel ?? null) : null;
   const scopeSectorIds = scopeKey !== "all" && Array.isArray(scope?.sectorIds) ? scope.sectorIds : [];
+  const expectedProfile = scope?.reportProfile ?? "comercial";
+  const now = new Date();
+  const todayBrt = getBrtDateString(now);
+  const memoKey = `${tenantId}|${scopeKey}|${expectedProfile}|${todayBrt}`;
+  if (ensuredScopeKeysToday.has(memoKey)) return;
+
   try {
     const [hasConv] = await db
       .select({ id: conversations.id })
@@ -81,15 +100,15 @@ async function ensureRealReportsCompiled(
 
     if (!hasConv && !hasDeal) return;
 
-    const now = new Date();
-    const daysToCompileCount = scopeKey === "all" ? 7 : 4;
-    const datesToCompile: string[] = [];
-    for (let i = 0; i < daysToCompileCount; i++) {
-      const d = new Date(now.getTime() - i * 24 * 60 * 60 * 1000);
-      datesToCompile.push(getBrtDateString(d));
-    }
+    const targetActiveDays = scopeKey === "all" ? 7 : 4;
+    const maxLookbackDays = scopeKey === "all" ? 10 : 9;
+    let activeDaysReady = 0;
 
-    for (const dateStr of datesToCompile) {
+    for (let i = 0; i < maxLookbackDays && activeDaysReady < targetActiveDays; i++) {
+      const d = new Date(now.getTime() - i * 24 * 60 * 60 * 1000);
+      const dateStr = getBrtDateString(d);
+      const weekend = isBrtWeekend(dateStr);
+
       const existing = await db.query.aiReports.findFirst({
         where: and(
           eq(aiReports.tenantId, tenantId),
@@ -98,7 +117,75 @@ async function ensureRealReportsCompiled(
           eq(aiReports.scopeKey, scopeKey),
         ),
       });
-      if (existing) continue;
+
+      if (existing) {
+        const existingData = (existing.reportData as any) || {};
+        const existingVol = Number(existingData?.kpis?.volume ?? 0);
+        const existingProfile = existingData?.reportProfile as string | undefined;
+        const isAutoV1Draft =
+          scopeKey !== "all" && existing.stage === "rascunho" && existing.currentVersion === "v1";
+        const needsHeal =
+          isAutoV1Draft &&
+          (existingVol === 0 || (expectedProfile !== "comercial" && existingProfile !== expectedProfile));
+
+        if (!needsHeal) {
+          if (!weekend || existingVol > 0) activeDaysReady++;
+          continue;
+        }
+
+        const anchor = new Date(`${dateStr}T18:00:00.000-03:00`);
+        const { storedReport, markdown } = await buildStoredReport(
+          tenantId,
+          "daily",
+          dateStr,
+          anchor,
+          { skipAi: true, scope },
+        );
+
+        // Remove rascunho v1 vazio de sábado/domingo sem expediente
+        if (weekend && storedReport.kpis.volume === 0) {
+          await db
+            .delete(aiReportVersions)
+            .where(
+              and(
+                eq(aiReportVersions.tenantId, tenantId),
+                eq(aiReportVersions.reportId, existing.id),
+              ),
+            );
+          await db
+            .delete(aiReports)
+            .where(and(eq(aiReports.tenantId, tenantId), eq(aiReports.id, existing.id)));
+          continue;
+        }
+
+        const healedData = { ...storedReport, id: existing.id };
+        await db
+          .update(aiReports)
+          .set({
+            scopeLabel,
+            scopeSectorIds,
+            reportMarkdown: markdown,
+            reportData: healedData as any,
+            headline: healedData.headline,
+            summary: healedData.summary,
+            confidence: healedData.confidence,
+          })
+          .where(and(eq(aiReports.tenantId, tenantId), eq(aiReports.id, existing.id)));
+
+        await db
+          .update(aiReportVersions)
+          .set({ reportData: healedData as any })
+          .where(
+            and(
+              eq(aiReportVersions.tenantId, tenantId),
+              eq(aiReportVersions.reportId, existing.id),
+              eq(aiReportVersions.version, "v1"),
+            ),
+          );
+
+        activeDaysReady++;
+        continue;
+      }
 
       const anchor = new Date(`${dateStr}T18:00:00.000-03:00`);
       const { storedReport, markdown } = await buildStoredReport(
@@ -108,6 +195,11 @@ async function ensureRealReportsCompiled(
         anchor,
         { skipAi: true, scope },
       );
+
+      // Não gera rascunho vazio para sábado/domingo sem movimentação
+      if (weekend && storedReport.kpis.volume === 0) {
+        continue;
+      }
 
       await db
         .insert(aiReports)
@@ -144,9 +236,11 @@ async function ensureRealReportsCompiled(
           reportData: storedReport as any,
         })
         .onConflictDoNothing();
+
+      activeDaysReady++;
     }
 
-    // Compila também o consolidado semanal da semana atual
+    // Compila (ou cura se rascunho v1 antigo) o consolidado semanal da semana atual
     const weekStr = getWeekString(now);
     const existingWeekly = await db.query.aiReports.findFirst({
       where: and(
@@ -157,7 +251,16 @@ async function ensureRealReportsCompiled(
       ),
     });
 
-    if (!existingWeekly) {
+    const existingWeeklyData = (existingWeekly?.reportData as any) || {};
+    const weeklyNeedsHeal =
+      Boolean(existingWeekly) &&
+      scopeKey !== "all" &&
+      existingWeekly?.stage === "rascunho" &&
+      existingWeekly?.currentVersion === "v1" &&
+      (Number(existingWeeklyData?.kpis?.volume ?? 0) === 0 ||
+        (expectedProfile !== "comercial" && existingWeeklyData?.reportProfile !== expectedProfile));
+
+    if (!existingWeekly || weeklyNeedsHeal) {
       const { storedReport, markdown } = await buildStoredReport(
         tenantId,
         "weekly",
@@ -166,42 +269,74 @@ async function ensureRealReportsCompiled(
         { skipAi: true, scope },
       );
 
-      await db
-        .insert(aiReports)
-        .values({
-          id: storedReport.id,
-          tenantId,
-          type: "weekly",
-          period: weekStr,
-          scopeKey,
-          scopeLabel,
-          scopeSectorIds,
-          reportMarkdown: markdown,
-          reportData: storedReport as any,
-          stage: "rascunho",
-          currentVersion: "v1",
-          headline: storedReport.headline,
-          summary: storedReport.summary,
-          confidence: storedReport.confidence,
-          generatedAt: now,
-        })
-        .onConflictDoNothing();
+      if (existingWeekly && weeklyNeedsHeal) {
+        const healedWeekly = { ...storedReport, id: existingWeekly.id };
+        await db
+          .update(aiReports)
+          .set({
+            scopeLabel,
+            scopeSectorIds,
+            reportMarkdown: markdown,
+            reportData: healedWeekly as any,
+            headline: healedWeekly.headline,
+            summary: healedWeekly.summary,
+            confidence: healedWeekly.confidence,
+          })
+          .where(and(eq(aiReports.tenantId, tenantId), eq(aiReports.id, existingWeekly.id)));
 
-      await db
-        .insert(aiReportVersions)
-        .values({
-          id: `rev-init-${storedReport.id}-v1`,
-          reportId: storedReport.id,
-          tenantId,
-          version: "v1",
-          createdAt: storedReport.versions[0]?.createdAt ?? storedReport.syncedAt,
-          author: storedReport.versions[0]?.author ?? "IA Executiva",
-          note: "Consolidado semanal compilado automaticamente.",
-          stage: "rascunho",
-          reportData: storedReport as any,
-        })
-        .onConflictDoNothing();
+        await db
+          .update(aiReportVersions)
+          .set({ reportData: healedWeekly as any })
+          .where(
+            and(
+              eq(aiReportVersions.tenantId, tenantId),
+              eq(aiReportVersions.reportId, existingWeekly.id),
+              eq(aiReportVersions.version, "v1"),
+            ),
+          );
+      } else {
+        await db
+          .insert(aiReports)
+          .values({
+            id: storedReport.id,
+            tenantId,
+            type: "weekly",
+            period: weekStr,
+            scopeKey,
+            scopeLabel,
+            scopeSectorIds,
+            reportMarkdown: markdown,
+            reportData: storedReport as any,
+            stage: "rascunho",
+            currentVersion: "v1",
+            headline: storedReport.headline,
+            summary: storedReport.summary,
+            confidence: storedReport.confidence,
+            generatedAt: now,
+          })
+          .onConflictDoNothing();
+
+        await db
+          .insert(aiReportVersions)
+          .values({
+            id: `rev-init-${storedReport.id}-v1`,
+            reportId: storedReport.id,
+            tenantId,
+            version: "v1",
+            createdAt: storedReport.versions[0]?.createdAt ?? storedReport.syncedAt,
+            author: storedReport.versions[0]?.author ?? "IA Executiva",
+            note: "Consolidado semanal compilado automaticamente.",
+            stage: "rascunho",
+            reportData: storedReport as any,
+          })
+          .onConflictDoNothing();
+      }
     }
+
+    if (ensuredScopeKeysToday.size > 500) {
+      ensuredScopeKeysToday.clear();
+    }
+    ensuredScopeKeysToday.add(memoKey);
   } catch (err: any) {
     console.warn("[gestao/reports-v2] Aviso ao compilar relatórios iniciais:", err?.message);
   }
@@ -255,6 +390,7 @@ export const Route = createFileRoute("/api/gestao/reports-v2")({
                     ? Array.from(gestaoScope.effectiveOperatorIds)
                     : [],
                   includeUnassigned: gestaoScope.includeUnassigned,
+                  reportProfile: gestaoScope.scopeReportProfile,
                 }
               : null;
 

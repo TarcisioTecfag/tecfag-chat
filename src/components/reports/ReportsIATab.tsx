@@ -41,6 +41,30 @@ import { SystemTooltip } from "@/components/ui/tooltip";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { getAiPersona } from "@/lib/ai-persona";
 import { cn } from "@/lib/utils";
+import { readGestaoClientCache, writeGestaoClientCache } from "@/lib/gestao-client-cache";
+import type { ScopeReportProfile } from "@/hooks/useGestaoScope";
+
+const REPORT_PROFILE_META: Record<
+  ScopeReportProfile,
+  { badge: string; description: string }
+> = {
+  comercial: {
+    badge: "Funil Comercial",
+    description: "KPIs de atendimento, SLA, QA, pipeline e vendas ganhas em R$",
+  },
+  pos_venda: {
+    badge: "Funil de Atendimentos · Pós-Venda & Suporte",
+    description: "Chamados abertos/resolvidos, backlog por etapa, SLA, QA e satisfação",
+  },
+  financeiro: {
+    badge: "Gestão Financeira",
+    description: "Atendimentos financeiros, resolução de demandas, SLA e pendências",
+  },
+  misto: {
+    badge: "Visão Integrada 360º",
+    description: "Consolidação multidisciplinar dos setores selecionados",
+  },
+};
 
 export function ReportsIATab({
   tenant,
@@ -49,6 +73,7 @@ export function ReportsIATab({
   scopeKey = "all",
   scopeLabel,
   scopeInitialized = true,
+  reportProfile = "comercial",
 }: {
   tenant: string;
   refreshTrigger?: number;
@@ -56,6 +81,7 @@ export function ReportsIATab({
   scopeKey?: string;
   scopeLabel?: string;
   scopeInitialized?: boolean;
+  reportProfile?: ScopeReportProfile;
 }) {
   const activeTenant = tenant && tenant !== "undefined" && tenant !== "null" ? tenant : "valem";
   const persona = getAiPersona(activeTenant);
@@ -87,19 +113,31 @@ export function ReportsIATab({
   const [savingSchedule, setSavingSchedule] = useState(false);
   const [scheduleSavedMsg, setScheduleSavedMsg] = useState<string | null>(null);
 
-  // ── Fetch de dados da API (segmentado por escopo de gestão) ──
+  // ── Fetch de dados da API (segmentado por escopo de gestão + SWR de sessão) ──
   const fetchReports = useCallback(async () => {
     if (!scopeInitialized) return;
-    setLoaded(false);
+    const params = new URLSearchParams(scopeQueryString);
+    params.set("tenantId", activeTenant);
+    const cacheKey = `${params.toString()}|prof=${reportProfile}`;
+
+    const cached = readGestaoClientCache<StoredReport[]>(activeTenant, "reports-v2", cacheKey, 90_000);
+    if (cached && cached.length > 0) {
+      loadReports(cached);
+      setReportList(cached);
+      setActiveId((prev) => (prev && cached.some((r) => r.id === prev) ? prev : (cached[0]?.id ?? "")));
+      setLoaded(true);
+    } else {
+      setLoaded(false);
+    }
+
     try {
-      const params = new URLSearchParams(scopeQueryString);
-      params.set("tenantId", activeTenant);
       const res = await fetch(`/api/gestao/reports-v2?${params.toString()}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data: StoredReport[] = await res.json();
       loadReports(data);
       setReportList(data);
       setActiveId((prev) => (prev && data.some((r) => r.id === prev) ? prev : (data[0]?.id ?? "")));
+      writeGestaoClientCache(activeTenant, "reports-v2", cacheKey, data);
 
       // Hidrata feedback salvo no banco
       const hydratedFeedback: Record<string, FeedbackValue> = {};
@@ -119,12 +157,14 @@ export function ReportsIATab({
       setError(null);
     } catch (e: any) {
       console.error("[ReportsIATab] Erro ao carregar relatórios:", e);
-      setError(e.message);
-      loadReports([]);
-      setReportList([]);
+      if (!cached) {
+        setError(e.message);
+        loadReports([]);
+        setReportList([]);
+      }
       setLoaded(true);
     }
-  }, [activeTenant, scopeQueryString, scopeInitialized]);
+  }, [activeTenant, scopeQueryString, scopeInitialized, reportProfile]);
 
   useEffect(() => {
     fetchReports();
@@ -619,14 +659,17 @@ export function ReportsIATab({
           <div className="space-y-5">
             {scopeKey && scopeKey !== "all" && scopeLabel && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/[0.06] px-3.5 py-2 text-xs">
-                <div className="flex items-center gap-2 min-w-0">
+                <div className="flex items-center gap-2 min-w-0 flex-wrap">
                   <Crown className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
                   <span className="font-bold text-foreground truncate">
                     Relatório segmentado: <span className="text-amber-700 dark:text-amber-400">{scopeLabel}</span>
                   </span>
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-primary/10 text-primary border border-primary/20">
+                    {REPORT_PROFILE_META[report.reportProfile ?? reportProfile]?.badge ?? "Funil Comercial"}
+                  </span>
                 </div>
                 <span className="text-[11px] text-muted-foreground">
-                  KPIs, QA, CRM e recomendações exclusivos deste recorte
+                  {REPORT_PROFILE_META[report.reportProfile ?? reportProfile]?.description}
                 </span>
               </div>
             )}

@@ -27,6 +27,13 @@ import {
   isStageVisibleToSession,
 } from "../../../lib/access-control/crm-record-access";
 import { buildConsultantAvatarResolver } from "../../../lib/commercial/avatar-matcher";
+import { getGestaoResponseCache } from "../../../lib/gestao-response-cache";
+
+const crmAnalyticsCache = getGestaoResponseCache<string>("gestao:crm-analytics", {
+  ttlMs: 30_000,
+  staleWindowMs: 90_000,
+  maxEntries: 120,
+});
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -151,18 +158,45 @@ export const Route = createFileRoute("/api/gestao/crm-analytics")({
         const filterPipelineId = (url.searchParams.get("pipelineId") || "all").trim();
         const filterOperatorId = (url.searchParams.get("operatorId") || "all").trim();
         const filterSource = (url.searchParams.get("source") || "all").trim();
+        const bypassCache = url.searchParams.get("refresh") === "1";
 
         try {
           const gestaoScope = await resolveGestaoScope(session, url.searchParams);
-          const now = new Date();
-          const dayMs = 24 * 60 * 60 * 1000;
-          const periodRange = resolvePeriodRange(periodKey, now);
-
           const allowedPipelines = getAllowedPipelineIds(session);
           const restrictDealsToOwnOperator =
             session.operator.role !== "admin" &&
             session.permissions?.crm?.canViewAllDeals !== true &&
             session.permissions?.analytics?.canAccessOverview !== true;
+
+          const allowedPipelinesKey = allowedPipelines
+            ? [...allowedPipelines].sort().join(",")
+            : "all";
+          const cacheKey = [
+            "p",
+            periodKey,
+            "pl",
+            filterPipelineId,
+            "op",
+            filterOperatorId,
+            "src",
+            filterSource,
+            "sc",
+            gestaoScope.scopeKey,
+            "ap",
+            allowedPipelinesKey,
+            "own",
+            restrictDealsToOwnOperator ? session.operator.id : "0",
+            "vis",
+            session.operator.role === "admin" ? "admin" : session.operator.groupId ?? session.operator.id,
+          ].join("|");
+
+          const { payload, status: cacheStatus } = await crmAnalyticsCache.getOrCompute(
+            tenantId,
+            cacheKey,
+            async () => {
+          const now = new Date();
+          const dayMs = 24 * 60 * 60 * 1000;
+          const periodRange = resolvePeriodRange(periodKey, now);
 
           // 1. Load all tenant-isolated CRM & Operator entities in parallel
           const [
@@ -1591,8 +1625,7 @@ export const Route = createFileRoute("/api/gestao/crm-analytics")({
             .sort((a, b) => b.urgencyScore - a.urgencyScore || b.value - a.value)
             .slice(0, 35);
 
-          return new Response(
-            JSON.stringify({
+          return JSON.stringify({
               filters: {
                 pipelines: visiblePipelines.map((p) => {
                   const stat = pipelineStatsForFilter.get(p.id) || {
@@ -1716,12 +1749,20 @@ export const Route = createFileRoute("/api/gestao/crm-analytics")({
               },
               consultantsBreakdown,
               radarDeals,
-            }),
-            {
-              status: 200,
-              headers: { ...corsHeaders, "Content-Type": "application/json" },
-            }
+              scopeMeta: serializeGestaoScopeMeta(gestaoScope),
+            });
+            },
+            { bypassCache },
           );
+
+          return new Response(payload, {
+            status: 200,
+            headers: {
+              ...corsHeaders,
+              "Content-Type": "application/json",
+              "X-Cache": cacheStatus,
+            },
+          });
         } catch (error) {
           console.error("[CRM Analytics API Error]:", error);
           return new Response(

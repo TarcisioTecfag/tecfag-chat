@@ -21,6 +21,13 @@ import {
   serializeGestaoScopeMeta,
 } from "../../../lib/gestao-scope";
 import { conversationReadCondition } from "../../../lib/access-control/conversation-access";
+import { getGestaoResponseCache } from "../../../lib/gestao-response-cache";
+
+const contactsAnalyticsCache = getGestaoResponseCache("contacts-analytics", {
+  ttlMs: 30_000,
+  staleWindowMs: 90_000,
+  maxEntries: 80,
+});
 import { buildConsultantAvatarResolver } from "../../../lib/commercial/avatar-matcher";
 
 const corsHeaders = {
@@ -127,9 +134,18 @@ export const Route = createFileRoute("/api/gestao/contacts-analytics")({
           : "30d";
         const filterOperatorId = url.searchParams.get("operatorId") || "all";
         const filterChannel = url.searchParams.get("channel") || "all";
+        const bypassCache = url.searchParams.get("fresh") === "1";
 
         try {
           const gestaoScope = await resolveGestaoScope(session, url.searchParams);
+          const isPersonalScope =
+            Boolean(walletScope) || restrictDealsToOperator || gestaoScope.isLocked;
+          const cacheKey = `${isPersonalScope ? session.operator.id : "shared"}:${periodKey}:${filterOperatorId}:${filterChannel}:${gestaoScope.scopeKey}:${gestaoScope.requestedOperatorId ?? "all"}:${gestaoScope.includeUnassigned ? "u1" : "u0"}:${gestaoScope.isLocked ? "L" : "U"}`;
+
+          const { payload, status: cacheStatus } = await contactsAnalyticsCache.getOrCompute(
+            tenantId,
+            cacheKey,
+            async () => {
           const now = new Date();
           const dayMs = 24 * 60 * 60 * 1000;
           const thirtyDaysAgo = new Date(now.getTime() - 30 * dayMs);
@@ -1192,8 +1208,7 @@ export const Route = createFileRoute("/api/gestao/contacts-analytics")({
               ? Math.round((contactsWithAnyDealCount / totalBase) * 100)
               : 0;
 
-          return new Response(
-            JSON.stringify({
+          return JSON.stringify({
               // Campos originais (100% compatíveis)
               clientMetrics,
               avgDaysWithoutService,
@@ -1279,11 +1294,18 @@ export const Route = createFileRoute("/api/gestao/contacts-analytics")({
               acquisitionCampaigns,
               consultantPortfolios,
               priorityClients: priorityClientsList.slice(0, 80),
-            }),
-            {
-              headers: { ...corsHeaders, "Content-Type": "application/json" },
-            }
+            });
+            },
+            { bypassCache },
           );
+
+          return new Response(payload, {
+            headers: {
+              ...corsHeaders,
+              "Content-Type": "application/json",
+              "X-Cache": cacheStatus,
+            },
+          });
         } catch (e: any) {
           console.error("[gestao/contacts-analytics] Erro GET:", e);
           return new Response(

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useChat } from "@/hooks/useChatState";
 import { useTabNavigation } from "@/hooks/useTabNavigation";
 import {
@@ -30,6 +30,7 @@ import { CrmAnalyticsTab } from "@/components/chat/CrmAnalyticsTab";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useGestaoScope } from "@/hooks/useGestaoScope";
 import { GestaoScopeBar } from "@/components/chat/GestaoScopeBar";
+import { readGestaoClientCache, writeGestaoClientCache } from "@/lib/gestao-client-cache";
 import { buildAppRoutePath, getInitialTabFromUrl, useSyncModuleTabWithUrl } from "@/lib/app-routes";
 import { AppNavLink } from "@/components/ui/AppNavLink";
 import { useEnhancedAvatarSrc } from "@/lib/avatar-image";
@@ -3027,6 +3028,10 @@ function ReportsTab({ reports, loading }: { reports: AiReportData[]; loading: bo
   );
 }
 
+function mapScopePeriodToPerfPeriod(p: string): PerformancePeriod {
+  return p === "today" || p === "7d" || p === "15d" || p === "30d" || p === "month" ? p : "30d";
+}
+
 // ── Componente Principal ─────────────────────────────────────────────────────
 export function AnalyticsView() {
   const { tenant } = useChat();
@@ -3036,13 +3041,54 @@ export function AnalyticsView() {
   const [lastRefresh, setLastRefresh] = useState(new Date());
   const [performanceError, setPerformanceError] = useState<string | null>(null);
 
-  // Estados para dados reais das abas
+  const allTabs: { id: AnalyticsTab; label: string; icon: React.ElementType }[] = [
+    { id: "overview",     label: "Visão Geral",   icon: Eye },
+    { id: "performance",  label: "Desempenho",     icon: BarChart2 },
+    { id: "sla",          label: "SLA & Tempos",   icon: Clock },
+    { id: "contacts",     label: "Clientes",       icon: Users },
+    { id: "crm",          label: "CRM & Funis",    icon: Briefcase },
+    { id: "reports",      label: "Relatórios IA",  icon: FileText },
+    { id: "costs",        label: "Custos",         icon: Coins },
+  ];
+
+  const allowedTabs = allTabs.filter((t) => canAccessAnalyticsTab(t.id));
+  const allowedTabIds = useMemo(() => allowedTabs.map((t) => t.id), [allowedTabs]);
+  const [activeTab, setActiveTab] = useState<AnalyticsTab>(() =>
+    getInitialTabFromUrl("analytics", allowedTabs[0]?.id || "overview", allowedTabIds),
+  );
+
+  useTabNavigation({
+    tabs: allowedTabIds,
+    activeTab,
+    onChange: setActiveTab,
+  });
+
+  useSyncModuleTabWithUrl({
+    viewId: "analytics",
+    activeTab,
+    setActiveTab,
+    allowedTabs: allowedTabIds,
+  });
+
+  const [costViewMode, setCostViewMode] = useState<"ai" | "meta">("ai");
+
+  useEffect(() => {
+    if (!allowedTabs.some((t) => t.id === activeTab)) {
+      if (allowedTabs.length > 0) {
+        setActiveTab(allowedTabs[0].id);
+      }
+    }
+  }, [allowedTabs, activeTab]);
+
+  // Estados para dados reais das abas (carregados sob demanda por aba ativa + SWR em sessionStorage)
   const [overview, setOverview] = useState<any | null>(null);
   const [alerts, setAlerts] = useState<any[]>([]);
   const [audits, setAudits] = useState<any[]>([]);
 
-  // Filtros executivos da aba Desempenho
-  const [perfPeriod, setPerfPeriod] = useState<PerformancePeriod>("7d");
+  // Filtros executivos da aba Desempenho (inicializado direto do escopo para evitar double-fetch)
+  const [perfPeriod, setPerfPeriod] = useState<PerformancePeriod>(() =>
+    mapScopePeriodToPerfPeriod(gestaoScope.selection.period),
+  );
   const [perfSectorFilter, setPerfSectorFilter] = useState<string>("all");
   const [perfChannelFilter, setPerfChannelFilter] = useState<PerformanceChannelFilter>("all");
   const [perfLoading, setPerfLoading] = useState(false);
@@ -3072,15 +3118,6 @@ export function AnalyticsView() {
     operators: [],
   });
 
-  const [contactsData, setContactsData] = useState<ContactsAnalyticsPayload>({
-    clientMetrics: [],
-    avgDaysWithoutService: 0,
-    avgFrequency: 0,
-    ragConversionPct: 0,
-  });
-
-  const [reports, setReports] = useState<AiReportData[]>([]);
-
   const [lcMetrics, setLcMetrics] = useState<{
     totalChats: number;
     activeSessions: number;
@@ -3089,156 +3126,217 @@ export function AnalyticsView() {
     conversionRate: number;
   } | null>(null);
 
-  // Sincroniza período global da GestaoScopeBar com a aba Desempenho
+  const fetchSeqRef = useRef(0);
+
+  // Sincroniza período global da GestaoScopeBar com a aba Desempenho sem causar double-fetch
   useEffect(() => {
-    const p = gestaoScope.selection.period;
-    const mapped: PerformancePeriod =
-      p === "today" || p === "7d" || p === "15d" || p === "30d" || p === "month" ? p : "30d";
-    setPerfPeriod(mapped);
+    const mapped = mapScopePeriodToPerfPeriod(gestaoScope.selection.period);
+    setPerfPeriod((prev) => (prev === mapped ? prev : mapped));
   }, [gestaoScope.selection.period]);
 
-  const fetchPerformanceOnly = useCallback(
-    async (
-      periodArg: PerformancePeriod,
-      sectorArg: string,
-      channelArg: PerformanceChannelFilter
-    ) => {
+  // Carrega SOMENTE os endpoints exigidos pela aba ativa (lazy-load + SWR client cache)
+  const fetchData = useCallback(
+    async (forceRefresh = false) => {
       if (!gestaoScope.initialized) return;
-      setPerfLoading(true);
-      setPerformanceError(null);
-      try {
-        const params = new URLSearchParams(gestaoScope.queryString);
-        params.set("tenantId", String(tenant || ""));
-        params.set("period", periodArg);
-        if (sectorArg && sectorArg !== "all") {
-          params.set("sectorId", sectorArg);
-        }
-        params.set("channel", channelArg);
-        const perfRes = await fetch(`/api/gestao/performance?${params.toString()}`);
-        if (perfRes.ok) {
-          const pData = await perfRes.json();
-          setPerformanceData({
-            ...pData,
-            volumes: pData.volumes || [],
-            channels: pData.channels || [],
-            sectors: pData.sectors || [],
-            sectorDetails: pData.sectorDetails || [],
-            hourlyDemand: pData.hourlyDemand || [],
-            consultantProductivity: pData.consultantProductivity || [],
-          });
-        } else {
-          setPerformanceData({ volumes: [], channels: [], sectors: [] });
-          setPerformanceError("Indicadores de desempenho indisponíveis. Tente atualizar novamente.");
-        }
-      } catch (e) {
-        console.error("[AnalyticsView] Erro ao atualizar aba Desempenho:", e);
-        setPerformanceError("Não foi possível atualizar os indicadores de desempenho.");
-      } finally {
-        setPerfLoading(false);
-      }
-    },
-    [tenant, gestaoScope.initialized, gestaoScope.queryString]
-  );
 
-  const fetchData = useCallback(async () => {
-    if (!gestaoScope.initialized) return;
-    setLoading(true);
-    setPerformanceError(null);
-    try {
+      // Abas autônomas fazem seu próprio fetch sob demanda (evita 4–5 APIs desperdiçadas no mount)
+      if (
+        activeTab === "contacts" ||
+        activeTab === "crm" ||
+        activeTab === "reports" ||
+        activeTab === "costs"
+      ) {
+        if (forceRefresh) {
+          setLastRefresh(new Date());
+        }
+        return;
+      }
+
+      const seq = ++fetchSeqRef.current;
       const baseScopeParams = new URLSearchParams(gestaoScope.queryString);
       baseScopeParams.set("tenantId", String(tenant || ""));
 
-      const perfParams = new URLSearchParams(baseScopeParams);
-      perfParams.set("period", perfPeriod);
-      if (perfSectorFilter && perfSectorFilter !== "all") {
-        perfParams.set("sectorId", perfSectorFilter);
-      }
-      perfParams.set("channel", perfChannelFilter);
+      if (activeTab === "overview") {
+        const cacheKey = baseScopeParams.toString();
+        const cached = !forceRefresh
+          ? readGestaoClientCache<{ overview: any; alerts: any[]; audits: any[] }>(
+              tenant,
+              "analytics:overview",
+              cacheKey,
+            )
+          : null;
+        if (cached) {
+          setOverview(cached.overview);
+          setAlerts(cached.alerts);
+          setAudits(cached.audits);
+        } else {
+          setLoading(true);
+        }
 
-      const slaParams = new URLSearchParams(baseScopeParams);
-      slaParams.set("period", gestaoScope.selection.period);
+        try {
+          const reqParams = new URLSearchParams(baseScopeParams);
+          if (forceRefresh) reqParams.set("refresh", "1");
+          const auditsParams = new URLSearchParams(reqParams);
+          auditsParams.set("limit", "25");
 
-      const auditsParams = new URLSearchParams(baseScopeParams);
-      auditsParams.set("limit", "50");
+          const [ovRes, alRes, auRes] = await Promise.all([
+            fetch(`/api/gestao/overview?${reqParams.toString()}`),
+            fetch(`/api/gestao/alerts?${reqParams.toString()}`),
+            fetch(`/api/gestao/audits?${auditsParams.toString()}`),
+          ]);
+          if (seq !== fetchSeqRef.current) return;
 
-      // Buscar dados reais de todas as APIs do módulo de estatísticas em paralelo (já escopadas)
-      const [ovRes, alRes, auRes, perfRes, slaRes, contRes, repRes] = await Promise.all([
-        fetch(`/api/gestao/overview?${baseScopeParams.toString()}`),
-        fetch(`/api/gestao/alerts?${baseScopeParams.toString()}`),
-        fetch(`/api/gestao/audits?${auditsParams.toString()}`),
-        fetch(`/api/gestao/performance?${perfParams.toString()}`),
-        fetch(`/api/gestao/sla?${slaParams.toString()}`),
-        fetch(`/api/gestao/contacts-analytics?${slaParams.toString()}`),
-        fetch(`/api/gestao/reports?tenantId=${tenant}`),
-      ]);
+          let nextOv = cached?.overview ?? null;
+          let nextAl = cached?.alerts ?? [];
+          let nextAu = cached?.audits ?? [];
 
-      if (ovRes.ok) setOverview(await ovRes.json());
-      if (alRes.ok) {
-        const alData = await alRes.json();
-        setAlerts(Array.isArray(alData) ? alData : alData?.alerts || []);
-      }
-      if (auRes.ok) {
-        const auData = await auRes.json();
-        setAudits(Array.isArray(auData) ? auData : auData?.audits || []);
-      }
+          if (ovRes.ok) {
+            nextOv = await ovRes.json();
+            setOverview(nextOv);
+          }
+          if (alRes.ok) {
+            const alData = await alRes.json();
+            nextAl = Array.isArray(alData) ? alData : alData?.alerts || [];
+            setAlerts(nextAl);
+          }
+          if (auRes.ok) {
+            const auData = await auRes.json();
+            nextAu = Array.isArray(auData) ? auData : auData?.audits || [];
+            setAudits(nextAu);
+          }
 
-      if (perfRes.ok) {
-        const pData = await perfRes.json();
-        setPerformanceData({
-          ...pData,
-          volumes: pData.volumes || [],
-          channels: pData.channels || [],
-          sectors: pData.sectors || [],
-          sectorDetails: pData.sectorDetails || [],
-          hourlyDemand: pData.hourlyDemand || [],
-          consultantProductivity: pData.consultantProductivity || [],
-        });
-      } else {
-        setPerformanceData({ volumes: [], channels: [], sectors: [] });
-        setPerformanceError("Indicadores de desempenho indisponíveis. Tente atualizar novamente.");
-      }
-
-      if (slaRes.ok) {
-        const sData = await slaRes.json();
-        setSlaData({
-          overallSlaPct: sData.overallSlaPct ?? 100,
-          overdueCount: sData.overdueCount ?? 0,
-          totalSlaCount: sData.totalSlaCount,
-          withinSlaCount: sData.withinSlaCount,
-          overallAvgResponseSeconds: sData.overallAvgResponseSeconds,
-          operators: sData.operators || [],
-        });
-      }
-
-      if (contRes.ok) {
-        const cData = await contRes.json();
-        setContactsData({
-          ...cData,
-          clientMetrics: cData.clientMetrics || [],
-          avgDaysWithoutService: cData.avgDaysWithoutService ?? 0,
-          avgFrequency: cData.avgFrequency ?? 0,
-          ragConversionPct: cData.ragConversionPct ?? 0,
-        });
+          writeGestaoClientCache(tenant, "analytics:overview", cacheKey, {
+            overview: nextOv,
+            alerts: nextAl,
+            audits: nextAu,
+          });
+          setLastRefresh(new Date());
+        } catch (e) {
+          console.error("[AnalyticsView] Erro ao carregar Visão Geral:", e);
+        } finally {
+          if (seq === fetchSeqRef.current) setLoading(false);
+        }
+        return;
       }
 
-      if (repRes.ok) {
-        const rData = await repRes.json();
-        if (Array.isArray(rData)) setReports(rData);
+      if (activeTab === "performance") {
+        const perfParams = new URLSearchParams(baseScopeParams);
+        perfParams.set("period", perfPeriod);
+        if (perfSectorFilter && perfSectorFilter !== "all") {
+          perfParams.set("sectorId", perfSectorFilter);
+        }
+        perfParams.set("channel", perfChannelFilter);
+        const cacheKey = perfParams.toString();
+
+        const cached = !forceRefresh
+          ? readGestaoClientCache<PerformancePayload>(tenant, "analytics:performance", cacheKey)
+          : null;
+        if (cached) {
+          setPerformanceData(cached);
+          setPerformanceError(null);
+        } else {
+          setPerfLoading(true);
+          setLoading(true);
+        }
+
+        try {
+          const reqParams = new URLSearchParams(perfParams);
+          if (forceRefresh) reqParams.set("refresh", "1");
+          const perfRes = await fetch(`/api/gestao/performance?${reqParams.toString()}`);
+          if (seq !== fetchSeqRef.current) return;
+
+          if (perfRes.ok) {
+            const pData = await perfRes.json();
+            const normalized: PerformancePayload = {
+              ...pData,
+              volumes: pData.volumes || [],
+              channels: pData.channels || [],
+              sectors: pData.sectors || [],
+              sectorDetails: pData.sectorDetails || [],
+              hourlyDemand: pData.hourlyDemand || [],
+              consultantProductivity: pData.consultantProductivity || [],
+            };
+            setPerformanceData(normalized);
+            setPerformanceError(null);
+            writeGestaoClientCache(tenant, "analytics:performance", cacheKey, normalized);
+          } else if (!cached) {
+            setPerformanceData({ volumes: [], channels: [], sectors: [] });
+            setPerformanceError(
+              "Indicadores de desempenho indisponíveis. Tente atualizar novamente.",
+            );
+          }
+          setLastRefresh(new Date());
+        } catch (e) {
+          console.error("[AnalyticsView] Erro ao carregar Desempenho:", e);
+          if (!cached) {
+            setPerformanceData({ volumes: [], channels: [], sectors: [] });
+            setPerformanceError("Não foi possível atualizar os indicadores de desempenho.");
+          }
+        } finally {
+          if (seq === fetchSeqRef.current) {
+            setPerfLoading(false);
+            setLoading(false);
+          }
+        }
+        return;
       }
 
-      setLastRefresh(new Date());
-    } catch (e) {
-      console.error("[AnalyticsView] Erro ao carregar dados reais de BI:", e);
-      setPerformanceData({ volumes: [], channels: [], sectors: [] });
-      setPerformanceError("Não foi possível atualizar os indicadores de desempenho.");
-    } finally {
-      setLoading(false);
-    }
-  }, [tenant, perfPeriod, perfSectorFilter, perfChannelFilter, gestaoScope.initialized, gestaoScope.queryString, gestaoScope.selection.period]);
+      if (activeTab === "sla") {
+        const slaParams = new URLSearchParams(baseScopeParams);
+        slaParams.set("period", gestaoScope.selection.period);
+        const cacheKey = slaParams.toString();
+
+        const cached = !forceRefresh
+          ? readGestaoClientCache<typeof slaData>(tenant, "analytics:sla", cacheKey)
+          : null;
+        if (cached) {
+          setSlaData(cached);
+        } else {
+          setLoading(true);
+        }
+
+        try {
+          const reqParams = new URLSearchParams(slaParams);
+          if (forceRefresh) reqParams.set("refresh", "1");
+          const slaRes = await fetch(`/api/gestao/sla?${reqParams.toString()}`);
+          if (seq !== fetchSeqRef.current) return;
+
+          if (slaRes.ok) {
+            const sData = await slaRes.json();
+            const normalized = {
+              overallSlaPct: sData.overallSlaPct ?? 100,
+              overdueCount: sData.overdueCount ?? 0,
+              totalSlaCount: sData.totalSlaCount,
+              withinSlaCount: sData.withinSlaCount,
+              overallAvgResponseSeconds: sData.overallAvgResponseSeconds,
+              operators: sData.operators || [],
+            };
+            setSlaData(normalized);
+            writeGestaoClientCache(tenant, "analytics:sla", cacheKey, normalized);
+          }
+          setLastRefresh(new Date());
+        } catch (e) {
+          console.error("[AnalyticsView] Erro ao carregar SLA:", e);
+        } finally {
+          if (seq === fetchSeqRef.current) setLoading(false);
+        }
+      }
+    },
+    [
+      activeTab,
+      tenant,
+      perfPeriod,
+      perfSectorFilter,
+      perfChannelFilter,
+      gestaoScope.initialized,
+      gestaoScope.queryString,
+      gestaoScope.selection.period,
+    ],
+  );
 
   useEffect(() => {
     if (!gestaoScope.initialized) return;
-    void fetchData();
+    void fetchData(false);
   }, [fetchData, gestaoScope.initialized]);
 
   const scopedSlaOperators = useMemo(() => {
@@ -3259,7 +3357,9 @@ export function AnalyticsView() {
     };
   }, [overview, gestaoScope.selection.hideInactive]);
 
+  // Busca Live Chat (Site) apenas quando a aba Visão Geral estiver ativa
   useEffect(() => {
+    if (activeTab !== "overview" || !tenant) return;
     const load = async () => {
       try {
         const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || "";
@@ -3267,47 +3367,8 @@ export function AnalyticsView() {
         if (res.ok) setLcMetrics(await res.json());
       } catch {}
     };
-    load();
-  }, [tenant]);
-
-  const allTabs: { id: AnalyticsTab; label: string; icon: React.ElementType }[] = [
-    { id: "overview",     label: "Visão Geral",   icon: Eye },
-    { id: "performance",  label: "Desempenho",     icon: BarChart2 },
-    { id: "sla",          label: "SLA & Tempos",   icon: Clock },
-    { id: "contacts",     label: "Clientes",       icon: Users },
-    { id: "crm",          label: "CRM & Funis",    icon: Briefcase },
-    { id: "reports",      label: "Relatórios IA",  icon: FileText },
-    { id: "costs",        label: "Custos",         icon: Coins },
-  ];
-
-  const allowedTabs = allTabs.filter(t => canAccessAnalyticsTab(t.id));
-  const allowedTabIds = useMemo(() => allowedTabs.map((t) => t.id), [allowedTabs]);
-  const [activeTab, setActiveTab] = useState<AnalyticsTab>(() =>
-    getInitialTabFromUrl("analytics", allowedTabs[0]?.id || "overview", allowedTabIds),
-  );
-
-  useTabNavigation({
-    tabs: allowedTabIds,
-    activeTab,
-    onChange: setActiveTab,
-  });
-
-  useSyncModuleTabWithUrl({
-    viewId: "analytics",
-    activeTab,
-    setActiveTab,
-    allowedTabs: allowedTabIds,
-  });
-
-  const [costViewMode, setCostViewMode] = useState<"ai" | "meta">("ai");
-
-  useEffect(() => {
-    if (!allowedTabs.some(t => t.id === activeTab)) {
-      if (allowedTabs.length > 0) {
-        setActiveTab(allowedTabs[0].id);
-      }
-    }
-  }, [allowedTabs, activeTab]);
+    void load();
+  }, [tenant, activeTab]);
 
   return (
     <div className="flex flex-col h-full bg-card rounded-3xl border border-border shadow-soft overflow-hidden">
@@ -3354,7 +3415,7 @@ export function AnalyticsView() {
           <SystemTooltip content="Atualizar agora" side="bottom">
             <button
               type="button"
-              onClick={fetchData}
+              onClick={() => void fetchData(true)}
               className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-primary transition cursor-pointer shrink-0"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin text-primary" : ""}`} />
@@ -3411,6 +3472,7 @@ export function AnalyticsView() {
           scopeKey={gestaoScope.scopeKey}
           scopeLabel={gestaoScope.scopeLabel}
           scopeInitialized={gestaoScope.initialized}
+          reportProfile={gestaoScope.activeReportProfile}
         />
       ) : (
         <div className="flex-1 overflow-y-auto scrollbar-thin px-3 md:px-5 py-4 flex flex-col">
@@ -3470,20 +3532,11 @@ export function AnalyticsView() {
                 tenant={String(tenant || "tecfag")}
                 data={performanceData}
                 period={perfPeriod}
-                onChangePeriod={(nextPeriod) => {
-                  setPerfPeriod(nextPeriod);
-                  fetchPerformanceOnly(nextPeriod, perfSectorFilter, perfChannelFilter);
-                }}
+                onChangePeriod={(nextPeriod) => setPerfPeriod(nextPeriod)}
                 sectorFilter={perfSectorFilter}
-                onChangeSectorFilter={(nextSector) => {
-                  setPerfSectorFilter(nextSector);
-                  fetchPerformanceOnly(perfPeriod, nextSector, perfChannelFilter);
-                }}
+                onChangeSectorFilter={(nextSector) => setPerfSectorFilter(nextSector)}
                 channelFilter={perfChannelFilter}
-                onChangeChannelFilter={(nextChannel) => {
-                  setPerfChannelFilter(nextChannel);
-                  fetchPerformanceOnly(perfPeriod, perfSectorFilter, nextChannel);
-                }}
+                onChangeChannelFilter={(nextChannel) => setPerfChannelFilter(nextChannel)}
                 loading={loading || perfLoading}
               />
             )
@@ -3500,7 +3553,6 @@ export function AnalyticsView() {
           )}
           {activeTab === "contacts" && (
             <ContactsAnalyticsTab
-              initialData={contactsData}
               tenant={tenant}
               refreshTrigger={lastRefresh.getTime()}
               scopeQueryString={gestaoScope.queryString}

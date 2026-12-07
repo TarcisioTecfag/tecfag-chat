@@ -129,10 +129,27 @@ export const GestaoScopeBar: React.FC<GestaoScopeBarProps> = ({
 
   const isFiltered = selection.mode !== "all" && selection.sectorIds.length > 0;
   const onlineInScopeCount = cascadedOperators.filter((o) => o.isOnline).length;
+  const managedQuickChipsVisible =
+    catalog.isManager && managedSectors.length > 1 && managedSectors.length <= 4;
+  const managedSectorNamesTooltip = managedSectors.map((s) => s.name).join(", ");
+
+  // Verifica se o escopo atual já está representado por um dos chips rápidos à esquerda,
+  // evitando duplicar visualmente o nome do setor (ex.: chip "Suporte Técnico" + dropdown "Suporte Técnico").
+  const isScopeAlreadyHighlightedByChip =
+    selection.mode === "all" ||
+    selection.mode === "managed" ||
+    Boolean(selection.presetManagerId && selection.mode === "sectors") ||
+    (managedQuickChipsVisible &&
+      selection.mode === "sectors" &&
+      selection.sectorIds.length === 1 &&
+      managedSectors.some((s) => s.id === selection.sectorIds[0]));
+
+  const showSectorDropdown = catalog.sectors.length > 1;
+  const isCustomSectorSelection = isFiltered && !isScopeAlreadyHighlightedByChip;
 
   const sectorButtonLabel = (() => {
-    if (selection.mode === "all" || selection.sectorIds.length === 0) {
-      return `Setores (${catalog.sectors.length})`;
+    if (!isCustomSectorSelection) {
+      return "Setores";
     }
     if (selection.sectorIds.length === 1) {
       return catalog.sectors.find((s) => s.id === selection.sectorIds[0])?.name || "1 setor";
@@ -152,7 +169,7 @@ export const GestaoScopeBar: React.FC<GestaoScopeBarProps> = ({
         {/* Chip principal do gestor: Minha Gestão */}
         {catalog.isManager && catalog.managedSectorIds.length > 0 && (
           <SystemTooltip
-            content={`Ver todos os ${catalog.managedSectorIds.length} setores sob sua gestão (incluindo seus próprios atendimentos)`}
+            content={`Ver todos os ${catalog.managedSectorIds.length} setor(es) sob sua gestão: ${managedSectorNamesTooltip || "seus setores"}`}
           >
             <button
               type="button"
@@ -166,24 +183,12 @@ export const GestaoScopeBar: React.FC<GestaoScopeBarProps> = ({
             >
               <Crown className="h-3 w-3 shrink-0" />
               <span>Minha Gestão</span>
-              <span
-                className={cn(
-                  "px-1.5 py-0.2 rounded-md text-[10px] font-black",
-                  selection.mode === "managed"
-                    ? "bg-white/20 text-white"
-                    : "bg-amber-500/15 text-amber-700 dark:text-amber-300",
-                )}
-              >
-                {catalog.managedSectorIds.length}
-              </span>
             </button>
           </SystemTooltip>
         )}
 
         {/* Sub-chips rápidos dos setores que o gestor lidera (quando lidera 2+) */}
-        {catalog.isManager &&
-          managedSectors.length > 1 &&
-          managedSectors.length <= 4 &&
+        {managedQuickChipsVisible &&
           managedSectors.map((sec) => {
             const isOnlyThis =
               selection.mode === "sectors" &&
@@ -192,20 +197,19 @@ export const GestaoScopeBar: React.FC<GestaoScopeBarProps> = ({
             return (
               <SystemTooltip
                 key={sec.id}
-                content={`Focar somente no setor ${sec.name} (${sec.onlineOperators}/${sec.totalOperators} online)`}
+                content={`Focar somente no setor ${sec.name} (${sec.onlineOperators}/${sec.totalOperators} operadores online)`}
               >
                 <button
                   type="button"
                   onClick={() => selectSingleSector(sec.id)}
                   className={cn(
-                    "inline-flex items-center gap-1 h-7 px-2.5 rounded-lg text-[11px] font-bold border transition cursor-pointer shrink-0",
+                    "inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-bold border transition cursor-pointer shrink-0",
                     isOnlyThis
                       ? "bg-primary text-primary-foreground border-primary shadow-2xs"
                       : "bg-muted/50 text-muted-foreground border-border hover:text-foreground hover:bg-muted",
                   )}
                 >
                   <span className="truncate max-w-[130px]">{sec.name}</span>
-                  <span className="text-[9px] opacity-75 tabular-nums">{sec.totalOperators}</span>
                 </button>
               </SystemTooltip>
             );
@@ -336,125 +340,127 @@ export const GestaoScopeBar: React.FC<GestaoScopeBarProps> = ({
 
         <div className="h-4 w-px bg-border/70 mx-0.5 hidden sm:block" />
 
-        {/* Seletor Multi-Setor */}
-        <Popover open={sectorPopoverOpen} onOpenChange={setSectorPopoverOpen}>
-          <SystemTooltip content="Combinar um ou mais setores para filtrar todas as abas">
-            <PopoverTrigger asChild>
-              <button
-                type="button"
-                className={cn(
-                  "inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-bold border transition cursor-pointer shrink-0",
-                  isFiltered
-                    ? "bg-primary/10 text-primary border-primary/30 hover:bg-primary/15"
-                    : "bg-card text-foreground border-border hover:bg-muted/60",
-                )}
-              >
-                <Building2 className="h-3 w-3 shrink-0" />
-                <span className="truncate max-w-[140px]">{sectorButtonLabel}</span>
-                <ChevronDown className="h-3 w-3 opacity-60 shrink-0" />
-              </button>
-            </PopoverTrigger>
-          </SystemTooltip>
-          <PopoverContent
-            align="start"
-            className="w-72 p-0 overflow-hidden border-border bg-popover shadow-xl"
-          >
-            <div className="p-2.5 border-b border-border/60 bg-muted/20 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-extrabold text-foreground flex items-center gap-1.5">
-                  <Building2 className="h-3.5 w-3.5 text-primary" />
-                  Filtrar Setores
-                </span>
-                <div className="flex items-center gap-2">
-                  {catalog.isManager && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        selectManaged();
-                        setSectorPopoverOpen(false);
-                      }}
-                      className="text-[10px] font-bold text-amber-600 dark:text-amber-400 hover:underline cursor-pointer"
-                    >
-                      Minha Gestão
-                    </button>
+        {/* Seletor Multi-Setor (compacto quando o escopo já está nos chips rápidos) */}
+        {showSectorDropdown && (
+          <Popover open={sectorPopoverOpen} onOpenChange={setSectorPopoverOpen}>
+            <SystemTooltip content="Combinar ou alternar entre qualquer setor da operação">
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  className={cn(
+                    "inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-bold border transition cursor-pointer shrink-0",
+                    isCustomSectorSelection
+                      ? "bg-primary/10 text-primary border-primary/30 hover:bg-primary/15"
+                      : "bg-card text-muted-foreground border-border hover:text-foreground hover:bg-muted/60",
                   )}
-                  {!catalog.isLocked && isFiltered && (
+                >
+                  <Building2 className="h-3 w-3 shrink-0" />
+                  <span className="truncate max-w-[140px]">{sectorButtonLabel}</span>
+                  <ChevronDown className="h-3 w-3 opacity-60 shrink-0" />
+                </button>
+              </PopoverTrigger>
+            </SystemTooltip>
+            <PopoverContent
+              align="start"
+              className="w-72 p-0 overflow-hidden border-border bg-popover shadow-xl"
+            >
+              <div className="p-2.5 border-b border-border/60 bg-muted/20 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-extrabold text-foreground flex items-center gap-1.5">
+                    <Building2 className="h-3.5 w-3.5 text-primary" />
+                    Filtrar Setores
+                  </span>
+                  <div className="flex items-center gap-2">
+                    {catalog.isManager && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          selectManaged();
+                          setSectorPopoverOpen(false);
+                        }}
+                        className="text-[10px] font-bold text-amber-600 dark:text-amber-400 hover:underline cursor-pointer"
+                      >
+                        Minha Gestão
+                      </button>
+                    )}
+                    {!catalog.isLocked && isFiltered && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          selectAll();
+                          setSectorPopoverOpen(false);
+                        }}
+                        className="text-[10px] font-bold text-primary hover:underline cursor-pointer"
+                      >
+                        Todos
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="relative">
+                  <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground" />
+                  <input
+                    type="text"
+                    value={sectorSearch}
+                    onChange={(e) => setSectorSearch(e.target.value)}
+                    placeholder="Buscar setor..."
+                    className="h-7 w-full rounded-lg bg-card pl-7 pr-6 text-xs text-foreground placeholder:text-muted-foreground border border-border outline-none focus:border-primary"
+                  />
+                  {sectorSearch && (
                     <button
                       type="button"
-                      onClick={() => {
-                        selectAll();
-                        setSectorPopoverOpen(false);
-                      }}
-                      className="text-[10px] font-bold text-primary hover:underline cursor-pointer"
+                      onClick={() => setSectorSearch("")}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
                     >
-                      Todos
+                      <X className="h-3 w-3" />
                     </button>
                   )}
                 </div>
               </div>
-              <div className="relative">
-                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground" />
-                <input
-                  type="text"
-                  value={sectorSearch}
-                  onChange={(e) => setSectorSearch(e.target.value)}
-                  placeholder="Buscar setor..."
-                  className="h-7 w-full rounded-lg bg-card pl-7 pr-6 text-xs text-foreground placeholder:text-muted-foreground border border-border outline-none focus:border-primary"
-                />
-                {sectorSearch && (
-                  <button
-                    type="button"
-                    onClick={() => setSectorSearch("")}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
-                  >
-                    <X className="h-3 w-3" />
-                  </button>
+
+              <div className="max-h-64 overflow-y-auto scrollbar-thin p-1.5 space-y-0.5">
+                {filteredSectors.map((sec) => {
+                  const checked = selection.mode !== "all" && selection.sectorIds.includes(sec.id);
+                  const isManagedSec = catalog.managedSectorIds.includes(sec.id);
+                  return (
+                    <label
+                      key={sec.id}
+                      className={cn(
+                        "flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-xs transition cursor-pointer select-none",
+                        checked
+                          ? "bg-primary/10 text-foreground font-semibold"
+                          : "hover:bg-muted/60 text-foreground/90",
+                      )}
+                    >
+                      <span className="flex items-center gap-2 min-w-0">
+                        <Checkbox checked={checked} onCheckedChange={() => toggleSector(sec.id)} />
+                        <span className="truncate">{sec.name}</span>
+                        {isManagedSec && <Crown className="h-3 w-3 text-amber-500 shrink-0" />}
+                      </span>
+                      <span className="text-[10px] text-muted-foreground shrink-0 tabular-nums">
+                        <span
+                          className={
+                            sec.onlineOperators > 0
+                              ? "text-emerald-600 dark:text-emerald-400 font-bold"
+                              : ""
+                          }
+                        >
+                          {sec.onlineOperators}
+                        </span>
+                        /{sec.totalOperators}
+                      </span>
+                    </label>
+                  );
+                })}
+                {filteredSectors.length === 0 && (
+                  <p className="py-4 text-center text-[11px] text-muted-foreground">
+                    Nenhum setor encontrado.
+                  </p>
                 )}
               </div>
-            </div>
-
-            <div className="max-h-64 overflow-y-auto scrollbar-thin p-1.5 space-y-0.5">
-              {filteredSectors.map((sec) => {
-                const checked = selection.mode !== "all" && selection.sectorIds.includes(sec.id);
-                const isManagedSec = catalog.managedSectorIds.includes(sec.id);
-                return (
-                  <label
-                    key={sec.id}
-                    className={cn(
-                      "flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-xs transition cursor-pointer select-none",
-                      checked
-                        ? "bg-primary/10 text-foreground font-semibold"
-                        : "hover:bg-muted/60 text-foreground/90",
-                    )}
-                  >
-                    <span className="flex items-center gap-2 min-w-0">
-                      <Checkbox checked={checked} onCheckedChange={() => toggleSector(sec.id)} />
-                      <span className="truncate">{sec.name}</span>
-                      {isManagedSec && <Crown className="h-3 w-3 text-amber-500 shrink-0" />}
-                    </span>
-                    <span className="text-[10px] text-muted-foreground shrink-0 tabular-nums">
-                      <span
-                        className={
-                          sec.onlineOperators > 0
-                            ? "text-emerald-600 dark:text-emerald-400 font-bold"
-                            : ""
-                        }
-                      >
-                        {sec.onlineOperators}
-                      </span>
-                      /{sec.totalOperators}
-                    </span>
-                  </label>
-                );
-              })}
-              {filteredSectors.length === 0 && (
-                <p className="py-4 text-center text-[11px] text-muted-foreground">
-                  Nenhum setor encontrado.
-                </p>
-              )}
-            </div>
-          </PopoverContent>
-        </Popover>
+            </PopoverContent>
+          </Popover>
+        )}
 
         {/* Seletor de Operador em Cascata (lista apenas operadores dos setores selecionados) */}
         <Popover open={operatorPopoverOpen} onOpenChange={setOperatorPopoverOpen}>

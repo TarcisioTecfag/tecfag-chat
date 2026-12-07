@@ -23,14 +23,22 @@ import {
 import { eq, and, or, exists, gte, lte, isNotNull, isNull, inArray, count, avg, sql } from "drizzle-orm";
 import { requireSession } from "../../../lib/auth-session";
 import { conversationReadCondition } from "../../../lib/access-control/conversation-access";
+import { conversationReadRules } from "../../../lib/access-control/conversation-policy";
 import { buildConsultantAvatarResolver } from "../../../lib/commercial/avatar-matcher";
 import { getAiPersona } from "../../../lib/ai-persona";
+import { getGestaoResponseCache } from "../../../lib/gestao-response-cache";
 import {
   resolveGestaoScope,
   matchesScopedConversation,
   matchesScopedOperator,
   serializeGestaoScopeMeta,
 } from "../../../lib/gestao-scope";
+
+const performanceCache = getGestaoResponseCache("performance", {
+  ttlMs: 30_000,
+  staleWindowMs: 90_000,
+  maxEntries: 80,
+});
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -124,9 +132,18 @@ export const Route = createFileRoute("/api/gestao/performance")({
         const periodParam = (url.searchParams.get("period") || "7d").toLowerCase();
         const sectorFilterParam = url.searchParams.get("sectorId") || "all";
         const channelFilterParam = url.searchParams.get("channel") || "all";
+        const bypassCache = url.searchParams.get("fresh") === "1";
 
         try {
+          const rules = conversationReadRules(session);
+          const isRestrictedReader = rules.ownOnly || !rules.others;
           const gestaoScope = await resolveGestaoScope(session, url.searchParams);
+          const cacheKey = `${isRestrictedReader ? session.operator.id : "shared"}:${gestaoScope.isLocked ? session.operator.id : "U"}:${gestaoScope.scopeKey}:${gestaoScope.requestedOperatorId ?? "all"}:${gestaoScope.includeUnassigned ? "u1" : "u0"}:${periodParam}:${sectorFilterParam}:${channelFilterParam}`;
+
+          const { payload, status: cacheStatus } = await performanceCache.getOrCompute(
+            tenantId,
+            cacheKey,
+            async () => {
           const now = new Date();
           const todayBrt = getBrtDateKey(now);
 
@@ -172,183 +189,193 @@ export const Route = createFileRoute("/api/gestao/performance")({
           const prevPeriodStart = new Date(periodStart.getTime() - periodDaysCount * 86400_000);
           const prevPeriodEnd = new Date(periodStart.getTime() - 1);
 
-          // ── 1. Volumetria Base (compatível com SQL direto + enriquecimento de mensagens) ──
-          const baseVolumes = await Promise.all(
-            periodDays.map(async (day) => {
-              const [createdRes, closedRes, slaLogs] = await Promise.all([
-                db
-                  .select({ count: count() })
-                  .from(conversations)
-                  .where(
-                    and(
-                      eq(conversations.tenantId, tenantId),
-                      readScope,
-                      sql`NOT (${conversations.id} LIKE 'conv-rdc-%' AND ${conversations.queueState} = 'finalizados')`,
-                      gte(conversations.createdAt, day.start),
-                      lte(conversations.createdAt, day.end)
-                    )
-                  ),
-                db
-                  .select({ count: count() })
-                  .from(conversations)
-                  .where(
-                    and(
-                      eq(conversations.tenantId, tenantId),
-                      readScope,
-                      sql`NOT (${conversations.id} LIKE 'conv-rdc-%' AND ${conversations.queueState} = 'finalizados')`,
-                      eq(conversations.queueState, "finalizados"),
-                      gte(conversations.lastMessageTime, day.start),
-                      lte(conversations.lastMessageTime, day.end)
-                    )
-                  ),
-                db
-                  .select({ isOverdue: responseTimeLogs.isOverdue })
-                  .from(responseTimeLogs)
-                  .innerJoin(
-                    conversations,
-                    and(eq(conversations.id, responseTimeLogs.conversationId), eq(conversations.tenantId, tenantId))
-                  )
-                  .where(
-                    and(
-                      eq(responseTimeLogs.tenantId, tenantId),
-                      readScope,
-                      gte(responseTimeLogs.createdAt, day.start),
-                      lte(responseTimeLogs.createdAt, day.end)
-                    )
-                  ),
-              ]);
+          // ── 1-3. Volumetria Base, Contagem Total e Métricas de Setor via GROUP BY SQL (elimina N+1 de ~110 queries) ──
+          const [
+            createdByDayRows,
+            closedByDayRows,
+            slaByDayRows,
+            totalConvsRes,
+            allSectors,
+            sectorClosedRows,
+            sectorSlaRows,
+          ] = await Promise.all([
+            db
+              .select({
+                dateStr: sql<string>`TO_CHAR(${conversations.createdAt} - INTERVAL '3 hours', 'YYYY-MM-DD')`,
+                cnt: count(),
+              })
+              .from(conversations)
+              .where(
+                and(
+                  eq(conversations.tenantId, tenantId),
+                  readScope,
+                  sql`NOT (${conversations.id} LIKE 'conv-rdc-%' AND ${conversations.queueState} = 'finalizados')`,
+                  gte(conversations.createdAt, periodStart),
+                  lte(conversations.createdAt, periodEnd),
+                ),
+              )
+              .groupBy(sql`TO_CHAR(${conversations.createdAt} - INTERVAL '3 hours', 'YYYY-MM-DD')`)
+              .catch(() => []),
+            db
+              .select({
+                dateStr: sql<string>`TO_CHAR(${conversations.lastMessageTime} - INTERVAL '3 hours', 'YYYY-MM-DD')`,
+                cnt: count(),
+              })
+              .from(conversations)
+              .where(
+                and(
+                  eq(conversations.tenantId, tenantId),
+                  readScope,
+                  sql`NOT (${conversations.id} LIKE 'conv-rdc-%' AND ${conversations.queueState} = 'finalizados')`,
+                  eq(conversations.queueState, "finalizados"),
+                  gte(conversations.lastMessageTime, periodStart),
+                  lte(conversations.lastMessageTime, periodEnd),
+                ),
+              )
+              .groupBy(sql`TO_CHAR(${conversations.lastMessageTime} - INTERVAL '3 hours', 'YYYY-MM-DD')`)
+              .catch(() => []),
+            db
+              .select({
+                dateStr: sql<string>`TO_CHAR(${responseTimeLogs.createdAt} - INTERVAL '3 hours', 'YYYY-MM-DD')`,
+                total: count(),
+                overdue: sql<number>`count(*) filter (where ${responseTimeLogs.isOverdue} = true)`.mapWith(Number),
+              })
+              .from(responseTimeLogs)
+              .innerJoin(
+                conversations,
+                and(eq(conversations.id, responseTimeLogs.conversationId), eq(conversations.tenantId, tenantId)),
+              )
+              .where(
+                and(
+                  eq(responseTimeLogs.tenantId, tenantId),
+                  readScope,
+                  gte(responseTimeLogs.createdAt, periodStart),
+                  lte(responseTimeLogs.createdAt, periodEnd),
+                ),
+              )
+              .groupBy(sql`TO_CHAR(${responseTimeLogs.createdAt} - INTERVAL '3 hours', 'YYYY-MM-DD')`)
+              .catch(() => []),
+            db
+              .select({ count: count() })
+              .from(conversations)
+              .where(
+                and(
+                  eq(conversations.tenantId, tenantId),
+                  readScope,
+                  sql`NOT (${conversations.id} LIKE 'conv-rdc-%' AND ${conversations.queueState} = 'finalizados')`,
+                ),
+              )
+              .then((r) => r[0])
+              .catch(() => ({ count: 0 })),
+            db
+              .select()
+              .from(sectors)
+              .where(eq(sectors.tenantId, tenantId)),
+            db
+              .select({
+                sectorId: conversations.sectorId,
+                operatorId: conversations.operatorId,
+                cnt: count(),
+              })
+              .from(conversations)
+              .where(
+                and(
+                  eq(conversations.tenantId, tenantId),
+                  readScope,
+                  eq(conversations.queueState, "finalizados"),
+                ),
+              )
+              .groupBy(conversations.sectorId, conversations.operatorId)
+              .catch(() => []),
+            db
+              .select({
+                sectorId: conversations.sectorId,
+                operatorId: conversations.operatorId,
+                sumSeconds: sql<number>`COALESCE(SUM(${responseTimeLogs.responseTimeSeconds}), 0)`.mapWith(Number),
+                sampleCount: count(),
+                overdueCount: sql<number>`count(*) filter (where ${responseTimeLogs.isOverdue} = true)`.mapWith(Number),
+              })
+              .from(responseTimeLogs)
+              .innerJoin(
+                conversations,
+                and(eq(responseTimeLogs.conversationId, conversations.id), eq(conversations.tenantId, tenantId)),
+              )
+              .where(
+                and(
+                  eq(responseTimeLogs.tenantId, tenantId),
+                  readScope,
+                  isNotNull(responseTimeLogs.responseTimeSeconds),
+                ),
+              )
+              .groupBy(conversations.sectorId, conversations.operatorId)
+              .catch(() => []),
+          ]);
 
-              const novas = Number(createdRes[0]?.count ?? 0);
-              const concluidas = Number(closedRes[0]?.count ?? 0);
-
-              const totalSla = slaLogs.length;
-              const overdueSla = slaLogs.filter((l) => l.isOverdue).length;
-              const sla = totalSla > 0 ? Math.round(((totalSla - overdueSla) / totalSla) * 100) : 100;
-
-              return {
-                dateStr: day.dateStr,
-                name: day.name,
-                shortDate: day.shortDate,
-                displayLabel: day.displayLabel,
-                chats: novas,
-                novas,
-                recorrentes: 0,
-                atendidos: concluidas,
-                concluidas,
-                respondidas: 0,
-                mensagensRecebidas: 0,
-                mensagensEnviadas: 0,
-                sla,
-                slaSampleCount: totalSla,
-              };
-            })
+          const createdByDayMap = new Map(createdByDayRows.map((r) => [r.dateStr, Number(r.cnt ?? 0)]));
+          const closedByDayMap = new Map(closedByDayRows.map((r) => [r.dateStr, Number(r.cnt ?? 0)]));
+          const slaByDayMap = new Map(
+            slaByDayRows.map((r) => [
+              r.dateStr,
+              { total: Number(r.total ?? 0), overdue: Number(r.overdue ?? 0) },
+            ]),
           );
 
-          // ── 2. Contatos e Conversas Base para Canais e Setores ─────────────
-          const allContacts = await db
-            .select({ id: contacts.id, mainChannel: contacts.mainChannel })
-            .from(contacts)
-            .where(
-              and(
-                eq(contacts.tenantId, tenantId),
-                exists(
-                  db
-                    .select({ id: conversations.id })
-                    .from(conversations)
-                    .where(
-                      and(
-                        eq(conversations.contactId, contacts.id),
-                        eq(conversations.tenantId, tenantId),
-                        readScope,
-                        sql`NOT (${conversations.id} LIKE 'conv-rdc-%' AND ${conversations.queueState} = 'finalizados')`
-                      )
-                    )
-                )
-              )
-            );
+          const baseVolumes = periodDays.map((day) => {
+            const novas = createdByDayMap.get(day.dateStr) ?? 0;
+            const concluidas = closedByDayMap.get(day.dateStr) ?? 0;
+            const slaBucket = slaByDayMap.get(day.dateStr);
+            const totalSla = slaBucket?.total ?? 0;
+            const overdueSla = slaBucket?.overdue ?? 0;
+            const sla = totalSla > 0 ? Math.round(((totalSla - overdueSla) / totalSla) * 100) : 100;
 
-          const [totalConvsRes] = await db
-            .select({ count: count() })
-            .from(conversations)
-            .where(
-              and(
-                eq(conversations.tenantId, tenantId),
-                readScope,
-                sql`NOT (${conversations.id} LIKE 'conv-rdc-%' AND ${conversations.queueState} = 'finalizados')`
-              )
-            );
+            return {
+              dateStr: day.dateStr,
+              name: day.name,
+              shortDate: day.shortDate,
+              displayLabel: day.displayLabel,
+              chats: novas,
+              novas,
+              recorrentes: 0,
+              atendidos: concluidas,
+              concluidas,
+              respondidas: 0,
+              mensagensRecebidas: 0,
+              mensagensEnviadas: 0,
+              sla,
+              slaSampleCount: totalSla,
+            };
+          });
 
           const totalConvs = Number(totalConvsRes?.count ?? 0);
 
-          // ── 3. Setores Base (mantendo contrato estrito de `sectors`) ───────
-          const allSectors = await db
-            .select()
-            .from(sectors)
-            .where(eq(sectors.tenantId, tenantId));
-
-          let sectorMetrics: { name: string; completed: number; avgResponse: number | null; slaPct: number | null }[] = [];
-
-          if (allSectors.length > 0) {
-            sectorMetrics = await Promise.all(
-              allSectors.map(async (sec) => {
-                const secOpIds = Array.isArray(sec.operatorIds) ? sec.operatorIds.filter(Boolean) : [];
-                const sectorConvMatch =
-                  secOpIds.length > 0
-                    ? or(
-                        eq(conversations.sectorId, sec.id),
-                        and(isNull(conversations.sectorId), inArray(conversations.operatorId, secOpIds))
-                      )
-                    : eq(conversations.sectorId, sec.id);
-
-                const [closedRes, slaLogs] = await Promise.all([
-                  db
-                    .select({ count: count() })
-                    .from(conversations)
-                    .where(
-                      and(
-                        eq(conversations.tenantId, tenantId),
-                        readScope,
-                        sectorConvMatch,
-                        eq(conversations.queueState, "finalizados")
-                      )
-                    ),
-                  db
-                    .select({
-                      avgSeconds: avg(responseTimeLogs.responseTimeSeconds),
-                      sampleCount: count(),
-                      overdueCount: sql<number>`count(*) filter (where ${responseTimeLogs.isOverdue} = true)`.mapWith(Number),
-                    })
-                    .from(responseTimeLogs)
-                    .innerJoin(
-                      conversations,
-                      and(eq(responseTimeLogs.conversationId, conversations.id), eq(conversations.tenantId, tenantId))
-                    )
-                    .where(
-                      and(
-                        eq(responseTimeLogs.tenantId, tenantId),
-                        readScope,
-                        sectorConvMatch,
-                        isNotNull(responseTimeLogs.responseTimeSeconds)
-                      )
-                    ),
-                ]);
-
-                const completed = Number(closedRes[0]?.count ?? 0);
-                const sample = slaLogs[0];
-                const avgResponse = sample?.avgSeconds != null ? Math.round(Number(sample.avgSeconds)) : null;
-                const totalSla = Number(sample?.sampleCount ?? 0);
-                const overdueSla = Number(sample?.overdueCount ?? 0);
-                const slaPct = totalSla > 0 ? Math.round(((totalSla - overdueSla) / totalSla) * 100) : null;
-
-                return {
-                  name: sec.name,
-                  completed,
-                  avgResponse,
-                  slaPct,
-                };
-              })
-            );
-          }
+          const sectorMetrics: { name: string; completed: number; avgResponse: number | null; slaPct: number | null }[] =
+            allSectors.map((sec) => {
+              const secOpSet = new Set(Array.isArray(sec.operatorIds) ? sec.operatorIds.filter(Boolean) : []);
+              let completed = 0;
+              for (const row of sectorClosedRows) {
+                if (row.sectorId === sec.id || (!row.sectorId && row.operatorId && secOpSet.has(row.operatorId))) {
+                  completed += Number(row.cnt ?? 0);
+                }
+              }
+              let sumSeconds = 0;
+              let totalSla = 0;
+              let overdueSla = 0;
+              for (const row of sectorSlaRows) {
+                if (row.sectorId === sec.id || (!row.sectorId && row.operatorId && secOpSet.has(row.operatorId))) {
+                  sumSeconds += Number(row.sumSeconds ?? 0);
+                  totalSla += Number(row.sampleCount ?? 0);
+                  overdueSla += Number(row.overdueCount ?? 0);
+                }
+              }
+              const avgResponse = totalSla > 0 ? Math.round(sumSeconds / totalSla) : null;
+              const slaPct = totalSla > 0 ? Math.round(((totalSla - overdueSla) / totalSla) * 100) : null;
+              return {
+                name: sec.name,
+                completed,
+                avgResponse,
+                slaPct,
+              };
+            });
 
           // ── 4. Consultas Enriquecidas para Overview Executivo da Diretoria ─
           // Todas isoladas por tenantId e com fallback seguro para ambientes de teste parciais
@@ -1529,27 +1556,33 @@ export const Route = createFileRoute("/api/gestao/performance")({
             ],
           };
 
-          return new Response(
-            JSON.stringify({
-              period: periodParam,
-              volumes,
-              channels,
-              sectors: visibleSectorIdsForPerf
-                ? sectorMetrics.filter((_, idx) => visibleSectorIdsForPerf.has(allSectors[idx]?.id))
-                : sectorMetrics,
-              sectorDetails,
-              kpis,
-              operationalFunnel,
-              hourlyDemand,
-              consultantProductivity,
-              triageSummary,
-              filterOptions,
-              scopeMeta: serializeGestaoScopeMeta(gestaoScope),
-            }),
-            {
-              headers: { ...corsHeaders, "Content-Type": "application/json" },
-            }
+          return JSON.stringify({
+            period: periodParam,
+            volumes,
+            channels,
+            sectors: visibleSectorIdsForPerf
+              ? sectorMetrics.filter((_, idx) => visibleSectorIdsForPerf.has(allSectors[idx]?.id))
+              : sectorMetrics,
+            sectorDetails,
+            kpis,
+            operationalFunnel,
+            hourlyDemand,
+            consultantProductivity,
+            triageSummary,
+            filterOptions,
+            scopeMeta: serializeGestaoScopeMeta(gestaoScope),
+          });
+            },
+            { bypassCache },
           );
+
+          return new Response(payload, {
+            headers: {
+              ...corsHeaders,
+              "Content-Type": "application/json",
+              "X-Cache": cacheStatus,
+            },
+          });
         } catch (e: any) {
           console.error("[gestao/performance] Erro GET:", e);
           return new Response(

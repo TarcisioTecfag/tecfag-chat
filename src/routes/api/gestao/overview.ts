@@ -19,6 +19,7 @@ import {
   computeOperatorsOverviewAnalytics,
   formatSecondsPt,
 } from "../../../lib/operator-ranking-analytics";
+import { getGestaoResponseCache } from "../../../lib/gestao-response-cache";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -26,10 +27,11 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "Content-Type",
 };
 
-const OVERVIEW_CACHE_TTL_MS = 25_000;
-const OVERVIEW_CACHE_MAX_ENTRIES = 60;
-const overviewResponseCache = new Map<string, { expiresAt: number; payload: string }>();
-const overviewInFlight = new Map<string, Promise<string>>();
+const overviewCache = getGestaoResponseCache("overview", {
+  ttlMs: 30_000,
+  staleWindowMs: 90_000,
+  maxEntries: 80,
+});
 
 export const Route = createFileRoute("/api/gestao/overview")({
   server: {
@@ -56,27 +58,17 @@ export const Route = createFileRoute("/api/gestao/overview")({
         const restrictOperatorScope = rules.ownOnly || !rules.others;
 
         const url = new URL(request.url);
+        const bypassCache = url.searchParams.get("fresh") === "1";
         const gestaoScope = await resolveGestaoScope(session, url.searchParams, {
           allowLegacyComercialFallback: true,
         });
 
-        const cacheKey = `${tenantId}:${session.operator.id}:${restrictOperatorScope ? "own" : "all"}:${gestaoScope.scopeKey}:${gestaoScope.requestedOperatorId ?? "all"}:${gestaoScope.includeUnassigned ? "u1" : "u0"}:${gestaoScope.isLocked ? "L" : "U"}`;
-        const cached = overviewResponseCache.get(cacheKey);
-        if (cached && cached.expiresAt > Date.now()) {
-          return new Response(cached.payload, {
-            headers: { ...corsHeaders, "Content-Type": "application/json", "X-Cache": "HIT" },
-          });
-        }
+        const cacheKey = `${restrictOperatorScope || gestaoScope.isLocked ? session.operator.id : "shared"}:${restrictOperatorScope ? "own" : "all"}:${gestaoScope.scopeKey}:${gestaoScope.requestedOperatorId ?? "all"}:${gestaoScope.includeUnassigned ? "u1" : "u0"}:${gestaoScope.isLocked ? "L" : "U"}`;
 
-        const existingInFlight = overviewInFlight.get(cacheKey);
-        if (existingInFlight) {
-          const payload = await existingInFlight;
-          return new Response(payload, {
-            headers: { ...corsHeaders, "Content-Type": "application/json", "X-Cache": "COALESCED" },
-          });
-        }
-
-        const computePromise = (async (): Promise<string> => {
+        const { payload, status: cacheStatus } = await overviewCache.getOrCompute(
+          tenantId,
+          cacheKey,
+          async (): Promise<string> => {
           const today = new Date().toISOString().split("T")[0];
           const todayStart = new Date(today + "T00:00:00.000Z");
           const todayEnd   = new Date(today + "T23:59:59.999Z");
@@ -229,6 +221,7 @@ export const Route = createFileRoute("/api/gestao/overview")({
             tenantId,
             viewerOperatorId: session.operator.id,
             readScope,
+            restrictConversationsToOperators: Boolean(gestaoScope.isFiltered || restrictOperatorScope),
             allOperators,
           });
 
@@ -255,25 +248,13 @@ export const Route = createFileRoute("/api/gestao/overview")({
             operators: enrichedOperators,
             scopeMeta: serializeGestaoScopeMeta(gestaoScope),
           });
-        })();
+          },
+          { bypassCache },
+        );
 
-        overviewInFlight.set(cacheKey, computePromise);
-        try {
-          const payload = await computePromise;
-          if (overviewResponseCache.size >= OVERVIEW_CACHE_MAX_ENTRIES) {
-            const firstKey = overviewResponseCache.keys().next().value;
-            if (firstKey) overviewResponseCache.delete(firstKey);
-          }
-          overviewResponseCache.set(cacheKey, {
-            expiresAt: Date.now() + OVERVIEW_CACHE_TTL_MS,
-            payload,
-          });
-          return new Response(payload, {
-            headers: { ...corsHeaders, "Content-Type": "application/json", "X-Cache": "MISS" },
-          });
-        } finally {
-          overviewInFlight.delete(cacheKey);
-        }
+        return new Response(payload, {
+          headers: { ...corsHeaders, "Content-Type": "application/json", "X-Cache": cacheStatus },
+        });
       },
     },
   },

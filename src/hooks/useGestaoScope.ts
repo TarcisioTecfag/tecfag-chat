@@ -5,6 +5,9 @@ export type GestaoScopeMode = "managed" | "sectors" | "all";
 
 export type GestaoAnalyticsPeriod = "today" | "7d" | "15d" | "30d" | "month" | "90d" | "all";
 
+export type SectorReportProfile = "comercial" | "pos_venda" | "financeiro" | "geral";
+export type ScopeReportProfile = "comercial" | "pos_venda" | "financeiro" | "misto";
+
 export interface GestaoManagerPreset {
   managerId: string;
   managerName: string;
@@ -22,6 +25,7 @@ export interface ScopedSectorSummary {
   name: string;
   operatorIds: string[];
   managerIds: string[];
+  reportProfile?: SectorReportProfile;
   totalOperators: number;
   onlineOperators: number;
 }
@@ -43,6 +47,7 @@ export interface GestaoScopeCatalog {
   isManager: boolean;
   isLocked: boolean;
   managedSectorIds: string[];
+  scopeReportProfile?: ScopeReportProfile;
   sectors: ScopedSectorSummary[];
   operators: ScopedOperatorSummary[];
   managerPresets: GestaoManagerPreset[];
@@ -72,6 +77,203 @@ function storageKey(tenant: string, operatorId: string) {
   return `gestao_scope_v1:${tenant || "default"}:${operatorId || "anon"}`;
 }
 
+function catalogStorageKey(tenant: string, operatorId: string) {
+  return `gestao_scope_catalog_v1:${tenant || "default"}:${operatorId || "anon"}`;
+}
+
+function inferClientSectorProfile(sec: ScopedSectorSummary): SectorReportProfile {
+  if (
+    sec.reportProfile === "comercial" ||
+    sec.reportProfile === "pos_venda" ||
+    sec.reportProfile === "financeiro" ||
+    sec.reportProfile === "geral"
+  ) {
+    return sec.reportProfile;
+  }
+  const normalized = (sec.name || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+  if (
+    /(suporte|pos[\s-]?venda|assistencia|tecnic|recepcao|administrativ|manutencao)/.test(normalized)
+  ) {
+    return "pos_venda";
+  }
+  if (/(financ|cobranca|faturamento|fiscal|contab|boleto)/.test(normalized)) {
+    return "financeiro";
+  }
+  return "comercial";
+}
+
+function resolveClientScopeReportProfile(
+  catalog: GestaoScopeCatalog | null,
+  selection: GestaoScopeSelection,
+): ScopeReportProfile {
+  if (!catalog || selection.mode === "all" || selection.sectorIds.length === 0) {
+    return "comercial";
+  }
+  const selectedSet = new Set(selection.sectorIds);
+  const selectedSectors = catalog.sectors.filter((s) => selectedSet.has(s.id));
+  if (selectedSectors.length === 0) return "comercial";
+
+  const profiles = new Set<SectorReportProfile>(
+    selectedSectors.map((s) => inferClientSectorProfile(s)),
+  );
+  if (profiles.size === 1) {
+    const only = Array.from(profiles)[0];
+    if (only === "pos_venda") return "pos_venda";
+    if (only === "financeiro") return "financeiro";
+    if (only === "comercial") return "comercial";
+    return "misto";
+  }
+  if (profiles.has("pos_venda") && !profiles.has("comercial") && !profiles.has("financeiro")) {
+    return "pos_venda";
+  }
+  if (profiles.has("financeiro") && !profiles.has("comercial") && !profiles.has("pos_venda")) {
+    return "financeiro";
+  }
+  if (profiles.has("comercial") && !profiles.has("pos_venda") && !profiles.has("financeiro")) {
+    return "comercial";
+  }
+  return "misto";
+}
+
+function resolveSelectionFromCatalog(
+  data: GestaoScopeCatalog,
+  restored: Partial<GestaoScopeSelection> | null,
+  prev: GestaoScopeSelection,
+  defaultPeriod: GestaoAnalyticsPeriod,
+): GestaoScopeSelection {
+  const validSectorIds = new Set((data.sectors || []).map((s) => s.id));
+  const managedIds = (data.managedSectorIds || []).filter((id) => validSectorIds.has(id));
+  const managedSet = new Set(managedIds);
+  const basePeriod = restored?.period || prev.period || defaultPeriod;
+  const baseHideInactive =
+    typeof restored?.hideInactive === "boolean" ? restored.hideInactive : prev.hideInactive;
+
+  if (data.isLocked && managedIds.length > 0) {
+    const restoredSectors = Array.isArray(restored?.sectorIds)
+      ? restored.sectorIds.filter((id) => managedSet.has(id))
+      : [];
+    const finalSectors = restoredSectors.length > 0 ? restoredSectors : managedIds;
+    const isAllManaged = sameStringSet(finalSectors, managedIds);
+    return {
+      mode: isAllManaged ? "managed" : "sectors",
+      sectorIds: finalSectors,
+      presetManagerId: isAllManaged ? data.viewerOperatorId : null,
+      operatorId:
+        typeof restored?.operatorId === "string" &&
+        data.operators.some((o) => o.id === restored.operatorId)
+          ? restored.operatorId
+          : "",
+      includeUnassigned: false,
+      hideInactive: baseHideInactive,
+      period: basePeriod,
+    };
+  }
+
+  if (restored && restored.mode) {
+    if (restored.mode === "all") {
+      return {
+        mode: "all",
+        sectorIds: [],
+        presetManagerId: null,
+        operatorId:
+          typeof restored.operatorId === "string" &&
+          data.operators.some((o) => o.id === restored.operatorId)
+            ? restored.operatorId
+            : "",
+        includeUnassigned: true,
+        hideInactive: baseHideInactive,
+        period: basePeriod,
+      };
+    }
+    const cleaned = Array.isArray(restored.sectorIds)
+      ? restored.sectorIds.filter((id) => validSectorIds.has(id))
+      : [];
+    if (cleaned.length > 0) {
+      return {
+        mode: data.isManager && sameStringSet(cleaned, managedIds) ? "managed" : "sectors",
+        sectorIds: cleaned,
+        presetManagerId:
+          typeof restored.presetManagerId === "string" ? restored.presetManagerId : null,
+        operatorId:
+          typeof restored.operatorId === "string" &&
+          data.operators.some((o) => o.id === restored.operatorId)
+            ? restored.operatorId
+            : "",
+        includeUnassigned: Boolean(restored.includeUnassigned),
+        hideInactive: baseHideInactive,
+        period: basePeriod,
+      };
+    }
+  }
+
+  if (data.isManager && managedIds.length > 0) {
+    return {
+      mode: "managed",
+      sectorIds: managedIds,
+      presetManagerId: data.viewerOperatorId,
+      operatorId: "",
+      includeUnassigned: false,
+      hideInactive: baseHideInactive,
+      period: basePeriod,
+    };
+  }
+
+  return {
+    mode: "all",
+    sectorIds: [],
+    presetManagerId: null,
+    operatorId: "",
+    includeUnassigned: true,
+    hideInactive: baseHideInactive,
+    period: basePeriod,
+  };
+}
+
+function readRestoredSelection(
+  tenant: string,
+  operatorId: string,
+): Partial<GestaoScopeSelection> | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(storageKey(tenant, operatorId));
+    return raw ? (JSON.parse(raw) as Partial<GestaoScopeSelection>) : null;
+  } catch {
+    return null;
+  }
+}
+
+function readCachedCatalog(tenant: string, operatorId: string): GestaoScopeCatalog | null {
+  if (typeof window === "undefined" || !tenant) return null;
+  try {
+    const raw = window.sessionStorage.getItem(catalogStorageKey(tenant, operatorId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { storedAt: number; data: GestaoScopeCatalog };
+    // Catálogo válido por até 10 min para reidratação imediata (sempre revalidado em background)
+    if (!parsed || !parsed.data || Date.now() - Number(parsed.storedAt || 0) > 10 * 60_000) {
+      return null;
+    }
+    if (parsed.data.tenantId !== tenant) return null;
+    return parsed.data;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedCatalog(tenant: string, operatorId: string, data: GestaoScopeCatalog): void {
+  if (typeof window === "undefined" || !tenant) return;
+  try {
+    window.sessionStorage.setItem(
+      catalogStorageKey(tenant, operatorId),
+      JSON.stringify({ storedAt: Date.now(), data }),
+    );
+  } catch {
+    // Ignora
+  }
+}
+
 function sameStringSet(a: string[], b: string[]): boolean {
   if (a.length !== b.length) return false;
   const setB = new Set(b);
@@ -85,14 +287,36 @@ export function buildGestaoScopeKey(sectorIds: string[]): string {
 
 export function useGestaoScope(options?: { defaultPeriod?: GestaoAnalyticsPeriod }) {
   const { tenant, currentOperatorId, sectors: liveSectors } = useChat();
-  const [catalog, setCatalog] = useState<GestaoScopeCatalog | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [initialized, setInitialized] = useState(false);
+  const defaultPeriod = options?.defaultPeriod ?? "7d";
 
-  const [selection, setSelection] = useState<GestaoScopeSelection>({
-    ...DEFAULT_SELECTION,
-    period: options?.defaultPeriod ?? "7d",
-  });
+  const initialHydrated = useMemo(() => {
+    if (!tenant) return null;
+    const cached = readCachedCatalog(tenant, currentOperatorId || "");
+    if (!cached) return null;
+    const restored = readRestoredSelection(
+      cached.tenantId || tenant,
+      cached.viewerOperatorId || currentOperatorId || "",
+    );
+    const baseSel: GestaoScopeSelection = { ...DEFAULT_SELECTION, period: defaultPeriod };
+    return {
+      catalog: cached,
+      selection: resolveSelectionFromCatalog(cached, restored, baseSel, defaultPeriod),
+    };
+  }, [tenant, currentOperatorId, defaultPeriod]);
+
+  const [catalog, setCatalog] = useState<GestaoScopeCatalog | null>(
+    () => initialHydrated?.catalog ?? null,
+  );
+  const [loading, setLoading] = useState(() => !initialHydrated);
+  const [initialized, setInitialized] = useState(() => Boolean(initialHydrated));
+
+  const [selection, setSelection] = useState<GestaoScopeSelection>(
+    () =>
+      initialHydrated?.selection ?? {
+        ...DEFAULT_SELECTION,
+        period: defaultPeriod,
+      },
+  );
 
   const persistSelection = useCallback(
     (next: GestaoScopeSelection, activeTenant: string, activeOpId: string) => {
@@ -116,109 +340,31 @@ export function useGestaoScope(options?: { defaultPeriod?: GestaoAnalyticsPeriod
       if (!res.ok) return;
       const data = (await res.json()) as GestaoScopeCatalog;
       setCatalog(data);
-
-      const validSectorIds = new Set((data.sectors || []).map((s) => s.id));
-      const managedIds = (data.managedSectorIds || []).filter((id) => validSectorIds.has(id));
-      const managedSet = new Set(managedIds);
-
-      // Tentar restaurar escolha da sessão atual mantendo as travas server-side
-      let restored: Partial<GestaoScopeSelection> | null = null;
-      if (typeof window !== "undefined") {
-        try {
-          const raw = window.sessionStorage.getItem(
-            storageKey(data.tenantId || tenant, data.viewerOperatorId || currentOperatorId || ""),
-          );
-          if (raw) restored = JSON.parse(raw);
-        } catch {
-          // Ignora storage corrompido ou indisponível
-        }
+      writeCachedCatalog(data.tenantId || tenant, currentOperatorId || "", data);
+      if (data.viewerOperatorId && data.viewerOperatorId !== currentOperatorId) {
+        writeCachedCatalog(data.tenantId || tenant, data.viewerOperatorId, data);
       }
 
+      const restored = readRestoredSelection(
+        data.tenantId || tenant,
+        data.viewerOperatorId || currentOperatorId || "",
+      );
+
       setSelection((prev) => {
-        const basePeriod = restored?.period || prev.period || options?.defaultPeriod || "7d";
-        const baseHideInactive =
-          typeof restored?.hideInactive === "boolean" ? restored.hideInactive : prev.hideInactive;
-
-        if (data.isLocked && managedIds.length > 0) {
-          const restoredSectors = Array.isArray(restored?.sectorIds)
-            ? restored.sectorIds.filter((id) => managedSet.has(id))
-            : [];
-          const finalSectors = restoredSectors.length > 0 ? restoredSectors : managedIds;
-          const isAllManaged = sameStringSet(finalSectors, managedIds);
-          return {
-            mode: isAllManaged ? "managed" : "sectors",
-            sectorIds: finalSectors,
-            presetManagerId: isAllManaged ? data.viewerOperatorId : null,
-            operatorId:
-              typeof restored?.operatorId === "string" &&
-              data.operators.some((o) => o.id === restored.operatorId)
-                ? restored.operatorId
-                : "",
-            includeUnassigned: false,
-            hideInactive: baseHideInactive,
-            period: basePeriod,
-          };
+        const next = resolveSelectionFromCatalog(data, restored, prev, defaultPeriod);
+        // Evita re-render e disparo de fetches duplicados quando o escopo revalidado é idêntico
+        if (
+          prev.mode === next.mode &&
+          prev.presetManagerId === next.presetManagerId &&
+          prev.operatorId === next.operatorId &&
+          prev.includeUnassigned === next.includeUnassigned &&
+          prev.hideInactive === next.hideInactive &&
+          prev.period === next.period &&
+          sameStringSet(prev.sectorIds, next.sectorIds)
+        ) {
+          return prev;
         }
-
-        if (restored && restored.mode) {
-          if (restored.mode === "all") {
-            return {
-              mode: "all",
-              sectorIds: [],
-              presetManagerId: null,
-              operatorId:
-                typeof restored.operatorId === "string" &&
-                data.operators.some((o) => o.id === restored.operatorId)
-                  ? restored.operatorId
-                  : "",
-              includeUnassigned: true,
-              hideInactive: baseHideInactive,
-              period: basePeriod,
-            };
-          }
-          const cleaned = Array.isArray(restored.sectorIds)
-            ? restored.sectorIds.filter((id) => validSectorIds.has(id))
-            : [];
-          if (cleaned.length > 0) {
-            return {
-              mode: data.isManager && sameStringSet(cleaned, managedIds) ? "managed" : "sectors",
-              sectorIds: cleaned,
-              presetManagerId:
-                typeof restored.presetManagerId === "string" ? restored.presetManagerId : null,
-              operatorId:
-                typeof restored.operatorId === "string" &&
-                data.operators.some((o) => o.id === restored.operatorId)
-                  ? restored.operatorId
-                  : "",
-              includeUnassigned: Boolean(restored.includeUnassigned),
-              hideInactive: baseHideInactive,
-              period: basePeriod,
-            };
-          }
-        }
-
-        // Primeiro acesso: se é gestor, entra automaticamente em "Minha Gestão"
-        if (data.isManager && managedIds.length > 0) {
-          return {
-            mode: "managed",
-            sectorIds: managedIds,
-            presetManagerId: data.viewerOperatorId,
-            operatorId: "",
-            includeUnassigned: false,
-            hideInactive: baseHideInactive,
-            period: basePeriod,
-          };
-        }
-
-        return {
-          mode: "all",
-          sectorIds: [],
-          presetManagerId: null,
-          operatorId: "",
-          includeUnassigned: true,
-          hideInactive: baseHideInactive,
-          period: basePeriod,
-        };
+        return next;
       });
     } catch (err) {
       console.warn("[useGestaoScope] Falha ao carregar catálogo de escopo:", err);
@@ -226,13 +372,47 @@ export function useGestaoScope(options?: { defaultPeriod?: GestaoAnalyticsPeriod
       setLoading(false);
       setInitialized(true);
     }
-  }, [tenant, currentOperatorId, options?.defaultPeriod]);
+  }, [tenant, currentOperatorId, defaultPeriod]);
 
+  // Reidrata catálogo em cache ao trocar tenant/operador e revalida em segundo plano sem zerar initialized
   useEffect(() => {
-    setInitialized(false);
-    setLoading(true);
+    if (!tenant) return;
+    const cached = readCachedCatalog(tenant, currentOperatorId || "");
+    if (cached) {
+      const restored = readRestoredSelection(
+        cached.tenantId || tenant,
+        cached.viewerOperatorId || currentOperatorId || "",
+      );
+      setCatalog(cached);
+      setSelection((prev) => {
+        const next = resolveSelectionFromCatalog(cached, restored, prev, defaultPeriod);
+        if (
+          prev.mode === next.mode &&
+          prev.presetManagerId === next.presetManagerId &&
+          prev.operatorId === next.operatorId &&
+          prev.includeUnassigned === next.includeUnassigned &&
+          prev.hideInactive === next.hideInactive &&
+          prev.period === next.period &&
+          sameStringSet(prev.sectorIds, next.sectorIds)
+        ) {
+          return prev;
+        }
+        return next;
+      });
+      setLoading(false);
+      setInitialized(true);
+    } else {
+      setInitialized(false);
+      setLoading(true);
+    }
     void fetchCatalog();
-  }, [fetchCatalog, liveSectors.length]);
+  }, [tenant, currentOperatorId, defaultPeriod, fetchCatalog]);
+
+  // Se setores forem atualizados em tempo real via websocket, revalida silenciosamente sem desmontar a tela
+  useEffect(() => {
+    if (!tenant || liveSectors.length === 0) return;
+    void fetchCatalog();
+  }, [tenant, liveSectors.length, fetchCatalog]);
 
   const updateSelection = useCallback(
     (updater: (prev: GestaoScopeSelection) => GestaoScopeSelection) => {
@@ -454,6 +634,11 @@ export function useGestaoScope(options?: { defaultPeriod?: GestaoAnalyticsPeriod
     return joined || "Setores selecionados";
   }, [catalog, selection.mode, selection.sectorIds, selection.presetManagerId]);
 
+  const activeReportProfile = useMemo<ScopeReportProfile>(
+    () => resolveClientScopeReportProfile(catalog, selection),
+    [catalog, selection],
+  );
+
   return {
     loading,
     initialized,
@@ -464,6 +649,7 @@ export function useGestaoScope(options?: { defaultPeriod?: GestaoAnalyticsPeriod
     queryString,
     scopeKey,
     scopeLabel,
+    activeReportProfile,
     refreshCatalog: fetchCatalog,
     selectManaged,
     selectAll,

@@ -142,6 +142,7 @@ export const Route = createFileRoute("/api/gestao/report-workflow")({
                       ? Array.from(gestaoScope.effectiveOperatorIds)
                       : [],
                     includeUnassigned: gestaoScope.includeUnassigned,
+                    reportProfile: gestaoScope.scopeReportProfile,
                   }
                 : null;
 

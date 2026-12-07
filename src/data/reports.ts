@@ -97,6 +97,9 @@ export type ReportKpis = {
 
 export type StoredReport = Report & {
   date: string;
+  scopeKey?: string;
+  scopeLabel?: string | null;
+  reportProfile?: "comercial" | "pos_venda" | "financeiro" | "misto";
   kpis: ReportKpis;
   themes: string[];
   feedbackSummary: { up: number; down: number; comments: number };

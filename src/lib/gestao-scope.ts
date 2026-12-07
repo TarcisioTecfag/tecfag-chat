@@ -33,12 +33,61 @@ import { computeOperatorPresenceSnapshot } from "./operator-presence";
 import type { AuthSessionContext } from "./auth-session";
 
 export type GestaoScopeMode = "managed" | "sectors" | "all";
+export type SectorReportProfile = "comercial" | "pos_venda" | "financeiro" | "geral";
+export type ScopeReportProfile = "comercial" | "pos_venda" | "financeiro" | "misto";
+
+export function inferSectorReportProfile(
+  sectorName: string,
+  explicit?: string | null,
+): SectorReportProfile {
+  if (
+    explicit === "comercial" ||
+    explicit === "pos_venda" ||
+    explicit === "financeiro" ||
+    explicit === "geral"
+  ) {
+    return explicit;
+  }
+  const n = (sectorName || "").toLowerCase();
+  if (
+    /(suporte|p[oó]s[\s-]*venda|assist[eê]ncia|atendimento\s+t[eé]cnico|recep[cç][aã]o|administrativo)/.test(
+      n,
+    )
+  ) {
+    return "pos_venda";
+  }
+  if (/(financeiro|cobran[cç]a|faturamento|contas\s+a)/.test(n)) {
+    return "financeiro";
+  }
+  return "comercial";
+}
+
+export function resolveScopeReportProfile(
+  sectorsList: Array<{ id: string; name: string; reportProfile?: string | null }>,
+  selectedSectorIds: string[],
+): ScopeReportProfile {
+  const target =
+    selectedSectorIds.length > 0
+      ? sectorsList.filter((s) => selectedSectorIds.includes(s.id))
+      : sectorsList;
+  if (target.length === 0) return "comercial";
+  const profiles = new Set<SectorReportProfile>(
+    target.map((s) => inferSectorReportProfile(s.name, s.reportProfile)),
+  );
+  if (profiles.size === 1) {
+    const only = Array.from(profiles)[0];
+    if (only === "pos_venda" || only === "financeiro" || only === "comercial") return only;
+    return "misto";
+  }
+  return "misto";
+}
 
 export interface RawScopeSector {
   id: string;
   name: string;
   operatorIds: string[];
   managerIds: string[];
+  reportProfile?: SectorReportProfile | string | null;
 }
 
 export interface RawScopeOperator {
@@ -83,6 +132,7 @@ export interface ScopedSectorSummary {
   name: string;
   operatorIds: string[];
   managerIds: string[];
+  reportProfile: SectorReportProfile;
   totalOperators: number;
   onlineOperators: number;
 }
@@ -125,6 +175,8 @@ export interface ResolvedGestaoScope {
   scopeKey: string;
   /** Rótulo legível do escopo atual */
   scopeLabel: string;
+  /** Perfil analítico predominante dos setores selecionados ('comercial' | 'pos_venda' | 'financeiro' | 'misto') */
+  scopeReportProfile: ScopeReportProfile;
 
   /** Retrocompatibilidade para tenants sem gestores cadastrados que possuem setor "Comercial" */
   tenantHasAnyManagers: boolean;
@@ -223,6 +275,7 @@ export function resolveGestaoScopeFromData(input: ResolveGestaoScopeInput): Reso
           (Array.isArray(sec.managerIds) ? sec.managerIds : []).filter((id) => validOpMap.has(id)),
         ),
       ),
+      reportProfile: inferSectorReportProfile(sec.name, sec.reportProfile),
     }))
     .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
 
@@ -458,6 +511,7 @@ export function resolveGestaoScopeFromData(input: ResolveGestaoScopeInput): Reso
     name: s.name,
     operatorIds: s.operatorIds,
     managerIds: s.managerIds,
+    reportProfile: inferSectorReportProfile(s.name, s.reportProfile),
     totalOperators: s.operatorIds.length,
     onlineOperators: s.operatorIds.filter((id) => validOpMap.get(id)?.isOnline).length,
   }));
@@ -488,6 +542,7 @@ export function resolveGestaoScopeFromData(input: ResolveGestaoScopeInput): Reso
   const presetMgrName = presetManagerId ? (validOpMap.get(presetManagerId)?.name ?? null) : null;
   const scopeKey = buildScopeKey(selectedSectorIds);
   const scopeLabel = buildScopeLabel(cleanSectors, selectedSectorIds, presetMgrName);
+  const scopeReportProfile = resolveScopeReportProfile(cleanSectors, selectedSectorIds);
 
   return {
     tenantId,
@@ -508,6 +563,7 @@ export function resolveGestaoScopeFromData(input: ResolveGestaoScopeInput): Reso
     operatorSectorMap,
     scopeKey,
     scopeLabel,
+    scopeReportProfile,
     tenantHasAnyManagers,
     legacyComercialOperatorIds,
     visibleSectors,
@@ -532,6 +588,7 @@ export async function resolveGestaoScope(
         name: sectors.name,
         operatorIds: sectors.operatorIds,
         managerIds: sectors.managerIds,
+        reportProfile: sectors.reportProfile,
       })
       .from(sectors)
       .where(eq(sectors.tenantId, tenantId))
@@ -573,6 +630,7 @@ export async function resolveGestaoScope(
       name: s.name,
       operatorIds: Array.isArray(s.operatorIds) ? s.operatorIds : [],
       managerIds: Array.isArray(s.managerIds) ? s.managerIds : [],
+      reportProfile: inferSectorReportProfile(s.name, s.reportProfile),
     })),
     operators: enrichedOperators,
     searchParams,
@@ -702,6 +760,7 @@ export async function getUniqueManagementScopesForTenant(tenantId: string): Prom
     sectorIds: string[];
     operatorIds: string[];
     managerIds: string[];
+    reportProfile: ScopeReportProfile;
   }>
 > {
   const [sectorRows, opRows] = await Promise.all([
@@ -711,6 +770,7 @@ export async function getUniqueManagementScopesForTenant(tenantId: string): Prom
         name: sectors.name,
         operatorIds: sectors.operatorIds,
         managerIds: sectors.managerIds,
+        reportProfile: sectors.reportProfile,
       })
       .from(sectors)
       .where(eq(sectors.tenantId, tenantId))
@@ -772,6 +832,7 @@ export async function getUniqueManagementScopesForTenant(tenantId: string): Prom
     sectorIds: entry.sectorIds,
     operatorIds: Array.from(entry.operatorIds),
     managerIds: Array.from(entry.managerIds),
+    reportProfile: resolveScopeReportProfile(sectorRows, entry.sectorIds),
   }));
 }
 
@@ -788,5 +849,6 @@ export function serializeGestaoScopeMeta(scope: ResolvedGestaoScope) {
     requestedOperatorId: scope.requestedOperatorId,
     scopeKey: scope.scopeKey,
     scopeLabel: scope.scopeLabel,
+    scopeReportProfile: scope.scopeReportProfile,
   };
 }

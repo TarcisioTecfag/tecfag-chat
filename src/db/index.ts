@@ -652,6 +652,7 @@ export async function verifyDatabaseCompatibility(): Promise<void> {
         ON knowledge_files (tenant_id, storage_key)
         WHERE storage_key IS NOT NULL;
       ALTER TABLE sectors ADD COLUMN IF NOT EXISTS manager_ids JSONB NOT NULL DEFAULT '[]'::jsonb;
+      ALTER TABLE sectors ADD COLUMN IF NOT EXISTS report_profile TEXT NOT NULL DEFAULT 'comercial';
       ALTER TABLE operators ADD COLUMN IF NOT EXISTS restrict_gestao_to_managed_sectors BOOLEAN NOT NULL DEFAULT FALSE;
       ALTER TABLE ai_reports ADD COLUMN IF NOT EXISTS scope_key TEXT NOT NULL DEFAULT 'all';
       ALTER TABLE ai_reports ADD COLUMN IF NOT EXISTS scope_label TEXT;

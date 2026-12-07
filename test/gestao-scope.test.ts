@@ -4,14 +4,20 @@ import { resolve } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import {
   buildScopeKey,
+  inferSectorReportProfile,
   matchesScopedConversation,
   matchesScopedDealOrTask,
   matchesScopedOperator,
   resolveGestaoScopeFromData,
+  resolveScopeReportProfile,
   type RawScopeOperator,
   type RawScopeSector,
 } from "../src/lib/gestao-scope";
 import { buildScopedReportId } from "../src/lib/report-builder";
+import {
+  getGestaoResponseCache,
+  invalidateAllGestaoCachesForTenant,
+} from "../src/lib/gestao-response-cache";
 
 const OPERATORS: RawScopeOperator[] = [
   { id: "op-admin", name: "Diretor Admin", role: "admin", isOnline: true },
@@ -415,5 +421,154 @@ describe("resolveGestaoScopeFromData & matchers", () => {
     } finally {
       await pg.close();
     }
+  });
+
+  test("resolveScopeReportProfile classifica Pós-Venda/Suporte, Financeiro, Comercial e Misto corretamente", () => {
+    expect(inferSectorReportProfile("Suporte Técnico")).toBe("pos_venda");
+    expect(inferSectorReportProfile("Pós venda")).toBe("pos_venda");
+    expect(inferSectorReportProfile("Financeiro")).toBe("financeiro");
+    expect(inferSectorReportProfile("Máquinas")).toBe("comercial");
+    expect(inferSectorReportProfile("Comercial", "pos_venda")).toBe("pos_venda");
+
+    const patriciaScope = resolveGestaoScopeFromData({
+      tenantId: "tenant-a",
+      viewerOperatorId: "op-patricia",
+      viewerOperatorName: "Patricia Pileggi",
+      sectors: SECTORS,
+      operators: OPERATORS,
+      searchParams: new URLSearchParams(),
+    });
+    expect(patriciaScope.scopeReportProfile).toBe("pos_venda");
+
+    const rodolfoScope = resolveGestaoScopeFromData({
+      tenantId: "tenant-a",
+      viewerOperatorId: "op-rodolfo",
+      viewerOperatorName: "Rodolfo Financeiro",
+      sectors: SECTORS,
+      operators: OPERATORS,
+      searchParams: new URLSearchParams(),
+    });
+    expect(rodolfoScope.scopeReportProfile).toBe("financeiro");
+
+    const viniScope = resolveGestaoScopeFromData({
+      tenantId: "tenant-a",
+      viewerOperatorId: "op-vinicius",
+      viewerOperatorName: "Vinicius Comercial",
+      sectors: SECTORS,
+      operators: OPERATORS,
+      searchParams: new URLSearchParams(),
+    });
+    expect(viniScope.scopeReportProfile).toBe("comercial");
+
+    expect(
+      resolveScopeReportProfile(
+        [
+          { id: "s1", name: "Suporte Técnico", reportProfile: "pos_venda" },
+          { id: "s2", name: "Máquinas", reportProfile: "comercial" },
+        ],
+        ["s1", "s2"],
+      ),
+    ).toBe("misto");
+  });
+
+  test("migração 0079 está registrada no apply-platform-access-migration.mjs e auto-classifica setores no PostgreSQL", async () => {
+    const runnerPath = resolve(import.meta.dir, "../scripts/apply-platform-access-migration.mjs");
+    const migrationPath = resolve(
+      import.meta.dir,
+      "../src/db/migrations/0079_sector_report_profile.sql",
+    );
+    const runnerContent = readFileSync(runnerPath, "utf8");
+    const sqlContent = readFileSync(migrationPath, "utf8");
+
+    expect(runnerContent).toContain('name: "0079_sector_report_profile"');
+    expect(runnerContent).toContain("../src/db/migrations/0079_sector_report_profile.sql");
+
+    const pg = new PGlite();
+    try {
+      await pg.exec(`
+        CREATE TABLE sectors (
+          id TEXT PRIMARY KEY,
+          tenant_id TEXT NOT NULL,
+          name TEXT NOT NULL,
+          operator_ids JSONB NOT NULL DEFAULT '[]'::jsonb
+        );
+        INSERT INTO sectors (id, tenant_id, name) VALUES
+          ('s1', 't1', 'Suporte Técnico'),
+          ('s2', 't1', 'Pós venda'),
+          ('s3', 't1', 'Financeiro'),
+          ('s4', 't1', 'Máquinas'),
+          ('s5', 't2', 'Comercial');
+      `);
+      // Executa 2x para provar idempotência
+      await pg.exec(sqlContent);
+      await pg.exec(sqlContent);
+
+      const rows = await pg.query<{ id: string; report_profile: string }>(
+        `SELECT id, report_profile FROM sectors ORDER BY id`,
+      );
+      expect(rows.rows).toEqual([
+        { id: "s1", report_profile: "pos_venda" },
+        { id: "s2", report_profile: "pos_venda" },
+        { id: "s3", report_profile: "financeiro" },
+        { id: "s4", report_profile: "comercial" },
+        { id: "s5", report_profile: "comercial" },
+      ]);
+    } finally {
+      await pg.close();
+    }
+  });
+
+  test("gestao-response-cache isola estritamente por tenant, faz coalescing e invalida por tenant", async () => {
+    const cache = getGestaoResponseCache<{ value: string }>("test:gestao-iso", {
+      ttlMs: 5_000,
+      staleWindowMs: 10_000,
+      maxEntries: 50,
+    });
+    cache.clear();
+
+    let computeCountA = 0;
+    const [r1, r2] = await Promise.all([
+      cache.getOrCompute("tenant-a", "same-key", async () => {
+        computeCountA++;
+        await new Promise((res) => setTimeout(res, 15));
+        return { value: "dados-a" };
+      }),
+      cache.getOrCompute("tenant-a", "same-key", async () => {
+        computeCountA++;
+        return { value: "nao-deve-rodar" };
+      }),
+    ]);
+
+    expect(computeCountA).toBe(1);
+    expect(r1.payload.value).toBe("dados-a");
+    expect(r2.payload.value).toBe("dados-a");
+    expect([r1.status, r2.status].sort()).toEqual(["COALESCED", "MISS"]);
+
+    // Mesmo key em outro tenant NÃO pode vazar dados do tenant-a
+    const rb = await cache.getOrCompute("tenant-b", "same-key", async () => ({
+      value: "dados-b",
+    }));
+    expect(rb.status).toBe("MISS");
+    expect(rb.payload.value).toBe("dados-b");
+
+    // HIT imediato no tenant-a
+    const hitA = await cache.getOrCompute("tenant-a", "same-key", async () => ({
+      value: "novo",
+    }));
+    expect(hitA.status).toBe("HIT");
+    expect(hitA.payload.value).toBe("dados-a");
+
+    // Invalidação do tenant-a não derruba o tenant-b
+    invalidateAllGestaoCachesForTenant("tenant-a");
+    const afterInvA = await cache.getOrCompute("tenant-a", "same-key", async () => ({
+      value: "atualizado-a",
+    }));
+    const stillHitB = await cache.getOrCompute("tenant-b", "same-key", async () => ({
+      value: "nao-esperado",
+    }));
+    expect(afterInvA.status).toBe("MISS");
+    expect(afterInvA.payload.value).toBe("atualizado-a");
+    expect(stillHitB.status).toBe("HIT");
+    expect(stillHitB.payload.value).toBe("dados-b");
   });
 });

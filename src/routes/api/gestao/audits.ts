@@ -23,6 +23,13 @@ import {
   resolveGestaoScope,
   serializeGestaoScopeMeta,
 } from "../../../lib/gestao-scope";
+import { getGestaoResponseCache } from "../../../lib/gestao-response-cache";
+
+const auditsCache = getGestaoResponseCache<string>("gestao:audits", {
+  ttlMs: 20_000,
+  staleWindowMs: 60_000,
+  maxEntries: 120,
+});
 import { conversationReadCondition } from "../../../lib/access-control/conversation-access";
 import {
   computeOperatorPresenceSnapshot,
@@ -190,15 +197,39 @@ export const Route = createFileRoute("/api/gestao/audits")({
           url.searchParams.get("summary") === "true";
         const limitParam = url.searchParams.get("limit") ?? "60";
         const limit = Math.min(Math.max(parseInt(limitParam) || 60, 1), 150);
+        const bypassCache = url.searchParams.get("refresh") === "1";
 
         try {
-          // Auto-descoberta inicial se o tenant ainda não tiver auditorias enfileiradas
-          await AuditService.getInstance().ensureInitialTenantScan(tenantId);
-
           const gestaoScope = await resolveGestaoScope(session, url.searchParams);
           const effectiveOperatorId =
             gestaoScope.requestedOperatorId ??
             (!gestaoScope.isLocked && !gestaoScope.isFiltered ? operatorId : null);
+
+          const cacheKey = [
+            "d",
+            date ?? "none",
+            "p",
+            period,
+            "op",
+            effectiveOperatorId ?? "all",
+            "st",
+            statusParam,
+            "sum",
+            wantSummary ? "1" : "0",
+            "lim",
+            limit,
+            "sc",
+            gestaoScope.scopeKey,
+            "vis",
+            session.operator.role === "admin" ? "admin" : session.operator.id,
+          ].join("|");
+
+          const { payload: cachedPayload, status: cacheStatus } = await auditsCache.getOrCompute(
+            tenantId,
+            cacheKey,
+            async () => {
+          // Auto-descoberta inicial se o tenant ainda não tiver auditorias enfileiradas
+          await AuditService.getInstance().ensureInitialTenantScan(tenantId);
 
           const visibleConvFilter = exists(
             db
@@ -817,9 +848,7 @@ export const Route = createFileRoute("/api/gestao/audits")({
           const result = audits.map(buildEnrichedAudit);
 
           if (!wantSummary) {
-            return new Response(JSON.stringify(result), {
-              headers: { ...corsHeaders, "Content-Type": "application/json" },
-            });
+            return JSON.stringify(result);
           }
 
           // Conta quantos atendimentos com diálogo real ainda não possuem auditoria concluída
@@ -1186,8 +1215,17 @@ export const Route = createFileRoute("/api/gestao/audits")({
             learnedRules,
           };
 
-          return new Response(JSON.stringify(payload), {
-            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          return JSON.stringify(payload);
+            },
+            { bypassCache },
+          );
+
+          return new Response(cachedPayload, {
+            headers: {
+              ...corsHeaders,
+              "Content-Type": "application/json",
+              "X-Cache": cacheStatus,
+            },
           });
         } catch (e: any) {
           const errDetail = {
@@ -1252,6 +1290,7 @@ export const Route = createFileRoute("/api/gestao/audits")({
               operatorId: body.operatorId ?? null,
               force: body.force ?? true,
             });
+            auditsCache.invalidateTenant(tenantId);
             return new Response(
               JSON.stringify({
                 success: true,
@@ -1272,6 +1311,7 @@ export const Route = createFileRoute("/api/gestao/audits")({
             },
           );
 
+          auditsCache.invalidateTenant(tenantId);
           return new Response(
             JSON.stringify({
               success: true,
@@ -1720,6 +1760,8 @@ export const Route = createFileRoute("/api/gestao/audits")({
             status: 500,
             headers: { ...corsHeaders, "Content-Type": "application/json" },
           });
+        } finally {
+          auditsCache.invalidateTenant(tenantId);
         }
       },
     },

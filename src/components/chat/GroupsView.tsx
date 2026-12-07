@@ -3918,6 +3918,47 @@ export function GroupsView() {
 
                   return (
                     <div className="space-y-6">
+                      {/* Perfil Operacional de Relatórios & Painéis */}
+                      <div className="rounded-2xl border border-border bg-card p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div className="space-y-1">
+                          <h5 className="text-xs font-black text-foreground uppercase tracking-wide flex items-center gap-2">
+                            <BarChart2 className="h-4 w-4 text-primary" />
+                            Perfil Operacional (Relatórios IA &amp; Painéis)
+                          </h5>
+                          <p className="text-[11px] text-muted-foreground">
+                            Define a ótica dos relatórios de IA e indicadores para <strong>{selectedSectorObj.name}</strong>: <em>Comercial</em> (vendas, funil e receita em R$), <em>Pós-Venda / Suporte Técnico</em> (funil de atendimentos, chamados, resolução e SLA) ou <em>Financeiro</em>.
+                          </p>
+                        </div>
+                        <div className="w-full sm:w-64 shrink-0">
+                          <Select
+                            value={selectedSectorObj.reportProfile || "comercial"}
+                            onValueChange={(val) => {
+                              void updateSector(selectedSectorObj.id, {
+                                reportProfile: val as "comercial" | "pos_venda" | "financeiro" | "geral",
+                              });
+                            }}
+                          >
+                            <SelectTrigger className="h-9 rounded-xl bg-background border-border text-xs font-bold">
+                              <SelectValue placeholder="Selecione o perfil..." />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="comercial" className="text-xs">
+                                Comercial (Vendas &amp; Pipeline R$)
+                              </SelectItem>
+                              <SelectItem value="pos_venda" className="text-xs">
+                                Pós-Venda / Suporte Técnico (Atendimentos)
+                              </SelectItem>
+                              <SelectItem value="financeiro" className="text-xs">
+                                Financeiro (Cobranças &amp; Pendências)
+                              </SelectItem>
+                              <SelectItem value="geral" className="text-xs">
+                                Geral / Misto (Visão 360º)
+                              </SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      </div>
+
                       {/* Gestores do Setor (Monitoramento & Estatísticas) */}
                       <div className="rounded-2xl border border-amber-500/25 bg-amber-500/[0.04] p-4 sm:p-5 space-y-4">
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">

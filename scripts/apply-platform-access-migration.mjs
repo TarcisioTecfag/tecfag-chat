@@ -390,6 +390,13 @@ const migrations = [
       import.meta.url,
     ),
   },
+  {
+    name: "0079_sector_report_profile",
+    url: new URL(
+      "../src/db/migrations/0079_sector_report_profile.sql",
+      import.meta.url,
+    ),
+  },
 ];
 const databaseUrl = process.env.DATABASE_URL;
 

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
+import { readGestaoClientCache, writeGestaoClientCache } from "@/lib/gestao-client-cache";
 import {
   Briefcase,
   DollarSign,
@@ -481,20 +482,28 @@ export function CrmAnalyticsTab({
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [period, setPeriod] = useState<CrmPeriodKey>("30d");
+  const mapCrmGlobalPeriod = (gp?: string): CrmPeriodKey => {
+    if (
+      gp === "7d" ||
+      gp === "15d" ||
+      gp === "30d" ||
+      gp === "month" ||
+      gp === "90d" ||
+      gp === "all"
+    ) {
+      return gp;
+    }
+    return "7d";
+  };
+
+  const [period, setPeriod] = useState<CrmPeriodKey>(() =>
+    globalPeriod ? mapCrmGlobalPeriod(globalPeriod) : "30d",
+  );
 
   useEffect(() => {
     if (!globalPeriod) return;
-    const mapped: CrmPeriodKey =
-      globalPeriod === "7d" ||
-      globalPeriod === "15d" ||
-      globalPeriod === "30d" ||
-      globalPeriod === "month" ||
-      globalPeriod === "90d" ||
-      globalPeriod === "all"
-        ? globalPeriod
-        : "7d";
-    setPeriod(mapped);
+    const mapped = mapCrmGlobalPeriod(globalPeriod);
+    setPeriod((prev) => (prev === mapped ? prev : mapped));
   }, [globalPeriod]);
   const [pipelineId, setPipelineId] = useState<string>("all");
   const [operatorId, setOperatorId] = useState<string>("all");
@@ -519,29 +528,44 @@ export function CrmAnalyticsTab({
       nextSource: string
     ) => {
       if (!tenant || !scopeInitialized) return;
-      setLoading(true);
+      const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || "";
+      const params = new URLSearchParams(scopeQueryString);
+      params.set("tenantId", tenant);
+      params.set("period", nextPeriod);
+      params.set("pipelineId", nextPipelineId);
+      if (nextOperatorId !== "all") {
+        params.set("operatorId", nextOperatorId);
+      } else if (!params.has("operatorId")) {
+        params.set("operatorId", "all");
+      }
+      params.set("source", nextSource);
+      const cacheKey = params.toString();
+
+      const cached = readGestaoClientCache<CrmAnalyticsPayload>(
+        tenant,
+        "crm-analytics",
+        cacheKey,
+      );
+      if (cached) {
+        setData(cached);
+        setLoading(false);
+      } else {
+        setLoading(true);
+      }
       setError(null);
       try {
-        const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || "";
-        const params = new URLSearchParams(scopeQueryString);
-        params.set("tenantId", tenant);
-        params.set("period", nextPeriod);
-        params.set("pipelineId", nextPipelineId);
-        if (nextOperatorId !== "all") {
-          params.set("operatorId", nextOperatorId);
-        } else if (!params.has("operatorId")) {
-          params.set("operatorId", "all");
-        }
-        params.set("source", nextSource);
-        const res = await fetch(`${BACKEND_URL}/api/gestao/crm-analytics?${params.toString()}`);
+        const res = await fetch(`${BACKEND_URL}/api/gestao/crm-analytics?${cacheKey}`);
         if (!res.ok) {
           throw new Error(`HTTP ${res.status}`);
         }
         const json = (await res.json()) as CrmAnalyticsPayload;
         setData(json);
+        writeGestaoClientCache(tenant, "crm-analytics", cacheKey, json);
       } catch (err) {
         console.error("[CrmAnalyticsTab] Falha ao carregar métricas de CRM:", err);
-        setError("Não foi possível carregar os indicadores de CRM & Funis.");
+        if (!cached) {
+          setError("Não foi possível carregar os indicadores de CRM & Funis.");
+        }
       } finally {
         setLoading(false);
       }
