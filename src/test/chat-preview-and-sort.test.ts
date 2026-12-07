@@ -10,6 +10,7 @@ import {
   getConversationPreviewMessage,
   getConversationPreviewPrefix,
   getConversationPreviewTime,
+  resolveConversationListSortIso,
   resolveEffectiveConversationUnreadCount,
 } from "../lib/chat-preview";
 
@@ -460,5 +461,118 @@ describe("resolveEffectiveConversationUnreadCount & bot mirroring visibility", (
       },
     ];
     expect(resolveEffectiveConversationUnreadCount(1, staleFollowupMsgs)).toBe(0);
+  });
+
+  it("preserves unreadCount after explicit SDR approval or manual transfer following a bot follow-up or prior agent reply (caso Jones / transferência)", () => {
+    const afterFollowupTransfer = [
+      {
+        id: "msg_in_1",
+        senderType: "client",
+        content: "Qual valor da Bomba a Vácuo ?",
+        isInternalNote: false,
+      },
+      {
+        id: "fu-ind-s2-abc",
+        senderType: "bot",
+        content: "Vou deixar o atendimento em aberto por aqui.",
+        isInternalNote: false,
+      },
+      {
+        id: "sys-transfer-1",
+        senderType: "system",
+        senderName: "Sistema",
+        content: "Atendimento transferido para Keicy Cardoso (Setor: Peças).",
+        isInternalNote: false,
+      },
+    ];
+    expect(resolveEffectiveConversationUnreadCount(1, afterFollowupTransfer)).toBe(1);
+    expect(resolveEffectiveConversationUnreadCount(0, afterFollowupTransfer)).toBe(0);
+
+    const afterAgentSdrApproval = [
+      {
+        id: "msg_ag_1",
+        senderType: "agent",
+        content: "Vou verificar com o time técnico",
+        isInternalNote: false,
+      },
+      {
+        id: "sys-appr-1796643175747",
+        senderType: "system",
+        senderName: "Sistema",
+        content:
+          "Triagem do Fagner aprovada por Rafaela Lima e encaminhada para Raiane Aguiar (Assistência Técnica).",
+        isInternalNote: true,
+        metaDetails: { sdrHumanApproval: true },
+      },
+      {
+        id: "note-hconf-24h-abc",
+        senderType: "system",
+        senderName: "Fagner (Aprovação SDR)",
+        content: "⚠️ Janela de 24h da Meta encerrada — a confirmação automática foi omitida.",
+        isInternalNote: true,
+      },
+    ];
+    expect(resolveEffectiveConversationUnreadCount(2, afterAgentSdrApproval)).toBe(2);
+  });
+});
+
+describe("weekend/24h-closed approval & transfer sort priority (caso Raimundo / Leonardo)", () => {
+  it("keeps newly transferred weekend lead above newer regular chats via resolveConversationListSortIso and getConversationSortTimestamp", () => {
+    // Cliente mandou última msg sexta 04/12 18h19 BRT, mas foi aprovado segunda 07/12 08h32 BRT
+    // com janela 24h Meta fechada (sem hconf-* público).
+    const fridayMsgDate = new Date("2026-12-04T21:19:08.000Z");
+    const mondayApprovalDate = new Date("2026-12-07T11:32:55.000Z");
+
+    const sortIsoFromDbBump = resolveConversationListSortIso({
+      dbLastMessageTime: mondayApprovalDate,
+      previewSentAt: fridayMsgDate,
+      previewIsInternalNote: false,
+    });
+    expect(sortIsoFromDbBump).toBe("2026-12-07T11:32:55.000Z");
+
+    // Mesmo retroativamente (antes do bump em conversations.lastMessageTime), pendingTransferAtISO promove para o topo
+    const sortIsoRetroactive = resolveConversationListSortIso({
+      dbLastMessageTime: fridayMsgDate,
+      previewSentAt: fridayMsgDate,
+      previewIsInternalNote: false,
+      pendingTransferAtISO: "2026-12-07T11:32:55.000Z",
+    });
+    expect(sortIsoRetroactive).toBe("2026-12-07T11:32:55.000Z");
+
+    const transferredWeekendConv = makeConv({
+      id: "conv-raimundo",
+      lastMessageAtISO: fridayMsgDate.toISOString(),
+      pendingQueueReason: "transferred_no_first_reply",
+      pendingTransferAtISO: "2026-12-07T11:32:55.000Z",
+      messages: [
+        makeMsg({
+          id: "m1",
+          side: "in",
+          senderType: "client",
+          sentAtISO: fridayMsgDate.toISOString(),
+          text: "Essa que veio é 110 e",
+        }),
+      ],
+    });
+    const saturdayNormalConv = makeConv({
+      id: "conv-other",
+      lastMessageAtISO: "2026-12-06T15:00:00.000Z",
+      messages: [
+        makeMsg({
+          id: "m2",
+          side: "in",
+          senderType: "client",
+          sentAtISO: "2026-12-06T15:00:00.000Z",
+          text: "Oi",
+        }),
+      ],
+    });
+
+    const ordered = [saturdayNormalConv, transferredWeekendConv].sort(
+      (a, b) => getConversationSortTimestamp(b) - getConversationSortTimestamp(a),
+    );
+    expect(ordered[0].id).toBe("conv-raimundo");
+    // O relógio do preview continua exibindo a data real da mensagem do cliente (sem mascarar horário)
+    expect(getConversationPreviewTime(transferredWeekendConv)).toBe("18:19 - 04/12/2026");
   });
 });

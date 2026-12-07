@@ -240,6 +240,15 @@ export function getConversationSortTimestamp(c: Conversation): number {
     if (!Number.isNaN(parsed)) maxTs = parsed;
   }
 
+  // Conversas recém-transferidas ainda aguardando a 1ª resposta humana nunca ficam
+  // enterradas na data antiga do cliente (ex.: lead de sexta/FDS aprovado na segunda).
+  if (c.pendingQueueReason === "transferred_no_first_reply" && c.pendingTransferAtISO) {
+    const transferTs = Date.parse(c.pendingTransferAtISO);
+    if (!Number.isNaN(transferTs) && transferTs > maxTs) {
+      maxTs = transferTs;
+    }
+  }
+
   if (Array.isArray(c.messages)) {
     for (const m of c.messages) {
       if (

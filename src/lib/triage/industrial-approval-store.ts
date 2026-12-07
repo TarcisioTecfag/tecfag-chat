@@ -2069,6 +2069,8 @@ export async function approveIndustrialTriage(
           operatorId: targetOp.id,
           sectorId: resolvedSectorId,
           queueState: "meus",
+          lastMessageTime: now,
+          unreadCount: sql`GREATEST(COALESCE(${conversations.unreadCount}, 0), 1)`,
           version: sql`${conversations.version} + 1`,
           updatedAt: now,
         })
@@ -3061,6 +3063,7 @@ export async function assumeIndustrialTriageManually(
       .set({
         operatorId: actorId,
         queueState: "meus",
+        lastMessageTime: now,
         version: sql`${conversations.version} + 1`,
         updatedAt: now,
       })

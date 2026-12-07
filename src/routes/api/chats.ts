@@ -13,7 +13,10 @@ import { getDealContext, recordConversationAction, assertDealContextVersion, Dea
 import { getContactPhonesMap } from "../../lib/crm/contact-phones";
 import { computeContactPhoneIdentity, getContactPhoneTypeLabel } from "../../lib/contact-phone-types";
 import { isSiteConversationId } from "../../lib/livechat/site-channel-policy";
-import { resolveEffectiveConversationUnreadCount } from "../../lib/chat-preview";
+import {
+  resolveConversationListSortIso,
+  resolveEffectiveConversationUnreadCount,
+} from "../../lib/chat-preview";
 import { isPersonalPendingQueueEnabled } from "../../lib/chat-pending-queue";
 import {
   evaluatePendingQueueForCandidates,
@@ -1077,10 +1080,15 @@ export const Route = createFileRoute("/api/chats")({
                 minute: "2-digit",
                 timeZone: "America/Sao_Paulo",
               }),
-              lastMessageAtISO: previewRawMsg?.isInternalNote
-                ? fallbackIso
-                : effectivePreviewIso || fallbackIso,
-              cursorAtISO: fallbackIso,
+              lastMessageAtISO: resolveConversationListSortIso({
+                dbLastMessageTime: row.conversation.lastMessageTime,
+                previewSentAt: effectivePreviewDate,
+                previewIsInternalNote: Boolean(previewRawMsg?.isInternalNote),
+                pendingTransferAtISO: pendingMap.get(row.conversation.id)?.pendingTransferAtISO ?? null,
+              }),
+              cursorAtISO:
+                precomputedPendingMap?.get(row.conversation.id)?.lastMessageTime?.toISOString() ||
+                fallbackIso,
               lastClientMessageAtISO: clientIso || effectivePreviewIso || fallbackIso,
               messages: convMsgs.map((m) => ({
                 id: m.id,

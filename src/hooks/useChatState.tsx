@@ -5062,9 +5062,16 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             }
           }
           if (!previewMsg) previewMsg = merged.at(-1);
-          const nextIso = previewMsg?.isInternalNote
-            ? item.lastMessageAtISO
-            : previewMsg?.sentAtISO || item.lastMessageAtISO;
+          const rawPreviewIso = previewMsg?.isInternalNote
+            ? undefined
+            : previewMsg?.sentAtISO;
+          const existingSortMs = item.lastMessageAtISO ? Date.parse(item.lastMessageAtISO) : NaN;
+          const previewSortMs = rawPreviewIso ? Date.parse(rawPreviewIso) : NaN;
+          const nextIso =
+            Number.isFinite(existingSortMs) &&
+            (!Number.isFinite(previewSortMs) || existingSortMs > previewSortMs)
+              ? item.lastMessageAtISO
+              : rawPreviewIso || item.lastMessageAtISO;
           const nextTime = previewMsg?.sentAtISO
             ? new Date(previewMsg.sentAtISO).toLocaleTimeString("pt-BR", {
                 hour: "2-digit",
@@ -6163,16 +6170,19 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
                   (c.operatorId !== currentOperatorIdRef.current || c.queue !== "meus");
                 const leftMyActive =
                   queueState !== "meus" || nextOpId !== currentOperatorIdRef.current;
+                const transferNowIso = transferredToMe ? new Date().toISOString() : null;
                 return {
                   ...c,
                   name: nextName,
                   initials: nextInitials,
                   queue: queueState,
                   operatorId: nextOpId,
-                  ...(transferredToMe
+                  ...(transferredToMe && transferNowIso
                     ? {
                         pendingQueueReason: "transferred_no_first_reply" as const,
-                        pendingTransferAtISO: new Date().toISOString(),
+                        pendingTransferAtISO: transferNowIso,
+                        lastMessageAtISO: transferNowIso,
+                        unreadCount: Math.max(c.unreadCount || 0, 1),
                       }
                     : leftMyActive
                       ? { pendingQueueReason: null, pendingTransferAtISO: null }

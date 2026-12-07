@@ -2868,11 +2868,50 @@ export async function executeExtendedMcpTool(
           queueState: nextQueueState,
           operatorId: targetOp.id,
           ...(targetSector ? { sectorId: targetSector.id } : {}),
+          lastMessageTime: now,
+          unreadCount: sql`GREATEST(COALESCE(${conversations.unreadCount}, 0), 1)`,
           version: sql`${conversations.version} + 1`,
           updatedAt: now,
         })
         .where(and(eq(conversations.id, conversationId), eq(conversations.tenantId, tenantId)))
         .returning();
+
+      if (updated.contactId) {
+        await db
+          .update(contacts)
+          .set({
+            walletOperatorId: targetOp.id,
+            responsibleName: targetOp.name,
+          })
+          .where(and(eq(contacts.id, updated.contactId), eq(contacts.tenantId, tenantId)));
+      }
+
+      if (getAiPersona(tenantId).triagePolicy === "industrial") {
+        await db
+          .update(agentFlowStates)
+          .set({
+            outcome: "transferred",
+            currentStep: "Transferido Manualmente",
+            completedAt: now,
+            lastInteractionAt: now,
+            metadata: sql`COALESCE(${agentFlowStates.metadata}, '{}'::jsonb) || ${JSON.stringify({
+              followUpStage: 0,
+              handoffStatus: "transferred",
+              readyForHandoff: false,
+              pendingApproval: null,
+              allocatedOperatorId: targetOp.id,
+              allocatedOperatorName: targetOp.name,
+            })}::jsonb`,
+          })
+          .where(
+            and(
+              eq(agentFlowStates.tenantId, tenantId),
+              eq(agentFlowStates.conversationId, conversationId),
+              isNull(agentFlowStates.completedAt),
+            ),
+          );
+      }
+      SdrDebouncer.getInstance().clearSession(conversationId);
 
       const sysMsgId = `sys-${crypto.randomUUID()}`;
       const sysText = `Atendimento transferido para ${targetOp.name}${targetSector ? ` (Setor: ${targetSector.name})` : ""} via ${actorLabel}.${reason ? ` Motivo: ${reason}` : ""}`;

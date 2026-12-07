@@ -213,13 +213,69 @@ export interface UnreadMessageLike {
   metaDetails?: unknown;
 }
 
+const TRANSFER_ATTENTION_PATTERN =
+  /(?:triagem\s+do\s+.+?\s+aprovada\b|atendimento\s+(?:transferido|encaminhado|atribu[ií]do)\s+para\b|transferiu\s+o\s+atendimento\s+(?:diretamente\s+)?para\b|encaminhado\s+para\s+o\s+(?:consultor|especialista|setor|operador))/i;
+
 function isAttentionNoteMessage(msg?: UnreadMessageLike | null): boolean {
   if (!msg) return false;
   const meta = (msg.metaDetails as Record<string, unknown> | null) || null;
   if (msg.isSupervisorWhisper || Boolean(meta?.supervisorWhisper)) return true;
-  if (typeof msg.id === "string" && msg.id.startsWith("note-sxch-")) return true;
+  if (meta?.sdrHumanApproval) return true;
+  const id = typeof msg.id === "string" ? msg.id : "";
+  if (
+    id.startsWith("note-sxch-") ||
+    id.startsWith("sys-appr-") ||
+    id.startsWith("sys-dir-") ||
+    id.startsWith("note-hconf-24h-")
+  ) {
+    return true;
+  }
   if (meta?.copiedFrom && typeof meta.copiedFrom === "object") return true;
+  const isSys =
+    msg.senderType === "system" || msg.senderName === "Sistema" || msg.author === "Sistema";
+  if (isSys) {
+    const text = (msg.content ?? msg.text ?? "").trim();
+    if (text && TRANSFER_ATTENTION_PATTERN.test(text)) return true;
+  }
   return false;
+}
+
+/**
+ * Resolve o timestamp ISO canônico usado para ordenação na lista de conversas (`lastMessageAtISO`),
+ * garantindo paridade entre a ordenação SQL (`ORDER BY conversations.lastMessageTime DESC`) e o
+ * comparador do frontend (`getConversationSortTimestamp`).
+ *
+ * - Quando `dbLastMessageTime` é mais recente que a última mensagem pública visível
+ *   (ex.: aprovação SDR fora da janela 24h da Meta em que `hconf-*` foi omitido/falhou,
+ *   transferência manual/MCP ou cobrança da supervisão), preserva `dbLastMessageTime` para
+ *   que o atendimento suba imediatamente ao 1º lugar da lista do operador.
+ * - O relógio exibido no preview do card continua vindo de `getConversationPreviewTime`
+ *   (data real da mensagem do cliente/operador).
+ */
+export function resolveConversationListSortIso(params: {
+  dbLastMessageTime: Date;
+  previewSentAt?: Date | null;
+  previewIsInternalNote?: boolean | null;
+  pendingTransferAtISO?: string | null;
+}): string {
+  const dbMs = params.dbLastMessageTime.getTime();
+  let bestMs = Number.isFinite(dbMs) ? dbMs : 0;
+
+  if (!params.previewIsInternalNote && params.previewSentAt) {
+    const previewMs = params.previewSentAt.getTime();
+    if (Number.isFinite(previewMs) && previewMs > bestMs) {
+      bestMs = previewMs;
+    }
+  }
+
+  if (params.pendingTransferAtISO) {
+    const transferMs = Date.parse(params.pendingTransferAtISO);
+    if (Number.isFinite(transferMs) && transferMs > bestMs) {
+      bestMs = transferMs;
+    }
+  }
+
+  return bestMs > 0 ? new Date(bestMs).toISOString() : params.dbLastMessageTime.toISOString();
 }
 
 /**

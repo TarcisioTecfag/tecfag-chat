@@ -421,14 +421,17 @@ export function createIndustrialHandoffStore(
                 targetConversationId = handoff.targetConversation.id;
                 targetWhatsappConnectionId = handoff.targetConversation.whatsappConnectionId ?? null;
               } else {
+                const now = new Date();
                 const [assigned] = await tx
                   .update(conversations)
                   .set({
                     operatorId: operator.id,
                     ...(resolvedSectorId ? { sectorId: resolvedSectorId } : {}),
                     queueState: "meus",
+                    lastMessageTime: now,
+                    unreadCount: sql`GREATEST(COALESCE(${conversations.unreadCount}, 0), 1)`,
                     version: sql`${conversations.version} + 1`,
-                    updatedAt: new Date(),
+                    updatedAt: now,
                   })
                   .where(
                     and(
@@ -642,14 +645,17 @@ export function createIndustrialHandoffStore(
                 targetConversationId = handoff.targetConversation.id;
                 targetWhatsappConnectionId = handoff.targetConversation.whatsappConnectionId ?? null;
               } else {
+                const now = new Date();
                 const [assigned] = await tx
                   .update(conversations)
                   .set({
                     operatorId: operator.id,
                     sectorId: sector.id,
                     queueState: "meus",
+                    lastMessageTime: now,
+                    unreadCount: sql`GREATEST(COALESCE(${conversations.unreadCount}, 0), 1)`,
                     version: sql`${conversations.version} + 1`,
-                    updatedAt: new Date(),
+                    updatedAt: now,
                   })
                   .where(
                     and(

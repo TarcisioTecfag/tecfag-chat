@@ -238,10 +238,21 @@ export const Route = createFileRoute("/api/chats/update-queue")({
             (conv.whatsappConnectionId ?? null) !== (resolvedChannelTarget.connectionId ?? null);
 
           // 3. Concorrência Atômica com incremento de version dentro de db.transaction
+          const transitionNow = new Date();
+          const isEnteringOperatorInbox =
+            queueState === "meus" &&
+            Boolean(targetOpId) &&
+            (conv.operatorId !== targetOpId || conv.queueState !== "meus");
+          const isTransferredToOtherOperator =
+            isEnteringOperatorInbox && targetOpId !== session.operator.id;
           const updateData: Record<string, any> = {
             queueState,
             version: sql`${conversations.version} + 1`,
-            updatedAt: new Date(),
+            updatedAt: transitionNow,
+            ...(isEnteringOperatorInbox ? { lastMessageTime: transitionNow } : {}),
+            ...(isTransferredToOtherOperator
+              ? { unreadCount: sql`GREATEST(COALESCE(${conversations.unreadCount}, 0), 1)` }
+              : {}),
           };
 
           if (queueState !== "finalizados") {

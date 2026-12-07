@@ -283,12 +283,19 @@ export async function evaluatePendingQueueForCandidates(
         reason === "transferred_no_first_reply"
           ? toIso(effectiveTransferMs !== null ? new Date(effectiveTransferMs) : null)
           : null;
+      const baseLastMessageTime = row.lastMessageTime ?? new Date(0);
+      const effectiveSortTime =
+        reason === "transferred_no_first_reply" &&
+        effectiveTransferMs !== null &&
+        effectiveTransferMs > baseLastMessageTime.getTime()
+          ? new Date(effectiveTransferMs)
+          : baseLastMessageTime;
       result.set(row.id, {
         conversationId: row.id,
         reason,
         pendingTransferAtISO,
         supervisorAttentionAt: row.supervisorAttentionAt ?? null,
-        lastMessageTime: row.lastMessageTime ?? new Date(0),
+        lastMessageTime: effectiveSortTime,
       });
     }
   }
@@ -347,11 +354,24 @@ export async function listPersonalPendingQueueEntries(
     candidateRows,
   );
 
-  // Preserva a ordem canônica SQL (`ATENÇÃO!` → `lastMessageTime DESC`, `id DESC`)
+  // Ordena por `ATENÇÃO!` no topo → `MAX(lastMessageTime, pendingTransferAt)` DESC → `id` DESC
+  // garantindo que transferências recentes (inclusive leads antigos de FDS fora da janela 24h)
+  // subam imediatamente ao topo da aba pessoal `Fila`.
   const ordered: PendingQueueEntry[] = [];
   for (const row of candidateRows) {
     const entry = pendingMap.get(row.id);
     if (entry) ordered.push(entry);
   }
+  ordered.sort((a, b) => {
+    const aAtt = a.supervisorAttentionAt ? a.supervisorAttentionAt.getTime() : 0;
+    const bAtt = b.supervisorAttentionAt ? b.supervisorAttentionAt.getTime() : 0;
+    const aHasAtt = aAtt > 0;
+    const bHasAtt = bAtt > 0;
+    if (aHasAtt !== bHasAtt) return bHasAtt ? 1 : -1;
+    if (aAtt !== bAtt) return bAtt - aAtt;
+    const diff = b.lastMessageTime.getTime() - a.lastMessageTime.getTime();
+    if (diff !== 0) return diff;
+    return b.conversationId.localeCompare(a.conversationId);
+  });
   return ordered;
 }
