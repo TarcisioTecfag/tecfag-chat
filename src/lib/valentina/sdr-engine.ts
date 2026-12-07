@@ -4919,7 +4919,8 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
             ...(industrialHandoffPersisted ||
             aiResult.messagesToSend.length === 0 ||
             isClientDeclinedTurn ||
-            isNonLeadAutoCloseTurn
+            isInformativeNonLeadClosure ||
+            isCleanNonLeadDeclineClosure
               ? {
                   turnRecoveryMessageId: null,
                   turnRecoveryAttempts: 0,

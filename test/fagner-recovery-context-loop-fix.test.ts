@@ -151,5 +151,15 @@ describe("Hotfix P0 (C-1) — Fim do loop infinito SdrRecovery × context_change
     expect(engineSrc).toContain(
       "if (sentBotReply && isInformativeNonLeadClosure && !signal?.aborted)",
     );
+
+    // 3. Regressão P0 (07/12/2026): nunca referenciar `isNonLeadAutoCloseTurn` (inexistente — causava ReferenceError)
+    //    e garantir que todas as flags da guarda de limpeza pré-envio existam declaradas no escopo.
+    expect(engineSrc).not.toContain("isNonLeadAutoCloseTurn");
+    expect(engineSrc).toMatch(
+      /isClientDeclinedTurn\s*\|\|\s*isInformativeNonLeadClosure\s*\|\|\s*isCleanNonLeadDeclineClosure/,
+    );
+    expect(engineSrc).toMatch(/\bconst\s+isInformativeNonLeadClosure\b/);
+    expect(engineSrc).toMatch(/\bconst\s+isCleanNonLeadDeclineClosure\b/);
+    expect(engineSrc).toMatch(/\blet\s+isClientDeclinedTurn\b/);
   });
 });
