@@ -220,7 +220,7 @@ async function loadSessionManagerWithFakeSocket(makeWASocket) {
     "./jid-validator": loadAccessSource("src/lib/baileys/jid-validator.ts"),
     "@whiskeysockets/baileys": {
       default: makeWASocket,
-      DisconnectReason: { loggedOut: 401, restartRequired: 515, connectionReplaced: 440 },
+      DisconnectReason: { loggedOut: 401, timedOut: 408, restartRequired: 515, connectionReplaced: 440 },
       Browsers: { ubuntu: (name) => ["Ubuntu", name, "1.0"] },
       fetchLatestBaileysVersion: async () => ({ version: [2, 3000, 1057478004], isLatest: true }),
       fetchLatestWaWebVersion: async () => ({ version: [2, 3000, 1057478004], isLatest: true }),
@@ -229,6 +229,7 @@ async function loadSessionManagerWithFakeSocket(makeWASocket) {
       },
     },
   });
+  SessionManager.prototype.autoBootFromDB = async () => {};
   return { SessionManager, singletons };
 }
 
@@ -506,4 +507,285 @@ test("UI contracts: WhatsappNumberPicker & useWhatsappConnections handle disconn
 
   assert.match(stateSrc, /data\.type === "whatsapp_connection_status"/);
   assert.match(panelSrc, /hasOwnBaileysConnection/);
+});
+
+test("408 (QR refs attempts ended) on unregistered session stops auto-reconnect loop, releases lease, clears QR, sets lastError and notifies SSE", async () => {
+  await db
+    .update(schema.whatsappConnections)
+    .set({
+      authEncrypted: null,
+      baileysSessionStatus: "disconnected",
+      lastError: null,
+      leaseToken: null,
+      leaseUntil: null,
+      qrEncrypted: null,
+      qrExpiresAt: null,
+    })
+    .where(orm.eq(schema.whatsappConnections.id, "conn-denis"));
+
+  const { createdSockets, makeWASocket } = createFakeSocketHarness();
+  const { SessionManager } = await loadSessionManagerWithFakeSocket(makeWASocket);
+
+  const sharedEvents = [];
+  const shared = SessionManager.getInstance();
+  shared.booted = true;
+  shared.registerListener(tenant, (evt) => sharedEvents.push(evt), false);
+
+  const mgr = SessionManager.forConnection(tenant, "conn-denis");
+  await mgr.initSession(tenant);
+  assert.equal(createdSockets.length, 1);
+
+  const sock = createdSockets[0];
+  sock.ev.emit("connection.update", { qr: "fake-qr-payload-408" });
+  await new Promise((r) => setTimeout(r, 40));
+
+  const [whileQr] = await db
+    .select()
+    .from(schema.whatsappConnections)
+    .where(orm.eq(schema.whatsappConnections.id, "conn-denis"));
+  assert.equal(whileQr.baileysSessionStatus, "qr_ready");
+  assert.ok(whileQr.qrEncrypted, "QR deve ser persistido enquanto aguarda leitura");
+  assert.ok(whileQr.leaseToken, "Lease deve estar ativo durante exibição do QR");
+
+  // WhatsApp closes after QR refs attempts ended (408) without scan
+  sock.ev.emit("connection.update", {
+    connection: "close",
+    lastDisconnect: {
+      error: Object.assign(new Error("QR refs attempts ended"), {
+        output: { statusCode: 408 },
+      }),
+    },
+  });
+  await new Promise((r) => setTimeout(r, 60));
+
+  const [afterExpired] = await db
+    .select()
+    .from(schema.whatsappConnections)
+    .where(orm.eq(schema.whatsappConnections.id, "conn-denis"));
+  assert.equal(afterExpired.baileysSessionStatus, "disconnected");
+  assert.equal(afterExpired.leaseToken, null, "Lease deve ser liberado após 408 de QR expirado");
+  assert.equal(afterExpired.qrEncrypted, null, "QR expirado deve ser limpo");
+  assert.match(afterExpired.lastError || "", /Tempo limite do QR Code expirado/i);
+
+  const sseEvt = sharedEvents.find(
+    (e) => e.type === "whatsapp_connection_status" && e.connectionId === "conn-denis",
+  );
+  assert.ok(sseEvt, "Evento SSE deve notificar expiração do QR");
+  assert.equal(sseEvt.status, "disconnected");
+  assert.match(sseEvt.lastError || "", /Tempo limite do QR Code expirado/i);
+  assert.equal(mgr.getStatus(tenant), "disconnected");
+  assert.equal(createdSockets.length, 1, "Não deve reabrir socket em loop após 408 QR refs");
+});
+
+test("408 network timeout on REGISTERED session still schedules automatic reconnect (preserves Valem and paired chips)", async () => {
+  await db
+    .update(schema.whatsappConnections)
+    .set({
+      authEncrypted: crypto.encryptConnectionAuth(
+        tenant,
+        "conn-denis",
+        JSON.stringify({ creds: { registered: true, me: { id: "5514981227447:1@s.whatsapp.net" } }, keys: {} }),
+      ),
+      baileysSessionStatus: "connected",
+      lastError: null,
+      leaseToken: null,
+      leaseUntil: null,
+    })
+    .where(orm.eq(schema.whatsappConnections.id, "conn-denis"));
+
+  const scheduledDelays = [];
+  const origSetTimeout = globalThis.setTimeout;
+  const fakeTimers = [];
+  globalThis.setTimeout = (fn, ms, ...args) => {
+    if (typeof ms === "number" && ms >= 1000 && ms <= 120000) {
+      scheduledDelays.push(ms);
+      const id = origSetTimeout(() => {}, 0);
+      fakeTimers.push(id);
+      return id;
+    }
+    return origSetTimeout(fn, ms, ...args);
+  };
+
+  try {
+    const { createdSockets, makeWASocket } = createFakeSocketHarness();
+    const { SessionManager } = await loadSessionManagerWithFakeSocket(makeWASocket);
+    const shared = SessionManager.getInstance();
+    shared.booted = true;
+
+    const mgr = SessionManager.forConnection(tenant, "conn-denis");
+    await mgr.initSession(tenant);
+    assert.equal(createdSockets.length, 1);
+
+    createdSockets[0].ev.emit("connection.update", {
+      connection: "close",
+      lastDisconnect: {
+        error: Object.assign(new Error("Timed Out"), {
+          output: { statusCode: 408 },
+        }),
+      },
+    });
+    await new Promise((r) => origSetTimeout(r, 60));
+
+    assert.ok(
+      scheduledDelays.some((ms) => ms === 3000),
+      `Sessão registrada deve reconectar em 408 de rede (delays capturados: ${scheduledDelays.join(",")})`,
+    );
+    await mgr.shutdown();
+  } finally {
+    globalThis.setTimeout = origSetTimeout;
+    for (const id of fakeTimers) clearTimeout(id);
+  }
+});
+
+test("getMessage enforces fromMe=true, outbound direction, non-client senderType, and excludes internal notes (GHSA-mchp-4q3r-rw7m)", async () => {
+  await db.insert(schema.contacts).values({
+    id: "ct-retry-1",
+    tenantId: tenant,
+    name: "Cliente Retry",
+    phone: "5514999990001",
+  }).onConflictDoNothing();
+  await db.insert(schema.conversations).values({
+    id: "conv-retry-1",
+    tenantId: tenant,
+    contactId: "ct-retry-1",
+    whatsappConnectionId: "conn-denis",
+    status: "open",
+  }).onConflictDoNothing();
+  await db.insert(schema.messages).values([
+    {
+      id: "msg-inbound-1",
+      tenantId: tenant,
+      conversationId: "conv-retry-1",
+      whatsappConnectionId: "conn-denis",
+      senderType: "client",
+      senderName: "Cliente",
+      content: "Mensagem secreta recebida do cliente",
+      direction: "inbound",
+      isInternalNote: false,
+      externalId: "stanza-inbound-1",
+    },
+    {
+      id: "msg-note-1",
+      tenantId: tenant,
+      conversationId: "conv-retry-1",
+      whatsappConnectionId: "conn-denis",
+      senderType: "agent",
+      senderName: "Denis",
+      content: "Nota interna confidencial",
+      direction: "outbound",
+      isInternalNote: true,
+      externalId: "stanza-note-1",
+    },
+    {
+      id: "msg-outbound-1",
+      tenantId: tenant,
+      conversationId: "conv-retry-1",
+      whatsappConnectionId: "conn-denis",
+      senderType: "agent",
+      senderName: "Denis",
+      content: "Olá, segue proposta comercial",
+      direction: "outbound",
+      isInternalNote: false,
+      externalId: "stanza-outbound-1",
+    },
+  ]).onConflictDoNothing();
+
+  await db
+    .update(schema.whatsappConnections)
+    .set({ authEncrypted: null, leaseToken: null, leaseUntil: null })
+    .where(orm.eq(schema.whatsappConnections.id, "conn-denis"));
+
+  const { createdSockets, makeWASocket } = createFakeSocketHarness();
+  const { SessionManager } = await loadSessionManagerWithFakeSocket(makeWASocket);
+  SessionManager.getInstance().booted = true;
+
+  const mgr = SessionManager.forConnection(tenant, "conn-denis");
+  await mgr.initSession(tenant);
+  const getMessage = createdSockets[0].config.getMessage;
+  assert.equal(typeof getMessage, "function");
+
+  // 1. Inbound message with fromMe=false MUST return undefined
+  assert.equal(
+    await getMessage({ id: "stanza-inbound-1", remoteJid: "5514999990001@s.whatsapp.net", fromMe: false }),
+    undefined,
+  );
+  // 2. Even a forged retry with fromMe=true targeting an inbound client message MUST return undefined
+  assert.equal(
+    await getMessage({ id: "stanza-inbound-1", remoteJid: "5514999990001@s.whatsapp.net", fromMe: true }),
+    undefined,
+  );
+  // 3. Internal notes MUST NEVER be returned to WhatsApp retry receipts
+  assert.equal(
+    await getMessage({ id: "stanza-note-1", remoteJid: "5514999990001@s.whatsapp.net", fromMe: true }),
+    undefined,
+  );
+  // 4. Legitimate outbound operator message with fromMe=true returns conversation content
+  assert.deepEqual(
+    await getMessage({ id: "stanza-outbound-1", remoteJid: "5514999990001@s.whatsapp.net", fromMe: true }),
+    { conversation: "Olá, segue proposta comercial" },
+  );
+
+  await mgr.shutdown();
+});
+
+test("useDrizzleAuthState supports Baileys 7.1 SignalKeyStore (app-state-sync-key hydration, list, listIds, clear) and real Baileys 7.1.1 WASM core loads", async () => {
+  const realBaileys = await import("@whiskeysockets/baileys");
+  const realCore = await import("@whiskeysockets/baileys-core");
+
+  assert.equal(typeof realBaileys.default, "function");
+  assert.equal(realBaileys.DisconnectReason.timedOut, 408);
+  assert.equal(typeof realBaileys.proto.WebMessageInfo.fromObject, "function");
+  assert.equal(typeof realBaileys.proto.WebMessageInfo.toObject, "function");
+  assert.equal(typeof realBaileys.proto.Message.AppStateSyncKeyData.fromObject, "function");
+  assert.ok(Object.keys(realCore).length > 0, "baileys-core WASM exports must be available");
+
+  // Verify drizzle-auth with real Baileys proto & BufferJSON
+  await db
+    .update(schema.whatsappConnections)
+    .set({ authEncrypted: null, leaseToken: null, leaseUntil: null })
+    .where(orm.eq(schema.whatsappConnections.id, "conn-denis"));
+
+  const lease = await connectionService.acquireConnectionLease(tenant, "conn-denis");
+  const { useDrizzleAuthState } = loadAccessSource("src/lib/baileys/drizzle-auth.ts", {
+    "@whiskeysockets/baileys": realBaileys,
+    "../../db": { db },
+    "../../db/schema": schema,
+    "drizzle-orm": orm,
+    "../whatsapp/connections": connectionService,
+    "../whatsapp/connection-crypto": crypto,
+  });
+
+  const auth = await useDrizzleAuthState(tenant, "conn-denis", lease);
+  assert.equal(typeof auth.state.creds.registrationId, "number");
+  await auth.state.keys.set({
+    "sender-key": { "grp-1": new Uint8Array([1, 2, 3]) },
+    "sender-key-memory": { "grp-1": { "user@s.whatsapp.net": true } },
+    "app-state-sync-key": {
+      "key-1": { keyData: new Uint8Array([9, 8, 7]), fingerprint: { rawId: 42 } },
+    },
+  });
+  await auth.saveCreds();
+
+  const reopened = await useDrizzleAuthState(tenant, "conn-denis", lease);
+  const syncKeys = await reopened.state.keys.get("app-state-sync-key", ["key-1"]);
+  assert.ok(syncKeys["key-1"], "app-state-sync-key deve reabrir hidratado");
+  assert.equal(syncKeys["key-1"].fingerprint?.rawId, 42);
+
+  // Prefix collision guard: listIds("sender-key") MUST NOT include "sender-key-memory"
+  const senderIds = [];
+  for await (const id of reopened.state.keys.listIds("sender-key")) senderIds.push(id);
+  assert.deepEqual(senderIds, ["grp-1"]);
+
+  const listedSync = [];
+  for await (const [id, val] of reopened.state.keys.list("app-state-sync-key")) {
+    listedSync.push([id, val.fingerprint?.rawId]);
+  }
+  assert.deepEqual(listedSync, [["key-1", 42]]);
+
+  await reopened.state.keys.clear();
+  const afterClear = [];
+  for await (const id of reopened.state.keys.listIds("sender-key")) afterClear.push(id);
+  assert.deepEqual(afterClear, []);
+
+  await connectionService.releaseConnectionLease(tenant, "conn-denis", lease, true);
 });

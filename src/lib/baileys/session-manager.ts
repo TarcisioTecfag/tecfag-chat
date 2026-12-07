@@ -344,7 +344,7 @@ export class SessionManager {
   } | null = null;
   private static readonly WA_VERSION_CACHE_TTL_MS = 4 * 60 * 60 * 1000; // 4h
   // Versão de fallback conhecida — atualizar se o Baileys publicar uma mais recente
-  private static readonly WA_VERSION_FALLBACK: [number, number, number] = [2, 3000, 1049075336];
+  private static readonly WA_VERSION_FALLBACK: [number, number, number] = [2, 3000, 1057683895];
   // Contadores de retry por tenant — usados para backoff exponencial
   private reconnectAttempts = new Map<string, number>();
   // Permite 1 regeneração limpa de QR se um clique manual em "Conectar / QR" receber 401 com credencial revogada
@@ -975,8 +975,29 @@ export class SessionManager {
       defaultQueryTimeoutMs: 60000,
       getMessage: async (key: proto.IMessageKey) => {
         try {
+          // GHSA-mchp-4q3r-rw7m: responder retry receipts somente para mensagens originadas por este dispositivo.
+          if (!key?.fromMe) return undefined;
           const stored = await db.query.messages.findFirst({
-            where: (t, { eq: dEq, and: dAnd }) => dAnd(dEq(t.tenantId, tenantId), this.connectionId ? dEq(t.whatsappConnectionId, this.connectionId) : isNull(t.whatsappConnectionId), or(dEq(t.id, key.id ?? ""), dEq(t.externalId, baileysEventId(tenantId, this.connectionId, { id: key.id || "", remoteJid: key.remoteJid || "", fromMe: key.fromMe })))),
+            where: (t, { eq: dEq, and: dAnd, ne: dNe }) =>
+              dAnd(
+                dEq(t.tenantId, tenantId),
+                this.connectionId ? dEq(t.whatsappConnectionId, this.connectionId) : isNull(t.whatsappConnectionId),
+                dEq(t.isInternalNote, false),
+                dEq(t.direction, "outbound"),
+                dNe(t.senderType, "client"),
+                or(
+                  dEq(t.id, key.id ?? ""),
+                  dEq(t.externalId, key.id ?? ""),
+                  dEq(
+                    t.externalId,
+                    baileysEventId(tenantId, this.connectionId, {
+                      id: key.id || "",
+                      remoteJid: key.remoteJid || "",
+                      fromMe: true,
+                    }),
+                  ),
+                ),
+              ),
           });
           if (stored?.content) return { conversation: stored.content } as proto.IMessage;
         } catch (_) {}
@@ -1077,10 +1098,20 @@ export class SessionManager {
         //   401 = loggedOut → NÃO reconectar (sessão expirada/revogada)
         //   440 = connectionReplaced → NÃO reconectar (outra instância assumiu)
         //         Reconectar aqui criaria loop infinito onde as instâncias se matam mutuamente.
+        //   408 = timedOut em sessão não registrada aguardando QR ("QR refs attempts ended") →
+        //         NÃO reconectar em loop infinito em background; libera o lease e aguarda novo clique manual.
         //   515 = restartRequired → reconectar (normal após scan do QR)
-        //   Demais → reconectar (queda de rede, timeout, etc.)
+        //   Demais (incluindo 408 em sessão já registrada) → reconectar (queda de rede, timeout, etc.)
         const connectionReplaced = statusCode === 440;
-        const shouldReconnect = !loggedOut && !connectionReplaced;
+        const wasWaitingQr =
+          this.sessionStatuses.get(tenantId) === "qr_ready" ||
+          this.sessionQrs.has(tenantId);
+        const timedOutCode = DisconnectReason?.timedOut ?? 408;
+        const qrRefsExpired =
+          statusCode === timedOutCode &&
+          !state.creds.registered &&
+          (/qr refs attempts ended/i.test(String(disconnectMessage || "")) || wasWaitingQr);
+        const shouldReconnect = !loggedOut && !connectionReplaced && !qrRefsExpired;
 
         if (connectionReplaced) {
           console.warn(`[SessionManager] Conexão substituída (440) para tenant ${tenantId}${this.connectionId ? ` (conexão ${this.connectionId})` : ""} — NÃO reconectando para evitar loop.`);
@@ -1163,13 +1194,25 @@ export class SessionManager {
             setTimeout(() => this.initSession(tenantId), backoffMs);
           }
         } else {
+          this.reconnectAttempts.delete(tenantId);
           this.manualQrRetryEligible.delete(tenantId);
+          const closeLastError = qrRefsExpired
+            ? 'Tempo limite do QR Code expirado sem leitura. Clique em "Conectar / QR" para gerar um novo código.'
+            : undefined;
           if (this.connectionId) {
             this.cancelLeaseRecovery();
-            await this.stopLease(tenantId, false);
-            this.notifyAdditionalConnectionStatus(tenantId, "disconnected");
+            await this.stopLease(tenantId, false, closeLastError);
+            this.notifyAdditionalConnectionStatus(
+              tenantId,
+              "disconnected",
+              closeLastError !== undefined ? { lastError: closeLastError } : undefined,
+            );
           }
-          if (loggedOut) {
+          if (qrRefsExpired) {
+            console.log(
+              `[SessionManager] QR Code expirado sem leitura (408) para tenant ${tenantId}${this.connectionId ? ` (conexão ${this.connectionId})` : ""} — aguardando novo clique manual em "Conectar / QR".`,
+            );
+          } else if (loggedOut) {
             console.log(`[SessionManager] Sessão encerrada por logout (401) para tenant ${tenantId} — não reconectando.`);
           }
         }

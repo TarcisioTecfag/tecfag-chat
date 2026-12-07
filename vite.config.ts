@@ -32,6 +32,9 @@ export default defineConfig({
       "/crm/**": { headers: { "cache-control": "no-store, no-cache, must-revalidate" } },
       "/call/**": { headers: { "cache-control": "no-store, no-cache, must-revalidate" } },
     },
+    // Nitro v3 usa traceDeps (sufixo * força fullTraceInclude incluindo dist/wasm/*.wasm):
+    // @whiskeysockets/baileys-core lê dist/wasm/{simd,nosimd}.wasm relativo ao entrypoint em runtime.
+    traceDeps: ["@whiskeysockets/baileys*", "@whiskeysockets/baileys-core*"],
     // Externalizar socket.io, groq-sdk e extratores de documentos (pdf-parse/pdfjs-dist/mammoth/xlsx)
     // do bundle do servidor: pdfjs-dist carrega pdf.worker.mjs via caminho relativo em node_modules
     externals: {

@@ -1,9 +1,26 @@
-import { AuthenticationState, initAuthCreds, BufferJSON } from "@whiskeysockets/baileys";
+import * as baileys from "@whiskeysockets/baileys";
+import type { AuthenticationState, SignalDataTypeMap } from "@whiskeysockets/baileys";
 import { db } from "../../db";
 import { channelConfigs, whatsappConnections } from "../../db/schema";
 import { and, eq, sql } from "drizzle-orm";
 import { readBaileysConfig } from "../whatsapp/connections";
 import { decryptConnectionAuth, encryptConnectionAuth } from "../whatsapp/connection-crypto";
+
+function hydrateKeyValue<T extends keyof SignalDataTypeMap>(
+  type: T,
+  value: unknown,
+): SignalDataTypeMap[T] {
+  if (
+    type === "app-state-sync-key" &&
+    value &&
+    typeof baileys.proto?.Message?.AppStateSyncKeyData?.fromObject === "function"
+  ) {
+    return baileys.proto.Message.AppStateSyncKeyData.fromObject(
+      value as Record<string, unknown>,
+    ) as unknown as SignalDataTypeMap[T];
+  }
+  return value as SignalDataTypeMap[T];
+}
 
 /**
  * Estado de autenticação Baileys persistido no PostgreSQL (campo baileysAuthKeys).
@@ -39,7 +56,7 @@ export async function useDrizzleAuthState(
   if (storedAuth) {
     try {
       const raw = JSON.stringify(storedAuth);
-      const parsed = JSON.parse(raw, BufferJSON.reviver);
+      const parsed = JSON.parse(raw, baileys.BufferJSON?.reviver);
       if (parsed?.creds) {
         authData.creds = parsed.creds;
         authData.keys = parsed.keys || {};
@@ -55,7 +72,7 @@ export async function useDrizzleAuthState(
   // Se não carregou credenciais válidas, iniciar do zero (vai pedir QR)
   if (!authData.creds) {
     console.log(`[drizzle-auth] Nenhuma credencial — sessão nova para tenant "${tenantId}" (QR será gerado)`);
-    authData.creds = initAuthCreds();
+    authData.creds = baileys.initAuthCreds();
   }
 
   // Fila serial com debounce para evitar condições de corrida (race conditions)
@@ -66,7 +83,7 @@ export async function useDrizzleAuthState(
 
   const performSave = async () => {
     try {
-      const jsonb = JSON.parse(JSON.stringify(authData, BufferJSON.replacer));
+      const jsonb = JSON.parse(JSON.stringify(authData, baileys.BufferJSON?.replacer));
       if (connectionId) {
         const [saved] = await db.update(whatsappConnections).set({ authEncrypted: encryptConnectionAuth(tenantId, connectionId, JSON.stringify(jsonb)), updatedAt: new Date() }).where(and(
           eq(whatsappConnections.tenantId, tenantId), eq(whatsappConnections.id, connectionId),
@@ -127,11 +144,13 @@ export async function useDrizzleAuthState(
     state: {
       creds: authData.creds,
       keys: {
-        get: async (type: string, ids: string[]) => {
-          const result: Record<string, any> = {};
+        get: async <T extends keyof SignalDataTypeMap>(type: T, ids: string[]) => {
+          const result: { [id: string]: SignalDataTypeMap[T] } = {};
           for (const id of ids) {
             const val = authData.keys[`${type}:${id}`];
-            if (val !== undefined) result[id] = val;
+            if (val !== undefined && val !== null) {
+              result[id] = hydrateKeyValue(type, val);
+            }
           }
           return result;
         },
@@ -147,6 +166,28 @@ export async function useDrizzleAuthState(
             }
           }
           void scheduleSave(false);
+        },
+        clear: async () => {
+          authData.keys = {};
+          await scheduleSave(true);
+        },
+        list: async function* <T extends keyof SignalDataTypeMap>(
+          type: T,
+        ): AsyncIterable<readonly [string, SignalDataTypeMap[T]]> {
+          const prefix = `${type}:`;
+          for (const [compoundKey, val] of Object.entries(authData.keys)) {
+            if (!compoundKey.startsWith(prefix) || val === undefined || val === null) continue;
+            yield [compoundKey.slice(prefix.length), hydrateKeyValue(type, val)] as const;
+          }
+        },
+        listIds: async function* <T extends keyof SignalDataTypeMap>(
+          type: T,
+        ): AsyncIterable<string> {
+          const prefix = `${type}:`;
+          for (const [compoundKey, val] of Object.entries(authData.keys)) {
+            if (!compoundKey.startsWith(prefix) || val === undefined || val === null) continue;
+            yield compoundKey.slice(prefix.length);
+          }
         },
       },
     },
