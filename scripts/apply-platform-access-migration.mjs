@@ -383,6 +383,13 @@ const migrations = [
       import.meta.url,
     ),
   },
+  {
+    name: "0078_sector_managers_and_gestao_scope",
+    url: new URL(
+      "../src/db/migrations/0078_sector_managers_and_gestao_scope.sql",
+      import.meta.url,
+    ),
+  },
 ];
 const databaseUrl = process.env.DATABASE_URL;
 

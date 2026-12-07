@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { PGlite } from "@electric-sql/pglite";
 import {
   buildScopeKey,
   matchesScopedConversation,
@@ -348,5 +351,69 @@ describe("resolveGestaoScopeFromData & matchers", () => {
     const id2 = buildScopedReportId("tecfag", "daily", "2026-12-07", key2);
     expect(id1).toBe(id2);
     expect(id1).toMatch(/^d-2026-12-07-tecfag-sc-[a-f0-9]{10}$/);
+  });
+
+  test("migração 0078 está registrada no apply-platform-access-migration.mjs e executa idempotentemente no PostgreSQL", async () => {
+    const runnerPath = resolve(import.meta.dir, "../scripts/apply-platform-access-migration.mjs");
+    const migrationPath = resolve(
+      import.meta.dir,
+      "../src/db/migrations/0078_sector_managers_and_gestao_scope.sql",
+    );
+    const runnerContent = readFileSync(runnerPath, "utf8");
+    const sqlContent = readFileSync(migrationPath, "utf8");
+
+    expect(runnerContent).toContain('name: "0078_sector_managers_and_gestao_scope"');
+    expect(runnerContent).toContain(
+      "../src/db/migrations/0078_sector_managers_and_gestao_scope.sql",
+    );
+
+    const pg = new PGlite();
+    try {
+      await pg.exec(`
+        CREATE TABLE sectors (
+          id TEXT PRIMARY KEY,
+          tenant_id TEXT NOT NULL,
+          name TEXT NOT NULL,
+          operator_ids JSONB NOT NULL DEFAULT '[]'::jsonb
+        );
+        CREATE TABLE operators (
+          id TEXT PRIMARY KEY,
+          tenant_id TEXT NOT NULL,
+          name TEXT NOT NULL
+        );
+        CREATE TABLE ai_reports (
+          id TEXT PRIMARY KEY,
+          tenant_id TEXT NOT NULL,
+          type TEXT NOT NULL,
+          period TEXT NOT NULL,
+          report_markdown TEXT NOT NULL
+        );
+      `);
+      // Aplica duas vezes para provar idempotência e compatibilidade com Postgres real
+      await pg.exec(sqlContent);
+      await pg.exec(sqlContent);
+
+      const cols = await pg.query<{ table_name: string; column_name: string }>(`
+        SELECT table_name, column_name
+        FROM information_schema.columns
+        WHERE column_name IN (
+          'manager_ids',
+          'restrict_gestao_to_managed_sectors',
+          'scope_key',
+          'scope_label',
+          'scope_sector_ids'
+        )
+        ORDER BY table_name, column_name
+      `);
+      expect(cols.rows).toEqual([
+        { table_name: "ai_reports", column_name: "scope_key" },
+        { table_name: "ai_reports", column_name: "scope_label" },
+        { table_name: "ai_reports", column_name: "scope_sector_ids" },
+        { table_name: "operators", column_name: "restrict_gestao_to_managed_sectors" },
+        { table_name: "sectors", column_name: "manager_ids" },
+      ]);
+    } finally {
+      await pg.close();
+    }
   });
 });
