@@ -72,7 +72,7 @@ export const INDUSTRIAL_GENERIC_CLOSING_PATTERN =
  * nem duplicar antes da bolha oficial de encaminhamento em `awaiting_approval`/`transferred`.
  */
 export const INDUSTRIAL_CLAIMS_EFFECT_PATTERN =
-  /(?:j[aá]\s+(?:criei|vinculei|transferi|encaminhei|direcionei|redirecionei|acionei|passei|enviei|solicitei|registrei)\b|\bregistrei\s+(?:todos\s+os\s+detalhes|as\s+informa[cç][oõ]es|os\s+dados|sua\s+solicita[cç][aã]o)\b|(?:card|negocia[cç][aã]o|atendimento|solicita[cç][aã]o|contato|pedido|caso|demanda|proposta)[^.!?]{0,70}(?:criad[oa]|vinculad[oa]|transferid[oa]|encaminhad[oa]|direcionad[oa]|redirecionad[oa]|registrad[oa]|solicitad[oa]|j[aá]\s+est[aá]\s+(?:com|sendo\s+preparad[oa]|preparando)|foi\s+(?:direcionad[oa]|encaminhad[oa]|transferid[oa]|enviad[oa]|registrad[oa])|(?:ser[aá]|vai\s+ser)\s+(?:verificad[oa]|analisad[oa]|avaliad[oa]|atendid[oa]|tratad[oa]|acompanhad[oa])\s+pel[oa])|(?:estou|te|vou)\s+(?:te\s+)?(?:transferindo|transferir|encaminhando|encaminhar|direcionando|direcionar|redirecionando|redirecionar|acionando|acionar|passando|passar)|(?:j[aá]\s+)?estou\s+solicitando\s+(?:a\s+)?(?:sua\s+)?(?:proposta|cota[cç][aã]o|or[cç]amento)|(?:equipe|especialista|consultor(?:a|es)?|setor|time|p[oó]s[\s-]?venda|financeiro|suporte|pe[cç]as)[^.!?]{0,160}(?:j[aá]\s+(?:foi\s+acionad[oa]|recebeu|est[aá]\s+com|est[aá]\s+preparando|dar[aá]\s+andamento|consegue\s+(?:preparar|elaborar|montar|verificar|analisar|avaliar|apresentar|enviar|dar)|ir[aá]|vai)|(?:ir[aá]|vai|pode|poder[aá])\s+(?:assumir|entrar\s+em\s+contato|retornar|dar\s+andamento|dar\s+continuidade|atender|verificar|analisar|avaliar|preparar|elaborar|apresentar|detalhar|cotar|cuidar|alinhar|enviar|mandar|fazer\s+a\s+an[aá]lise)|entrar[aá]\s+em\s+contato|retornar[aá](?:\s+o\s+contato)?|assumir[aá]|dar[aá]\s+continuidade|dar[aá]\s+prioridade|avaliar[aá]|analisar[aá]|verificar[aá]|preparar[aá]|elaborar[aá]|apresentar[aá]|detalhar[aá]|cotar[aá]|cuidar[aá]|enviar[aá]|mandar[aá]|far[aá]\s+a\s+an[aá]lise)|\b(?:em\s+(?:instantes|breve)|logo\s+mais)[^.!?]{0,90}(?:entrar[aá]\s+em\s+contato|enviar[aá]|retornar[aá]|falar[aá]\s+com\s+voc[eê]|dar[aá]\s+continuidade)\b|\bele\s+poder[aá]\s+(?:detalhar|apresentar|alinhar|verificar|analisar|elaborar|preparar)|j[aá]\s+coletei\s+tudo|estou\s+validando|j[aá]\s+s[aã]o\s+o\s+ponto\s+de\s+partida)/i;
+  /(?:j[aá]\s+(?:criei|vinculei|transferi|encaminhei|direcionei|redirecionei|acionei|passei|enviei|solicitei|registrei)\b|(?:j[aá]\s+)?vou\s+deixar\s+tudo\s+(?:registrado|anotado|pronto|encaminhado)\s+para\s+(?:o\s+|a\s+)?(?:nosso|nossa)\s+(?:especialista|consultor(?:a)?|time|equipe)|\bregistrei\s+(?:todos\s+os\s+detalhes|as\s+informa[cç][oõ]es|os\s+dados|sua\s+solicita[cç][aã]o)\b|(?:card|negocia[cç][aã]o|atendimento|solicita[cç][aã]o|contato|pedido|caso|demanda|proposta)[^.!?]{0,70}(?:criad[oa]|vinculad[oa]|transferid[oa]|encaminhad[oa]|direcionad[oa]|redirecionad[oa]|registrad[oa]|solicitad[oa]|j[aá]\s+est[aá]\s+(?:com|sendo\s+preparad[oa]|preparando)|foi\s+(?:direcionad[oa]|encaminhad[oa]|transferid[oa]|enviad[oa]|registrad[oa])|(?:ser[aá]|vai\s+ser)\s+(?:verificad[oa]|analisad[oa]|avaliad[oa]|atendid[oa]|tratad[oa]|acompanhad[oa])\s+pel[oa])|(?:estou|te|vou)\s+(?:te\s+)?(?:transferindo|transferir|encaminhando|encaminhar|direcionando|direcionar|redirecionando|redirecionar|acionando|acionar|passando|passar)|(?:j[aá]\s+)?estou\s+solicitando\s+(?:a\s+)?(?:sua\s+)?(?:proposta|cota[cç][aã]o|or[cç]amento)|(?:equipe|especialista|consultor(?:a|es)?|setor|time|p[oó]s[\s-]?venda|financeiro|suporte|pe[cç]as)[^.!?]{0,160}(?:j[aá]\s+(?:foi\s+acionad[oa]|recebeu|est[aá]\s+com|est[aá]\s+preparando|dar[aá]\s+andamento|consegue\s+(?:preparar|elaborar|montar|verificar|analisar|avaliar|apresentar|enviar|dar)|ir[aá]|vai)|(?:ir[aá]|vai|pode|poder[aá])\s+(?:assumir|entrar\s+em\s+contato|retornar|dar\s+andamento|dar\s+continuidade|atender|verificar|analisar|avaliar|preparar|elaborar|apresentar|detalhar|cotar|cuidar|alinhar|enviar|mandar|fazer\s+a\s+an[aá]lise)|entrar[aá]\s+em\s+contato|retornar[aá](?:\s+o\s+contato)?|te\s+procura|vai\s+te\s+procurar|assumir[aá]|dar[aá]\s+continuidade|dar[aá]\s+prioridade|avaliar[aá]|analisar[aá]|verificar[aá]|preparar[aá]|elaborar[aá]|apresentar[aá]|detalhar[aá]|cotar[aá]|cuidar[aá]|enviar[aá]|mandar[aá]|far[aá]\s+a\s+an[aá]lise)|(?:ele|ela)\s+(?:te\s+procura|vai\s+te\s+procurar|entra\s+em\s+contato|retorna\s+(?:o\s+contato\s+)?(?:para\s+voc[eê]|pra\s+voc[eê]))\s+(?:na\s+segunda|amanh[aã]|no\s+pr[oó]ximo\s+dia|a\s+partir\s+das)|\b(?:em\s+(?:instantes|breve)|logo\s+mais)[^.!?]{0,90}(?:entrar[aá]\s+em\s+contato|enviar[aá]|retornar[aá]|falar[aá]\s+com\s+voc[eê]|dar[aá]\s+continuidade)\b|\bele\s+poder[aá]\s+(?:detalhar|apresentar|alinhar|verificar|analisar|elaborar|preparar)|j[aá]\s+coletei\s+tudo|estou\s+validando|j[aá]\s+s[aã]o\s+o\s+ponto\s+de\s+partida)/i;
 
 export function isRedundantIndustrialClosingMessage(text: string): boolean {
   const clean = String(text || "").trim();
@@ -162,6 +162,41 @@ export function repairOrphanAnaphoricConnectorsInMessages(messages: readonly str
 
 export function claimsIndustrialHandoffEffect(messages: readonly string[]): boolean {
   return messages.some((text) => isPrematureIndustrialHandoffBubble(String(text || "")));
+}
+
+/**
+ * Garante coerência entre a fala final do bot e a linha efetivamente confirmada pelo Decisor
+ * (W10.8 — casos Mario e Regian): se o Decisor confirmou linha `SEMI-INDUSTRIAL` ("Máquinas"),
+ * remove promessa contraditória de encaminhamento para a "divisão Personnalité" / "especialista
+ * da Personnalité", substituindo de forma natural por "nosso especialista comercial" / "nossa equipe comercial".
+ */
+export function alignIndustrialLineMentionInMessages(
+  messages: readonly string[],
+  resolvedLine: "SEMI-INDUSTRIAL" | "PERSONNALITE" | null | undefined,
+): string[] {
+  if (resolvedLine !== "SEMI-INDUSTRIAL") {
+    return messages.map((m) => String(m || ""));
+  }
+  return messages.map((raw) => {
+    let text = String(raw || "");
+    text = text.replace(
+      /\b(?:um\s+|o\s+|nosso\s+)?especialista\s+(?:da\s+nossa\s+|da\s+|de\s+)?(?:divis[aã]o\s+|linha\s+)?personnalit[eé](?![\p{L}\p{N}])/giu,
+      "nosso especialista comercial",
+    );
+    text = text.replace(
+      /\b(?:um\s+|o\s+|nosso\s+)?consultor(?:a)?\s+(?:da\s+nossa\s+|da\s+|de\s+)?(?:divis[aã]o\s+|linha\s+)?personnalit[eé](?![\p{L}\p{N}])/giu,
+      "nosso consultor comercial",
+    );
+    text = text.replace(
+      /\b(?:a\s+|nossa\s+)?(?:equipe|divis[aã]o|linha)\s+(?:da\s+|de\s+)?personnalit[eé](?![\p{L}\p{N}])/giu,
+      "nossa equipe comercial",
+    );
+    text = text.replace(
+      /\b(?:para\s+a\s+|com\s+a\s+)personnalit[eé](?![\p{L}\p{N}])/giu,
+      "para nossa equipe comercial",
+    );
+    return text;
+  });
 }
 export interface IndustrialHandoffResult {
   status: IndustrialHandoffStatus;

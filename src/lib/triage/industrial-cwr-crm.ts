@@ -1164,6 +1164,7 @@ export async function ensureSiteDealOnWhatsappHandoff(
     destinationKey: string | null;
     targetPipelineId: string | null;
     targetStageId: string | null;
+    operatorId?: string | null;
     clientName?: string | null;
     companyName?: string | null;
     actorName?: string | null;
@@ -1272,12 +1273,13 @@ export async function ensureSiteDealOnWhatsappHandoff(
   const dealTitle = resolvedCompany ? `${resolvedName} - ${resolvedCompany}` : resolvedName;
   const newDealId = `deal-${Date.now()}-${crypto.randomUUID().slice(0, 6)}`;
 
+  const assignedOperationalOperatorId = params.operatorId || null;
   const sectorCtx = await loadDealSectorResolutionContext(
     tx,
     tenantId,
     targetPipelineId!,
     targetStageId!,
-    null,
+    assignedOperationalOperatorId,
   );
   const resolvedSector = resolveDealCurrentSector({
     isTest: isTestEntityTitle(dealTitle),
@@ -1324,7 +1326,7 @@ export async function ensureSiteDealOnWhatsappHandoff(
     stageId: targetStageId!,
     originalPipelineId: targetPipelineId!,
     status: "open",
-    operatorId: null,
+    operatorId: assignedOperationalOperatorId,
     entryChannel: "livechat",
     source: resolvedSource,
     campaign: resolvedCampaign,

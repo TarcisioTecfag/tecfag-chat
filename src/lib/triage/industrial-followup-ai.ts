@@ -268,6 +268,7 @@ ${stageGuidance}
 - PROIBIDO prometer ligação ou retorno humano imediato.
 - PROIBIDO afirmar que a solicitação já foi registrada/encaminhada ou que um especialista entrará em contato (a triagem ainda está em coleta).
 - PROIBIDO pedir qualquer dado que já conste em DADOS JÁ COLETADOS (ex.: se EMPRESA já estiver preenchida, NUNCA peça o nome da empresa novamente; se faltar apenas o nome da pessoa, pergunte como ela se chama e nunca o nome da empresa).
+- PROIBIDO repetir pergunta de volume quantitativo exato ("quantos potes/litros/kg por dia?") se no histórico acima o cliente JÁ respondeu que não sabe, não entende ainda ou não tem essa estimativa — nesses casos, conduza de forma leve e qualitativa (ex.: perguntar apenas se seria um projeto inicial/artesanal ou escala industrial, ou avançar para os demais dados sem pressionar por números).
 
 Responda EXCLUSIVAMENTE com JSON puro neste formato:
 {

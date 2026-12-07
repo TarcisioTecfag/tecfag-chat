@@ -527,6 +527,28 @@ export async function dispatchIndustrialMessage(
   return message.provider === "livechat" ? dispatchSiteBot(message) : dispatchStored(tenantId, id);
 }
 
+export function isBenignIndustrialSendCancellation(params: {
+  reason?: string | null;
+  errorMessage?: string | null;
+  flowAlreadyHandedOffOrAwaitingApproval?: boolean;
+}): boolean {
+  const reason = String(params.reason || "");
+  const cancelReasonText = String(params.errorMessage || "");
+  if (reason === "interrupted" || reason === "context_changed") {
+    return true;
+  }
+  if (
+    reason === "failed" &&
+    (/contexto(?:,\s*ciclo)?.*mudou|resposta interrompida|operador j[aá] respondeu/i.test(
+      cancelReasonText,
+    ) ||
+      params.flowAlreadyHandedOffOrAwaitingApproval === true)
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export async function sendIndustrialBotBatch(input: BotBatch) {
   if (input.signal?.aborted || (input.idempotencyMessageId && input.items.length !== 1))
     return { sent: false, reason: "invalid_batch" };

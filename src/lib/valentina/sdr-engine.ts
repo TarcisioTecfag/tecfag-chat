@@ -88,6 +88,7 @@ import {
   isAutomatedBotOrUraMessage,
   isTollFree0800Phone,
   isValidTriageDocument,
+  detectInvalidDocumentCandidateInText,
   extractThirdPartyContactReferral,
   claimsBotWillContactThirdParty,
   hasVisitSchedulingOrAvailabilityViolation,
@@ -127,6 +128,7 @@ import {
   type QuotableMessageRef,
 } from "../triage/industrial-citations";
 import {
+  alignIndustrialLineMentionInMessages,
   claimsIndustrialHandoffEffect,
   evaluateIndustrialClientMessages,
   industrialHandoffOutcome,
@@ -162,6 +164,7 @@ import { appendIndustrialJournal } from "../triage/industrial-triage-journal-sto
 import {
   selectRecentCycleMessages,
   buildIndustrialReactivationPatch,
+  claimsBotSpecialistCallback,
   isBotClosingOrInformativeMessage,
   isClientReschedulingTurn,
   hasPartialCollectedData,
@@ -211,7 +214,10 @@ import {
   isExplicitWhatsappMigrationConfirmation,
   isSiteChannelMigrationOrCallRequest,
 } from "../livechat/site-mid-triage-whatsapp";
-import { mirrorSiteMessagesToWhatsapp } from "../livechat/site-whatsapp-mirror";
+import {
+  mergeSiteFlowContextIntoWhatsappFlow,
+  mirrorSiteMessagesToWhatsapp,
+} from "../livechat/site-whatsapp-mirror";
 import { pushSiteTyping } from "../livechat/site-delivery";
 import { triggerOutboundCallInternal } from "../voice/outbound-call-service";
 import { generateDynamicPttAudio } from "../voice/elevenlabs-dynamic-tts";
@@ -1025,6 +1031,15 @@ export class SdrEngine {
                     notifyRealtime: true,
                   }).catch(() => {});
 
+                  // Preserva collectedData/siteContext e vínculo continuedFrom no fluxo ativo do WhatsApp (W10.1)
+                  await mergeSiteFlowContextIntoWhatsappFlow(db, {
+                    tenantId,
+                    siteConversationId: conversationId,
+                    waConversationId: waConvId,
+                    siteCollectedData: (flowState?.collectedData as Record<string, any>) || null,
+                    siteMetadata: currentFlowMeta,
+                  }).catch(() => {});
+
                   if (dialogRes.decision === "accept_whatsapp") {
                     if (flowState && flowState.outcome === "in_progress" && !flowState.completedAt) {
                       await db
@@ -1039,6 +1054,7 @@ export class SdrEngine {
                             followUpStage: 0,
                             handoffStatus: "continued_to_whatsapp",
                             whatsappConversationId: waConvId,
+                            continuedTo: { conversationId: waConvId, channel: "whatsapp" },
                             crossChannelAskedChoice: true,
                             crossChannelAcceptedWhatsapp: true,
                             crossChannelSuppressedReason: crossChannel.reason,
@@ -2417,6 +2433,36 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
             JSON.stringify(rawBeforeParse).slice(0, 500),
           );
         }
+        // W10.7 (caso Anderson): se a 1ª chamada do Gemini retornou JSON com messagesToSend vazio
+        // ou rejeitado pelo parser, faz 1 retry imediato antes de silenciar o turno (evita espera de 90s no recovery).
+        if (
+          !useVtexDirectReply &&
+          vertexAi.isReady() &&
+          !signal?.aborted &&
+          (!aiResult || !aiResult.messagesToSend || aiResult.messagesToSend.length === 0)
+        ) {
+          console.warn(
+            `[SdrEngine] 🔁 Resposta industrial vazia/inválida na 1ª tentativa (${conversationId}); executando 1 retry imediato...`,
+          );
+          const retryParts = [
+            ...multimodalParts,
+            {
+              text: "ATENÇÃO: sua resposta JSON anterior retornou `messagesToSend` vazio ou inválido. Retorne EXCLUSIVAMENTE o JSON válido exigido com pelo menos 1 balão curto e natural em `messagesToSend` respondendo diretamente ao cliente.",
+            },
+          ];
+          const retryRaw = await vertexAi.generateStructuredJson<SdrAiResult>(
+            retryParts,
+            "gemini-2.5-pro",
+            signal,
+            {
+              tenantId,
+              feature: "sdr_agent",
+              metadata: { conversationId, retryReason: "empty_messages_to_send" },
+            },
+          );
+          if (signal?.aborted) return false;
+          aiResult = parseIndustrialAiResult(retryRaw);
+        }
       }
 
       // Se a IA não retornar resultado válido (timeout, erro de parse, etc.), silencia sem enviar
@@ -3276,6 +3322,7 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
           currentRoute: industrialRoute,
           collectedData: updatedCollectedData,
           conversationExcerpt: excerptLines,
+          botClosingMessages: aiResult.messagesToSend,
           signal,
         });
         finalSubflowValidation = finalAudit.validation;
@@ -3422,12 +3469,50 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
       const isSiteWhatsappMigrationFlowTurn =
         siteMigrationAction === "offer_whatsapp" || siteMigrationAction === "confirm_whatsapp";
 
+      // W10.3 (caso Caio, R$ 89k): quando um lead conhecido ou com dados substanciais reagenda
+      // ("Na segunda nos falamos") e o bot promete retorno do especialista ("Já vou deixar tudo
+      // registrado para nosso especialista. Ele te procura na segunda-feira..."), promove para
+      // Aprovação SDR (`client_rescheduled_callback`) em vez de deixar o lead congelado em `collecting`.
+      const rescheduledCallbackPromised = Boolean(
+        industrialTriage &&
+          industrialRoute &&
+          clientRescheduledNow &&
+          !isClientDeclinedTurn &&
+          !isSiteWhatsappMigrationFlowTurn &&
+          !isIndustrialInformativeSubflow(industrialRoute.subflow) &&
+          (claimsIndustrialHandoffEffect(aiResult.messagesToSend) ||
+            claimsBotSpecialistCallback(aiResult.messagesToSend)) &&
+          (Boolean(knownClient) ||
+            Boolean(industrialReadiness?.ready) ||
+            (hasProduct && (hasName || hasCompany || hasCnpj))),
+      );
+      if (rescheduledCallbackPromised && industrialRoute) {
+        console.log(
+          `[SdrEngine] 🛟 Reagendamento de lead qualificado/conhecido com promessa de especialista (${conversationId}) → promovendo para Aprovação SDR (client_rescheduled_callback).`,
+        );
+        aiResult.isCompleted = true;
+        if (!industrialReadiness?.ready) {
+          industrialRoute = {
+            subflow: industrialRoute.subflow || "5A_CLIENTE",
+            funnelStage: industrialRoute.funnelStage || "outros",
+            targetFunnel: industrialRoute.targetFunnel || INDUSTRIAL_REVIEW_FUNNEL,
+            needsReview: true,
+            reason: "specialist_review",
+          };
+          stageAndFunnel = industrialRoute;
+          industrialReadiness = assessIndustrialReadiness(industrialRoute, updatedCollectedData);
+        }
+      }
+
       // Escalonamento garantido para Análise e revisão humana (fim do loop/purgatório):
       // Aciona sempre que o cliente recusa/não consegue informar dados, é recorrente pedindo preço/proposta/Pix,
       // pede ligação/contato por celular (no WhatsApp, ou no Site após insistir em ligação recusando WhatsApp),
       // encaminha contato/vCard de comprador ou terceiro, Gemini sinaliza `escalateToHumanReview`, ou o bot tenta
       // encerrar um lead comercial substancial sem pergunta.
       let detectedThirdPartyReferral: ThirdPartyContactReferral | null = null;
+      let nextInvalidDocRetryCount = Number(metaState.invalidDocRetryCount || 0);
+      let invalidDocRetryPromptedThisTurn = false;
+      let preserveSubflowOnDocumentTypoEscalation = false;
       if (
         industrialTriage &&
         industrialRoute &&
@@ -3437,6 +3522,36 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
         !isIndustrialInformativeSubflow(industrialRoute.subflow) &&
         industrialRoute.reason !== "direct_operator_requested"
       ) {
+        // W10.6 (casos Jhonatan CPF 12157730601 e Luiz Carlos CNPJ 1999952300011):
+        // Se o documento ainda falta porque o cliente digitou CPF/CNPJ com dígito inválido ou faltante,
+        // na 1ª tentativa pede gentilmente conferência dos dígitos preservando o subfluxo original.
+        const invalidDocCandidate =
+          industrialReadiness &&
+          !industrialReadiness.ready &&
+          industrialReadiness.missing.includes("document")
+            ? detectInvalidDocumentCandidateInText(combinedBatchText, {
+                botAskedDocumentRecently: botAlreadyAskedExplicitDocumentNumber(allCycleBotMessages),
+              })
+            : null;
+        if (invalidDocCandidate && nextInvalidDocRetryCount < 1) {
+          invalidDocRetryPromptedThisTurn = true;
+          nextInvalidDocRetryCount += 1;
+          aiResult.isCompleted = false;
+          if (
+            !hasPendingTriageQuestion(aiResult.messagesToSend) ||
+            claimsIndustrialHandoffEffect(aiResult.messagesToSend)
+          ) {
+            aiResult.messagesToSend = [
+              `Conferi aqui o ${invalidDocCandidate.kind.toUpperCase()} informado (${invalidDocCandidate.digits}) e parece que faltou ou trocou algum dígito na digitação. Consegue conferir e me enviar novamente para eu concluir o encaminhamento?`,
+            ];
+            aiResult.messageQuotes = [];
+            aiResult.quoteMessageId = null;
+          }
+          console.log(
+            `[SdrEngine] 🔎 Documento inválido detectado (${conversationId}, ${invalidDocCandidate.kind}=${invalidDocCandidate.digits}) — solicitando conferência (tentativa ${nextInvalidDocRetryCount}) preservando subfluxo ${industrialRoute.subflow}.`,
+          );
+        }
+
         const directBatchReferral = extractThirdPartyContactReferral(combinedBatchText);
         const priorCycleReferral =
           !directBatchReferral &&
@@ -3472,7 +3587,8 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
             allCycleClientMessages.slice(0, -1).some((m) => isClientUnableOrRefusingProduction(m)),
         );
         const deadEndClosingWithSubstantialLead = Boolean(
-          industrialReadiness &&
+          !invalidDocRetryPromptedThisTurn &&
+            industrialReadiness &&
             !industrialReadiness.ready &&
             (aiResult.isCompleted === true || claimsIndustrialHandoffEffect(aiResult.messagesToSend)) &&
             !hasPendingTriageQuestion(aiResult.messagesToSend) &&
@@ -3486,17 +3602,18 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
                 industrialReadiness.missing[0] === "production") ||
               (industrialReadiness.missing.length === 1 &&
                 industrialReadiness.missing[0] === "document" &&
-                hasCompany &&
+                (hasCompany || nextInvalidDocRetryCount >= 1) &&
                 botAlreadyAskedExplicitDocumentNumber(allCycleBotMessages))),
         );
 
         if (
-          detectedThirdPartyReferral ||
-          llmRequestedEscalation ||
-          clientRefusedOrRequestedCallback ||
-          terseProductionFrustration ||
-          deadEndClosingWithSubstantialLead ||
-          blockedSilentDeclineAfterPortfolioDenial
+          !invalidDocRetryPromptedThisTurn &&
+          (detectedThirdPartyReferral ||
+            llmRequestedEscalation ||
+            clientRefusedOrRequestedCallback ||
+            terseProductionFrustration ||
+            deadEndClosingWithSubstantialLead ||
+            blockedSilentDeclineAfterPortfolioDenial)
         ) {
           const escalationCause = [
             detectedThirdPartyReferral ? `third_party_contact_referral:${detectedThirdPartyReferral.summary}` : null,
@@ -3509,7 +3626,7 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
             .filter(Boolean)
             .join(",");
           console.log(
-            `[SdrEngine] 🛟 Escalonamento garantido para Análise e revisão humana (${conversationId}): ${escalationCause}`,
+            `[SdrEngine] 🛟 Escalonamento garantido (${conversationId}): ${escalationCause}`,
           );
           if (detectedThirdPartyReferral) {
             const existingInterest = String(
@@ -3585,20 +3702,123 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
               status: "filled",
             };
           }
-          industrialRoute = {
-            subflow: "5A_CLIENTE",
-            funnelStage: "outros",
-            targetFunnel: INDUSTRIAL_REVIEW_FUNNEL,
-            needsReview: true,
-            reason: detectedThirdPartyReferral ? "third_party_contact_referral" : "specialist_review",
-          };
-          stageAndFunnel = industrialRoute;
-          industrialReadiness = assessIndustrialReadiness(industrialRoute, updatedCollectedData);
+
+          // W10.6: quando o escalonamento decorre APENAS de `document` inválido/ausente após tentativa
+          // (sem recusa genérica nem indicação de terceiro), preserva o subfluxo inequívoco (ex.: PECAS,
+          // POS_VENDA, 4A_RASTREAR, 2A_BOLETO) ou roda o Decisor para MAQUINAS/PERSONNALITE em vez de
+          // apagar o destino para `5A_CLIENTE / Análise e revisão humana`.
+          const onlyDocumentMissingDeadEnd = Boolean(
+            deadEndClosingWithSubstantialLead &&
+              !detectedThirdPartyReferral &&
+              !llmRequestedEscalation &&
+              !blockedSilentDeclineAfterPortfolioDenial &&
+              industrialReadiness &&
+              industrialReadiness.missing.length === 1 &&
+              industrialReadiness.missing[0] === "document",
+          );
+          const unambiguousNonCommercialPreserve = new Set([
+            "PECAS",
+            "POS_VENDA",
+            "4A_RASTREAR",
+            "4B_NF",
+            "2A_BOLETO",
+            "2B_NF",
+          ]);
+          if (
+            onlyDocumentMissingDeadEnd &&
+            industrialRoute.subflow &&
+            unambiguousNonCommercialPreserve.has(industrialRoute.subflow)
+          ) {
+            preserveSubflowOnDocumentTypoEscalation = true;
+            aiResult.isCompleted = true;
+            console.log(
+              `[SdrEngine] 🛡️ Subfluxo inequívoco ${industrialRoute.subflow} preservado apesar de documento não validado (${conversationId}).`,
+            );
+          } else if (
+            onlyDocumentMissingDeadEnd &&
+            ["MAQUINAS", "PERSONNALITE"].includes(industrialRoute.subflow || "") &&
+            !signal?.aborted
+          ) {
+            if (!machineDecision) {
+              try {
+                machineDecision = await runIndustrialDecisor(
+                  tenantId,
+                  conversationId,
+                  {
+                    interest: collectedValue(
+                      updatedCollectedData,
+                      "MÁQUINA / PEÇA / INTERESSE",
+                      "PRODUTO DE INTERESSE",
+                    ),
+                    application: collectedValue(updatedCollectedData, "RAMO / O QUE EMBALA"),
+                    production: collectedValue(updatedCollectedData, "VOLUME / PRODUÇÃO"),
+                    customerContext: [
+                      ...historyMsgs
+                        .filter((message) => message.senderType === "client")
+                        .map((message) => message.content || ""),
+                      combinedBatchText,
+                    ].join("\n"),
+                    capitalSocial: parseIndustrialCapital(
+                      (updatedCollectedData as Record<string, any>)._RECEITA_FEDERAL?.capitalSocial,
+                    ),
+                  },
+                  signal,
+                );
+              } catch {
+                machineDecision = null;
+              }
+            }
+            if (machineDecision && machineDecision.status === "confirmed") {
+              industrialRoute = applyMachineDecision(industrialRoute, machineDecision);
+              stageAndFunnel = industrialRoute;
+              industrialReadiness = assessIndustrialReadiness(industrialRoute, updatedCollectedData);
+              preserveSubflowOnDocumentTypoEscalation = true;
+              aiResult.isCompleted = true;
+              console.log(
+                `[SdrEngine] 🛡️ Linha comercial ${industrialRoute.targetFunnel} preservada via Decisor apesar de documento não validado (${conversationId}).`,
+              );
+            } else {
+              industrialRoute = {
+                subflow: "5A_CLIENTE",
+                funnelStage: "outros",
+                targetFunnel: INDUSTRIAL_REVIEW_FUNNEL,
+                needsReview: true,
+                reason: "specialist_review",
+              };
+              stageAndFunnel = industrialRoute;
+              industrialReadiness = assessIndustrialReadiness(industrialRoute, updatedCollectedData);
+            }
+          } else {
+            industrialRoute = {
+              subflow: "5A_CLIENTE",
+              funnelStage: "outros",
+              targetFunnel: INDUSTRIAL_REVIEW_FUNNEL,
+              needsReview: true,
+              reason: detectedThirdPartyReferral ? "third_party_contact_referral" : "specialist_review",
+            };
+            stageAndFunnel = industrialRoute;
+            industrialReadiness = assessIndustrialReadiness(industrialRoute, updatedCollectedData);
+          }
         }
       }
+      // W10.8 (Turno 1 LP Personnalité): enquanto o lead comercial ainda está em coleta (antes do
+      // Decisor rodar), mencionar "Personnalité" na saudação da landing page NÃO deve carimbar
+      // `SETOR / FUNIL DE DESTINO` como "Análise e revisão humana" nem ligar `needsReview: true`.
+      const isCollectingUnclassifiedPremiumLead = Boolean(
+        industrialTriage &&
+          industrialRoute &&
+          !aiResult.isCompleted &&
+          !preserveSubflowOnDocumentTypoEscalation &&
+          !rescheduledCallbackPromised &&
+          industrialRoute.subflow === "MAQUINAS" &&
+          industrialRoute.reason === "classification_pending" &&
+          industrialRoute.needsReview &&
+          !machineDecision,
+      );
       const isIndustrialReviewRoute = Boolean(
         industrialTriage &&
         industrialRoute &&
+        !isCollectingUnclassifiedPremiumLead &&
         (industrialRoute.needsReview ||
           industrialReadiness?.action === "review" ||
           industrialRoute.reason === "human_requested"),
@@ -3634,15 +3854,19 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
       });
 
       // Verifica se o SDR está fazendo uma pergunta REAL de coleta de dado neste lote
-      // (perguntas retóricas de despedida como "ok?" ou "né?" NÃO bloqueiam a conclusão)
+      // (perguntas retóricas de despedida como "ok?" ou "né?" e frases declarativas com
+      // "Como estamos fora do horário comercial..." NÃO bloqueiam a conclusão — W10.6)
       const FAREWELL_QUESTION_PATTERNS = /\b(ok\?|tá\?|ta\?|né\?|ne\?|certo\?|combinado\?|não é\?|não é mesmo\?|tudo bem\?)\s*$/i;
-      const REAL_QUESTION_KEYWORDS = /\b(qual|quais|como|onde|quando|quantas|quantos|quanto|você pode|pode me|me informa|me passa|me envia|me confirma o nome|me confirma o cnpj|cnpj|cpf|nome completo|nome da empresa)\b/i;
+      const INTERROGATIVE_QUESTION_KEYWORDS = /\b(qual|quais|como|onde|quando|quantas|quantos|quanto|você pode|pode me)\b/i;
+      const IMPERATIVE_DATA_ASK_KEYWORDS = /\b(me informa|me passa|me envia|me confirma o nome|me confirma o cnpj|cnpj|cpf|nome completo|nome da empresa)\b/i;
 
       const botIsAskingQuestion = aiResult.messagesToSend.some((m) => {
+        const trimmed = m.trim();
         // Pergunta retórica/protocolar de despedida — NÃO bloqueia
-        if (FAREWELL_QUESTION_PATTERNS.test(m.trim())) return false;
-        // Pergunta real de coleta de dados — bloqueia
-        return REAL_QUESTION_KEYWORDS.test(m);
+        if (FAREWELL_QUESTION_PATTERNS.test(trimmed)) return false;
+        // Pedido imperativo explícito de dado ou frase interrogativa real (com `?`) — bloqueia
+        if (IMPERATIVE_DATA_ASK_KEYWORDS.test(trimmed)) return true;
+        return trimmed.includes("?") && INTERROGATIVE_QUESTION_KEYWORDS.test(trimmed);
       });
 
       // ╔══════════════════════════════════════════════════════════════════════╗
@@ -3791,6 +4015,10 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
         } else if (cordialClosingFromBot) {
           isCordialBotClosingTurn = true;
           isCompleted = true;
+        } else if (invalidDocRetryPromptedThisTurn) {
+          isCompleted = false;
+        } else if (rescheduledCallbackPromised || preserveSubflowOnDocumentTypoEscalation) {
+          isCompleted = !useVtexDirectReply;
         } else {
           isCompleted =
             !useVtexDirectReply &&
@@ -4543,6 +4771,19 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
             aiResult.messagesToSend = evaluated.messages;
           }
         }
+        // W10.8 (casos Mario e Regian): alinha menção à linha comercial com a decisão efetiva do Decisor
+        // (evita prometer "divisão Personnalité" quando o Decisor confirmou SEMI-INDUSTRIAL / "Máquinas").
+        const resolvedLineForSpeech: "SEMI-INDUSTRIAL" | "PERSONNALITE" | null =
+          machineDecision?.line ||
+          (industrialRoute.subflow === "MAQUINAS" && isCompleted && !isIndustrialReviewRoute
+            ? "SEMI-INDUSTRIAL"
+            : null);
+        if (resolvedLineForSpeech === "SEMI-INDUSTRIAL" && aiResult.messagesToSend.length > 0) {
+          aiResult.messagesToSend = alignIndustrialLineMentionInMessages(
+            aiResult.messagesToSend,
+            resolvedLineForSpeech,
+          );
+        }
       }
       const flowOutcome = industrialTriage
         ? industrialHandoffOutcome(industrialHandoff.status)
@@ -4632,9 +4873,14 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
             triagePolicyVersion: INDUSTRIAL_POLICY_VERSION,
             subflow: industrialRoute.subflow,
             needsReview:
-              isInformativeNonLeadClosure || isCleanNonLeadDeclineClosure
+              isInformativeNonLeadClosure ||
+              isCleanNonLeadDeclineClosure ||
+              isCollectingUnclassifiedPremiumLead
                 ? false
                 : industrialRoute.needsReview,
+            ...(nextInvalidDocRetryCount > 0
+              ? { invalidDocRetryCount: nextInvalidDocRetryCount }
+              : {}),
             routeReason: isCleanNonLeadDeclineClosure ? nonLeadAutoCloseReason : industrialRoute.reason,
             missingFields: isCleanNonLeadDeclineClosure ? [] : industrialReadiness?.missing || [],
             handoffStatus: industrialHandoff.status,
@@ -5162,9 +5408,26 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
             industrialHandoff?.status === "resolved" ||
             industrialHandoff?.status === "transferred");
 
+        const INDUSTRIAL_PHOTO_BLOCKED_SUBFLOWS = new Set([
+          "3_AT",
+          "3_AT_TERCEIROS",
+          "POS_VENDA",
+          "4A_RASTREAR",
+          "4B_NF",
+          "2A_BOLETO",
+          "2B_NF",
+          "2C_OUTROS",
+        ]);
+        const isIndustrialPhotoBlockedBySubflow = Boolean(
+          industrialTriage &&
+            industrialRoute?.subflow &&
+            INDUSTRIAL_PHOTO_BLOCKED_SUBFLOWS.has(industrialRoute.subflow),
+        );
+
         const industrialPhotoAllowed =
           isExplicitClientPhotoReq &&
           !isIndustrialClosingOrHandoffTurn &&
+          !isIndustrialPhotoBlockedBySubflow &&
           (!industrialMachineSuggestionGate?.suppressModelListing || explicitModelMentionedForPhoto);
 
         let imageUrlsToSend = Array.from(new Set(rawImageUrlsToSend)).filter((imgUrl) => {
@@ -6065,7 +6328,7 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
     }
   ): Promise<void> {
     if (getAiPersona(tenantId).triagePolicy === "industrial") {
-      const { sendIndustrialBotBatch } = await import("./industrial-outbound");
+      const { sendIndustrialBotBatch, isBenignIndustrialSendCancellation } = await import("./industrial-outbound");
       const pairedFragments = messagesArray
         .map((raw, idx) => ({
           text: raw.trim(),
@@ -6103,16 +6366,53 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
         });
         if (!result.sent) {
           const cancelReasonText = String((result as any).errorMessage || "");
-          const isBenignContextCancellation =
-            result.reason === "interrupted" ||
-            result.reason === "context_changed" ||
-            (result.reason === "failed" &&
-              /contexto(?:,\s*ciclo)?.*mudou|resposta interrompida|operador j[aá] respondeu/i.test(
-                cancelReasonText,
-              ));
+          let flowAlreadyHandedOffOrAwaitingApproval = false;
+          if (
+            result.reason === "failed" &&
+            !isBenignIndustrialSendCancellation({
+              reason: result.reason,
+              errorMessage: cancelReasonText,
+            })
+          ) {
+            try {
+              const [latestConv] = await db
+                .select({ operatorId: conversations.operatorId, queueState: conversations.queueState })
+                .from(conversations)
+                .where(and(eq(conversations.tenantId, tenantId), eq(conversations.id, conversationId)))
+                .limit(1);
+              const [latestFlow] = await db
+                .select({ outcome: agentFlowStates.outcome, metadata: agentFlowStates.metadata })
+                .from(agentFlowStates)
+                .where(
+                  and(
+                    eq(agentFlowStates.tenantId, tenantId),
+                    eq(agentFlowStates.conversationId, conversationId),
+                    eq(agentFlowStates.agentType, "sdr"),
+                  ),
+                )
+                .orderBy(desc(agentFlowStates.startedAt), desc(agentFlowStates.id))
+                .limit(1);
+              const latestMeta = (latestFlow?.metadata as Record<string, unknown> | null) || null;
+              flowAlreadyHandedOffOrAwaitingApproval = Boolean(
+                latestConv?.operatorId ||
+                  latestConv?.queueState === "finalizados" ||
+                  latestFlow?.outcome === "transferred" ||
+                  latestFlow?.outcome === "completed" ||
+                  latestMeta?.handoffStatus === "awaiting_approval" ||
+                  latestMeta?.handoffStatus === "transferred",
+              );
+            } catch {
+              // Ignora erro de leitura auxiliar
+            }
+          }
+          const isBenignContextCancellation = isBenignIndustrialSendCancellation({
+            reason: result.reason,
+            errorMessage: cancelReasonText,
+            flowAlreadyHandedOffOrAwaitingApproval,
+          });
           if (isBenignContextCancellation) {
             console.info(
-              `[SdrEngine] ℹ️ Envio de balão cancelado com segurança (${result.reason}) em ${conversationId}: ${cancelReasonText || "contexto atualizado pelo cliente/operador"}.`,
+              `[SdrEngine] ℹ️ Envio de balão cancelado com segurança (${result.reason}) em ${conversationId}: ${cancelReasonText || (flowAlreadyHandedOffOrAwaitingApproval ? "fluxo já promovido para aprovação/encaminhamento concorrente" : "contexto atualizado pelo cliente/operador")}.`,
             );
             return;
           }

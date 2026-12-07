@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, lt, ne, sql } from "drizzle-orm";
 import { db } from "../../db";
 import {
   agentConfigs,
@@ -31,6 +31,18 @@ export type IndustrialDeliveryIdentity = IndustrialDeliveryContext & {
   queueState: string;
   contactId: string;
 };
+
+/**
+ * Indica se uma mensagem espelhada do chat do site (`provider === "livechat"`) está
+ * dentro de uma conversa de WhatsApp e, portanto, não deve sequestrar o trigger nativo
+ * de entrega do WhatsApp (W10.1 — caso Larissa Dias).
+ */
+export function isSiteMirroredTriggerOnWhatsapp(
+  conversationId: string,
+  provider: string | null | undefined,
+): boolean {
+  return !isSiteConversationId(conversationId) && provider === "livechat";
+}
 
 /** Only server state authorizes automatic delivery, including recovery. */
 export async function readIndustrialDeliveryContext(
@@ -119,19 +131,44 @@ export async function readIndustrialDeliveryContext(
       }
     }
   }
-  const [trigger] = await database
-    .select({ id: messages.id, sentAt: messages.sentAt })
-    .from(messages)
-    .where(
-      and(
-        eq(messages.tenantId, tenantId),
-        eq(messages.conversationId, conversationId),
-        eq(messages.senderType, "client"),
-        eq(messages.isInternalNote, false),
-      ),
-    )
-    .orderBy(desc(messages.sentAt), desc(messages.id))
-    .limit(1);
+  const isSiteConv = isSiteConversationId(conversationId);
+  let trigger: { id: string; sentAt: Date } | undefined;
+  if (!isSiteConv) {
+    // Em conversas de WhatsApp, prioriza sempre o último trigger NATIVO do WhatsApp
+    // (excluindo `provider === "livechat"` espelhado do Site) para que uma mensagem concorrente
+    // espelhada do site nunca aborte com `context_changed` o turno em voo do WhatsApp (W10.1).
+    const [nativeTrigger] = await database
+      .select({ id: messages.id, sentAt: messages.sentAt })
+      .from(messages)
+      .where(
+        and(
+          eq(messages.tenantId, tenantId),
+          eq(messages.conversationId, conversationId),
+          eq(messages.senderType, "client"),
+          eq(messages.isInternalNote, false),
+          ne(messages.provider, "livechat"),
+        ),
+      )
+      .orderBy(desc(messages.sentAt), desc(messages.id))
+      .limit(1);
+    trigger = nativeTrigger;
+  }
+  if (!trigger) {
+    const [fallbackTrigger] = await database
+      .select({ id: messages.id, sentAt: messages.sentAt })
+      .from(messages)
+      .where(
+        and(
+          eq(messages.tenantId, tenantId),
+          eq(messages.conversationId, conversationId),
+          eq(messages.senderType, "client"),
+          eq(messages.isInternalNote, false),
+        ),
+      )
+      .orderBy(desc(messages.sentAt), desc(messages.id))
+      .limit(1);
+    trigger = fallbackTrigger;
+  }
   if (
     !flow ||
     !trigger ||

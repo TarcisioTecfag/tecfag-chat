@@ -230,13 +230,78 @@ export function shouldPreserveExistingWhatsappHumanOwner(params: {
   return false;
 }
 
+type OperationalAreaBucket = "comercial" | "pos_venda_tecnica" | "financeiro" | "pecas";
+
+function normalizeAreaBucket(raw: string | null | undefined): OperationalAreaBucket | null {
+  const norm = String(raw || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+  if (!norm) return null;
+  if (
+    /\b(?:pos[\s-]?venda|assistencia|suporte|tecnic[ao]|3_at|pos_venda|4a_rastrear|4b_nf)\b/.test(
+      norm,
+    )
+  ) {
+    return "pos_venda_tecnica";
+  }
+  if (/\b(?:financeir[ao]|boleto|cobranca|2a_boleto|2b_nf|2c_outros)\b/.test(norm)) {
+    return "financeiro";
+  }
+  if (/\b(?:pecas?|reposicao)\b/.test(norm)) {
+    return "pecas";
+  }
+  if (/\b(?:maquinas?|personnalit|personalit|projetos|vendas|comercial)\b/.test(norm)) {
+    return "comercial";
+  }
+  return null;
+}
+
+/**
+ * Detecta conflito inter-setorial quando o cliente já tem atendimento humano ativo no WhatsApp
+ * em um setor diferente do destino triado no Site (ex.: Beatriz/Máquinas no WA vs Pós-Venda /
+ * Assistência Técnica triada no Site — W10.2 caso Rosi Monteiro).
+ */
+export function detectSiteWhatsappInterSectorConflict(params: {
+  currentOperatorSectorNames: readonly string[];
+  currentOperatorFunnels: readonly string[];
+  siteTargetFunnel?: string | null;
+  siteSubflow?: string | null;
+}): boolean {
+  const siteBucket =
+    normalizeAreaBucket(params.siteTargetFunnel) || normalizeAreaBucket(params.siteSubflow);
+  if (!siteBucket) return false;
+  const opBuckets = new Set<OperationalAreaBucket>();
+  for (const name of [...params.currentOperatorSectorNames, ...params.currentOperatorFunnels]) {
+    const b = normalizeAreaBucket(name);
+    if (b) opBuckets.add(b);
+  }
+  if (opBuckets.size === 0) return false;
+  return !opBuckets.has(siteBucket);
+}
+
+export interface SiteTriageNoteInterSectorAlert {
+  activeOperatorName: string | null;
+  activeOperatorSectors: string[];
+  suggestedOperatorName: string | null;
+  dealId: string | null;
+}
+
 export function summarizeSiteTriageNote(
   input: SiteWhatsappHandoffInput,
   templateName: string,
   templateActuallySent = true,
   promotedFromNonSectorOperatorName?: string | null,
+  interSectorAlert?: SiteTriageNoteInterSectorAlert | null,
 ): string {
   const lines = [
+    ...(interSectorAlert
+      ? [
+          `⚠️ ALERTA INTER-SETORIAL (Site → WhatsApp): conversa em atendimento com ${interSectorAlert.activeOperatorName || "operador ativo"}${interSectorAlert.activeOperatorSectors.length ? ` (${interSectorAlert.activeOperatorSectors.join(", ")})` : ""}, mas o cliente abriu nova demanda no Site para "${input.route.targetFunnel || input.route.subflow || "outro setor"}"${interSectorAlert.suggestedOperatorName ? ` (responsável sugerido: ${interSectorAlert.suggestedOperatorName})` : ""}${interSectorAlert.dealId ? ` · Negociação CRM: ${interSectorAlert.dealId}` : ""}. Avalie transferir ou alinhar com o setor destino.`,
+          "",
+        ]
+      : []),
     `Triagem concluída no Site e transferida para o WhatsApp`,
     `Fluxo / Destino: ${input.route.targetFunnel || input.route.subflow || "Triagem SDR"}`,
     `Template enviado: ${
@@ -484,10 +549,12 @@ export async function dispatchSiteTriageToWhatsApp(
       let promotedFromNonSectorOperatorName: string | null = null;
       let operatorHasSectorOrRodizio = false;
       let previousOpName: string | null = null;
+      let previousOpSectorNames: string[] = [];
+      let previousOpFunnels: string[] = [];
       if (waConv.queueState !== "finalizados" && waConv.operatorId !== null) {
         const [tenantSectors, rodizioRows, opRows] = await Promise.all([
           tx
-            .select({ id: sectors.id, operatorIds: sectors.operatorIds })
+            .select({ id: sectors.id, name: sectors.name, operatorIds: sectors.operatorIds })
             .from(sectors)
             .where(eq(sectors.tenantId, tenantId)),
           tx
@@ -502,14 +569,20 @@ export async function dispatchSiteTriageToWhatsApp(
             .limit(1),
         ]);
         previousOpName = opRows[0]?.name || null;
-        const inAnySector = tenantSectors.some(
-          (s) => Array.isArray(s.operatorIds) && s.operatorIds.includes(waConv!.operatorId!),
-        );
+        previousOpSectorNames = tenantSectors
+          .filter((s) => Array.isArray(s.operatorIds) && s.operatorIds.includes(waConv!.operatorId!))
+          .map((s) => String(s.name || "").trim())
+          .filter(Boolean);
+        const inAnySector = previousOpSectorNames.length > 0;
         const rodizioCfg = ((rodizioRows[0]?.config as RodizioConfig | undefined) || {}) as RodizioConfig;
         const flowOps = Array.isArray(rodizioCfg.flowOperators) ? rodizioCfg.flowOperators : [];
-        const inRodizio = flowOps.some(
+        const matchedFlowOp = flowOps.find(
           (op) => op && op.id === waConv!.operatorId && op.isParticipating !== false,
         );
+        const inRodizio = Boolean(matchedFlowOp);
+        previousOpFunnels = Array.isArray(matchedFlowOp?.funnels)
+          ? matchedFlowOp.funnels.map((f) => String(f || "").trim()).filter(Boolean)
+          : [];
         // Se o tenant ainda não cadastrou nenhum setor nem rodízio (ex.: ambiente mínimo/legado),
         // mantém o comportamento conservador de preservar o operador.
         const tenantHasRoutingStructure = tenantSectors.length > 0 || flowOps.length > 0;
@@ -545,6 +618,9 @@ export async function dispatchSiteTriageToWhatsApp(
             conversation: waConv,
             hasActiveHuman: true,
             promotedFromNonSectorOperatorName: null,
+            activeOperatorName: previousOpName,
+            activeOperatorSectorNames: previousOpSectorNames,
+            activeOperatorFunnels: previousOpFunnels,
           };
         }
 
@@ -568,6 +644,9 @@ export async function dispatchSiteTriageToWhatsApp(
         conversation: updated || waConv,
         hasActiveHuman: false,
         promotedFromNonSectorOperatorName,
+        activeOperatorName: null,
+        activeOperatorSectorNames: [] as string[],
+        activeOperatorFunnels: [] as string[],
       };
     }
 
@@ -593,7 +672,14 @@ export async function dispatchSiteTriageToWhatsApp(
       })
       .returning();
 
-    return { conversation: created, hasActiveHuman: false, promotedFromNonSectorOperatorName: null };
+    return {
+      conversation: created,
+      hasActiveHuman: false,
+      promotedFromNonSectorOperatorName: null,
+      activeOperatorName: null,
+      activeOperatorSectorNames: [] as string[],
+      activeOperatorFunnels: [] as string[],
+    };
   });
 
   const waConversationId = waPrep.conversation.id;
@@ -836,30 +922,6 @@ export async function dispatchSiteTriageToWhatsApp(
       await tx.insert(messages).values(mirroredRows).onConflictDoNothing();
     }
 
-    const summaryNoteId = `note-swa-${sha256Hex(`${tenantId}:${siteConversationId}:${cycle}`).slice(0, 32)}`;
-    await tx
-      .insert(messages)
-      .values({
-        id: summaryNoteId,
-        tenantId,
-        conversationId: waConversationId,
-        senderType: "system",
-        senderName: `${persona.name} (Site → WhatsApp)`,
-        content: summarizeSiteTriageNote(
-          input,
-          templateRow.name,
-          !waPrep.hasActiveHuman,
-          waPrep.promotedFromNonSectorOperatorName,
-        ),
-        isInternalNote: true,
-        provider: "internal",
-        direction: "outbound",
-        status: "delivered",
-        sentAt: summaryNoteSentAt,
-        updatedAt: now,
-      })
-      .onConflictDoNothing();
-
     // 6.2 Vincular jornada do site ao contato e `lc_chats.wa_conversation_id`
     const visitorId = visitorIdFromSiteConversation(siteConversationId);
     if (visitorId) {
@@ -914,7 +976,9 @@ export async function dispatchSiteTriageToWhatsApp(
       };
     }
 
-    // 6.4 Criar/reutilizar o card no funil correspondente (CWR para comercial; funil próprio p/ Pós-Venda/Suporte/Financeiro)
+    // 6.4 Criar/reutilizar o card no funil correspondente (CWR para comercial; funil próprio p/ Pós-Venda/Suporte/Financeiro).
+    //     Quando o WhatsApp já tem atendimento humano ativo (`waPrep.hasActiveHuman === true`), não haverá aprovação SDR
+    //     para atribuir depois: atribui o operador sugerido no card operacional para evitar card órfão `operatorId=null` (W10.2).
     const dealResult = await ensureSiteDealOnWhatsappHandoff(tx, {
       tenantId,
       whatsappConversationId: waConversationId,
@@ -923,10 +987,69 @@ export async function dispatchSiteTriageToWhatsApp(
       destinationKey: rawSuggestion.destinationKey,
       targetPipelineId: rawSuggestion.suggestedPipelineId,
       targetStageId: rawSuggestion.suggestedStageId,
+      operatorId: waPrep.hasActiveHuman ? rawSuggestion.suggestedOperatorId || null : null,
       clientName: input.clientName,
       companyName: input.companyName,
       actorName: persona.name,
     });
+
+    const interSectorConflict =
+      waPrep.hasActiveHuman &&
+      detectSiteWhatsappInterSectorConflict({
+        currentOperatorSectorNames: waPrep.activeOperatorSectorNames,
+        currentOperatorFunnels: waPrep.activeOperatorFunnels,
+        siteTargetFunnel: rawSuggestion.targetFunnel || input.route.targetFunnel,
+        siteSubflow: rawSuggestion.subflow || input.route.subflow,
+      });
+
+    const summaryNoteId = `note-swa-${sha256Hex(`${tenantId}:${siteConversationId}:${cycle}`).slice(0, 32)}`;
+    await tx
+      .insert(messages)
+      .values({
+        id: summaryNoteId,
+        tenantId,
+        conversationId: waConversationId,
+        senderType: "system",
+        senderName: `${persona.name} (Site → WhatsApp)`,
+        content: summarizeSiteTriageNote(
+          input,
+          templateRow.name,
+          !waPrep.hasActiveHuman,
+          waPrep.promotedFromNonSectorOperatorName,
+          interSectorConflict
+            ? {
+                activeOperatorName: waPrep.activeOperatorName,
+                activeOperatorSectors: waPrep.activeOperatorSectorNames,
+                suggestedOperatorName: rawSuggestion.suggestedOperatorName || null,
+                dealId: dealResult.dealId || null,
+              }
+            : null,
+        ),
+        isInternalNote: true,
+        provider: "internal",
+        direction: "outbound",
+        status: "delivered",
+        sentAt: summaryNoteSentAt,
+        updatedAt: now,
+      })
+      .onConflictDoNothing();
+
+    if (waPrep.hasActiveHuman) {
+      await tx
+        .update(conversations)
+        .set({
+          unreadCount: sql`COALESCE(${conversations.unreadCount}, 0) + 1`,
+          lastMessageTime: now,
+          updatedAt: now,
+          version: sql`${conversations.version} + 1`,
+        })
+        .where(and(eq(conversations.tenantId, tenantId), eq(conversations.id, waConversationId)));
+      if (interSectorConflict) {
+        console.warn(
+          `[Site→WhatsApp][${tenantId}] ⚠️ Conflito inter-setorial (${siteConversationId} → ${waConversationId}): operador WA=${waPrep.activeOperatorName || waPrep.conversation.operatorId} [${waPrep.activeOperatorSectorNames.join(",")}] vs destino Site=${rawSuggestion.targetFunnel} (sugerido=${rawSuggestion.suggestedOperatorName || "n/a"}, deal=${dealResult.dealId || "n/a"}).`,
+        );
+      }
+    }
 
     const suggestion: PendingApprovalSuggestion = {
       ...rawSuggestion,
@@ -981,6 +1104,7 @@ export async function dispatchSiteTriageToWhatsApp(
           recordedAt: now.toISOString(),
         },
         originatedFromSiteConversationId: siteConversationId,
+        continuedFrom: { conversationId: siteConversationId, channel: SITE_CHANNEL },
         siteWhatsappTemplateSent: true,
         siteWhatsappTemplateName: templateRow.name,
         ...(input.siteContext ? { siteContext: input.siteContext } : {}),
@@ -1046,6 +1170,7 @@ export async function dispatchSiteTriageToWhatsApp(
         handoffStatus: "continued_to_whatsapp",
         siteWhatsappBridgePending: null,
         whatsappConversationId: waConversationId,
+        continuedTo: { conversationId: waConversationId, channel: "whatsapp" },
         siteWhatsappTemplateSent: true,
         siteWhatsappTemplateDispatched: !waPrep.hasActiveHuman,
         siteWhatsappTemplateName: templateRow.name,

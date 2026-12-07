@@ -459,7 +459,16 @@ const BOT_CLOSING_OR_COURTESY_WRAPUP_PATTERN =
   /(?:(?:ficamos|continuamos|estamos|estaremos|permanecemos|fico|estarei|continuo)\s+a\s+(?:sua\s+|total\s+|inteira\s+)?disposicao|deixo\s+(?:nossos?\s+canais?\s+)?a\s+disposicao|(?:como\s+)?nao\s+ha\s+outra\s+necessidade\s+no\s+momento|qualquer\s+(?:outra\s+)?(?:necessidade|coisa|duvida)\b[^?!]{0,70}\b(?:futur[oa]|chamar|contar\s+conosco|disposicao)|(?:se|caso|quando)\s+(?:precisar(?:em)?|tiver(?:em)?|surgir|chegar\s+o\s+momento|a\s+demanda\s+aumentar|o\s+projeto\s+for\s+retomado|decidir(?:em)?\s+retomar|estiver\s+pronto\s+para\s+reavaliar)\b[^?!]{0,90}\b(?:pode\s+contar\s+conosco|conte\s+conosco|e\s+so\s+(?:me\s+|nos\s+)?chamar|basta\s+nos\s+contatar|estaremos\s+a\s+disposicao|ficamos\s+a\s+disposicao|chamar\s+por\s+aqui)|conte\s+conosco\s+quando\s+precisar|um\s+abraco[!.\s]*$|tenha\s+um[a]?\s+(?:otim[oa]|bom|boa)\s+(?:dia|tarde|noite|semana|final\s+de\s+semana|final\s+de\s+ano)|um\s+otimo\s+(?:dia|final\s+de\s+ano|fim\s+de\s+semana)(?:\s+para\s+voce\s+tambem)?[!.\s]*$|ate\s+la[!.\s]*$|^(?:disponha|imagina|de\s+nada)(?:,\s*[a-z]+)?[!.\s]*$|ja\s+(?:solicitei|registrei)\s+a\s+remocao\s+do\s+seu\s+numero|nao\s+receba\s+mais\s+nossas\s+(?:comunicacoes|mensagens)|nao\s+te\s+incomode\s+mais|posso\s+(?:te\s+)?ajudar\s+com\s+mais\s+alguma\s+(?:informacao|coisa)|ha\s+mais\s+alguma\s+(?:duvida|necessidade)|precisa\s+de\s+mais\s+alguma\s+(?:informacao|coisa))/i;
 
 const BOT_ACTIVE_HANDOFF_CLAIM_PATTERN =
-  /\b(?:ja\s+(?:estou\s+|vou\s+)?(?:direcionando|encaminhando|transferindo|deixar\s+tudo\s+encaminhado)|estou\s+(?:te\s+)?(?:direcionando|encaminhando|transferindo)|nossa\s+equipe\s+(?:dara\s+continuidade|entrara\s+em\s+contato|vai\s+entrar\s+em\s+contato|ja\s+foi\s+acionada)|nosso\s+(?:especialista|consultor|time)\s+(?:dara\s+continuidade|entrara\s+em\s+contato|vai\s+entrar\s+em\s+contato))\b/i;
+  /\b(?:ja\s+(?:estou\s+|vou\s+)?(?:direcionando|encaminhando|transferindo|deixar\s+tudo\s+(?:encaminhado|registrado|anotado|pronto))|vou\s+deixar\s+tudo\s+(?:registrado|anotado|encaminhado|pronto)\s+para\s+(?:o\s+|a\s+)?(?:nosso|nossa)\s+(?:especialista|consultor|time|equipe)|estou\s+(?:te\s+)?(?:direcionando|encaminhando|transferindo)|nossa\s+equipe\s+(?:dara\s+continuidade|entrara\s+em\s+contato|vai\s+entrar\s+em\s+contato|ja\s+foi\s+acionada|te\s+procura|vai\s+te\s+procurar)|nosso\s+(?:especialista|consultor|time)\s+(?:dara\s+continuidade|entrara\s+em\s+contato|vai\s+entrar\s+em\s+contato|te\s+procura|vai\s+te\s+procurar)|(?:ele|ela)\s+(?:te\s+procura|vai\s+te\s+procurar|entra\s+em\s+contato|retorna\s+(?:o\s+contato\s+)?(?:para\s+voce|pra\s+voce))\s+(?:na\s+segunda|amanha|no\s+proximo\s+dia|a\s+partir\s+das))\b/i;
+
+/**
+ * Detecta se as mensagens do bot prometem retorno/acionamento ativo de especialista ou equipe
+ * (incluindo promessas de retorno após reagendamento, como "Já vou deixar tudo registrado para
+ * nosso especialista. Ele te procura na segunda-feira, a partir das 8h" — W10.3 caso Caio).
+ */
+export function claimsBotSpecialistCallback(messages: readonly string[]): boolean {
+  return messages.some((m) => BOT_ACTIVE_HANDOFF_CLAIM_PATTERN.test(normalizeSilenceText(m)));
+}
 
 function normalizeSilenceText(value: unknown): string {
   return String(value || "")

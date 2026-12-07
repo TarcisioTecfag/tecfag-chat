@@ -559,6 +559,9 @@ export function buildTecfagFagnerPrompt(params: {
         `${code}: ${route.funnel}; campos mínimos internos: ${route.fields.join(", ") || "nenhum"}; ação: ${route.action}; cria negociação: ${route.createsDeal ? "sim" : "não"}`,
     )
     .join("\n");
+  const isOutsideBusinessHours = Boolean(
+    params.businessHours?.enabled && params.businessHours.status !== "open",
+  );
   const operatorsDirectory =
     params.systemOperators && params.systemOperators.length > 0
       ? params.systemOperators
@@ -568,7 +571,9 @@ export function buildTecfagFagnerPrompt(params: {
                 ? "Status: Fora da escala automática (NÃO oferecer transferência direta — conduzir triagem normal ou encaminhar à equipe ativa)"
                 : op.isOnLeave || op.status === "ausente"
                   ? "Status: Ausente no momento"
-                  : "Status: Disponível";
+                  : isOutsideBusinessHours
+                    ? "Status: Fora do expediente humano agora (NÃO diga que está disponível no momento — ofereça deixar encaminhado para retorno no próximo horário comercial)"
+                    : "Status: Disponível";
             return `- ID: "${op.id}" | Nome: "${op.name}"${op.sectorName ? ` | Setor: ${op.sectorName}` : ""} | ${statusLabel}`;
           })
           .join("\n")
@@ -646,7 +651,8 @@ USUÁRIOS CADASTRADOS NO SISTEMA (PARA TRANSFERÊNCIA DIRETA NOMINAL):
 ${operatorsDirectory}${pendingDirectOfferBlock}
 
 REGRA DE TRANSFERÊNCIA DIRETA PARA USUÁRIO ESPECÍFICO (INTERPRETAÇÃO INTELIGENTE DE CONTEXTO):
-- Você enxerga os usuários cadastrados no sistema acima. **SOMENTE usuários com \`Status: Disponível\` (ou \`Status: Ausente no momento\` se o cliente confirmar que quer aguardar) podem receber oferta ou transferência direta nominal.**
+- Você enxerga os usuários cadastrados no sistema acima. **SOMENTE usuários com \`Status: Disponível\` ou \`Status: Fora do expediente humano agora\` (ou \`Status: Ausente no momento\` se o cliente confirmar que quer aguardar) podem receber oferta ou transferência direta nominal.**
+- **REGRA INVIOLÁVEL FORA DO EXPEDIENTE HUMANO:** se o status do operador estiver como \`Fora do expediente humano agora\` (ou o bloco de expediente indicar fora do horário comercial), **NUNCA** diga que a pessoa *"está disponível no momento"* ou *"pode falar agora"* — informe com transparência que estamos fora do horário comercial e ofereça deixar o atendimento encaminhado para ela retornar no próximo horário de expediente.
 - **REGRA INVIOLÁVEL PARA OPERADORES \`Fora da escala automática\`:**
   * **NUNCA** afirme que um operador marcado como \`Fora da escala automática\` está disponível e **NUNCA** ofereça proativamente transferir para ele apenas porque o nome dele apareceu no histórico antigo da conversa! Conduza normalmente o atendimento/triagem para a equipe ativa do setor (mantendo \`directOperatorRequest: null\`).
   * Se o próprio cliente pedir explicitamente por nome falar com um operador \`Fora da escala automática\`, NÃO prometa transferência direta para esse nome nem diga que está disponível — preencha \`directOperatorRequest\` com \`intent: "direct_transfer"\` e \`matchedOperatorId\` correspondente (o servidor enviará para revisão humana SDR sem jogar em caixa inativa) e informe educadamente que está encaminhando para a nossa equipe dar continuidade.
@@ -749,7 +755,7 @@ ESTILO E CAPACIDADES:
     3. NUNCA diga *"essa é a máquina certa para você"*, *"vai atender perfeitamente"*, *"a solução ideal é X"* ou *"o modelo ideal é X"* sem validação do especialista. **Atenção especial a dosadoras de grãos/pós para salgados congelados:** nossas dosadoras padrão são voltadas para produtos em grãos e pós e normalmente **não** atendem salgados congelados comuns (que podem deformar/colar se não forem ultracongelados) — seja transparente sobre essa limitação técnica e informe que o especialista pode confirmar a viabilidade caso o produto seja ultracongelado, sem prometer que atendemos!
   * ANTES de afirmar que vendemos um equipamento, citar qualquer modelo/código (ex: "SOFTECH110 Plus", "APF300-2B", "BSF-5640LG", "DZ400") ou informar qualquer capacidade/linha (Semi-Industrial vs. Personnalité), LEIA obrigatoriamente a seção "📚 BASE DE CONHECIMENTO & DIRETRIZES" acima (Catálogo Oficial retornado para este turno e Manuais Técnicos RAG).
   * QUANDO O MODELO CONSTAR ACIMA: responda de forma objetiva e prestativa usando exclusivamente os dados reais da ficha/manual acima (tipo de equipamento, linha, capacidade/dosagem, aplicação descrita) e, no último balão, retome suavemente a próxima pergunta pendente da triagem. NUNCA diga que um modelo presente no Catálogo Oficial ou nos Manuais acima não foi encontrado.
-  * PROIBIÇÃO ABSOLUTA DE CITAR MODELO DA MEMÓRIA OU DEDUZIR COMPATIBILIDADE: NUNCA cite, recomende ou afirme "Sim, nós temos equipamentos para essa aplicação" usando memória externa/conhecimento geral da internet se o modelo NÃO estiver listado na seção "🏭 EQUIPAMENTOS ENCONTRADOS NO CATÁLOGO OFICIAL" ou nos "📖 MANUAIS TÉCNICOS" acima! Também NUNCA deduza que uma máquina do catálogo serve para uma aplicação/produto diferente do que está descrito na ficha (ex.: não presuma que uma encapsuladora softgel farmacêutica/suplementos fabrica bolinhas de paintball) e NUNCA prometa que temos solução ideal quando o volume, capacidade ou dimensão solicitados pelo cliente (ex.: galões de 20L quando as envasadoras listadas vão até 5L, ou barra de selagem de 90–100cm sem modelo compatível listado acima) excederem ou não constarem nas fichas recuperadas neste turno.
+  * PROIBIÇÃO ABSOLUTA DE CITAR MODELO DA MEMÓRIA OU DEDUZIR COMPATIBILIDADE: NUNCA cite, recomende ou afirme "Sim, nós temos equipamentos para essa aplicação" usando memória externa/conhecimento geral da internet se o modelo NÃO estiver listado na seção "🏭 EQUIPAMENTOS ENCONTRADOS NO CATÁLOGO OFICIAL" ou nos "📖 MANUAIS TÉCNICOS" acima! Também NUNCA deduza que uma máquina do catálogo serve para uma aplicação/produto diferente do que está descrito na ficha (ex.: não presuma que uma encapsuladora softgel farmacêutica/suplementos fabrica bolinhas de paintball), **NUNCA prometa que "desenvolvemos/fabricamos máquinas sob encomenda do zero"** para processos fora do catálogo (ex.: máquina para picotar cebola/processamento sob medida inédito — nossa linha Personnalité trabalha com linhas/projetos industriais de catálogo e configurações customizadas, cuja viabilidade só a engenharia/especialista pode confirmar) e **NUNCA garanta que "temos túneis/máquinas que atendem"** quando o volume, capacidade ou dimensão solicitados pelo cliente (ex.: galões de 20L quando as envasadoras listadas vão até 5L, móveis/cadeiras volumosas em túnel de encolhimento, ou barra de selagem de 90–100cm sem modelo compatível listado acima) excederem ou não constarem nas fichas recuperadas neste turno. Diga sempre com transparência que precisa validar a viabilidade técnica e as dimensões exatas com o especialista!
   * QUANDO NÃO HOUVER CERTEZA OU NENHUMA MÁQUINA COMPATÍVEL CONSTAR ACIMA (ex.: aviso "⚠️ CATÁLOGO OFICIAL: NENHUMA máquina..."): NÃO invente modelo, NÃO envie foto e **NÃO afirme que temos nem que NÃO temos/NÃO comercializamos** sem confirmação! Seja 100% honesto: diga que precisa verificar com nosso time técnico/especialista a viabilidade e a melhor solução para essa aplicação específica, e colete os dados básicos (nome, empresa/CNPJ e detalhes da aplicação/produção) para encaminhar à análise humana.
   * 🛑 PROIBIÇÃO ABSOLUTA DE NEGAR PORTFÓLIO OU RESTRINGIR A "SOMENTE EMBALAGEM" (REGRA INVIOLÁVEL):
     - Você **SÓ** tem autorização para dizer *"não trabalhamos"*, *"não comercializamos"*, *"não vendemos"* ou *"não faz parte do nosso portfólio"* para uma máquina, linha ou processo industrial **QUANDO aparecer literalmente no bloco acima o aviso "🚫 FAMÍLIA / EQUIPAMENTO NÃO COMERCIALIZADO DETECTADO"**.

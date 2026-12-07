@@ -1545,6 +1545,66 @@ export function isValidTriageDocument(raw: string): boolean {
   return digits.endsWith(`${first}${second}`);
 }
 
+/**
+ * Detecta tentativa de CPF/CNPJ com erro de digitação ou dígito faltante/sobrando no turno do cliente
+ * (W10.6 — casos Jhonatan CPF `12157730601` com dígito verificador inválido e Luiz Carlos CNPJ
+ * `1999952300011` com 13 dígitos), evitando confundir números de telefone celular/WhatsApp com CPF.
+ */
+export function detectInvalidDocumentCandidateInText(
+  raw: string,
+  options?: { botAskedDocumentRecently?: boolean },
+): { kind: "cpf" | "cnpj"; digits: string } | null {
+  const text = String(raw || "").trim();
+  if (!text) return null;
+
+  // 1. Padrões explícitos formatados de CNPJ (12-15 dígitos com barra ou pontos)
+  const formattedCnpjMatches = text.match(/\b\d{2}\.?\d{3}\.?\d{3}\/\d{4}-?\d{1,3}\b/g) || [];
+  for (const m of formattedCnpjMatches) {
+    const digits = m.replace(/\D/g, "");
+    if (digits.length >= 12 && digits.length <= 15 && !isValidTriageDocument(m)) {
+      return { kind: "cnpj", digits };
+    }
+  }
+
+  // 2. Padrões explícitos formatados de CPF (com pontos e traço)
+  const formattedCpfMatches = text.match(/\b\d{3}\.\d{3}\.\d{3}[-\s]?\d{1,3}\b/g) || [];
+  for (const m of formattedCpfMatches) {
+    const digits = m.replace(/\D/g, "");
+    if (digits.length >= 10 && digits.length <= 12 && !isValidTriageDocument(m)) {
+      return { kind: "cpf", digits };
+    }
+  }
+
+  // 3. Sequências numéricas puras (11 ou 13-15 dígitos) fora de contexto explícito de telefone/CEP/pedido
+  const normLower = normalizeTriageText(text);
+  const mentionsPhoneContext =
+    /\b(?:whats|zap|celular|telefone|fone|ligar|contato|numero\s+de\s+telefone)\b/.test(normLower);
+  const rawDigitTokens = text.match(/(?<!\d)\d{11,15}(?!\d)/g) || [];
+  for (const token of rawDigitTokens) {
+    if (isValidTriageDocument(token)) continue;
+    // Telefone com DDI Brasil (55 + 2 DDD + 8-9 dígitos = 12-13 dígitos começando com 55)
+    if (token.startsWith("55") && (token.length === 12 || token.length === 13) && mentionsPhoneContext) {
+      continue;
+    }
+    if (token.length === 13 || token.length === 14 || token.length === 15) {
+      // Ignora telefone DDI 55 + DDD + 9xxxx-xxxx mesmo sem palavra "whatsapp"
+      if (token.length === 13 && /^55[1-9][1-9]9\d{8}$/.test(token)) continue;
+      return { kind: "cnpj", digits: token };
+    }
+    if (token.length === 11) {
+      // Celular brasileiro típico: [DDD 11..99] + 9 + 8 dígitos
+      const looksLikeBrMobile = /^[1-9][1-9]9\d{8}$/.test(token);
+      if (looksLikeBrMobile && (!options?.botAskedDocumentRecently || mentionsPhoneContext)) {
+        continue;
+      }
+      if (mentionsPhoneContext && !options?.botAskedDocumentRecently) continue;
+      return { kind: "cpf", digits: token };
+    }
+  }
+
+  return null;
+}
+
 export const INDUSTRIAL_ALL_DISPLAY_FIELDS = [
   "NOME COMPLETO",
   "EMPRESA",

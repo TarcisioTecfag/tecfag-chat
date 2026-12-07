@@ -21,10 +21,11 @@ import { setAttendanceActor } from "../attendance-events";
 import { SessionManager } from "../baileys/session-manager";
 import { sendPushToOperator } from "../push-notifications";
 import { notifyOperatorLeadTransferred } from "../valentina/operator-notifications";
-import { sendSdrChannelText } from "../valentina/sdr-channel-sender";
+import { resolveConfiguredWhatsappProvider, sendSdrChannelText } from "../valentina/sdr-channel-sender";
 import { SdrDebouncer } from "../valentina/sdr-debouncer";
 import { getBrtTodayYmd, isOperatorOnLeaveToday } from "../valentina/rodizio-types";
 import { isSiteConversationId } from "../livechat/site-channel-policy";
+import { getMetaServiceWindow } from "../whatsapp/meta-policy";
 import { ensureCwrDealOnContacting, moveDealOnSdrApproval } from "./industrial-cwr-crm";
 import { resolveEffectiveCatalogLine, type MachineDecision } from "./industrial-decisor";
 import { industrialHandoffMessage } from "./industrial-handoff";
@@ -143,20 +144,53 @@ function assertApprovalPermission(actor: ApprovalActor) {
 }
 
 const RODIZIO_SKIP_WINDOW_MS = 24 * 60 * 60 * 1000;
+const RODIZIO_SKIP_WEEKEND_WINDOW_MS = 72 * 60 * 60 * 1000;
+const RODIZIO_SKIP_RETENTION_MS = 72 * 60 * 60 * 1000;
+const RODIZIO_PENDING_FAIRNESS_WAVE_SIZE = 2;
+
+/**
+ * Resolve a janela efetiva de validade de `recentSkippedAt`:
+ * - Dias úteis normais (terça a sexta): 24h.
+ * - Fim de semana e segunda-feira (sábado, domingo ou segunda antes das 18h BRT): 72h,
+ *   evitando que skips registrados na sexta-feira expirem antes da aprovação de segunda de manhã (W10.9).
+ */
+export function resolveEffectiveRodizioSkipWindowMs(nowMs: number = Date.now()): number {
+  const brtDate = new Date(nowMs - 3 * 60 * 60 * 1000);
+  const brtDay = brtDate.getUTCDay(); // 0=Dom, 1=Seg, 6=Sáb
+  const brtHour = brtDate.getUTCHours();
+  if (brtDay === 6 || brtDay === 0 || (brtDay === 1 && brtHour < 18)) {
+    return RODIZIO_SKIP_WEEKEND_WINDOW_MS;
+  }
+  return RODIZIO_SKIP_WINDOW_MS;
+}
 
 export function countRecentRodizioSkips(
   recentSkippedAt: readonly string[] | null | undefined,
   nowMs: number = Date.now(),
 ): number {
   if (!Array.isArray(recentSkippedAt) || recentSkippedAt.length === 0) return 0;
+  const windowMs = resolveEffectiveRodizioSkipWindowMs(nowMs);
   let count = 0;
   for (const raw of recentSkippedAt) {
     const ms = new Date(raw).getTime();
-    if (Number.isFinite(ms) && nowMs - ms <= RODIZIO_SKIP_WINDOW_MS && nowMs - ms >= -60_000) {
+    if (Number.isFinite(ms) && nowMs - ms <= windowMs && nowMs - ms >= -60_000) {
       count += 1;
     }
   }
   return count;
+}
+
+/**
+ * Guarda de janela de serviço 24h da Meta antes do envio de `hconf-*` pós-aprovação (W10.10):
+ * quando a aprovação ocorre >24h após a última mensagem do cliente na Meta (ex.: leads do fim
+ * de semana aprovados na segunda de manhã), o envio de texto livre falharia na Meta.
+ */
+export function shouldSkipApprovalConfirmationForMetaWindow(params: {
+  isSiteConversation: boolean;
+  activeProvider: string | null;
+  metaWindowOpen: boolean;
+}): boolean {
+  return !params.isSiteConversation && params.activeProvider === "meta" && !params.metaWindowOpen;
 }
 
 function resolveLastRodizioTouchMs(op: {
@@ -181,11 +215,11 @@ function resolveLastRodizioTouchMs(op: {
 
 /**
  * Ordena candidatos elegíveis do rodízio considerando:
- * 1) saldo real (`leadsReceivedCount - compensation`),
- * 2) carga virtual de aprovações pendentes (`pendingCountByOperatorId`),
- * 3) overrides recentes no mesmo setor nas últimas 24h (`recentSkippedAt`, evitando que um operador
- *    seja sugerido 10/10 vezes seguidas quando repetidamente reatribuído na aprovação sem alterar `leadsReceivedCount`),
- * 4) desempate justo LRU (`lastTouchMs` mais antigo primeiro) antes do fallback determinístico por `id`.
+ * 1) onda justa de pendências (`Math.floor(pending / 2)` — impede concentração extrema em filas
+ *    acumuladas fora de expediente como 6/6 Jhordan ou 18/18 Denise+Evelyn enquanto colegas
+ *    elegíveis ficam com 0 pendências, preservando 100% o catch-up de até 2 leads por onda — W10.9),
+ * 2) saldo real (`leadsReceivedCount - compensation`) + carga virtual pendente + skips recentes,
+ * 3) desempate justo LRU (`lastTouchMs` mais antigo primeiro) antes do fallback determinístico por `id`.
  */
 export function sortIndustrialRodizioCandidatesWithPendingLoad<
   T extends {
@@ -205,11 +239,14 @@ export function sortIndustrialRodizioCandidatesWithPendingLoad<
     const bReal = (b.leadsReceivedCount || 0) - (b.compensation || 0);
     const aPending = pendingCountByOperatorId.get(a.id) || 0;
     const bPending = pendingCountByOperatorId.get(b.id) || 0;
+    const aPendingWave = Math.floor(aPending / RODIZIO_PENDING_FAIRNESS_WAVE_SIZE);
+    const bPendingWave = Math.floor(bPending / RODIZIO_PENDING_FAIRNESS_WAVE_SIZE);
     const aSkips = countRecentRodizioSkips(a.recentSkippedAt, nowMs);
     const bSkips = countRecentRodizioSkips(b.recentSkippedAt, nowMs);
     const aVirtual = aReal + aPending + aSkips;
     const bVirtual = bReal + bPending + bSkips;
     return (
+      aPendingWave - bPendingWave ||
       aVirtual - bVirtual ||
       aPending - bPending ||
       aSkips - bSkips ||
@@ -2087,7 +2124,7 @@ export async function approveIndustrialTriage(
         if (skippedSuggestedOpId && op.id === skippedSuggestedOpId) {
           const pruned = (Array.isArray(op.recentSkippedAt) ? op.recentSkippedAt : []).filter((ts) => {
             const ms = new Date(ts).getTime();
-            return Number.isFinite(ms) && nowMs - ms <= RODIZIO_SKIP_WINDOW_MS;
+            return Number.isFinite(ms) && nowMs - ms <= RODIZIO_SKIP_RETENTION_MS;
           });
           return {
             ...op,
@@ -2524,31 +2561,73 @@ export async function approveIndustrialTriage(
   let clientNotified = false;
   if (committed.confirmationText) {
     try {
-      const finalConfirmationText =
-        businessHoursEval.enabled && businessHoursEval.status !== "open"
-          ? await composeIndustrialTransferNoticeWithGemini({
-              tenantId,
-              conversationId,
-              aiPersona: persona,
-              operatorName: committed.operator.name,
-              isOperatorAbsent: committed.isOperatorAbsent,
-              clientName: committed.clientName,
-              targetFunnel: committed.targetFunnel,
-              businessHours: businessHoursEval,
-            })
-          : committed.confirmationText;
-      const idempotencyMessageId = committed.flowId
-        ? deterministicIndustrialHandoffConfirmMessageId(tenantId, committed.flowId, committed.cycleIso)
-        : `hconf-appr-${Date.now()}-${crypto.randomUUID().slice(0, 6)}`;
-      const sendRes = await sendSdrChannelText({
-        tenantId,
-        conversationId,
-        phone: committed.contactPhone,
-        text: finalConfirmationText,
-        idempotencyMessageId,
-        expectedOperatorId: committed.operator.id,
-      });
-      clientNotified = Boolean(sendRes.sent);
+      const isSiteConv = isSiteConversationId(conversationId);
+      const activeProvider = isSiteConv
+        ? "livechat"
+        : await resolveConfiguredWhatsappProvider(tenantId).catch(() => null);
+      const metaWindow =
+        !isSiteConv && activeProvider === "meta"
+          ? await getMetaServiceWindow(tenantId, conversationId)
+          : { open: true, expiresAt: null };
+      if (
+        shouldSkipApprovalConfirmationForMetaWindow({
+          isSiteConversation: isSiteConv,
+          activeProvider,
+          metaWindowOpen: metaWindow.open,
+        })
+      ) {
+        console.info(
+          `[IndustrialApproval][${tenantId}] ⏸️ Janela Meta 24h encerrada para ${conversationId} (exp=${metaWindow.expiresAt || "n/a"}); omitindo confirmação hconf-* em texto livre e registrando nota interna para ${committed.operator.name}.`,
+        );
+        const noteId = `note-hconf-24h-${crypto
+          .createHash("sha256")
+          .update(`${tenantId}:${conversationId}:${committed.flowId || "manual"}:${committed.cycleIso}`)
+          .digest("hex")
+          .slice(0, 28)}`;
+        await database
+          .insert(messages)
+          .values({
+            id: noteId,
+            tenantId,
+            conversationId,
+            senderType: "system",
+            senderName: `${persona.name} (Aprovação SDR)`,
+            content: `⚠️ Janela de 24h da Meta encerrada — a confirmação automática de transferência para ${committed.operator.name} foi omitida para evitar falha de entrega. Inicie o contato enviando um Template Meta oficial aprovado.`,
+            isInternalNote: true,
+            provider: "internal",
+            direction: "outbound",
+            status: "delivered",
+            sentAt: new Date(),
+            updatedAt: new Date(),
+          })
+          .onConflictDoNothing();
+      } else {
+        const finalConfirmationText =
+          businessHoursEval.enabled && businessHoursEval.status !== "open"
+            ? await composeIndustrialTransferNoticeWithGemini({
+                tenantId,
+                conversationId,
+                aiPersona: persona,
+                operatorName: committed.operator.name,
+                isOperatorAbsent: committed.isOperatorAbsent,
+                clientName: committed.clientName,
+                targetFunnel: committed.targetFunnel,
+                businessHours: businessHoursEval,
+              })
+            : committed.confirmationText;
+        const idempotencyMessageId = committed.flowId
+          ? deterministicIndustrialHandoffConfirmMessageId(tenantId, committed.flowId, committed.cycleIso)
+          : `hconf-appr-${Date.now()}-${crypto.randomUUID().slice(0, 6)}`;
+        const sendRes = await sendSdrChannelText({
+          tenantId,
+          conversationId,
+          phone: committed.contactPhone,
+          text: finalConfirmationText,
+          idempotencyMessageId,
+          expectedOperatorId: committed.operator.id,
+        });
+        clientNotified = Boolean(sendRes.sent);
+      }
     } catch (sendErr: any) {
       console.warn("[IndustrialApproval] Falha ao enviar confirmação ao cliente:", sendErr?.message);
     }

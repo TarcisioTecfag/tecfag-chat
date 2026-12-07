@@ -12,8 +12,8 @@
  *   (b) `getMetaServiceWindow` NUNCA confunda mensagem do site com abertura da janela Meta 24h.
  */
 import crypto from "node:crypto";
-import { and, eq, inArray, sql } from "drizzle-orm";
-import { contacts, conversations, lcChats, messages } from "../../db/schema";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { agentFlowStates, contacts, conversations, lcChats, messages } from "../../db/schema";
 import type { IndustrialDatabase, IndustrialTransaction } from "../triage/industrial-rodizio-store";
 import { SessionManager } from "../baileys/session-manager";
 import {
@@ -368,4 +368,104 @@ export async function mirrorSiteMessagesToWhatsapp(
     noteInserted: Boolean(txRes.insertedNote),
     insertedIds: txRes.insertedMessages.map((m) => m.id),
   };
+}
+
+/**
+ * Mescla `collectedData` do Site dentro do `collectedData` do WhatsApp sem jamais sobrescrever
+ * campos já preenchidos no WhatsApp (W10.1 — caso Larissa Dias).
+ */
+export function mergeCollectedDataNonDestructive(
+  waData: Record<string, any> | null | undefined,
+  siteData: Record<string, any> | null | undefined,
+): Record<string, any> {
+  const merged: Record<string, any> = { ...(waData || {}) };
+  if (!siteData || typeof siteData !== "object") return merged;
+  for (const [key, entry] of Object.entries(siteData)) {
+    const incomingVal =
+      typeof entry === "string"
+        ? entry.trim()
+        : entry && typeof entry === "object" && typeof entry.value === "string"
+          ? entry.value.trim()
+          : "";
+    if (!incomingVal) continue;
+    const existing = merged[key];
+    const existingVal =
+      typeof existing === "string"
+        ? existing.trim()
+        : existing && typeof existing === "object" && typeof existing.value === "string"
+          ? existing.value.trim()
+          : "";
+    if (!existingVal) {
+      merged[key] =
+        typeof entry === "string"
+          ? { value: incomingVal, status: "filled" }
+          : { ...entry, value: incomingVal };
+    }
+  }
+  return merged;
+}
+
+/**
+ * Propaga `collectedData`, `siteContext` e vínculo `continuedFrom` do fluxo do Site
+ * para o fluxo SDR ativo na conversa oficial de WhatsApp (isolado por `tenantId`).
+ */
+export async function mergeSiteFlowContextIntoWhatsappFlow(
+  database: IndustrialDatabase,
+  params: {
+    tenantId: string;
+    siteConversationId: string;
+    waConversationId: string;
+    siteCollectedData?: Record<string, any> | null;
+    siteMetadata?: Record<string, unknown> | null;
+  },
+): Promise<boolean> {
+  const { tenantId, siteConversationId, waConversationId } = params;
+  if (!isSiteConversationId(siteConversationId) || isSiteConversationId(waConversationId)) {
+    return false;
+  }
+  const [waFlow] = await database
+    .select()
+    .from(agentFlowStates)
+    .where(
+      and(
+        eq(agentFlowStates.tenantId, tenantId),
+        eq(agentFlowStates.conversationId, waConversationId),
+        eq(agentFlowStates.agentType, "sdr"),
+      ),
+    )
+    .orderBy(desc(agentFlowStates.startedAt), desc(agentFlowStates.id))
+    .limit(1);
+
+  if (!waFlow || waFlow.outcome !== "in_progress" || waFlow.completedAt) {
+    return false;
+  }
+
+  const nextCollected = mergeCollectedDataNonDestructive(
+    (waFlow.collectedData as Record<string, any>) || {},
+    params.siteCollectedData || {},
+  );
+  const waMeta = ((waFlow.metadata as Record<string, unknown>) || {}) as Record<string, unknown>;
+  const siteCtx =
+    params.siteMetadata && typeof params.siteMetadata.siteContext === "object"
+      ? params.siteMetadata.siteContext
+      : null;
+
+  await database
+    .update(agentFlowStates)
+    .set({
+      collectedData: nextCollected,
+      metadata: {
+        ...waMeta,
+        originatedFromSiteConversationId:
+          waMeta.originatedFromSiteConversationId || siteConversationId,
+        continuedFrom: waMeta.continuedFrom || {
+          conversationId: siteConversationId,
+          channel: SITE_CHANNEL,
+        },
+        ...(siteCtx && !waMeta.siteContext ? { siteContext: siteCtx } : {}),
+      },
+    })
+    .where(and(eq(agentFlowStates.tenantId, tenantId), eq(agentFlowStates.id, waFlow.id)));
+
+  return true;
 }

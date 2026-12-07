@@ -8,6 +8,10 @@ import { SdrDebouncer, type QueuedMessageItem } from "./sdr-debouncer";
 import { resolveConfiguredWhatsappProvider } from "./sdr-channel-sender";
 import { isSiteConversationId } from "../livechat/site-channel-policy";
 import { findActiveWhatsappSessionForSiteContact } from "../livechat/site-cross-channel-guard";
+import {
+  mergeSiteFlowContextIntoWhatsappFlow,
+  mirrorSiteMessagesToWhatsapp,
+} from "../livechat/site-whatsapp-mirror";
 import { getMetaServiceWindow } from "../whatsapp/meta-policy";
 import { escalateIndustrialFlowToHumanReview } from "../triage/industrial-recovery-escalation";
 import {
@@ -20,6 +24,21 @@ import {
 
 // Janela de recuperacao: so reativa conversas interrompidas nas ultimas 24 horas.
 const RECOVERY_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Filtra mensagens para avaliação de turnos sem resposta no `SdrRecovery` (W10.1 — caso Larissa Dias):
+ * em conversas de WhatsApp (`!isSiteConversationId`), mensagens do BOT espelhadas do chat do Site
+ * (`senderType === "bot"` e `provider === "livechat"`) NUNCA foram enviadas ao WhatsApp e portanto
+ * não podem mascarar um turno do cliente sem resposta real no WhatsApp.
+ */
+export function filterRecoveryMessagesForChannel<
+  T extends { senderType: string; provider?: string | null },
+>(conversationId: string, rows: readonly T[]): T[] {
+  if (isSiteConversationId(conversationId)) {
+    return [...rows];
+  }
+  return rows.filter((row) => !(row.senderType === "bot" && row.provider === "livechat"));
+}
 
 /**
  * Recuperação periódica multi-canal (Meta, Baileys e Site) para tenants industriais.
@@ -91,13 +110,14 @@ export async function recoverIndustrialInterruptedTurns(nowOverride?: Date): Pro
             orderBy: (t, { desc: dDesc }) => [dDesc(t.startedAt), dDesc(t.id)],
           });
 
-          const rawRecentMsgs = await db
+          const rawRecentMsgsUnfiltered = await db
             .select({
               id: messages.id,
               senderType: messages.senderType,
               senderName: messages.senderName,
               sentAt: messages.sentAt,
               content: messages.content,
+              provider: messages.provider,
             })
             .from(messages)
             .where(
@@ -113,6 +133,7 @@ export async function recoverIndustrialInterruptedTurns(nowOverride?: Date): Pro
             .orderBy(desc(messages.sentAt), desc(messages.id))
             .limit(20);
 
+          const rawRecentMsgs = filterRecoveryMessagesForChannel(conv.id, rawRecentMsgsUnfiltered);
           const latestClient = rawRecentMsgs.find((row) => row.senderType === "client");
 
           if (isSiteConversationId(conv.id) && conv.contactId) {
@@ -125,6 +146,26 @@ export async function recoverIndustrialInterruptedTurns(nowOverride?: Date): Pro
             });
             if (crossChannel.suppressed) {
               const flowMeta = (flow?.metadata as Record<string, unknown>) || {};
+              const waTargetId = crossChannel.whatsappConversationId;
+              if (waTargetId) {
+                // Antes de encerrar o site órfão: espelha mensagens pendentes e mescla collectedData/siteContext
+                // na conversa de WhatsApp (W10.1 — evita perda de pergunta/contexto como em Larissa Dias).
+                await mirrorSiteMessagesToWhatsapp(db, {
+                  tenantId,
+                  siteConversationId: conv.id,
+                  waConversationId: waTargetId,
+                  bumpUnreadForHuman: crossChannel.reason === "whatsapp_human_active",
+                  closeLivechatRecord: true,
+                  notifyRealtime: true,
+                }).catch(() => {});
+                await mergeSiteFlowContextIntoWhatsappFlow(db, {
+                  tenantId,
+                  siteConversationId: conv.id,
+                  waConversationId: waTargetId,
+                  siteCollectedData: (flow?.collectedData as Record<string, any>) || null,
+                  siteMetadata: flowMeta,
+                }).catch(() => {});
+              }
               if (flow && flow.outcome === "in_progress" && !flow.completedAt) {
                 await db
                   .update(agentFlowStates)
@@ -137,7 +178,10 @@ export async function recoverIndustrialInterruptedTurns(nowOverride?: Date): Pro
                       ...flowMeta,
                       followUpStage: 0,
                       handoffStatus: "continued_to_whatsapp",
-                      whatsappConversationId: crossChannel.whatsappConversationId,
+                      whatsappConversationId: waTargetId,
+                      ...(waTargetId
+                        ? { continuedTo: { conversationId: waTargetId, channel: "whatsapp" } }
+                        : {}),
                       crossChannelSuppressedReason: crossChannel.reason,
                       crossChannelSuppressedAt: now.toISOString(),
                       crossChannelWhatsappNoticeSent: true,
@@ -160,7 +204,7 @@ export async function recoverIndustrialInterruptedTurns(nowOverride?: Date): Pro
                   ),
                 );
               console.log(
-                `[SdrRecovery][${tenantId}] 🧹 Conversa órfã do site ${conv.id} finalizada silenciosamente (${crossChannel.reason} → ${crossChannel.whatsappConversationId}).`,
+                `[SdrRecovery][${tenantId}] 🧹 Conversa órfã do site ${conv.id} unificada e finalizada (${crossChannel.reason} → ${waTargetId}).`,
               );
               continue;
             }
