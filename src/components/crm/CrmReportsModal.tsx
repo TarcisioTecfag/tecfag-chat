@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   AlertTriangle,
   ArrowLeft,
+  Briefcase,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -33,6 +34,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { CrmDatePicker } from "./CrmDatePicker";
+import { CrmDealsReportPanel } from "./CrmDealsReportPanel";
 import type {
   ConversationReportChannelFilter,
   ConversationReportDateTarget,
@@ -141,6 +143,7 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
   const [selectedReportId, setSelectedReportId] = useState<CrmReportId>(
     "conversations_full_history",
   );
+  const [dealsRefreshSignal, setDealsRefreshSignal] = useState(0);
   const [options, setOptions] = useState<CrmReportOptionsResponse | null>(null);
   const [loadingOptions, setLoadingOptions] = useState(false);
   const [optionsError, setOptionsError] = useState("");
@@ -276,7 +279,7 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
     maxIdentifiersLimit,
   ]);
 
-  const loadOptions = useCallback(async () => {
+  const loadOptions = useCallback(async (): Promise<CrmReportOptionsResponse | null> => {
     setLoadingOptions(true);
     setOptionsError("");
     try {
@@ -287,10 +290,12 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
       }
       const data: CrmReportOptionsResponse = await res.json();
       setOptions(data);
+      return data;
     } catch (err) {
       setOptionsError(
         err instanceof Error ? err.message : "Erro ao carregar opções de relatórios.",
       );
+      return null;
     } finally {
       setLoadingOptions(false);
     }
@@ -324,13 +329,41 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
     [buildFilterPayload],
   );
 
-  // Carrega opções + prévia inicial ao abrir o modal
+  // Carrega opções + prévia inicial respeitando permissões do catálogo ao abrir o modal
   useEffect(() => {
     if (!isOpen) return;
-    void loadOptions();
-    void runPreview();
+    let cancelled = false;
+    void loadOptions().then((loaded) => {
+      if (cancelled || !loaded) return;
+      const allowed = loaded.allowedReportIds?.length
+        ? loaded.allowedReportIds
+        : loaded.reports.map((r) => r.id);
+      let effectiveReportId = selectedReportId;
+      if (allowed.length > 0 && !allowed.includes(effectiveReportId)) {
+        effectiveReportId = allowed[0];
+        setSelectedReportId(effectiveReportId);
+      }
+      if (effectiveReportId === "conversations_full_history") {
+        void runPreview();
+      } else if (effectiveReportId === "deals_full_export") {
+        setDealsRefreshSignal((prev) => prev + 1);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
+
+  const handleSelectReport = useCallback(
+    (reportId: CrmReportId) => {
+      setSelectedReportId(reportId);
+      if (reportId === "conversations_full_history" && !preview && !loadingPreview) {
+        void runPreview();
+      }
+    },
+    [preview, loadingPreview, runPreview],
+  );
 
   // Marca a prévia como desatualizada sempre que filtros mudarem
   useEffect(() => {
@@ -701,6 +734,15 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
       badge: "Sem limite de 200 msgs",
       supportedFormats: ["xlsx", "csv", "json"] as CrmReportExportFormat[],
     },
+    {
+      id: "deals_full_export" as CrmReportId,
+      title: "Extração Completa de Negociações do CRM",
+      shortTitle: "Negociações do CRM",
+      description:
+        "Extração integral de cada negociação do CRM: dados padrão, empresa, contatos, campos personalizados decodificados, todas as anotações, tarefas/atividades, arquivos anexados (com link interno), produtos, propostas, e-mails, questionários, cotações de frete, conversas vinculadas e histórico completo de movimentações.",
+      badge: "Campos, Notas e Arquivos",
+      supportedFormats: ["xlsx", "csv", "json"] as CrmReportExportFormat[],
+    },
   ];
 
   const activeReport = catalogReports.find((r) => r.id === selectedReportId) ?? catalogReports[0];
@@ -741,6 +783,10 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
               <span>
                 Base ativa:{" "}
                 <strong className="text-foreground">
+                  {options.totals.totalDeals.toLocaleString("pt-BR")}
+                </strong>{" "}
+                negociações ·{" "}
+                <strong className="text-foreground">
                   {options.totals.totalConversations.toLocaleString("pt-BR")}
                 </strong>{" "}
                 conversas ·{" "}
@@ -757,14 +803,24 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
               type="button"
               onClick={() => {
                 void loadOptions();
-                void runPreview();
+                if (selectedReportId === "conversations_full_history") {
+                  void runPreview();
+                } else {
+                  setDealsRefreshSignal((prev) => prev + 1);
+                }
               }}
-              disabled={loadingOptions || loadingPreview}
+              disabled={
+                loadingOptions ||
+                (selectedReportId === "conversations_full_history" && loadingPreview)
+              }
               className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-3 py-2 text-xs font-semibold text-foreground hover:bg-muted transition disabled:opacity-50 cursor-pointer"
             >
               <RefreshCw
                 className={`h-3.5 w-3.5 ${
-                  loadingOptions || loadingPreview ? "animate-spin text-primary" : ""
+                  loadingOptions ||
+                  (selectedReportId === "conversations_full_history" && loadingPreview)
+                    ? "animate-spin text-primary"
+                    : ""
                 }`}
               />
               <span className="hidden sm:inline">Atualizar</span>
@@ -797,11 +853,12 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
           <div className="space-y-2">
             {catalogReports.map((report) => {
               const active = report.id === selectedReportId;
+              const isDealsReport = report.id === "deals_full_export";
               return (
                 <button
                   key={report.id}
                   type="button"
-                  onClick={() => setSelectedReportId(report.id)}
+                  onClick={() => handleSelectReport(report.id)}
                   className={`w-full rounded-xl border p-3.5 text-left transition-all cursor-pointer ${
                     active
                       ? "border-primary bg-primary/10 shadow-soft"
@@ -816,7 +873,11 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                           : "bg-muted text-muted-foreground"
                       }`}
                     >
-                      <MessageSquareText className="h-4 w-4" />
+                      {isDealsReport ? (
+                        <Briefcase className="h-4 w-4" />
+                      ) : (
+                        <MessageSquareText className="h-4 w-4" />
+                      )}
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className="text-xs font-bold text-foreground leading-snug">
@@ -847,6 +908,35 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
         {/* ÁREA DE CONFIGURAÇÃO DO RELATÓRIO */}
         <main className="min-h-0 flex-1 overflow-y-auto px-4 py-6 md:px-8">
           <div className="mx-auto max-w-5xl space-y-6 pb-8">
+            {/* SELETOR RESPONSIVO PARA TELAS MENORES QUE LG */}
+            {catalogReports.length > 1 && (
+              <div className="flex lg:hidden flex-wrap gap-2">
+                {catalogReports.map((report) => {
+                  const active = report.id === selectedReportId;
+                  const isDealsReport = report.id === "deals_full_export";
+                  return (
+                    <button
+                      key={report.id}
+                      type="button"
+                      onClick={() => handleSelectReport(report.id)}
+                      className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-bold transition cursor-pointer ${
+                        active
+                          ? "border-primary bg-primary text-primary-foreground shadow-soft"
+                          : "border-border bg-card text-foreground hover:bg-muted/50"
+                      }`}
+                    >
+                      {isDealsReport ? (
+                        <Briefcase className="h-3.5 w-3.5" />
+                      ) : (
+                        <MessageSquareText className="h-3.5 w-3.5" />
+                      )}
+                      {report.shortTitle}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
             {optionsError && (
               <div className="rounded-xl border border-rose-500/25 bg-rose-500/10 p-3.5 text-xs text-rose-600 dark:text-rose-400 flex items-center gap-2">
                 <AlertTriangle className="h-4 w-4 shrink-0" />
@@ -854,930 +944,954 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
               </div>
             )}
 
-            {/* CABEÇALHO DO RELATÓRIO SELECIONADO */}
-            <section className="rounded-2xl border border-border bg-card p-5 md:p-6 shadow-soft">
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div className="min-w-0 flex-1 space-y-1.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-primary">
-                      <Database className="h-3 w-3" />
-                      Exportação Direta do Banco
-                    </span>
-                    <span className="inline-flex items-center rounded-full bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
-                      {activeReport.badge}
-                    </span>
-                  </div>
-                  <h3 className="text-base md:text-lg font-extrabold text-foreground">
-                    {activeReport.title}
-                  </h3>
-                  <p className="text-xs text-muted-foreground leading-relaxed">
-                    {activeReport.description}
-                  </p>
-                </div>
-              </div>
-            </section>
-
-            {/* 1. SELEÇÃO DE FORMATO */}
-            <section className="rounded-2xl border border-border bg-card p-5 md:p-6 shadow-soft space-y-4">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <h4 className="text-xs font-extrabold uppercase tracking-wider text-foreground">
-                    1. Formato da Exportação
-                  </h4>
-                  <p className="text-[11px] text-muted-foreground mt-0.5">
-                    Escolha Excel nativo (`.xlsx`) ou streaming ilimitado para bases grandes (como
-                    11.383+ leads).
-                  </p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                {/* XLSX */}
-                <button
-                  type="button"
-                  onClick={() => setFormat("xlsx")}
-                  className={`rounded-xl border p-4 text-left transition-all cursor-pointer ${
-                    format === "xlsx"
-                      ? "border-primary bg-primary/5 ring-2 ring-primary/20"
-                      : "border-border bg-background/50 hover:bg-muted/40"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-                        <FileSpreadsheet className="h-4 w-4" />
+            {selectedReportId === "deals_full_export" ? (
+              <CrmDealsReportPanel
+                options={options}
+                reportMeta={activeReport}
+                refreshSignal={dealsRefreshSignal}
+              />
+            ) : (
+              <>
+                {/* CABEÇALHO DO RELATÓRIO SELECIONADO */}
+                <section className="rounded-2xl border border-border bg-card p-5 md:p-6 shadow-soft">
+                  <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-primary">
+                          <Database className="h-3 w-3" />
+                          Exportação Direta do Banco
+                        </span>
+                        <span className="inline-flex items-center rounded-full bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+                          {activeReport.badge}
+                        </span>
                       </div>
-                      <span className="text-xs font-bold text-foreground">
-                        Planilha Excel (.xlsx)
-                      </span>
+                      <h3 className="text-base md:text-lg font-extrabold text-foreground">
+                        {activeReport.title}
+                      </h3>
+                      <p className="text-xs text-muted-foreground leading-relaxed">
+                        {activeReport.description}
+                      </p>
                     </div>
-                    {format === "xlsx" && (
-                      <CheckCircle2 className="h-4 w-4 text-primary shrink-0" />
-                    )}
                   </div>
-                  <p className="mt-2 text-[11px] text-muted-foreground leading-relaxed">
-                    Planilha formatada com abas <strong>Mensagens</strong> + <strong>Resumo</strong>
-                    . Ideal até {xlsxMaxRows.toLocaleString("pt-BR")} mensagens.
-                  </p>
-                </button>
+                </section>
 
-                {/* CSV */}
-                <button
-                  type="button"
-                  onClick={() => setFormat("csv")}
-                  className={`rounded-xl border p-4 text-left transition-all cursor-pointer ${
-                    format === "csv"
-                      ? "border-primary bg-primary/5 ring-2 ring-primary/20"
-                      : "border-border bg-background/50 hover:bg-muted/40"
-                  }`}
-                >
+                {/* 1. SELEÇÃO DE FORMATO */}
+                <section className="rounded-2xl border border-border bg-card p-5 md:p-6 shadow-soft space-y-4">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-sky-500/10 text-sky-600 dark:text-sky-400">
-                        <FileText className="h-4 w-4" />
-                      </div>
-                      <span className="text-xs font-bold text-foreground">
-                        CSV para Excel (.csv)
-                      </span>
-                    </div>
-                    {format === "csv" && <CheckCircle2 className="h-4 w-4 text-primary shrink-0" />}
-                  </div>
-                  <p className="mt-2 text-[11px] text-muted-foreground leading-relaxed">
-                    <strong>Streaming ilimitado</strong> UTF-8 BOM (separador <code>;</code>). Abre
-                    direto no Excel e suporta centenas de milhares de mensagens.
-                  </p>
-                </button>
-
-                {/* JSON */}
-                <button
-                  type="button"
-                  onClick={() => setFormat("json")}
-                  className={`rounded-xl border p-4 text-left transition-all cursor-pointer ${
-                    format === "json"
-                      ? "border-primary bg-primary/5 ring-2 ring-primary/20"
-                      : "border-border bg-background/50 hover:bg-muted/40"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-violet-500/10 text-violet-600 dark:text-violet-400">
-                        <FileJson className="h-4 w-4" />
-                      </div>
-                      <span className="text-xs font-bold text-foreground">
-                        JSON Estruturado (.json)
-                      </span>
-                    </div>
-                    {format === "json" && (
-                      <CheckCircle2 className="h-4 w-4 text-primary shrink-0" />
-                    )}
-                  </div>
-                  <p className="mt-2 text-[11px] text-muted-foreground leading-relaxed">
-                    <strong>Streaming ilimitado</strong> agrupado por conversa com histórico
-                    completo, telefone, nome e vínculos CRM. Ideal para scripts/BI.
-                  </p>
-                </button>
-              </div>
-            </section>
-
-            {/* 2. FILTROS DO RELATÓRIO */}
-            <section className="rounded-2xl border border-border bg-card p-5 md:p-6 shadow-soft space-y-5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Filter className="h-4 w-4 text-primary" />
-                  <h4 className="text-xs font-extrabold uppercase tracking-wider text-foreground">
-                    2. Recorte e Filtros
-                  </h4>
-                  {activeFiltersCount > 0 && (
-                    <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-bold text-primary">
-                      {activeFiltersCount} ativo(s)
-                    </span>
-                  )}
-                </div>
-
-                {activeFiltersCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={clearAllFilters}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1 text-[11px] font-semibold text-muted-foreground hover:bg-muted hover:text-foreground transition cursor-pointer"
-                  >
-                    <RotateCcw className="h-3 w-3" />
-                    Limpar filtros
-                  </button>
-                )}
-              </div>
-
-              {/* BLOCO A: FILTROS DO CRM */}
-              <div className="space-y-3">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                  Filtros por Negociação / CRM
-                </p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-foreground/80">
-                      Funil de vendas
-                    </label>
-                    <Select value={pipelineId} onValueChange={handlePipelineChange}>
-                      <SelectTrigger className="h-9 text-xs">
-                        <SelectValue placeholder="Todos os funis" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value={ALL_SENTINEL} className="text-xs">
-                          Todos os funis
-                        </SelectItem>
-                        {(options?.pipelines ?? []).map((p) => (
-                          <SelectItem key={p.id} value={p.id} className="text-xs">
-                            {p.name} ({p.dealsCount.toLocaleString("pt-BR")})
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-foreground/80">
-                      Etapa do funil
-                    </label>
-                    <Select value={stageSelection} onValueChange={setStageSelection}>
-                      <SelectTrigger className="h-9 text-xs">
-                        <SelectValue placeholder="Todas as etapas" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value={ALL_SENTINEL} className="text-xs">
-                          Todas as etapas
-                        </SelectItem>
-                        {availableStages.map((st) => (
-                          <SelectItem key={st.value} value={st.value} className="text-xs">
-                            {st.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-foreground/80">
-                      Status da negociação
-                    </label>
-                    <Select
-                      value={dealStatus}
-                      onValueChange={(v) =>
-                        setDealStatus(v as "all" | "open" | "won" | "lost" | "paused")
-                      }
-                    >
-                      <SelectTrigger className="h-9 text-xs">
-                        <SelectValue placeholder="Qualquer status" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {DEAL_STATUS_OPTIONS.map((opt) => (
-                          <SelectItem key={opt.id} value={opt.id} className="text-xs">
-                            {opt.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-foreground/80">Campanha</label>
-                    <Select value={campaign} onValueChange={setCampaign}>
-                      <SelectTrigger className="h-9 text-xs">
-                        <SelectValue placeholder="Todas as campanhas" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value={ALL_SENTINEL} className="text-xs">
-                          Todas as campanhas
-                        </SelectItem>
-                        {(options?.campaigns ?? []).map((c) => (
-                          <SelectItem key={c} value={c} className="text-xs">
-                            {c}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-foreground/80">Fonte</label>
-                    <Select value={source} onValueChange={setSource}>
-                      <SelectTrigger className="h-9 text-xs">
-                        <SelectValue placeholder="Todas as fontes" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value={ALL_SENTINEL} className="text-xs">
-                          Todas as fontes
-                        </SelectItem>
-                        {(options?.sources ?? []).map((s) => (
-                          <SelectItem key={s} value={s} className="text-xs">
-                            {s}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-foreground/80">
-                      Busca em negociação / campanha
-                    </label>
-                    <div className="relative">
-                      <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
-                      <input
-                        type="text"
-                        value={dealQuery}
-                        onChange={(e) => setDealQuery(e.target.value)}
-                        placeholder="Ex: RESGATE"
-                        className="h-9 w-full rounded-xl border border-border bg-background pl-8 pr-3 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
-                      />
+                    <div>
+                      <h4 className="text-xs font-extrabold uppercase tracking-wider text-foreground">
+                        1. Formato da Exportação
+                      </h4>
+                      <p className="text-[11px] text-muted-foreground mt-0.5">
+                        Escolha Excel nativo (`.xlsx`) ou streaming ilimitado para bases grandes
+                        (como 11.383+ leads).
+                      </p>
                     </div>
                   </div>
-                </div>
-              </div>
 
-              <div className="border-t border-border/70" />
-
-              {/* BLOCO B: FILTROS DE CONVERSA E PERÍODO */}
-              <div className="space-y-3">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                  Filtros de Conversa e Período
-                </p>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-foreground/80">Canal</label>
-                    <Select
-                      value={channel}
-                      onValueChange={(v) => setChannel(v as ConversationReportChannelFilter)}
-                    >
-                      <SelectTrigger className="h-9 text-xs">
-                        <SelectValue placeholder="Todos os canais" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {CHANNEL_OPTIONS.map((opt) => (
-                          <SelectItem key={opt.id} value={opt.id} className="text-xs">
-                            {opt.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-foreground/80">
-                      Operador atual
-                    </label>
-                    <Select value={operatorId} onValueChange={setOperatorId}>
-                      <SelectTrigger className="h-9 text-xs">
-                        <SelectValue placeholder="Todos os operadores" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value={ALL_SENTINEL} className="text-xs">
-                          Todos os operadores
-                        </SelectItem>
-                        <SelectItem value={UNASSIGNED_SENTINEL} className="text-xs">
-                          Sem operador atribuído
-                        </SelectItem>
-                        {(options?.operators ?? []).map((op) => (
-                          <SelectItem key={op.id} value={op.id} className="text-xs">
-                            {op.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-foreground/80">Setor</label>
-                    <Select value={sectorId} onValueChange={setSectorId}>
-                      <SelectTrigger className="h-9 text-xs">
-                        <SelectValue placeholder="Todos os setores" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value={ALL_SENTINEL} className="text-xs">
-                          Todos os setores
-                        </SelectItem>
-                        <SelectItem value={UNASSIGNED_SENTINEL} className="text-xs">
-                          Sem setor
-                        </SelectItem>
-                        {(options?.sectors ?? []).map((sec) => (
-                          <SelectItem key={sec.id} value={sec.id} className="text-xs">
-                            {sec.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-foreground/80">
-                      Buscar lead / telefone / ID
-                    </label>
-                    <div className="relative">
-                      <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
-                      <input
-                        type="text"
-                        value={search}
-                        onChange={(e) => setSearch(e.target.value)}
-                        placeholder="Nome, telefone, CNPJ ou conv-..."
-                        className="h-9 w-full rounded-xl border border-border bg-background pl-8 pr-3 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Período com CrmDatePicker (Design System obrigatório) */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-foreground/80">
-                      Aplicar período por
-                    </label>
-                    <Select
-                      value={dateTarget}
-                      onValueChange={(v) => setDateTarget(v as ConversationReportDateTarget)}
-                    >
-                      <SelectTrigger className="h-9 text-xs">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="message" className="text-xs">
-                          Data de envio da mensagem
-                        </SelectItem>
-                        <SelectItem value="conversation" className="text-xs">
-                          Última atividade da conversa
-                        </SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-foreground/80">
-                      Data inicial (BRT)
-                    </label>
-                    <CrmDatePicker
-                      value={dateFrom || null}
-                      onChange={(val) => setDateFrom(val || "")}
-                      placeholder="Desde o início"
-                      tooltipText="Selecionar data inicial do relatório"
-                      footerPrefix="Início:"
-                      className="h-9 rounded-xl"
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-foreground/80">
-                      Data final (BRT)
-                    </label>
-                    <CrmDatePicker
-                      value={dateTo || null}
-                      onChange={(val) => setDateTo(val || "")}
-                      placeholder="Até hoje"
-                      tooltipText="Selecionar data final do relatório"
-                      footerPrefix="Fim:"
-                      className="h-9 rounded-xl"
-                    />
-                  </div>
-                </div>
-
-                {/* Fila / Status da Conversa */}
-                <div className="space-y-1.5 pt-1">
-                  <label className="text-[11px] font-semibold text-foreground/80 block">
-                    Fila / Status da conversa (deixe vazio para incluir todas)
-                  </label>
-                  <div className="flex flex-wrap gap-2">
-                    {QUEUE_STATE_OPTIONS.map((item) => {
-                      const active = queueStates.includes(item.id);
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => toggleQueueState(item.id)}
-                          className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                            active
-                              ? "border-primary bg-primary/10 text-primary"
-                              : "border-border bg-background text-muted-foreground hover:bg-muted/50 hover:text-foreground"
-                          }`}
-                        >
-                          {active && <Check className="h-3.5 w-3.5" />}
-                          {item.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-
-              <div className="border-t border-border/70" />
-
-              {/* BLOCO C: CRUZAR COM LISTA DE LEADS (EX: 11.383 LEADS DO RESGATE) */}
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                      Cruzar com Base Externa / Lista de Leads (Opcional)
-                    </p>
-                    <p className="text-[11px] text-muted-foreground mt-0.5">
-                      Importe uma planilha (.xlsx, .csv, .txt) ou cole telefones, IDs de conversa (
-                      <code>conv-...</code>), IDs do RD ou e-mails para exportar exatamente os leads
-                      da sua base.
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      accept=".xlsx,.xls,.csv,.txt"
-                      onChange={handleFileUpload}
-                      className="hidden"
-                    />
-                    <SystemTooltip content="Ler coluna de telefones ou IDs diretamente de uma planilha Excel/CSV">
-                      <button
-                        type="button"
-                        onClick={() => fileInputRef.current?.click()}
-                        disabled={parsingFile}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-primary/30 bg-primary/10 px-3 py-1.5 text-xs font-bold text-primary hover:bg-primary/15 transition cursor-pointer disabled:opacity-50"
-                      >
-                        {parsingFile ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Upload className="h-3.5 w-3.5" />
-                        )}
-                        Importar planilha (.xlsx / .csv)
-                      </button>
-                    </SystemTooltip>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    {/* XLSX */}
                     <button
                       type="button"
-                      onClick={() => setShowListSection((v) => !v)}
-                      className="inline-flex items-center gap-1 rounded-xl border border-border px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-muted transition cursor-pointer"
+                      onClick={() => setFormat("xlsx")}
+                      className={`rounded-xl border p-4 text-left transition-all cursor-pointer ${
+                        format === "xlsx"
+                          ? "border-primary bg-primary/5 ring-2 ring-primary/20"
+                          : "border-border bg-background/50 hover:bg-muted/40"
+                      }`}
                     >
-                      {showListSection ? "Ocultar" : "Colar lista"}
-                      {showListSection ? (
-                        <ChevronUp className="h-3.5 w-3.5" />
-                      ) : (
-                        <ChevronDown className="h-3.5 w-3.5" />
-                      )}
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                            <FileSpreadsheet className="h-4 w-4" />
+                          </div>
+                          <span className="text-xs font-bold text-foreground">
+                            Planilha Excel (.xlsx)
+                          </span>
+                        </div>
+                        {format === "xlsx" && (
+                          <CheckCircle2 className="h-4 w-4 text-primary shrink-0" />
+                        )}
+                      </div>
+                      <p className="mt-2 text-[11px] text-muted-foreground leading-relaxed">
+                        Planilha formatada com abas <strong>Mensagens</strong> +{" "}
+                        <strong>Resumo</strong>. Ideal até {xlsxMaxRows.toLocaleString("pt-BR")}{" "}
+                        mensagens.
+                      </p>
+                    </button>
+
+                    {/* CSV */}
+                    <button
+                      type="button"
+                      onClick={() => setFormat("csv")}
+                      className={`rounded-xl border p-4 text-left transition-all cursor-pointer ${
+                        format === "csv"
+                          ? "border-primary bg-primary/5 ring-2 ring-primary/20"
+                          : "border-border bg-background/50 hover:bg-muted/40"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-sky-500/10 text-sky-600 dark:text-sky-400">
+                            <FileText className="h-4 w-4" />
+                          </div>
+                          <span className="text-xs font-bold text-foreground">
+                            CSV para Excel (.csv)
+                          </span>
+                        </div>
+                        {format === "csv" && (
+                          <CheckCircle2 className="h-4 w-4 text-primary shrink-0" />
+                        )}
+                      </div>
+                      <p className="mt-2 text-[11px] text-muted-foreground leading-relaxed">
+                        <strong>Streaming ilimitado</strong> UTF-8 BOM (separador <code>;</code>).
+                        Abre direto no Excel e suporta centenas de milhares de mensagens.
+                      </p>
+                    </button>
+
+                    {/* JSON */}
+                    <button
+                      type="button"
+                      onClick={() => setFormat("json")}
+                      className={`rounded-xl border p-4 text-left transition-all cursor-pointer ${
+                        format === "json"
+                          ? "border-primary bg-primary/5 ring-2 ring-primary/20"
+                          : "border-border bg-background/50 hover:bg-muted/40"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-violet-500/10 text-violet-600 dark:text-violet-400">
+                            <FileJson className="h-4 w-4" />
+                          </div>
+                          <span className="text-xs font-bold text-foreground">
+                            JSON Estruturado (.json)
+                          </span>
+                        </div>
+                        {format === "json" && (
+                          <CheckCircle2 className="h-4 w-4 text-primary shrink-0" />
+                        )}
+                      </div>
+                      <p className="mt-2 text-[11px] text-muted-foreground leading-relaxed">
+                        <strong>Streaming ilimitado</strong> agrupado por conversa com histórico
+                        completo, telefone, nome e vínculos CRM. Ideal para scripts/BI.
+                      </p>
                     </button>
                   </div>
-                </div>
+                </section>
 
-                {combinedIdentifiers.length > 0 && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/25 bg-primary/5 px-3.5 py-2.5 text-xs">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <CheckCircle2 className="h-4 w-4 text-primary shrink-0" />
-                      <span>
-                        <strong className="text-foreground">
-                          {combinedIdentifiers.length.toLocaleString("pt-BR")}
-                        </strong>{" "}
-                        identificador(es) carregado(s) para cruzamento
-                        {uploadedSheet ? ` (${uploadedSheet.filename})` : ""}.
-                      </span>
-                      {combinedIdentifiers.length > maxIdentifiersLimit && (
-                        <span className="text-amber-600 dark:text-amber-400 font-semibold">
-                          (Limite por consulta: {maxIdentifiersLimit.toLocaleString("pt-BR")})
+                {/* 2. FILTROS DO RELATÓRIO */}
+                <section className="rounded-2xl border border-border bg-card p-5 md:p-6 shadow-soft space-y-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Filter className="h-4 w-4 text-primary" />
+                      <h4 className="text-xs font-extrabold uppercase tracking-wider text-foreground">
+                        2. Recorte e Filtros
+                      </h4>
+                      {activeFiltersCount > 0 && (
+                        <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-bold text-primary">
+                          {activeFiltersCount} ativo(s)
                         </span>
                       )}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setUploadedSheet(null);
-                        setPastedIdentifiersText("");
-                      }}
-                      className="text-[11px] font-bold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
-                    >
-                      Limpar lista
-                    </button>
-                  </div>
-                )}
 
-                {uploadedSheet && uploadedSheet.headers.length > 1 && (
-                  <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-muted/30 px-3.5 py-2.5">
-                    <span className="text-xs font-semibold text-foreground">
-                      Coluna da planilha usada para cruzamento:
-                    </span>
-                    <div className="w-64">
-                      <Select
-                        value={String(uploadedSheet.selectedColumnIndex)}
-                        onValueChange={(val) =>
-                          setUploadedSheet((prev) =>
-                            prev ? { ...prev, selectedColumnIndex: Number(val) } : null,
-                          )
-                        }
+                    {activeFiltersCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={clearAllFilters}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1 text-[11px] font-semibold text-muted-foreground hover:bg-muted hover:text-foreground transition cursor-pointer"
                       >
-                        <SelectTrigger className="h-8 text-xs">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {uploadedSheet.headers.map((header, idx) => (
-                            <SelectItem
-                              key={`${header}-${idx}`}
-                              value={String(idx)}
-                              className="text-xs"
-                            >
-                              {header}
+                        <RotateCcw className="h-3 w-3" />
+                        Limpar filtros
+                      </button>
+                    )}
+                  </div>
+
+                  {/* BLOCO A: FILTROS DO CRM */}
+                  <div className="space-y-3">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                      Filtros por Negociação / CRM
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-semibold text-foreground/80">
+                          Funil de vendas
+                        </label>
+                        <Select value={pipelineId} onValueChange={handlePipelineChange}>
+                          <SelectTrigger className="h-9 text-xs">
+                            <SelectValue placeholder="Todos os funis" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value={ALL_SENTINEL} className="text-xs">
+                              Todos os funis
                             </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                            {(options?.pipelines ?? []).map((p) => (
+                              <SelectItem key={p.id} value={p.id} className="text-xs">
+                                {p.name} ({p.dealsCount.toLocaleString("pt-BR")})
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-semibold text-foreground/80">
+                          Etapa do funil
+                        </label>
+                        <Select value={stageSelection} onValueChange={setStageSelection}>
+                          <SelectTrigger className="h-9 text-xs">
+                            <SelectValue placeholder="Todas as etapas" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value={ALL_SENTINEL} className="text-xs">
+                              Todas as etapas
+                            </SelectItem>
+                            {availableStages.map((st) => (
+                              <SelectItem key={st.value} value={st.value} className="text-xs">
+                                {st.label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-semibold text-foreground/80">
+                          Status da negociação
+                        </label>
+                        <Select
+                          value={dealStatus}
+                          onValueChange={(v) =>
+                            setDealStatus(v as "all" | "open" | "won" | "lost" | "paused")
+                          }
+                        >
+                          <SelectTrigger className="h-9 text-xs">
+                            <SelectValue placeholder="Qualquer status" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {DEAL_STATUS_OPTIONS.map((opt) => (
+                              <SelectItem key={opt.id} value={opt.id} className="text-xs">
+                                {opt.label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-semibold text-foreground/80">
+                          Campanha
+                        </label>
+                        <Select value={campaign} onValueChange={setCampaign}>
+                          <SelectTrigger className="h-9 text-xs">
+                            <SelectValue placeholder="Todas as campanhas" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value={ALL_SENTINEL} className="text-xs">
+                              Todas as campanhas
+                            </SelectItem>
+                            {(options?.campaigns ?? []).map((c) => (
+                              <SelectItem key={c} value={c} className="text-xs">
+                                {c}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-semibold text-foreground/80">
+                          Fonte
+                        </label>
+                        <Select value={source} onValueChange={setSource}>
+                          <SelectTrigger className="h-9 text-xs">
+                            <SelectValue placeholder="Todas as fontes" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value={ALL_SENTINEL} className="text-xs">
+                              Todas as fontes
+                            </SelectItem>
+                            {(options?.sources ?? []).map((s) => (
+                              <SelectItem key={s} value={s} className="text-xs">
+                                {s}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-semibold text-foreground/80">
+                          Busca em negociação / campanha
+                        </label>
+                        <div className="relative">
+                          <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+                          <input
+                            type="text"
+                            value={dealQuery}
+                            onChange={(e) => setDealQuery(e.target.value)}
+                            placeholder="Ex: RESGATE"
+                            className="h-9 w-full rounded-xl border border-border bg-background pl-8 pr-3 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                          />
+                        </div>
+                      </div>
                     </div>
                   </div>
-                )}
 
-                {showListSection && (
-                  <div className="space-y-1.5">
-                    <label className="text-[11px] font-semibold text-foreground/80 block">
-                      Colar telefones, IDs de conversa, IDs de contato, IDs de negociação ou e-mails
-                      (um por linha ou separados por vírgula/ponto-e-vírgula)
-                    </label>
-                    <textarea
-                      rows={4}
-                      value={pastedIdentifiersText}
-                      onChange={(e) => setPastedIdentifiersText(e.target.value)}
-                      placeholder={"5511999998888\n5514981227403\nconv-rdc-551897622258"}
-                      className="w-full rounded-xl border border-border bg-background p-3 font-mono text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 resize-y"
-                    />
+                  <div className="border-t border-border/70" />
+
+                  {/* BLOCO B: FILTROS DE CONVERSA E PERÍODO */}
+                  <div className="space-y-3">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                      Filtros de Conversa e Período
+                    </p>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-semibold text-foreground/80">
+                          Canal
+                        </label>
+                        <Select
+                          value={channel}
+                          onValueChange={(v) => setChannel(v as ConversationReportChannelFilter)}
+                        >
+                          <SelectTrigger className="h-9 text-xs">
+                            <SelectValue placeholder="Todos os canais" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {CHANNEL_OPTIONS.map((opt) => (
+                              <SelectItem key={opt.id} value={opt.id} className="text-xs">
+                                {opt.label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-semibold text-foreground/80">
+                          Operador atual
+                        </label>
+                        <Select value={operatorId} onValueChange={setOperatorId}>
+                          <SelectTrigger className="h-9 text-xs">
+                            <SelectValue placeholder="Todos os operadores" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value={ALL_SENTINEL} className="text-xs">
+                              Todos os operadores
+                            </SelectItem>
+                            <SelectItem value={UNASSIGNED_SENTINEL} className="text-xs">
+                              Sem operador atribuído
+                            </SelectItem>
+                            {(options?.operators ?? []).map((op) => (
+                              <SelectItem key={op.id} value={op.id} className="text-xs">
+                                {op.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-semibold text-foreground/80">
+                          Setor
+                        </label>
+                        <Select value={sectorId} onValueChange={setSectorId}>
+                          <SelectTrigger className="h-9 text-xs">
+                            <SelectValue placeholder="Todos os setores" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value={ALL_SENTINEL} className="text-xs">
+                              Todos os setores
+                            </SelectItem>
+                            <SelectItem value={UNASSIGNED_SENTINEL} className="text-xs">
+                              Sem setor
+                            </SelectItem>
+                            {(options?.sectors ?? []).map((sec) => (
+                              <SelectItem key={sec.id} value={sec.id} className="text-xs">
+                                {sec.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-semibold text-foreground/80">
+                          Buscar lead / telefone / ID
+                        </label>
+                        <div className="relative">
+                          <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+                          <input
+                            type="text"
+                            value={search}
+                            onChange={(e) => setSearch(e.target.value)}
+                            placeholder="Nome, telefone, CNPJ ou conv-..."
+                            className="h-9 w-full rounded-xl border border-border bg-background pl-8 pr-3 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Período com CrmDatePicker (Design System obrigatório) */}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-semibold text-foreground/80">
+                          Aplicar período por
+                        </label>
+                        <Select
+                          value={dateTarget}
+                          onValueChange={(v) => setDateTarget(v as ConversationReportDateTarget)}
+                        >
+                          <SelectTrigger className="h-9 text-xs">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="message" className="text-xs">
+                              Data de envio da mensagem
+                            </SelectItem>
+                            <SelectItem value="conversation" className="text-xs">
+                              Última atividade da conversa
+                            </SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-semibold text-foreground/80">
+                          Data inicial (BRT)
+                        </label>
+                        <CrmDatePicker
+                          value={dateFrom || null}
+                          onChange={(val) => setDateFrom(val || "")}
+                          placeholder="Desde o início"
+                          tooltipText="Selecionar data inicial do relatório"
+                          footerPrefix="Início:"
+                          className="h-9 rounded-xl"
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-semibold text-foreground/80">
+                          Data final (BRT)
+                        </label>
+                        <CrmDatePicker
+                          value={dateTo || null}
+                          onChange={(val) => setDateTo(val || "")}
+                          placeholder="Até hoje"
+                          tooltipText="Selecionar data final do relatório"
+                          footerPrefix="Fim:"
+                          className="h-9 rounded-xl"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Fila / Status da Conversa */}
+                    <div className="space-y-1.5 pt-1">
+                      <label className="text-[11px] font-semibold text-foreground/80 block">
+                        Fila / Status da conversa (deixe vazio para incluir todas)
+                      </label>
+                      <div className="flex flex-wrap gap-2">
+                        {QUEUE_STATE_OPTIONS.map((item) => {
+                          const active = queueStates.includes(item.id);
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => toggleQueueState(item.id)}
+                              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                                active
+                                  ? "border-primary bg-primary/10 text-primary"
+                                  : "border-border bg-background text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+                              }`}
+                            >
+                              {active && <Check className="h-3.5 w-3.5" />}
+                              {item.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
                   </div>
-                )}
-              </div>
 
-              <div className="border-t border-border/70" />
+                  <div className="border-t border-border/70" />
 
-              {/* BLOCO D: CONTEÚDO DAS MENSAGENS */}
-              <div className="space-y-3">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                  Remetentes e Conteúdo Incluído
-                </p>
+                  {/* BLOCO C: CRUZAR COM LISTA DE LEADS (EX: 11.383 LEADS DO RESGATE) */}
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                          Cruzar com Base Externa / Lista de Leads (Opcional)
+                        </p>
+                        <p className="text-[11px] text-muted-foreground mt-0.5">
+                          Importe uma planilha (.xlsx, .csv, .txt) ou cole telefones, IDs de
+                          conversa (<code>conv-...</code>), IDs do RD ou e-mails para exportar
+                          exatamente os leads da sua base.
+                        </p>
+                      </div>
 
-                <div className="flex flex-wrap gap-2">
-                  {(
-                    [
-                      { id: "client" as const, label: "Lead" },
-                      { id: "agent" as const, label: "Vendedor" },
-                      { id: "bot" as const, label: aiPersonaName },
-                      { id: "system" as const, label: "Sistema" },
-                    ] as const
-                  ).map((item) => {
-                    const active = selectedSenderTypes.includes(item.id);
-                    return (
+                      <div className="flex items-center gap-2">
+                        <input
+                          ref={fileInputRef}
+                          type="file"
+                          accept=".xlsx,.xls,.csv,.txt"
+                          onChange={handleFileUpload}
+                          className="hidden"
+                        />
+                        <SystemTooltip content="Ler coluna de telefones ou IDs diretamente de uma planilha Excel/CSV">
+                          <button
+                            type="button"
+                            onClick={() => fileInputRef.current?.click()}
+                            disabled={parsingFile}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-primary/30 bg-primary/10 px-3 py-1.5 text-xs font-bold text-primary hover:bg-primary/15 transition cursor-pointer disabled:opacity-50"
+                          >
+                            {parsingFile ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Upload className="h-3.5 w-3.5" />
+                            )}
+                            Importar planilha (.xlsx / .csv)
+                          </button>
+                        </SystemTooltip>
+                        <button
+                          type="button"
+                          onClick={() => setShowListSection((v) => !v)}
+                          className="inline-flex items-center gap-1 rounded-xl border border-border px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-muted transition cursor-pointer"
+                        >
+                          {showListSection ? "Ocultar" : "Colar lista"}
+                          {showListSection ? (
+                            <ChevronUp className="h-3.5 w-3.5" />
+                          ) : (
+                            <ChevronDown className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+
+                    {combinedIdentifiers.length > 0 && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/25 bg-primary/5 px-3.5 py-2.5 text-xs">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <CheckCircle2 className="h-4 w-4 text-primary shrink-0" />
+                          <span>
+                            <strong className="text-foreground">
+                              {combinedIdentifiers.length.toLocaleString("pt-BR")}
+                            </strong>{" "}
+                            identificador(es) carregado(s) para cruzamento
+                            {uploadedSheet ? ` (${uploadedSheet.filename})` : ""}.
+                          </span>
+                          {combinedIdentifiers.length > maxIdentifiersLimit && (
+                            <span className="text-amber-600 dark:text-amber-400 font-semibold">
+                              (Limite por consulta: {maxIdentifiersLimit.toLocaleString("pt-BR")})
+                            </span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setUploadedSheet(null);
+                            setPastedIdentifiersText("");
+                          }}
+                          className="text-[11px] font-bold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
+                        >
+                          Limpar lista
+                        </button>
+                      </div>
+                    )}
+
+                    {uploadedSheet && uploadedSheet.headers.length > 1 && (
+                      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-muted/30 px-3.5 py-2.5">
+                        <span className="text-xs font-semibold text-foreground">
+                          Coluna da planilha usada para cruzamento:
+                        </span>
+                        <div className="w-64">
+                          <Select
+                            value={String(uploadedSheet.selectedColumnIndex)}
+                            onValueChange={(val) =>
+                              setUploadedSheet((prev) =>
+                                prev ? { ...prev, selectedColumnIndex: Number(val) } : null,
+                              )
+                            }
+                          >
+                            <SelectTrigger className="h-8 text-xs">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {uploadedSheet.headers.map((header, idx) => (
+                                <SelectItem
+                                  key={`${header}-${idx}`}
+                                  value={String(idx)}
+                                  className="text-xs"
+                                >
+                                  {header}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      </div>
+                    )}
+
+                    {showListSection && (
+                      <div className="space-y-1.5">
+                        <label className="text-[11px] font-semibold text-foreground/80 block">
+                          Colar telefones, IDs de conversa, IDs de contato, IDs de negociação ou
+                          e-mails (um por linha ou separados por vírgula/ponto-e-vírgula)
+                        </label>
+                        <textarea
+                          rows={4}
+                          value={pastedIdentifiersText}
+                          onChange={(e) => setPastedIdentifiersText(e.target.value)}
+                          placeholder={"5511999998888\n5514981227403\nconv-rdc-551897622258"}
+                          className="w-full rounded-xl border border-border bg-background p-3 font-mono text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 resize-y"
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="border-t border-border/70" />
+
+                  {/* BLOCO D: CONTEÚDO DAS MENSAGENS */}
+                  <div className="space-y-3">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                      Remetentes e Conteúdo Incluído
+                    </p>
+
+                    <div className="flex flex-wrap gap-2">
+                      {(
+                        [
+                          { id: "client" as const, label: "Lead" },
+                          { id: "agent" as const, label: "Vendedor" },
+                          { id: "bot" as const, label: aiPersonaName },
+                          { id: "system" as const, label: "Sistema" },
+                        ] as const
+                      ).map((item) => {
+                        const active = selectedSenderTypes.includes(item.id);
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => toggleSenderType(item.id)}
+                            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                              active
+                                ? "border-primary bg-primary/10 text-primary"
+                                : "border-border bg-background text-muted-foreground hover:bg-muted/50"
+                            }`}
+                          >
+                            {active && <Check className="h-3.5 w-3.5" />}
+                            {item.label}
+                          </button>
+                        );
+                      })}
+
                       <button
-                        key={item.id}
                         type="button"
-                        onClick={() => toggleSenderType(item.id)}
+                        onClick={() => setIncludeInternalNotes((v) => !v)}
                         className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                          active
+                          includeInternalNotes
+                            ? "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                            : "border-border bg-background text-muted-foreground hover:bg-muted/50"
+                        }`}
+                      >
+                        {includeInternalNotes && <Check className="h-3.5 w-3.5" />}
+                        Incluir notas internas
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setOnlyWithDeals((v) => !v)}
+                        className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                          onlyWithDeals
                             ? "border-primary bg-primary/10 text-primary"
                             : "border-border bg-background text-muted-foreground hover:bg-muted/50"
                         }`}
                       >
-                        {active && <Check className="h-3.5 w-3.5" />}
-                        {item.label}
+                        {onlyWithDeals && <Check className="h-3.5 w-3.5" />}
+                        Apenas conversas com card no CRM
                       </button>
-                    );
-                  })}
 
-                  <button
-                    type="button"
-                    onClick={() => setIncludeInternalNotes((v) => !v)}
-                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                      includeInternalNotes
-                        ? "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300"
-                        : "border-border bg-background text-muted-foreground hover:bg-muted/50"
-                    }`}
-                  >
-                    {includeInternalNotes && <Check className="h-3.5 w-3.5" />}
-                    Incluir notas internas
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setOnlyWithDeals((v) => !v)}
-                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                      onlyWithDeals
-                        ? "border-primary bg-primary/10 text-primary"
-                        : "border-border bg-background text-muted-foreground hover:bg-muted/50"
-                    }`}
-                  >
-                    {onlyWithDeals && <Check className="h-3.5 w-3.5" />}
-                    Apenas conversas com card no CRM
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setIncludeEmptyConversations((v) => !v)}
-                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                      includeEmptyConversations
-                        ? "border-primary bg-primary/10 text-primary"
-                        : "border-border bg-background text-muted-foreground hover:bg-muted/50"
-                    }`}
-                  >
-                    {includeEmptyConversations && <Check className="h-3.5 w-3.5" />}
-                    Incluir conversas sem mensagens
-                  </button>
-                </div>
-              </div>
-            </section>
-
-            {/* 3. PRÉVIA, VOLUME E DOWNLOAD */}
-            <section className="rounded-2xl border border-border bg-card p-5 md:p-6 shadow-soft space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h4 className="text-xs font-extrabold uppercase tracking-wider text-foreground">
-                    3. Prévia e Exportação
-                  </h4>
-                  <p className="text-[11px] text-muted-foreground mt-0.5">
-                    Confira a quantidade exata de conversas e mensagens que serão baixadas com os
-                    filtros atuais.
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => void runPreview()}
-                  disabled={loadingPreview}
-                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold transition cursor-pointer disabled:opacity-50 ${
-                    previewStale
-                      ? "border-primary bg-primary/10 text-primary hover:bg-primary/15"
-                      : "border-border bg-background text-foreground hover:bg-muted"
-                  }`}
-                >
-                  {loadingPreview ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <RefreshCw className="h-3.5 w-3.5" />
-                  )}
-                  {previewStale ? "Recalcular prévia" : "Atualizar prévia"}
-                </button>
-              </div>
-
-              {previewError && (
-                <div className="rounded-xl border border-rose-500/25 bg-rose-500/10 p-3 text-xs text-rose-600 dark:text-rose-400 flex items-center gap-2">
-                  <AlertTriangle className="h-4 w-4 shrink-0" />
-                  <span>{previewError}</span>
-                </div>
-              )}
-
-              {preview && (
-                <div className="space-y-4">
-                  {/* KPIs do recorte */}
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    <div className="rounded-xl border border-border bg-background/70 p-3.5">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                        Conversas encontradas
-                      </span>
-                      <p className="mt-1 text-xl font-extrabold text-foreground">
-                        {preview.totalConversations.toLocaleString("pt-BR")}
-                      </p>
-                      <span className="text-[10px] text-muted-foreground">
-                        {preview.conversationsWithMessages.toLocaleString("pt-BR")} com mensagens
-                      </span>
-                    </div>
-
-                    <div className="rounded-xl border border-border bg-background/70 p-3.5">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                        Total de mensagens
-                      </span>
-                      <p className="mt-1 text-xl font-extrabold text-primary">
-                        {preview.totalMessages.toLocaleString("pt-BR")}
-                      </p>
-                      <span className="text-[10px] text-muted-foreground">
-                        Sem limite de 200 por conversa
-                      </span>
-                    </div>
-
-                    <div className="rounded-xl border border-border bg-background/70 p-3.5">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                        Lead · Vendedor
-                      </span>
-                      <p className="mt-1 text-sm font-bold text-foreground">
-                        {preview.senderBreakdown.lead.toLocaleString("pt-BR")}{" "}
-                        <span className="text-muted-foreground font-normal">·</span>{" "}
-                        {preview.senderBreakdown.vendedor.toLocaleString("pt-BR")}
-                      </p>
-                      <span className="text-[10px] text-muted-foreground">Mensagens humanas</span>
-                    </div>
-
-                    <div className="rounded-xl border border-border bg-background/70 p-3.5">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                        {aiPersonaName} · Sistema
-                      </span>
-                      <p className="mt-1 text-sm font-bold text-foreground">
-                        {preview.senderBreakdown.ai.toLocaleString("pt-BR")}{" "}
-                        <span className="text-muted-foreground font-normal">·</span>{" "}
-                        {preview.senderBreakdown.sistema.toLocaleString("pt-BR")}
-                      </p>
-                      <span className="text-[10px] text-muted-foreground">
-                        {preview.senderBreakdown.internalNotes.toLocaleString("pt-BR")} nota(s)
-                        interna(s)
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Alerta quando recorte excede o teto seguro do .xlsx */}
-                  {isXlsxBlockedByPreview && (
-                    <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs space-y-2.5">
-                      <div className="flex items-start gap-2.5 text-amber-700 dark:text-amber-300">
-                        <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
-                        <div className="space-y-1">
-                          <p className="font-bold">
-                            Volume acima do limite seguro para .xlsx (
-                            {xlsxMaxRows.toLocaleString("pt-BR")} linhas)
-                          </p>
-                          <p className="leading-relaxed">
-                            Este recorte possui{" "}
-                            <strong>{preview.totalExportRows.toLocaleString("pt-BR")}</strong>{" "}
-                            linhas. Para baixar 100% do histórico sem corte e com máxima
-                            estabilidade, use <strong>CSV para Excel (.csv)</strong> (abre direto no
-                            Microsoft Excel) ou <strong>JSON (.json)</strong> em streaming
-                            ilimitado.
-                          </p>
-                        </div>
-                      </div>
-                      <div className="flex flex-wrap gap-2 pl-6">
-                        <button
-                          type="button"
-                          onClick={() => setFormat("csv")}
-                          className="rounded-lg bg-primary px-3 py-1.5 text-xs font-bold text-primary-foreground hover:opacity-90 transition cursor-pointer"
-                        >
-                          Usar CSV para Excel (.csv)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setFormat("json")}
-                          className="rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-bold text-foreground hover:bg-muted transition cursor-pointer"
-                        >
-                          Usar JSON Estruturado (.json)
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Amostra das primeiras linhas */}
-                  {preview.sampleRows.length > 0 && (
-                    <div className="rounded-xl border border-border bg-background/50 overflow-hidden">
                       <button
                         type="button"
-                        onClick={() => setShowSampleTable((v) => !v)}
-                        className="flex w-full items-center justify-between px-4 py-2.5 text-xs font-bold text-foreground hover:bg-muted/40 transition cursor-pointer"
+                        onClick={() => setIncludeEmptyConversations((v) => !v)}
+                        className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                          includeEmptyConversations
+                            ? "border-primary bg-primary/10 text-primary"
+                            : "border-border bg-background text-muted-foreground hover:bg-muted/50"
+                        }`}
                       >
-                        <span>
-                          Amostra das colunas exportadas ({preview.sampleRows.length} mensagens
-                          recentes do recorte)
-                        </span>
-                        {showSampleTable ? (
-                          <ChevronUp className="h-4 w-4 text-muted-foreground" />
-                        ) : (
-                          <ChevronDown className="h-4 w-4 text-muted-foreground" />
-                        )}
+                        {includeEmptyConversations && <Check className="h-3.5 w-3.5" />}
+                        Incluir conversas sem mensagens
                       </button>
+                    </div>
+                  </div>
+                </section>
 
-                      {showSampleTable && (
-                        <div className="overflow-x-auto border-t border-border">
-                          <table className="w-full text-left text-[11px]">
-                            <thead className="bg-muted/50 text-muted-foreground uppercase text-[10px]">
-                              <tr>
-                                <th className="px-3 py-2 font-bold">ID Conversa</th>
-                                <th className="px-3 py-2 font-bold">Lead</th>
-                                <th className="px-3 py-2 font-bold">Telefone</th>
-                                <th className="px-3 py-2 font-bold">Data/Hora (BRT)</th>
-                                <th className="px-3 py-2 font-bold">Quem Mandou</th>
-                                <th className="px-3 py-2 font-bold">Texto</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-border/60">
-                              {preview.sampleRows.map((row, idx) => (
-                                <tr
-                                  key={`${row.conversationId}-${idx}`}
-                                  className="hover:bg-muted/20"
-                                >
-                                  <td className="px-3 py-2 font-mono text-[10px] whitespace-nowrap">
-                                    {row.conversationId}
-                                  </td>
-                                  <td className="px-3 py-2 font-medium whitespace-nowrap">
-                                    {row.leadName || "—"}
-                                  </td>
-                                  <td className="px-3 py-2 font-mono whitespace-nowrap">
-                                    {row.leadPhone || "—"}
-                                  </td>
-                                  <td className="px-3 py-2 font-mono whitespace-nowrap">
-                                    {row.sentAtBrt}
-                                  </td>
-                                  <td className="px-3 py-2 whitespace-nowrap">
-                                    <span className="rounded-md bg-muted px-2 py-0.5 font-semibold text-foreground">
-                                      {row.senderRoleLabel}
-                                    </span>
-                                    {row.isInternalNote && (
-                                      <span className="ml-1 rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
-                                        Nota
-                                      </span>
-                                    )}
-                                  </td>
-                                  <td className="px-3 py-2 max-w-xs truncate text-muted-foreground">
-                                    {row.text}
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
+                {/* 3. PRÉVIA, VOLUME E DOWNLOAD */}
+                <section className="rounded-2xl border border-border bg-card p-5 md:p-6 shadow-soft space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h4 className="text-xs font-extrabold uppercase tracking-wider text-foreground">
+                        3. Prévia e Exportação
+                      </h4>
+                      <p className="text-[11px] text-muted-foreground mt-0.5">
+                        Confira a quantidade exata de conversas e mensagens que serão baixadas com
+                        os filtros atuais.
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => void runPreview()}
+                      disabled={loadingPreview}
+                      className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold transition cursor-pointer disabled:opacity-50 ${
+                        previewStale
+                          ? "border-primary bg-primary/10 text-primary hover:bg-primary/15"
+                          : "border-border bg-background text-foreground hover:bg-muted"
+                      }`}
+                    >
+                      {loadingPreview ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <RefreshCw className="h-3.5 w-3.5" />
+                      )}
+                      {previewStale ? "Recalcular prévia" : "Atualizar prévia"}
+                    </button>
+                  </div>
+
+                  {previewError && (
+                    <div className="rounded-xl border border-rose-500/25 bg-rose-500/10 p-3 text-xs text-rose-600 dark:text-rose-400 flex items-center gap-2">
+                      <AlertTriangle className="h-4 w-4 shrink-0" />
+                      <span>{previewError}</span>
+                    </div>
+                  )}
+
+                  {preview && (
+                    <div className="space-y-4">
+                      {/* KPIs do recorte */}
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                        <div className="rounded-xl border border-border bg-background/70 p-3.5">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                            Conversas encontradas
+                          </span>
+                          <p className="mt-1 text-xl font-extrabold text-foreground">
+                            {preview.totalConversations.toLocaleString("pt-BR")}
+                          </p>
+                          <span className="text-[10px] text-muted-foreground">
+                            {preview.conversationsWithMessages.toLocaleString("pt-BR")} com
+                            mensagens
+                          </span>
+                        </div>
+
+                        <div className="rounded-xl border border-border bg-background/70 p-3.5">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                            Total de mensagens
+                          </span>
+                          <p className="mt-1 text-xl font-extrabold text-primary">
+                            {preview.totalMessages.toLocaleString("pt-BR")}
+                          </p>
+                          <span className="text-[10px] text-muted-foreground">
+                            Sem limite de 200 por conversa
+                          </span>
+                        </div>
+
+                        <div className="rounded-xl border border-border bg-background/70 p-3.5">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                            Lead · Vendedor
+                          </span>
+                          <p className="mt-1 text-sm font-bold text-foreground">
+                            {preview.senderBreakdown.lead.toLocaleString("pt-BR")}{" "}
+                            <span className="text-muted-foreground font-normal">·</span>{" "}
+                            {preview.senderBreakdown.vendedor.toLocaleString("pt-BR")}
+                          </p>
+                          <span className="text-[10px] text-muted-foreground">
+                            Mensagens humanas
+                          </span>
+                        </div>
+
+                        <div className="rounded-xl border border-border bg-background/70 p-3.5">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                            {aiPersonaName} · Sistema
+                          </span>
+                          <p className="mt-1 text-sm font-bold text-foreground">
+                            {preview.senderBreakdown.ai.toLocaleString("pt-BR")}{" "}
+                            <span className="text-muted-foreground font-normal">·</span>{" "}
+                            {preview.senderBreakdown.sistema.toLocaleString("pt-BR")}
+                          </p>
+                          <span className="text-[10px] text-muted-foreground">
+                            {preview.senderBreakdown.internalNotes.toLocaleString("pt-BR")} nota(s)
+                            interna(s)
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Alerta quando recorte excede o teto seguro do .xlsx */}
+                      {isXlsxBlockedByPreview && (
+                        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs space-y-2.5">
+                          <div className="flex items-start gap-2.5 text-amber-700 dark:text-amber-300">
+                            <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+                            <div className="space-y-1">
+                              <p className="font-bold">
+                                Volume acima do limite seguro para .xlsx (
+                                {xlsxMaxRows.toLocaleString("pt-BR")} linhas)
+                              </p>
+                              <p className="leading-relaxed">
+                                Este recorte possui{" "}
+                                <strong>{preview.totalExportRows.toLocaleString("pt-BR")}</strong>{" "}
+                                linhas. Para baixar 100% do histórico sem corte e com máxima
+                                estabilidade, use <strong>CSV para Excel (.csv)</strong> (abre
+                                direto no Microsoft Excel) ou <strong>JSON (.json)</strong> em
+                                streaming ilimitado.
+                              </p>
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap gap-2 pl-6">
+                            <button
+                              type="button"
+                              onClick={() => setFormat("csv")}
+                              className="rounded-lg bg-primary px-3 py-1.5 text-xs font-bold text-primary-foreground hover:opacity-90 transition cursor-pointer"
+                            >
+                              Usar CSV para Excel (.csv)
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setFormat("json")}
+                              className="rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-bold text-foreground hover:bg-muted transition cursor-pointer"
+                            >
+                              Usar JSON Estruturado (.json)
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Amostra das primeiras linhas */}
+                      {preview.sampleRows.length > 0 && (
+                        <div className="rounded-xl border border-border bg-background/50 overflow-hidden">
+                          <button
+                            type="button"
+                            onClick={() => setShowSampleTable((v) => !v)}
+                            className="flex w-full items-center justify-between px-4 py-2.5 text-xs font-bold text-foreground hover:bg-muted/40 transition cursor-pointer"
+                          >
+                            <span>
+                              Amostra das colunas exportadas ({preview.sampleRows.length} mensagens
+                              recentes do recorte)
+                            </span>
+                            {showSampleTable ? (
+                              <ChevronUp className="h-4 w-4 text-muted-foreground" />
+                            ) : (
+                              <ChevronDown className="h-4 w-4 text-muted-foreground" />
+                            )}
+                          </button>
+
+                          {showSampleTable && (
+                            <div className="overflow-x-auto border-t border-border">
+                              <table className="w-full text-left text-[11px]">
+                                <thead className="bg-muted/50 text-muted-foreground uppercase text-[10px]">
+                                  <tr>
+                                    <th className="px-3 py-2 font-bold">ID Conversa</th>
+                                    <th className="px-3 py-2 font-bold">Lead</th>
+                                    <th className="px-3 py-2 font-bold">Telefone</th>
+                                    <th className="px-3 py-2 font-bold">Data/Hora (BRT)</th>
+                                    <th className="px-3 py-2 font-bold">Quem Mandou</th>
+                                    <th className="px-3 py-2 font-bold">Texto</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-border/60">
+                                  {preview.sampleRows.map((row, idx) => (
+                                    <tr
+                                      key={`${row.conversationId}-${idx}`}
+                                      className="hover:bg-muted/20"
+                                    >
+                                      <td className="px-3 py-2 font-mono text-[10px] whitespace-nowrap">
+                                        {row.conversationId}
+                                      </td>
+                                      <td className="px-3 py-2 font-medium whitespace-nowrap">
+                                        {row.leadName || "—"}
+                                      </td>
+                                      <td className="px-3 py-2 font-mono whitespace-nowrap">
+                                        {row.leadPhone || "—"}
+                                      </td>
+                                      <td className="px-3 py-2 font-mono whitespace-nowrap">
+                                        {row.sentAtBrt}
+                                      </td>
+                                      <td className="px-3 py-2 whitespace-nowrap">
+                                        <span className="rounded-md bg-muted px-2 py-0.5 font-semibold text-foreground">
+                                          {row.senderRoleLabel}
+                                        </span>
+                                        {row.isInternalNote && (
+                                          <span className="ml-1 rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                                            Nota
+                                          </span>
+                                        )}
+                                      </td>
+                                      <td className="px-3 py-2 max-w-xs truncate text-muted-foreground">
+                                        {row.text}
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>
                   )}
-                </div>
-              )}
 
-              {/* RODAPÉ DE AÇÃO / DOWNLOAD */}
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
-                <div className="text-[11px] text-muted-foreground">
-                  {exporting ? (
-                    <span className="inline-flex items-center gap-2 font-semibold text-primary">
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      Gerando e baixando relatório ({format.toUpperCase()})...{" "}
-                      {downloadedBytes > 0
-                        ? `${formatBytes(downloadedBytes)} recebidos`
-                        : "consultando banco"}
-                    </span>
-                  ) : (
-                    <span>
-                      Colunas: ID da Conversa, Nome do Lead, Telefone, Canal, Fila, Funil/Etapa,
-                      Data/Hora (BRT e ISO), Quem Mandou (Lead, Vendedor, {aiPersonaName}, Sistema),
-                      Nota Interna e Texto completo.
-                    </span>
-                  )}
-                </div>
+                  {/* RODAPÉ DE AÇÃO / DOWNLOAD */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+                    <div className="text-[11px] text-muted-foreground">
+                      {exporting ? (
+                        <span className="inline-flex items-center gap-2 font-semibold text-primary">
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          Gerando e baixando relatório ({format.toUpperCase()})...{" "}
+                          {downloadedBytes > 0
+                            ? `${formatBytes(downloadedBytes)} recebidos`
+                            : "consultando banco"}
+                        </span>
+                      ) : (
+                        <span>
+                          Colunas: ID da Conversa, Nome do Lead, Telefone, Canal, Fila, Funil/Etapa,
+                          Data/Hora (BRT e ISO), Quem Mandou (Lead, Vendedor, {aiPersonaName},
+                          Sistema), Nota Interna e Texto completo.
+                        </span>
+                      )}
+                    </div>
 
-                <div className="flex items-center gap-2">
-                  {exporting && (
-                    <button
-                      type="button"
-                      onClick={handleCancelDownload}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-500/20 transition cursor-pointer"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                      Cancelar
-                    </button>
-                  )}
+                    <div className="flex items-center gap-2">
+                      {exporting && (
+                        <button
+                          type="button"
+                          onClick={handleCancelDownload}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-500/20 transition cursor-pointer"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                          Cancelar
+                        </button>
+                      )}
 
-                  <button
-                    type="button"
-                    onClick={() => void handleDownloadReport()}
-                    disabled={exporting || isXlsxBlockedByPreview}
-                    className="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-xs font-bold text-primary-foreground shadow-soft hover:opacity-90 transition cursor-pointer disabled:opacity-50"
-                  >
-                    {exporting ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <Download className="h-4 w-4" />
-                    )}
-                    {exporting
-                      ? "Exportando..."
-                      : format === "xlsx"
-                        ? "Baixar Planilha Excel (.xlsx)"
-                        : format === "csv"
-                          ? "Baixar CSV para Excel (.csv)"
-                          : "Baixar JSON Completo (.json)"}
-                  </button>
-                </div>
-              </div>
-            </section>
+                      <button
+                        type="button"
+                        onClick={() => void handleDownloadReport()}
+                        disabled={exporting || isXlsxBlockedByPreview}
+                        className="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-xs font-bold text-primary-foreground shadow-soft hover:opacity-90 transition cursor-pointer disabled:opacity-50"
+                      >
+                        {exporting ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <Download className="h-4 w-4" />
+                        )}
+                        {exporting
+                          ? "Exportando..."
+                          : format === "xlsx"
+                            ? "Baixar Planilha Excel (.xlsx)"
+                            : format === "csv"
+                              ? "Baixar CSV para Excel (.csv)"
+                              : "Baixar JSON Completo (.json)"}
+                      </button>
+                    </div>
+                  </div>
+                </section>
+              </>
+            )}
           </div>
         </main>
       </div>

@@ -209,6 +209,8 @@ import { Route as ApiChatsConversationIdDealContextRouteImport } from './routes/
 import { Route as ApiChatsChatIdMessagesRouteImport } from './routes/api/chats/$chatId/messages'
 import { Route as ApiWebhooksRdMarketingJourneyTokenRouteImport } from './routes/api/webhooks/rd-marketing/journey/$token'
 import { Route as ApiValentinaVoiceV1ChatCompletionsRouteImport } from './routes/api/valentina-voice/v1/chat/completions'
+import { Route as ApiCrmReportsDealsPreviewRouteImport } from './routes/api/crm/reports/deals/preview'
+import { Route as ApiCrmReportsDealsExportRouteImport } from './routes/api/crm/reports/deals/export'
 import { Route as ApiCrmReportsConversationsPreviewRouteImport } from './routes/api/crm/reports/conversations/preview'
 import { Route as ApiCrmReportsConversationsExportRouteImport } from './routes/api/crm/reports/conversations/export'
 import { Route as ApiCrmPipelinesPipelineIdStagesSummaryRouteImport } from './routes/api/crm/pipelines/$pipelineId/stages-summary'
@@ -1288,6 +1290,18 @@ const ApiValentinaVoiceV1ChatCompletionsRoute =
     path: '/v1/chat/completions',
     getParentRoute: () => ApiValentinaVoiceRoute,
   } as any)
+const ApiCrmReportsDealsPreviewRoute =
+  ApiCrmReportsDealsPreviewRouteImport.update({
+    id: '/api/crm/reports/deals/preview',
+    path: '/api/crm/reports/deals/preview',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiCrmReportsDealsExportRoute =
+  ApiCrmReportsDealsExportRouteImport.update({
+    id: '/api/crm/reports/deals/export',
+    path: '/api/crm/reports/deals/export',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiCrmReportsConversationsPreviewRoute =
   ApiCrmReportsConversationsPreviewRouteImport.update({
     id: '/api/crm/reports/conversations/preview',
@@ -1637,6 +1651,8 @@ export interface FileRoutesByFullPath {
   '/api/crm/pipelines/$pipelineId/stages-summary': typeof ApiCrmPipelinesPipelineIdStagesSummaryRoute
   '/api/crm/reports/conversations/export': typeof ApiCrmReportsConversationsExportRoute
   '/api/crm/reports/conversations/preview': typeof ApiCrmReportsConversationsPreviewRoute
+  '/api/crm/reports/deals/export': typeof ApiCrmReportsDealsExportRoute
+  '/api/crm/reports/deals/preview': typeof ApiCrmReportsDealsPreviewRoute
   '/api/valentina-voice/v1/chat/completions': typeof ApiValentinaVoiceV1ChatCompletionsRoute
   '/api/webhooks/rd-marketing/journey/$token': typeof ApiWebhooksRdMarketingJourneyTokenRoute
   '/api/crm/deals/$dealId/activities/$activityId': typeof ApiCrmDealsDealIdActivitiesActivityIdRoute
@@ -1861,6 +1877,8 @@ export interface FileRoutesByTo {
   '/api/crm/pipelines/$pipelineId/stages-summary': typeof ApiCrmPipelinesPipelineIdStagesSummaryRoute
   '/api/crm/reports/conversations/export': typeof ApiCrmReportsConversationsExportRoute
   '/api/crm/reports/conversations/preview': typeof ApiCrmReportsConversationsPreviewRoute
+  '/api/crm/reports/deals/export': typeof ApiCrmReportsDealsExportRoute
+  '/api/crm/reports/deals/preview': typeof ApiCrmReportsDealsPreviewRoute
   '/api/valentina-voice/v1/chat/completions': typeof ApiValentinaVoiceV1ChatCompletionsRoute
   '/api/webhooks/rd-marketing/journey/$token': typeof ApiWebhooksRdMarketingJourneyTokenRoute
   '/api/crm/deals/$dealId/activities/$activityId': typeof ApiCrmDealsDealIdActivitiesActivityIdRoute
@@ -2086,6 +2104,8 @@ export interface FileRoutesById {
   '/api/crm/pipelines/$pipelineId/stages-summary': typeof ApiCrmPipelinesPipelineIdStagesSummaryRoute
   '/api/crm/reports/conversations/export': typeof ApiCrmReportsConversationsExportRoute
   '/api/crm/reports/conversations/preview': typeof ApiCrmReportsConversationsPreviewRoute
+  '/api/crm/reports/deals/export': typeof ApiCrmReportsDealsExportRoute
+  '/api/crm/reports/deals/preview': typeof ApiCrmReportsDealsPreviewRoute
   '/api/valentina-voice/v1/chat/completions': typeof ApiValentinaVoiceV1ChatCompletionsRoute
   '/api/webhooks/rd-marketing/journey/$token': typeof ApiWebhooksRdMarketingJourneyTokenRoute
   '/api/crm/deals/$dealId/activities/$activityId': typeof ApiCrmDealsDealIdActivitiesActivityIdRoute
@@ -2312,6 +2332,8 @@ export interface FileRouteTypes {
     | '/api/crm/pipelines/$pipelineId/stages-summary'
     | '/api/crm/reports/conversations/export'
     | '/api/crm/reports/conversations/preview'
+    | '/api/crm/reports/deals/export'
+    | '/api/crm/reports/deals/preview'
     | '/api/valentina-voice/v1/chat/completions'
     | '/api/webhooks/rd-marketing/journey/$token'
     | '/api/crm/deals/$dealId/activities/$activityId'
@@ -2536,6 +2558,8 @@ export interface FileRouteTypes {
     | '/api/crm/pipelines/$pipelineId/stages-summary'
     | '/api/crm/reports/conversations/export'
     | '/api/crm/reports/conversations/preview'
+    | '/api/crm/reports/deals/export'
+    | '/api/crm/reports/deals/preview'
     | '/api/valentina-voice/v1/chat/completions'
     | '/api/webhooks/rd-marketing/journey/$token'
     | '/api/crm/deals/$dealId/activities/$activityId'
@@ -2760,6 +2784,8 @@ export interface FileRouteTypes {
     | '/api/crm/pipelines/$pipelineId/stages-summary'
     | '/api/crm/reports/conversations/export'
     | '/api/crm/reports/conversations/preview'
+    | '/api/crm/reports/deals/export'
+    | '/api/crm/reports/deals/preview'
     | '/api/valentina-voice/v1/chat/completions'
     | '/api/webhooks/rd-marketing/journey/$token'
     | '/api/crm/deals/$dealId/activities/$activityId'
@@ -2930,6 +2956,8 @@ export interface RootRouteChildren {
   ApiV1MarketingIndexRoute: typeof ApiV1MarketingIndexRoute
   ApiCrmReportsConversationsExportRoute: typeof ApiCrmReportsConversationsExportRoute
   ApiCrmReportsConversationsPreviewRoute: typeof ApiCrmReportsConversationsPreviewRoute
+  ApiCrmReportsDealsExportRoute: typeof ApiCrmReportsDealsExportRoute
+  ApiCrmReportsDealsPreviewRoute: typeof ApiCrmReportsDealsPreviewRoute
   ApiWebhooksRdMarketingJourneyTokenRoute: typeof ApiWebhooksRdMarketingJourneyTokenRoute
 }
 
@@ -4335,6 +4363,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiValentinaVoiceV1ChatCompletionsRouteImport
       parentRoute: typeof ApiValentinaVoiceRoute
     }
+    '/api/crm/reports/deals/preview': {
+      id: '/api/crm/reports/deals/preview'
+      path: '/api/crm/reports/deals/preview'
+      fullPath: '/api/crm/reports/deals/preview'
+      preLoaderRoute: typeof ApiCrmReportsDealsPreviewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/crm/reports/deals/export': {
+      id: '/api/crm/reports/deals/export'
+      path: '/api/crm/reports/deals/export'
+      fullPath: '/api/crm/reports/deals/export'
+      preLoaderRoute: typeof ApiCrmReportsDealsExportRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/crm/reports/conversations/preview': {
       id: '/api/crm/reports/conversations/preview'
       path: '/api/crm/reports/conversations/preview'
@@ -5017,6 +5059,8 @@ const rootRouteChildren: RootRouteChildren = {
   ApiCrmReportsConversationsExportRoute: ApiCrmReportsConversationsExportRoute,
   ApiCrmReportsConversationsPreviewRoute:
     ApiCrmReportsConversationsPreviewRoute,
+  ApiCrmReportsDealsExportRoute: ApiCrmReportsDealsExportRoute,
+  ApiCrmReportsDealsPreviewRoute: ApiCrmReportsDealsPreviewRoute,
   ApiWebhooksRdMarketingJourneyTokenRoute:
     ApiWebhooksRdMarketingJourneyTokenRoute,
 }

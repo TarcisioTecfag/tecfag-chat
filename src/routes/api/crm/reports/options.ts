@@ -1,6 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { requireSession } from "../../../../lib/auth-session";
-import { getCrmReportOptions, requireCrmReportsAccess } from "../../../../lib/crm/reports-service";
+import { getAllowedPipelineIds } from "../../../../lib/rbac";
+import {
+  getAllowedCrmReportIds,
+  getCrmReportOptions,
+  requireAnyCrmReportAccess,
+} from "../../../../lib/crm/reports-service";
 
 export const Route = createFileRoute("/api/crm/reports/options")({
   server: {
@@ -12,10 +17,16 @@ export const Route = createFileRoute("/api/crm/reports/options")({
           const { session } = auth;
           const tenantId = session.tenantId;
 
-          const denied = requireCrmReportsAccess(session);
+          const denied = requireAnyCrmReportAccess(session);
           if (denied) return denied;
 
-          const options = await getCrmReportOptions(tenantId);
+          const allowedReportIds = getAllowedCrmReportIds(session);
+          const authorizedPipelineIds = getAllowedPipelineIds(session);
+          const options = await getCrmReportOptions(tenantId, undefined, {
+            allowedReportIds,
+            authorizedPipelineIds,
+          });
+
           return Response.json(options, {
             status: 200,
             headers: { "Cache-Control": "no-store" },

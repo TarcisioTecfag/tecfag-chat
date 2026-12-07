@@ -590,8 +590,10 @@ export function SettingsView() {
     </motion.div>
   );
 
-  const { canAccessSettingsTab, canAccessView, canExportDeals, canViewAllChats } = usePermissions();
-  const canAccessCrmReports = sessionRole === "admin" || (canExportDeals && canViewAllChats);
+  const { canAccessSettingsTab, canAccessView, canExportDeals, canViewAllChats, canViewAllDeals } =
+    usePermissions();
+  const canAccessCrmReports =
+    sessionRole === "admin" || (canExportDeals && (canViewAllChats || canViewAllDeals));
 
   const allTabs = [
     { id: "whatsapp" as const, label: "WhatsApp (Meta / Baileys)", icon: Smartphone },
@@ -1414,7 +1416,7 @@ export function SettingsView() {
                 <div>
                   <h3 className="text-base font-bold text-foreground">Relatórios</h3>
                   <p className="mt-2 text-xs text-muted-foreground">
-                    Baixe relatórios completos do sistema em planilha Excel, CSV ou JSON direto do banco de dados, incluindo histórico completo de conversas e mensagens.
+                    Baixe relatórios completos do sistema em planilha Excel, CSV ou JSON direto do banco de dados, incluindo histórico completo de conversas e extração integral de negociações do CRM.
                   </p>
                 </div>
                 <button

@@ -20,7 +20,7 @@ export const CRM_REPORT_EXCEL_MAX_CELL_CHARS = 32_760;
 const CONVERSATION_STREAM_BATCH_SIZE = 150;
 const MESSAGE_STREAM_CHUNK_SIZE = 5_000;
 
-export type CrmReportId = "conversations_full_history";
+export type CrmReportId = "conversations_full_history" | "deals_full_export";
 export type CrmReportExportFormat = "xlsx" | "csv" | "json";
 export type ConversationReportChannelFilter =
   "all" | "whatsapp_official" | "whatsapp_baileys" | "site";
@@ -46,6 +46,15 @@ export function getCrmReportsCatalog(tenantId: string): CrmReportCatalogItem[] {
       badge: "Sem limite de 200 msgs",
       supportedFormats: ["xlsx", "csv", "json"],
     },
+    {
+      id: "deals_full_export",
+      title: "Extração Completa de Negociações do CRM",
+      shortTitle: "Negociações do CRM",
+      description:
+        "Extração integral das negociações do CRM com todos os campos padrão e personalizados decodificados, empresa, contatos, anotações, tarefas/atividades, arquivos anexados, produtos, propostas, e-mails, questionários, cotações de frete, conversas vinculadas e histórico de movimentações.",
+      badge: "Completo + Multi-Abas",
+      supportedFormats: ["xlsx", "csv", "json"],
+    },
   ];
 }
 
@@ -61,10 +70,61 @@ export function canAccessCrmReports(
   );
 }
 
+export function canAccessDealsReport(
+  session: Pick<AuthSessionContext, "operator" | "permissions"> | null | undefined,
+): boolean {
+  if (!session?.operator) return false;
+  if (session.operator.role === "admin") return true;
+  return Boolean(
+    session.permissions?.crm?.canExportDeals && session.permissions?.crm?.canViewAllDeals,
+  );
+}
+
+export function canAccessAnyCrmReport(
+  session: Pick<AuthSessionContext, "operator" | "permissions"> | null | undefined,
+): boolean {
+  return canAccessCrmReports(session) || canAccessDealsReport(session);
+}
+
+export function getAllowedCrmReportIds(
+  session: Pick<AuthSessionContext, "operator" | "permissions"> | null | undefined,
+): CrmReportId[] {
+  const allowed: CrmReportId[] = [];
+  if (canAccessCrmReports(session)) allowed.push("conversations_full_history");
+  if (canAccessDealsReport(session)) allowed.push("deals_full_export");
+  return allowed;
+}
+
 export function requireCrmReportsAccess(
   session: Pick<AuthSessionContext, "operator" | "permissions"> | null | undefined,
 ): Response | null {
   if (canAccessCrmReports(session)) return null;
+  return Response.json(
+    {
+      error: "Permissão insuficiente para acessar ou exportar relatórios de conversas.",
+      code: "FORBIDDEN",
+    },
+    { status: 403 },
+  );
+}
+
+export function requireDealsReportAccess(
+  session: Pick<AuthSessionContext, "operator" | "permissions"> | null | undefined,
+): Response | null {
+  if (canAccessDealsReport(session)) return null;
+  return Response.json(
+    {
+      error: "Permissão insuficiente para exportar o relatório completo de negociações do CRM.",
+      code: "FORBIDDEN",
+    },
+    { status: 403 },
+  );
+}
+
+export function requireAnyCrmReportAccess(
+  session: Pick<AuthSessionContext, "operator" | "permissions"> | null | undefined,
+): Response | null {
+  if (canAccessAnyCrmReport(session)) return null;
   return Response.json(
     {
       error: "Permissão insuficiente para acessar ou exportar relatórios do sistema.",
@@ -773,6 +833,7 @@ export interface CrmReportOptionsResponse {
   tenantId: string;
   aiPersonaName: string;
   reports: CrmReportCatalogItem[];
+  allowedReportIds: CrmReportId[];
   pipelines: Array<{
     id: string;
     name: string;
@@ -785,12 +846,16 @@ export interface CrmReportOptionsResponse {
   sectors: Array<{ id: string; name: string }>;
   campaigns: string[];
   sources: string[];
+  lossReasons: string[];
   totals: {
     totalConversations: number;
     totalMessages: number;
+    totalDeals: number;
   };
   limits: {
     xlsxMaxRows: number;
+    xlsxMaxDeals: number;
+    xlsxMaxDealTotalRows: number;
     maxIdentifiers: number;
   };
 }
@@ -798,8 +863,13 @@ export interface CrmReportOptionsResponse {
 export async function getCrmReportOptions(
   tenantId: string,
   sql: ReportSqlClient = defaultSqlClient,
+  scopeOptions?: {
+    allowedReportIds?: CrmReportId[];
+    authorizedPipelineIds?: string[] | null;
+  },
 ): Promise<CrmReportOptionsResponse> {
   const aiPersona = getAiPersona(tenantId);
+  const authorizedPipelineIds = scopeOptions?.authorizedPipelineIds ?? null;
 
   const [
     pipelineRows,
@@ -809,6 +879,7 @@ export async function getCrmReportOptions(
     sectorRows,
     campaignRows,
     sourceRows,
+    lossReasonRows,
     totalRows,
   ] = await Promise.all([
     sql`
@@ -861,22 +932,38 @@ export async function getCrmReportOptions(
       ORDER BY value ASC
       LIMIT 500
     `,
+    Promise.resolve(
+      sql`
+      SELECT DISTINCT TRIM(loss_reason) AS value
+      FROM crm_deals
+      WHERE tenant_id = ${tenantId}
+        AND COALESCE(is_test, false) = false
+        AND loss_reason IS NOT NULL
+        AND TRIM(loss_reason) <> ''
+      ORDER BY value ASC
+      LIMIT 500
+    `,
+    ).catch(() => [] as SqlRow[]),
     sql`
       SELECT
         (SELECT COUNT(*)::int FROM conversations conv JOIN contacts c ON c.id = conv.contact_id AND c.tenant_id = conv.tenant_id WHERE conv.tenant_id = ${tenantId} AND COALESCE(c.is_test, false) = false) AS total_conversations,
-        (SELECT COUNT(*)::int FROM messages WHERE tenant_id = ${tenantId}) AS total_messages
+        (SELECT COUNT(*)::int FROM messages WHERE tenant_id = ${tenantId}) AS total_messages,
+        (SELECT COUNT(*)::int FROM crm_deals WHERE tenant_id = ${tenantId} AND COALESCE(is_test, false) = false) AS total_deals
     `,
   ]);
+
+  const allowedPipelineSet = Array.isArray(authorizedPipelineIds)
+    ? new Set(authorizedPipelineIds)
+    : null;
 
   const stageCountMap = new Map<string, number>();
   const pipelineCountMap = new Map<string, number>();
   for (const row of dealStageCounts) {
+    const pid = String(row.pipeline_id);
+    if (allowedPipelineSet && !allowedPipelineSet.has(pid)) continue;
     const cnt = Number(row.cnt || 0);
     stageCountMap.set(String(row.stage_id), cnt);
-    pipelineCountMap.set(
-      String(row.pipeline_id),
-      (pipelineCountMap.get(String(row.pipeline_id)) || 0) + cnt,
-    );
+    pipelineCountMap.set(pid, (pipelineCountMap.get(pid) || 0) + cnt);
   }
 
   const stagesByPipeline = new Map<
@@ -888,6 +975,7 @@ export async function getCrmReportOptions(
   for (const st of stageRows) {
     const stageId = String(st.id);
     const pipelineId = String(st.pipeline_id);
+    if (allowedPipelineSet && !allowedPipelineSet.has(pipelineId)) continue;
     const stageName = String(st.name || "").trim();
     const dealsCount = stageCountMap.get(stageId) || 0;
 
@@ -905,34 +993,52 @@ export async function getCrmReportOptions(
     }
   }
 
-  const pipelines = pipelineRows.map((p: SqlRow) => ({
-    id: String(p.id),
-    name: String(p.name),
-    color: String(p.color || "#0284c7"),
-    dealsCount: pipelineCountMap.get(String(p.id)) || 0,
-    stages: stagesByPipeline.get(String(p.id)) || [],
-  }));
+  const pipelines = pipelineRows
+    .filter((p: SqlRow) => !allowedPipelineSet || allowedPipelineSet.has(String(p.id)))
+    .map((p: SqlRow) => ({
+      id: String(p.id),
+      name: String(p.name),
+      color: String(p.color || "#0284c7"),
+      dealsCount: pipelineCountMap.get(String(p.id)) || 0,
+      stages: stagesByPipeline.get(String(p.id)) || [],
+    }));
 
   const distinctStageNames = Array.from(stageNameAgg.values()).sort(
     (a, b) => b.dealsCount - a.dealsCount || a.name.localeCompare(b.name, "pt-BR"),
   );
 
+  const allCatalog = getCrmReportsCatalog(tenantId);
+  const allowedIds =
+    scopeOptions?.allowedReportIds && scopeOptions.allowedReportIds.length > 0
+      ? scopeOptions.allowedReportIds
+      : allCatalog.map((r) => r.id);
+  const filteredCatalog = allCatalog.filter((r) => allowedIds.includes(r.id));
+
+  const authorizedDealsTotal = allowedPipelineSet
+    ? Array.from(pipelineCountMap.values()).reduce((sum, n) => sum + n, 0)
+    : Number(totalRows[0]?.total_deals ?? 0);
+
   return {
     tenantId,
     aiPersonaName: aiPersona.name,
-    reports: getCrmReportsCatalog(tenantId),
+    reports: filteredCatalog,
+    allowedReportIds: allowedIds,
     pipelines,
     distinctStageNames,
     operators: operatorRows.map((op: SqlRow) => ({ id: String(op.id), name: String(op.name) })),
     sectors: sectorRows.map((s: SqlRow) => ({ id: String(s.id), name: String(s.name) })),
     campaigns: campaignRows.map((r: SqlRow) => String(r.value)).filter(Boolean),
     sources: sourceRows.map((r: SqlRow) => String(r.value)).filter(Boolean),
+    lossReasons: lossReasonRows.map((r: SqlRow) => String(r.value)).filter(Boolean),
     totals: {
       totalConversations: Number(totalRows[0]?.total_conversations ?? 0),
       totalMessages: Number(totalRows[0]?.total_messages ?? 0),
+      totalDeals: authorizedDealsTotal,
     },
     limits: {
       xlsxMaxRows: CRM_REPORT_XLSX_MAX_ROWS,
+      xlsxMaxDeals: 15_000,
+      xlsxMaxDealTotalRows: 120_000,
       maxIdentifiers: CRM_REPORT_MAX_IDENTIFIERS,
     },
   };
