@@ -105,9 +105,15 @@ export const Route = createFileRoute("/api/gestao/one-on-one-deck")({
           });
         } catch (err: unknown) {
           console.error("[one-on-one-deck] Erro GET:", err);
+          const isScopeErr =
+            err instanceof Error && err.message.includes("fora do escopo de gestão");
           return json(
-            { error: err instanceof Error ? err.message : "Erro ao montar apresentação 1:1." },
-            500,
+            {
+              error: isScopeErr
+                ? err.message
+                : "Não foi possível montar a prévia da apresentação 1:1.",
+            },
+            isScopeErr ? 403 : 500,
           );
         }
       },
@@ -174,9 +180,15 @@ export const Route = createFileRoute("/api/gestao/one-on-one-deck")({
           return json({ error: "Ação inválida." }, 400);
         } catch (err: unknown) {
           console.error("[one-on-one-deck] Erro POST:", err);
+          const isScopeErr =
+            err instanceof Error && err.message.includes("fora do escopo de gestão");
           return json(
-            { error: err instanceof Error ? err.message : "Erro ao processar solicitação." },
-            500,
+            {
+              error: isScopeErr
+                ? err.message
+                : "Não foi possível processar a atualização da apresentação 1:1.",
+            },
+            isScopeErr ? 403 : 500,
           );
         }
       },

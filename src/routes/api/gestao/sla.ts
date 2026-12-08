@@ -79,7 +79,8 @@ export const Route = createFileRoute("/api/gestao/sla")({
         }
 
         const rawPeriod = (url.searchParams.get("period") || "all").toLowerCase();
-        const bypassCache = url.searchParams.get("fresh") === "1";
+        const bypassCache =
+          url.searchParams.get("fresh") === "1" || url.searchParams.get("refresh") === "1";
         const resolvedPeriod = resolveGestaoPeriod(rawPeriod);
         const periodSinceDate = resolvedPeriod.isAllTime ? null : resolvedPeriod.currentStart;
         const periodUntilDate = resolvedPeriod.isAllTime ? null : resolvedPeriod.currentEnd;

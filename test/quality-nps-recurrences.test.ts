@@ -420,4 +420,41 @@ describe("Onda 1–4: Períodos Comparativos, NPS IA, Mediana, Recorrências, Es
     expect(indivPdf.getPageCount()).toBeGreaterThanOrEqual(4);
     expect(indivPdf.getPageCount()).toBeLessThanOrEqual(6);
   });
+
+  test("Regressão postgres.js: nenhuma query passa sql`COALESCE(...)` para gte/lte com Date e conv-rdc finalizados com msgs novas são incluídos", () => {
+    const qualitySrc = readFileSync(
+      new URL("../src/routes/api/gestao/quality-analytics.ts", import.meta.url),
+      "utf8",
+    );
+    const deckSrc = readFileSync(
+      new URL("../src/lib/one-on-one-deck-builder.ts", import.meta.url),
+      "utf8",
+    );
+    const auditSrc = readFileSync(new URL("../src/lib/audit-service.ts", import.meta.url), "utf8");
+    const reportSrc = readFileSync(
+      new URL("../src/lib/report-builder.ts", import.meta.url),
+      "utf8",
+    );
+
+    // 1. Nunca usar gte(auditTimeExpr, Date) ou lte(auditTimeExpr, Date) — postgres.js rejeita Date bruto em SQL cru
+    expect(qualitySrc).not.toMatch(/\b(gte|lte)\(\s*auditTimeExpr\b/);
+    expect(deckSrc).not.toMatch(/\b(gte|lte)\(\s*auditTimeExpr\b/);
+    expect(qualitySrc).toContain(".toISOString()}::timestamptz");
+    expect(deckSrc).toContain(".toISOString()}::timestamptz");
+
+    // 2. Clientes recorrentes conv-rdc-* com mensagens reais (provider <> 'rd_conversas') não devem ser bloqueados quando finalizados
+    expect(qualitySrc).toContain("COALESCE(m.provider, '') <> 'rd_conversas'");
+    expect(qualitySrc).not.toContain(
+      "NOT (c.id LIKE 'conv-rdc-%' AND c.queue_state = 'finalizados')",
+    );
+    expect(deckSrc).not.toContain(
+      "LIKE 'conv-rdc-%' AND ${conversations.queueState} = 'finalizados'",
+    );
+    expect(auditSrc).not.toContain(
+      "NOT (c.id LIKE 'conv-rdc-%' AND c.queue_state = 'finalizados')",
+    );
+
+    // 3. report-builder não referencia openPipelineCount não declarado
+    expect(reportSrc).not.toMatch(/if\s*\(\s*openPipelineCount\s*>/);
+  });
 });

@@ -306,8 +306,8 @@ export const Route = createFileRoute("/api/gestao/quality-analytics")({
                       eq(aiConversationAudits.tenantId, tenantId),
                       eq(aiConversationAudits.status, "done"),
                       auditScopeCond,
-                      gte(auditTimeExpr, start),
-                      lte(auditTimeExpr, end),
+                      sql`COALESCE(${aiConversationAudits.auditedAt}, ${aiConversationAudits.createdAt}) >= ${start.toISOString()}::timestamptz`,
+                      sql`COALESCE(${aiConversationAudits.auditedAt}, ${aiConversationAudits.createdAt}) <= ${end.toISOString()}::timestamptz`,
                     ),
                   )
                   .orderBy(desc(auditTimeExpr));
@@ -350,6 +350,7 @@ export const Route = createFileRoute("/api/gestao/quality-analytics")({
                       WHERE m.tenant_id = ${tenantId}
                         AND m.is_internal_note = false
                         AND m.sender_type IN ('client', 'agent')
+                        AND COALESCE(m.provider, '') <> 'rd_conversas'
                         AND m.sent_at >= ${period.currentStart.toISOString()}::timestamptz
                         AND m.sent_at <= ${period.currentEnd.toISOString()}::timestamptz
                       GROUP BY m.conversation_id
@@ -364,13 +365,14 @@ export const Route = createFileRoute("/api/gestao/quality-analytics")({
                     LEFT JOIN ai_conversation_audits a
                       ON a.conversation_id = c.id AND a.tenant_id = ${tenantId}
                     WHERE COALESCE(a.status, '') != 'dismissed_test'
-                      AND NOT (c.id LIKE 'conv-rdc-%' AND c.queue_state = 'finalizados')
                       ${
-                        scopedOpIds && scopedOpIds.length > 0
-                          ? sql`AND c.operator_id IN (${sql.join(
-                              scopedOpIds.map((id) => sql`${id}`),
-                              sql`, `,
-                            )})`
+                        scopedOpIds !== null
+                          ? scopedOpIds.length > 0
+                            ? sql`AND c.operator_id IN (${sql.join(
+                                scopedOpIds.map((id) => sql`${id}`),
+                                sql`, `,
+                              )})`
+                            : sql`AND FALSE`
                           : sql``
                       }
                       AND (a.id IS NULL OR a.status = 'error' OR (a.status = 'done' AND a.nps_score IS NULL))
@@ -864,7 +866,7 @@ export const Route = createFileRoute("/api/gestao/quality-analytics")({
           console.error("[quality-analytics] Erro:", err);
           return json(
             {
-              error: err instanceof Error ? err.message : "Erro ao calcular métricas de qualidade.",
+              error: "Não foi possível carregar os indicadores de qualidade e recorrências.",
             },
             500,
           );
@@ -922,10 +924,7 @@ export const Route = createFileRoute("/api/gestao/quality-analytics")({
           });
         } catch (err: unknown) {
           console.error("[quality-analytics] Erro no POST:", err);
-          return json(
-            { error: err instanceof Error ? err.message : "Erro ao enfileirar auditorias." },
-            500,
-          );
+          return json({ error: "Não foi possível enfileirar as análises do período." }, 500);
         }
       },
     },

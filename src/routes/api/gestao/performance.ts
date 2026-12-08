@@ -145,7 +145,8 @@ export const Route = createFileRoute("/api/gestao/performance")({
           1,
           Math.min(200, Number(url.searchParams.get("minAudits")) || 5),
         );
-        const bypassCache = url.searchParams.get("fresh") === "1";
+        const bypassCache =
+          url.searchParams.get("fresh") === "1" || url.searchParams.get("refresh") === "1";
 
         try {
           const rules = conversationReadRules(session);
@@ -1407,7 +1408,7 @@ export const Route = createFileRoute("/api/gestao/performance")({
               const completedInPeriod = opConvs.filter(
                 (c) =>
                   c.queueState === "finalizados" &&
-                  (!resolvedPeriod.isClosedMonth ||
+                  (resolvedPeriod.isAllTime ||
                     (c.lastMessageTime &&
                       new Date(c.lastMessageTime) >= periodStart &&
                       new Date(c.lastMessageTime) <= periodEnd)),

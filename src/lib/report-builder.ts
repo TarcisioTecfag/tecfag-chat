@@ -1088,7 +1088,7 @@ async function aggregateKpis(
     if (periodActivities.length > 0) sources.push(`${periodActivities.length} atividades CRM`);
     if (hasSlaSample && sources.length < 4) sources.push("SLA & Tempos");
     if (hasSentimentSample && sources.length < 4) sources.push("Sentimento por IA");
-    if (openPipelineCount > 0) sources.push(`Pipeline ${formatCurrencyBR(openPipelineValue)}`);
+    if (openDeals.length > 0) sources.push(`Pipeline ${formatCurrencyBR(openPipelineValue)}`);
     if (effectiveVolume === 0) sources.unshift("Sem movimentação no período");
   }
 

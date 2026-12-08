@@ -218,6 +218,7 @@ export class AuditService {
               MAX(m.sent_at) FILTER (WHERE m.is_internal_note = false AND m.sender_type IN ('client', 'agent')) AS last_msg_at
             FROM messages m
             WHERE m.tenant_id = ${tenantId}
+              AND COALESCE(m.provider, '') <> 'rd_conversas'
               AND m.sent_at >= NOW() - INTERVAL '7 days'
             GROUP BY m.conversation_id
             HAVING COUNT(*) FILTER (WHERE m.is_internal_note = false AND m.sender_type IN ('client', 'agent')) >= 3
@@ -241,7 +242,6 @@ export class AuditService {
             ON a.conversation_id = c.id AND a.tenant_id = c.tenant_id
           WHERE COALESCE(a.status, '') != 'dismissed_test'
             AND LOWER(TRIM(COALESCE(ct.name, ''))) NOT IN ('teste', 'test', 'contato teste')
-            AND NOT (c.id LIKE 'conv-rdc-%' AND c.queue_state = 'finalizados')
             AND (
               a.id IS NULL
               OR (
@@ -1470,6 +1470,7 @@ export class AuditService {
           MAX(m.sent_at) FILTER (WHERE m.is_internal_note = false AND m.sender_type IN ('client', 'agent')) AS last_msg_at
         FROM messages m
         WHERE m.tenant_id = ${tenantId}
+          AND COALESCE(m.provider, '') <> 'rd_conversas'
           ${msgWindowSql}
         GROUP BY m.conversation_id
         HAVING COUNT(*) FILTER (WHERE m.is_internal_note = false AND m.sender_type IN ('client', 'agent')) >= 3
@@ -1495,7 +1496,6 @@ export class AuditService {
         ${operatorFilterSql}
         AND COALESCE(a.status, '') != 'dismissed_test'
         AND LOWER(TRIM(COALESCE(ct.name, ''))) NOT IN ('teste', 'test', 'contato teste')
-        AND NOT (c.id LIKE 'conv-rdc-%' AND c.queue_state = 'finalizados')
         AND (
           a.id IS NULL
           OR a.status = 'error'

@@ -321,6 +321,36 @@ export async function buildOneOnOneDeck(params: {
     }
   }
 
+  // ── 1. Carregar operadores e setores do escopo (antes do cache para resolver fallback individual) ──
+  const [allOps, allSectors] = await Promise.all([
+    db
+      .select({ id: operators.id, name: operators.name, role: operators.role })
+      .from(operators)
+      .where(eq(operators.tenantId, tenantId)),
+    db
+      .select({ id: sectors.id, name: sectors.name })
+      .from(sectors)
+      .where(eq(sectors.tenantId, tenantId)),
+  ]);
+
+  const opNameMap = new Map(allOps.map((o) => [o.id, o.name]));
+  const secNameMap = new Map(allSectors.map((s) => [s.id, s.name]));
+
+  // Operadores incluídos no deck
+  let includedOpIds: string[];
+  if (mode === "individual" && targetOperatorId) {
+    includedOpIds = [targetOperatorId];
+  } else if (scope.effectiveOperatorIds) {
+    includedOpIds = Array.from(scope.effectiveOperatorIds);
+  } else {
+    includedOpIds = allOps.map((o) => o.id);
+  }
+
+  if (mode === "individual" && !targetOperatorId && includedOpIds.length > 0) {
+    targetOperatorId = includedOpIds[0];
+    includedOpIds = [targetOperatorId];
+  }
+
   // Checa cache persistido em one_on_one_decks quando não for regeneração forçada
   const normalizedTargetKey = targetOperatorId || "__all__";
   const existingRows = await db
@@ -350,36 +380,6 @@ export async function buildOneOnOneDeck(params: {
         cached: true,
       };
     }
-  }
-
-  // ── 1. Carregar operadores e setores do escopo ──
-  const [allOps, allSectors] = await Promise.all([
-    db
-      .select({ id: operators.id, name: operators.name, role: operators.role })
-      .from(operators)
-      .where(eq(operators.tenantId, tenantId)),
-    db
-      .select({ id: sectors.id, name: sectors.name })
-      .from(sectors)
-      .where(eq(sectors.tenantId, tenantId)),
-  ]);
-
-  const opNameMap = new Map(allOps.map((o) => [o.id, o.name]));
-  const secNameMap = new Map(allSectors.map((s) => [s.id, s.name]));
-
-  // Operadores incluídos no deck
-  let includedOpIds: string[];
-  if (mode === "individual" && targetOperatorId) {
-    includedOpIds = [targetOperatorId];
-  } else if (scope.effectiveOperatorIds) {
-    includedOpIds = Array.from(scope.effectiveOperatorIds);
-  } else {
-    includedOpIds = allOps.map((o) => o.id);
-  }
-
-  if (mode === "individual" && !targetOperatorId && includedOpIds.length > 0) {
-    targetOperatorId = includedOpIds[0];
-    includedOpIds = [targetOperatorId];
   }
 
   const includedOpSet = new Set(includedOpIds);
@@ -414,7 +414,6 @@ export async function buildOneOnOneDeck(params: {
             eq(messages.tenantId, tenantId),
             opConvCond,
             sql`COALESCE(${messages.provider}, '') <> 'rd_conversas'`,
-            sql`NOT (${conversations.id} LIKE 'conv-rdc-%' AND ${conversations.queueState} = 'finalizados')`,
             gte(messages.sentAt, period.currentStart),
             lte(messages.sentAt, period.currentEnd),
           ),
@@ -438,7 +437,6 @@ export async function buildOneOnOneDeck(params: {
                 eq(messages.tenantId, tenantId),
                 opConvCond,
                 sql`COALESCE(${messages.provider}, '') <> 'rd_conversas'`,
-                sql`NOT (${conversations.id} LIKE 'conv-rdc-%' AND ${conversations.queueState} = 'finalizados')`,
                 gte(messages.sentAt, prevStart),
                 lte(messages.sentAt, prevEnd),
               ),
@@ -500,8 +498,8 @@ export async function buildOneOnOneDeck(params: {
             eq(aiConversationAudits.tenantId, tenantId),
             eq(aiConversationAudits.status, "done"),
             opAuditCond,
-            gte(auditTimeExpr, period.currentStart),
-            lte(auditTimeExpr, period.currentEnd),
+            sql`COALESCE(${aiConversationAudits.auditedAt}, ${aiConversationAudits.createdAt}) >= ${period.currentStart.toISOString()}::timestamptz`,
+            sql`COALESCE(${aiConversationAudits.auditedAt}, ${aiConversationAudits.createdAt}) <= ${period.currentEnd.toISOString()}::timestamptz`,
           ),
         )
         .orderBy(desc(auditTimeExpr)),
@@ -517,8 +515,8 @@ export async function buildOneOnOneDeck(params: {
                 eq(aiConversationAudits.tenantId, tenantId),
                 eq(aiConversationAudits.status, "done"),
                 opAuditCond,
-                gte(auditTimeExpr, prevStart),
-                lte(auditTimeExpr, prevEnd),
+                sql`COALESCE(${aiConversationAudits.auditedAt}, ${aiConversationAudits.createdAt}) >= ${prevStart.toISOString()}::timestamptz`,
+                sql`COALESCE(${aiConversationAudits.auditedAt}, ${aiConversationAudits.createdAt}) <= ${prevEnd.toISOString()}::timestamptz`,
               ),
             )
         : Promise.resolve([]),
@@ -761,7 +759,11 @@ export async function buildOneOnOneDeck(params: {
   >();
   for (const s of missingSignals) {
     if (s.status === "false_positive") continue;
-    if (s.operatorId && !includedOpSet.has(s.operatorId)) continue;
+    if (mode === "individual") {
+      if (!s.operatorId || s.operatorId !== targetOperatorId) continue;
+    } else if (s.operatorId && !includedOpSet.has(s.operatorId)) {
+      continue;
+    }
     const key = `${s.partNameNormalized}||${s.machineModel || ""}`;
     const curr = missingCounter.get(key);
     if (curr) curr.count++;

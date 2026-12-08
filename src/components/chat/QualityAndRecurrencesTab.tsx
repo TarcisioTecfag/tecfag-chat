@@ -421,6 +421,8 @@ export function QualityAndRecurrencesTab({
   const [missingData, setMissingData] = useState<MissingPartsPayload | null>(null);
   const [loadingQuality, setLoadingQuality] = useState(false);
   const [loadingMissing, setLoadingMissing] = useState(false);
+  const [qualityError, setQualityError] = useState<string | null>(null);
+  const [missingError, setMissingError] = useState<string | null>(null);
   const [enqueuingBackfill, setEnqueuingBackfill] = useState(false);
 
   // Drill-down em Recorrências
@@ -470,10 +472,18 @@ export function QualityAndRecurrencesTab({
         if (res.ok) {
           const data: QualityAnalyticsPayload = await res.json();
           setQualityData(data);
+          setQualityError(null);
           writeGestaoClientCache(tenant, "quality-analytics", cacheKey, data);
+        } else {
+          const errJson = await res.json().catch(() => ({}));
+          setQualityError(
+            errJson?.error ||
+              "Não foi possível carregar os indicadores de qualidade e recorrências.",
+          );
         }
       } catch (err) {
         console.error("[QualityAndRecurrencesTab] Erro ao buscar quality-analytics:", err);
+        setQualityError("Falha de conexão ao carregar indicadores de qualidade.");
       } finally {
         setLoadingQuality(false);
       }
@@ -513,10 +523,17 @@ export function QualityAndRecurrencesTab({
         if (res.ok) {
           const data: MissingPartsPayload = await res.json();
           setMissingData(data);
+          setMissingError(null);
           writeGestaoClientCache(tenant, "missing-parts", cacheKey, data);
+        } else {
+          const errJson = await res.json().catch(() => ({}));
+          setMissingError(
+            errJson?.error || "Não foi possível carregar o monitoramento de peças faltantes.",
+          );
         }
       } catch (err) {
         console.error("[QualityAndRecurrencesTab] Erro ao buscar missing-parts:", err);
+        setMissingError("Falha de conexão ao carregar peças faltantes.");
       } finally {
         setLoadingMissing(false);
       }
@@ -765,6 +782,32 @@ export function QualityAndRecurrencesTab({
           )}
         </div>
       </div>
+
+      {/* Banner de Erro Visível (evita exibir estado vazio silencioso) */}
+      {((subTab !== "missing_parts" && qualityError) ||
+        (subTab === "missing_parts" && missingError)) && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-700 dark:text-rose-300"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span className="font-semibold">
+              {subTab === "missing_parts" ? missingError : qualityError}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              void (subTab === "missing_parts" ? fetchMissingParts(true) : fetchQuality(true))
+            }
+            className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-background/80 hover:bg-background px-3 py-1.5 text-[11px] font-bold text-foreground transition cursor-pointer shrink-0"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            <span>Tentar novamente</span>
+          </button>
+        </div>
+      )}
 
       {/* Banner de Cobertura / Backfill do Período */}
       {(eligiblePending > 0 || pendingInQueue > 0) && (

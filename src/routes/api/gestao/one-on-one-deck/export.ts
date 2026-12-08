@@ -124,11 +124,16 @@ export const Route = createFileRoute("/api/gestao/one-on-one-deck/export")({
           });
         } catch (err: unknown) {
           console.error("[one-on-one-deck/export] Erro POST:", err);
+          const isScopeErr =
+            err instanceof Error && err.message.includes("fora do escopo de gestão");
           return new Response(
             JSON.stringify({
-              error: err instanceof Error ? err.message : "Erro ao gerar PDF 16:9.",
+              error: isScopeErr ? err.message : "Não foi possível gerar o PDF 16:9.",
             }),
-            { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+            {
+              status: isScopeErr ? 403 : 500,
+              headers: { ...corsHeaders, "Content-Type": "application/json" },
+            },
           );
         }
       },

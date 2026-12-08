@@ -514,7 +514,7 @@ export const Route = createFileRoute("/api/gestao/missing-parts")({
         } catch (err: unknown) {
           console.error("[missing-parts] Erro:", err);
           return json(
-            { error: err instanceof Error ? err.message : "Erro ao carregar peças faltantes." },
+            { error: "Não foi possível carregar o monitoramento de peças faltantes." },
             500,
           );
         }
@@ -580,10 +580,7 @@ export const Route = createFileRoute("/api/gestao/missing-parts")({
           return json({ success: true, updatedCount: updated.length, updated });
         } catch (err: unknown) {
           console.error("[missing-parts] Erro no PATCH:", err);
-          return json(
-            { error: err instanceof Error ? err.message : "Erro ao atualizar status." },
-            500,
-          );
+          return json({ error: "Não foi possível atualizar o status da peça faltante." }, 500);
         }
       },
     },

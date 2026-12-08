@@ -88,6 +88,7 @@ export function OneOnOneDeckModal({
   const [deck, setDeck] = useState<OneOnOneDeckPayload | null>(null);
   const [overrides, setOverrides] = useState<OneOnOneDeckOverrides>({});
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [regenerating, setRegenerating] = useState(false);
   const [saving, setSaving] = useState(false);
   const [downloading, setDownloading] = useState(false);
@@ -106,6 +107,7 @@ export function OneOnOneDeckModal({
     async (forceRefresh = false) => {
       if (!open) return;
       setLoading(true);
+      setLoadError(null);
       try {
         const params = new URLSearchParams(scopeQueryString);
         params.set("tenantId", tenant);
@@ -127,11 +129,12 @@ export function OneOnOneDeckModal({
         }
         setDirty(false);
       } catch (err: unknown) {
-        toast.error(
+        const msg =
           err instanceof Error
             ? err.message
-            : "Não foi possível carregar a prévia da apresentação.",
-        );
+            : "Não foi possível carregar a prévia da apresentação.";
+        setLoadError(msg);
+        toast.error(msg);
       } finally {
         setLoading(false);
       }
@@ -320,14 +323,29 @@ export function OneOnOneDeckModal({
                   <SelectValue placeholder="Período" />
                 </SelectTrigger>
                 <SelectContent>
+                  <SelectItem value="today" className="text-xs">
+                    Hoje
+                  </SelectItem>
                   <SelectItem value="this_week" className="text-xs">
                     Esta semana
                   </SelectItem>
                   <SelectItem value="last_week" className="text-xs">
                     Semana passada
                   </SelectItem>
+                  <SelectItem value="7d" className="text-xs">
+                    Últimos 7 dias
+                  </SelectItem>
+                  <SelectItem value="15d" className="text-xs">
+                    Últimos 15 dias
+                  </SelectItem>
+                  <SelectItem value="30d" className="text-xs">
+                    Últimos 30 dias
+                  </SelectItem>
                   <SelectItem value="month" className="text-xs">
                     Este mês (MTD)
+                  </SelectItem>
+                  <SelectItem value="90d" className="text-xs">
+                    Últimos 90 dias
                   </SelectItem>
                   {recentMonths.map((m) => (
                     <SelectItem key={m.value} value={m.value} className="text-xs">
@@ -368,8 +386,18 @@ export function OneOnOneDeckModal({
               </span>
             </div>
           ) : !deck ? (
-            <div className="py-16 text-center text-xs text-muted-foreground">
-              Não foi possível carregar os dados deste recorte.
+            <div className="py-16 flex flex-col items-center justify-center gap-3 text-center">
+              <p className="text-xs text-muted-foreground max-w-md">
+                {loadError || "Não foi possível carregar os dados deste recorte."}
+              </p>
+              <button
+                type="button"
+                onClick={() => void loadDeck(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-muted/40 hover:bg-muted px-3.5 py-2 text-xs font-bold text-foreground transition cursor-pointer"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                <span>Tentar novamente</span>
+              </button>
             </div>
           ) : (
             <>
