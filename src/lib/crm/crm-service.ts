@@ -130,6 +130,7 @@ import {
   syncConversationDeals,
   lockContactDeals,
   linkContactToDeal,
+  clearUnconfirmedContactAccountIfOrphaned,
   DealRequiredError,
   assertDealsCanBeRemoved,
 } from "./deal-associations";
@@ -2409,15 +2410,38 @@ export class CrmService {
           .where(and(eq(contacts.id, contactId), eq(contacts.tenantId, tenantId)));
 
         if (newAccountId) {
-          const accountDeals = await tx
-            .select({ id: crmDeals.id })
-            .from(crmDeals)
-            .where(and(eq(crmDeals.tenantId, tenantId), eq(crmDeals.accountId, newAccountId)));
-          for (const accDeal of accountDeals) {
-            await linkContactToDeal(tx, tenantId, accDeal.id, contactId, {
-              role: "participant",
-              operatorId,
-            });
+          const [targetAccount] = await tx
+            .select({
+              id: crmAccounts.id,
+              name: crmAccounts.name,
+              tradeName: crmAccounts.tradeName,
+              document: crmAccounts.document,
+            })
+            .from(crmAccounts)
+            .where(and(eq(crmAccounts.tenantId, tenantId), eq(crmAccounts.id, newAccountId)))
+            .limit(1);
+
+          const accountContactsCountRows = await tx
+            .select({ id: contacts.id })
+            .from(contacts)
+            .where(and(eq(contacts.tenantId, tenantId), eq(contacts.accountId, newAccountId)));
+
+          if (
+            targetAccount &&
+            isAccountEligibleForCrossContactPropagation({
+              name: targetAccount.name,
+              tradeName: targetAccount.tradeName,
+              document: targetAccount.document,
+              contactCount: accountContactsCountRows.length,
+            })
+          ) {
+            const accountDeals = await tx
+              .select({ id: crmDeals.id })
+              .from(crmDeals)
+              .where(and(eq(crmDeals.tenantId, tenantId), eq(crmDeals.accountId, newAccountId)));
+            for (const accDeal of accountDeals) {
+              await linkContactToDeal(tx, tenantId, contactId, accDeal.id, operatorId ?? null);
+            }
           }
         }
       }
@@ -2799,7 +2823,7 @@ export class CrmService {
   ) {
     return await db.transaction(async (tx) => {
       const [deal] = await tx
-        .select({ id: crmDeals.id })
+        .select({ id: crmDeals.id, accountId: crmDeals.accountId })
         .from(crmDeals)
         .where(and(eq(crmDeals.id, dealId), eq(crmDeals.tenantId, tenantId)))
         .for("update")
@@ -2842,13 +2866,24 @@ export class CrmService {
       }
 
       const [removedContact] = await tx
-        .select({ name: contacts.name, phone: contacts.phone })
+        .select({
+          name: contacts.name,
+          phone: contacts.phone,
+        })
         .from(contacts)
         .where(and(eq(contacts.id, contactId), eq(contacts.tenantId, tenantId)))
         .limit(1);
 
       await lockContactDeals(tx, tenantId, contactId);
       await tx.delete(crmDealContacts).where(and(eq(crmDealContacts.tenantId, tenantId), eq(crmDealContacts.id, existing.id)));
+
+      const clearedUnconfirmedAccountId = await clearUnconfirmedContactAccountIfOrphaned(
+        tx,
+        tenantId,
+        contactId,
+        deal.accountId,
+        operatorId,
+      );
 
       await this.logDealEvent(
         tenantId,
@@ -2861,6 +2896,7 @@ export class CrmService {
           contactPhone: removedContact?.phone || null,
           role: existing.role,
           wasPrimary: existing.isPrimary,
+          ...(clearedUnconfirmedAccountId ? { clearedUnconfirmedAccountId } : {}),
         },
         tx,
       );
@@ -8322,7 +8358,7 @@ export class CrmService {
     return await db.transaction(async (tx) => {
       // Valida entidades no tenant e serializa remoção de participante
       const [deal] = await tx
-        .select({ id: crmDeals.id })
+        .select({ id: crmDeals.id, accountId: crmDeals.accountId })
         .from(crmDeals)
         .where(and(eq(crmDeals.id, dealId), eq(crmDeals.tenantId, tenantId)))
         .for("update")
@@ -8411,6 +8447,13 @@ export class CrmService {
                   eq(crmDealContacts.contactId, conv.contactId),
                 ),
               );
+            await clearUnconfirmedContactAccountIfOrphaned(
+              tx,
+              tenantId,
+              conv.contactId,
+              deal.accountId,
+              operatorId,
+            );
           }
         }
         const [primary] = await tx.select({ id: crmDealContacts.id }).from(crmDealContacts)

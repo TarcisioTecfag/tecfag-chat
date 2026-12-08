@@ -27,19 +27,15 @@ export async function registerContactDeal(
   input: ContactDealInput,
 ): Promise<string> {
   if (input.dealId) {
-    const deal = await linkContactToDeal(
+    // Vincular contato a um card existente nunca deve copiar silenciosamente o accountId/CNPJ
+    // da negociação para o cadastro do contato (evita contaminação cruzada de empresas).
+    await linkContactToDeal(
       tx,
       session.tenantId,
       contactId,
       input.dealId.trim(),
       session.operator.id,
     );
-    if (!accountId && deal?.accountId) {
-      await tx
-        .update(contacts)
-        .set({ accountId: deal.accountId })
-        .where(and(eq(contacts.tenantId, session.tenantId), eq(contacts.id, contactId)));
-    }
     return input.dealId.trim();
   }
   if (!input.newDeal || typeof input.newDeal !== "object") throw new DealRequiredError();

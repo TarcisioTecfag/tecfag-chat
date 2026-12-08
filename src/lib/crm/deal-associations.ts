@@ -6,6 +6,7 @@ import {
   conversationDealContexts,
   conversations,
   crmAccounts,
+  crmContactAccountHistory,
   crmDeals,
   crmDealActivities,
   crmDealContacts,
@@ -17,6 +18,7 @@ import {
 } from "../../db/schema";
 import { getContactDealRows, resolveRelatedContactIds } from "./contact-deals-query";
 import { isAccountEligibleForCrossContactPropagation } from "./generic-account-guard";
+import { resolveAuditOrigin } from "../audit/audit-context";
 
 export type DealTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 export const DEAL_REQUIRED_MESSAGE =
@@ -358,7 +360,7 @@ export async function linkContactToDeal(
 ) {
   await lockContactDeals(tx, tenantId, contactId);
   const [contact] = await tx
-    .select({ id: contacts.id })
+    .select({ id: contacts.id, name: contacts.name, phone: contacts.phone })
     .from(contacts)
     .where(and(eq(contacts.tenantId, tenantId), eq(contacts.id, contactId)))
     .limit(1);
@@ -379,13 +381,59 @@ export async function linkContactToDeal(
     .from(crmDealContacts)
     .where(and(eq(crmDealContacts.tenantId, tenantId), eq(crmDealContacts.dealId, dealId)));
   if (!participants.some((p) => p.contactId === contactId)) {
+    const isPrimary = !participants.some((p) => p.isPrimary);
     await tx.insert(crmDealContacts).values({
       id: `dc-${crypto.randomUUID()}`,
       tenantId,
       dealId,
       contactId,
       role: "buyer",
-      isPrimary: !participants.some((p) => p.isPrimary),
+      isPrimary,
+    });
+
+    const sanitizedOperatorId =
+      operatorId && !operatorId.startsWith("mcp:") && !operatorId.startsWith("system:")
+        ? operatorId
+        : null;
+    const auditMetadata = {
+      contactId,
+      contactName: contact.name || null,
+      contactPhone: contact.phone || null,
+      role: "buyer",
+      isPrimary,
+      source: "link_contact_to_deal",
+    };
+    const resolvedOrigin = resolveAuditOrigin({
+      tenantId,
+      operatorId: sanitizedOperatorId,
+      metadata: auditMetadata,
+    });
+    const eventOperatorId =
+      resolvedOrigin.actorOperatorId &&
+      !resolvedOrigin.actorOperatorId.startsWith("mcp:") &&
+      !resolvedOrigin.actorOperatorId.startsWith("system:")
+        ? resolvedOrigin.actorOperatorId
+        : sanitizedOperatorId;
+
+    await tx.insert(crmDealEvents).values({
+      id: `evt-${crypto.randomUUID()}`,
+      tenantId,
+      dealId,
+      eventType: "participant_added",
+      operatorId: eventOperatorId,
+      actorType: resolvedOrigin.actorType,
+      sourceChannel: resolvedOrigin.sourceChannel,
+      actorName: resolvedOrigin.actorName,
+      clientIp: resolvedOrigin.clientIp,
+      mcpKeyId: resolvedOrigin.mcpKeyId,
+      mcpKeyLabel: resolvedOrigin.mcpKeyLabel,
+      metadata: {
+        ...auditMetadata,
+        actorType: resolvedOrigin.actorType,
+        sourceChannel: resolvedOrigin.sourceChannel,
+        actorName: resolvedOrigin.actorName,
+      },
+      createdAt: new Date(),
     });
   }
   const convs = await tx
@@ -394,6 +442,109 @@ export async function linkContactToDeal(
     .where(and(eq(conversations.tenantId, tenantId), eq(conversations.contactId, contactId)));
   for (const conv of convs)
     await syncConversationDeals(tx, tenantId, conv.id, contactId, operatorId);
+}
+
+/**
+ * Quando um contato é removido de uma negociação vinculada a uma empresa (`dealAccountId`),
+ * verifica se o `contacts.accountId` desse contato era apenas um vínculo não confirmado
+ * (sem CNPJ correspondente, sem outros cards na mesma empresa e sem registro explícito em
+ * `crm_contact_account_history`). Se for órfão/não confirmado, limpa `contacts.accountId`
+ * para impedir que futuras negociações desse contato voltem a herdar a empresa alheia.
+ */
+export async function clearUnconfirmedContactAccountIfOrphaned(
+  tx: DealTransaction,
+  tenantId: string,
+  contactId: string,
+  dealAccountId: string | null | undefined,
+  operatorId: string | null,
+): Promise<string | null> {
+  if (!dealAccountId) return null;
+
+  const [contact] = await tx
+    .select({
+      accountId: contacts.accountId,
+      cnpj: contacts.cnpj,
+    })
+    .from(contacts)
+    .where(and(eq(contacts.tenantId, tenantId), eq(contacts.id, contactId)))
+    .limit(1);
+
+  if (!contact || contact.accountId !== dealAccountId) {
+    return null;
+  }
+
+  const [dealAccount] = await tx
+    .select({ document: crmAccounts.document })
+    .from(crmAccounts)
+    .where(and(eq(crmAccounts.tenantId, tenantId), eq(crmAccounts.id, dealAccountId)))
+    .limit(1);
+
+  const contactCnpjDigits = (contact.cnpj || "").replace(/\D/g, "");
+  const accountDocDigits = (dealAccount?.document || "").replace(/\D/g, "");
+  const hasMatchingOwnCnpj =
+    contactCnpjDigits.length === 14 &&
+    accountDocDigits.length === 14 &&
+    contactCnpjDigits === accountDocDigits;
+  if (hasMatchingOwnCnpj) {
+    return null;
+  }
+
+  const [otherAccountDeal] = await tx
+    .select({ id: crmDealContacts.id })
+    .from(crmDealContacts)
+    .innerJoin(
+      crmDeals,
+      and(eq(crmDeals.id, crmDealContacts.dealId), eq(crmDeals.tenantId, tenantId)),
+    )
+    .where(
+      and(
+        eq(crmDealContacts.tenantId, tenantId),
+        eq(crmDealContacts.contactId, contactId),
+        eq(crmDeals.accountId, dealAccountId),
+      ),
+    )
+    .limit(1);
+  if (otherAccountDeal) {
+    return null;
+  }
+
+  const [explicitAccountHistory] = await tx
+    .select({ id: crmContactAccountHistory.id })
+    .from(crmContactAccountHistory)
+    .where(
+      and(
+        eq(crmContactAccountHistory.tenantId, tenantId),
+        eq(crmContactAccountHistory.contactId, contactId),
+        eq(crmContactAccountHistory.accountId, dealAccountId),
+      ),
+    )
+    .limit(1);
+  if (explicitAccountHistory) {
+    return null;
+  }
+
+  await tx
+    .update(contacts)
+    .set({ accountId: null })
+    .where(and(eq(contacts.tenantId, tenantId), eq(contacts.id, contactId)));
+
+  const sanitizedOperatorId =
+    operatorId && !operatorId.startsWith("mcp:") && !operatorId.startsWith("system:")
+      ? operatorId
+      : null;
+
+  await tx.insert(crmContactAccountHistory).values({
+    id: `cah-${crypto.randomUUID()}`,
+    tenantId,
+    contactId,
+    accountId: null,
+    reason:
+      "Vínculo de empresa não confirmado removido automaticamente ao desvincular participante da negociação",
+    changedByOperatorId: sanitizedOperatorId,
+    createdAt: new Date(),
+  });
+
+  return dealAccountId;
 }
 
 /** Ao selecionar uma empresa, inclui seus contatos sem substituir participantes anteriores (exceto contas-balde/genéricas). */

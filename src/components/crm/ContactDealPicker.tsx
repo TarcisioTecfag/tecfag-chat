@@ -5,6 +5,11 @@ import type { LinkedDealSummary } from "./PhoneContactSuggestions";
 import { CustomFieldsEditor } from "./CustomFieldsEditor";
 import { DealStatusBadge, DEAL_STATUS_OPTIONS } from "./deal-status-config";
 import { formatPhoneNumber, formatCNPJ, formatCPF } from "@/lib/utils";
+import {
+  canConfirmExistingDealSelection,
+  isCrossClientDealSelection,
+  shouldAutoSelectContactDeal,
+} from "@/lib/crm/contact-deal-picker-policy";
 import { ensureMiniChatBodyEventGuard } from "@/components/ui/dialog";
 import {
   Select,
@@ -36,6 +41,8 @@ import {
   Layers,
   Eye,
   AlertCircle,
+  AlertTriangle,
+  Check,
 } from "lucide-react";
 
 export interface DealPreviewItem {
@@ -196,6 +203,7 @@ export function ContactDealModal({
 
   const [deals, setDeals] = useState<DealPreviewItem[]>([]);
   const [contactLinkedDeals, setContactLinkedDeals] = useState<DealPreviewItem[]>([]);
+  const [directLinkedDealIds, setDirectLinkedDealIds] = useState<string[]>([]);
   const [pipelines, setPipelines] = useState<PipelineOption[]>([]);
   const [operators, setOperators] = useState<Array<{ id: string; name: string }>>([]);
 
@@ -203,21 +211,29 @@ export function ContactDealModal({
   const [loadingContactDeals, setLoadingContactDeals] = useState(false);
   const [error, setError] = useState("");
 
+  // Seleção explícita do usuário (separada de preview/inspeção) + confirmação de vínculo cruzado
+  const [selectedDealId, setSelectedDealId] = useState<string>(value.dealId || "");
+  const [crossClientConfirmed, setCrossClientConfirmed] = useState(false);
+
   // Card atualmente inspecionado na coluna de Preview
   const [inspectedDealId, setInspectedDealId] = useState<string>(value.dealId || "");
   const [detailedDeal, setDetailedDeal] = useState<any | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
 
-  // Sincroniza modo quando abre o modal
+  // Sincroniza modo e limpa estados transitórios quando abre o modal
   useEffect(() => {
     if (!effectiveOpen) return;
+    setError("");
+    setCrossClientConfirmed(false);
     if (value.newDeal) {
       setMode("new");
+      setSelectedDealId("");
+      setInspectedDealId("");
     } else {
       setMode("existing");
-      if (value.dealId) {
-        setInspectedDealId(value.dealId);
-      }
+      const initialDealId = value.dealId || "";
+      setSelectedDealId(initialDealId);
+      setInspectedDealId(initialDealId);
     }
   }, [effectiveOpen]);
 
@@ -263,6 +279,7 @@ export function ContactDealModal({
 
     if (!contactId && !accountId && contactPhone.length < 8 && contactName.length < 3) {
       setContactLinkedDeals([]);
+      setDirectLinkedDealIds([]);
       return;
     }
 
@@ -270,6 +287,7 @@ export function ContactDealModal({
     (async () => {
       try {
         const collected: DealPreviewItem[] = [];
+        const directIds: string[] = [];
         const seen = new Set<string>();
 
         if (contactId) {
@@ -283,6 +301,7 @@ export function ContactDealModal({
               if (!seen.has(d.id)) {
                 seen.add(d.id);
                 collected.push(d);
+                directIds.push(d.id);
               }
             }
           }
@@ -299,12 +318,13 @@ export function ContactDealModal({
               if (!seen.has(d.id)) {
                 seen.add(d.id);
                 collected.push(d);
+                directIds.push(d.id);
               }
             }
           }
         }
 
-        // Se é um contato novo mas informou telefone ou nome, busca cards com esse telefone/nome como sugestão
+        // Se é um contato novo mas informou telefone ou nome, busca cards com esse telefone/nome apenas como sugestão visual (sem pré-seleção)
         if (!contactId && collected.length === 0 && (contactPhone.length >= 8 || contactName.length >= 3)) {
           const term = contactPhone.length >= 8 ? contactPhone.slice(-8) : contactName;
           const res = await fetch(
@@ -324,10 +344,20 @@ export function ContactDealModal({
 
         if (!controller.signal.aborted) {
           setContactLinkedDeals(collected);
-          // Se ainda não há um card selecionado e existem cards vinculados ao contato, pré-seleciona o primeiro
-          if (collected.length > 0 && !value.dealId && !value.newDeal) {
+          setDirectLinkedDealIds(directIds);
+          // Pré-seleciona SOMENTE quando o contato/empresa já possui vínculo direto com o card
+          if (
+            shouldAutoSelectContactDeal({
+              hasDirectContactOrAccountMatch: directIds.length > 0,
+              linkedDealsCount: collected.length,
+              hasExplicitDealId: Boolean(value.dealId),
+              hasNewDealDraft: Boolean(value.newDeal),
+            })
+          ) {
             const first = collected[0];
+            setSelectedDealId(first.id);
             setInspectedDealId(first.id);
+            setCrossClientConfirmed(false);
             emitChange({ dealId: first.id }, first);
           }
         }
@@ -374,9 +404,8 @@ export function ContactDealModal({
         if (!controller.signal.aborted) {
           const list: DealPreviewItem[] = Array.isArray(data.deals) ? data.deals : [];
           setDeals(list);
-          if (!inspectedDealId && list.length > 0 && contactLinkedDeals.length === 0) {
-            setInspectedDealId(list[0].id);
-          }
+          // NUNCA pré-selecionar nem pré-inspecionar o 1º card da lista global do CRM:
+          // quando o contato não possui card vinculado, a escolha deve ser 100% explícita.
         }
       } catch (e) {
         if (!controller.signal.aborted) {
@@ -423,6 +452,11 @@ export function ContactDealModal({
     [contactLinkedDeals]
   );
 
+  const directLinkedIdsSet = useMemo(
+    () => new Set(directLinkedDealIds),
+    [directLinkedDealIds]
+  );
+
   // Filtra a lista geral para não duplicar os cards que já aparecem na seção superior (quando sem busca ativa)
   const searchResultDeals = useMemo(() => {
     if (search.trim()) return deals;
@@ -439,6 +473,57 @@ export function ContactDealModal({
   }, [inspectedDealId, contactLinkedDeals, deals, detailedDeal]);
 
   const activePreviewDeal = detailedDeal?.id === inspectedDealId ? detailedDeal : inspectedBaseDeal;
+
+  const effectiveSelectedDealId = value.dealId || selectedDealId;
+  const isSelectedAlreadyLinked = Boolean(
+    effectiveSelectedDealId && directLinkedIdsSet.has(effectiveSelectedDealId)
+  );
+  const selectedDetailReady = Boolean(
+    effectiveSelectedDealId && detailedDeal?.id === effectiveSelectedDealId && !loadingDetail
+  );
+  const selectedDealParticipantIds = useMemo(() => {
+    if (!effectiveSelectedDealId || detailedDeal?.id !== effectiveSelectedDealId) return [];
+    if (!Array.isArray(detailedDeal?.contacts)) return [];
+    return detailedDeal.contacts
+      .map((dc: any) => dc.contactId || dc.contact?.id)
+      .filter((id: unknown): id is string => typeof id === "string" && id.trim().length > 0);
+  }, [effectiveSelectedDealId, detailedDeal]);
+
+  const requiresCrossClientConfirm = useMemo(() => {
+    if (!effectiveSelectedDealId) return false;
+    const targetDeal =
+      (activePreviewDeal?.id === effectiveSelectedDealId ? activePreviewDeal : null) ||
+      contactLinkedDeals.find((d) => d.id === effectiveSelectedDealId) ||
+      deals.find((d) => d.id === effectiveSelectedDealId) ||
+      null;
+    return isCrossClientDealSelection({
+      dealId: effectiveSelectedDealId,
+      isAlreadyLinkedToContact: isSelectedAlreadyLinked,
+      contactId: contactContext?.id || contactContext?.contactId || null,
+      contactAccountId: contactContext?.accountId || null,
+      dealAccountId: targetDeal?.accountId || targetDeal?.account?.id || null,
+      dealContactsCount: targetDeal?.contactsCount ?? null,
+      dealParticipantContactIds: selectedDealParticipantIds,
+    });
+  }, [
+    effectiveSelectedDealId,
+    activePreviewDeal,
+    contactLinkedDeals,
+    deals,
+    isSelectedAlreadyLinked,
+    contactContext?.id,
+    contactContext?.contactId,
+    contactContext?.accountId,
+    selectedDealParticipantIds,
+  ]);
+
+  const canConfirmExisting = canConfirmExistingDealSelection({
+    selectedDealId: effectiveSelectedDealId,
+    isAlreadyLinkedToContact: isSelectedAlreadyLinked,
+    loadingDetail: !isSelectedAlreadyLinked && (!selectedDetailReady || loadingDetail),
+    requiresCrossClientConfirmation: requiresCrossClientConfirm,
+    crossClientConfirmed,
+  });
 
   const getPipelineAndStage = (pipelineId?: string | null, stageId?: string | null) => {
     const pipeline = pipelines.find((p) => p.id === pipelineId);
@@ -461,12 +546,17 @@ export function ContactDealModal({
   const draftStages = currentDraftPipeline?.stages || [];
 
   const handleSelectDealItem = (deal: DealPreviewItem) => {
+    setSelectedDealId(deal.id);
     setInspectedDealId(deal.id);
+    setCrossClientConfirmed(false);
+    setError("");
     emitChange({ dealId: deal.id }, deal);
   };
 
   const handleSwitchToNew = () => {
     setMode("new");
+    setError("");
+    setCrossClientConfirmed(false);
     const defaultPipeline = pipelines.find((p) => p.isDefault) || pipelines[0];
     const defaultStage = defaultPipeline?.stages?.[0];
     const suggestedTitle =
@@ -486,9 +576,19 @@ export function ContactDealModal({
 
   const handleConfirm = () => {
     if (mode === "existing") {
-      const chosenId = value.dealId || inspectedDealId;
+      const chosenId = effectiveSelectedDealId;
       if (!chosenId) {
-        setError("Selecione uma negociação na lista para continuar.");
+        setError("Selecione explicitamente uma negociação na lista ou crie uma nova para continuar.");
+        return;
+      }
+      if (!isSelectedAlreadyLinked && (!selectedDetailReady || loadingDetail)) {
+        setError("Aguarde o carregamento completo dos detalhes da negociação antes de confirmar.");
+        return;
+      }
+      if (requiresCrossClientConfirm && !crossClientConfirmed) {
+        setError(
+          "Este card pertence a outro cliente/empresa. Marque a confirmação de vínculo cruzado antes de prosseguir."
+        );
         return;
       }
       const chosenMeta =
@@ -610,8 +710,12 @@ export function ContactDealModal({
                 onClick={() => {
                   setMode("existing");
                   setError("");
-                  if (inspectedDealId) {
-                    emitChange({ dealId: inspectedDealId }, activePreviewDeal);
+                  if (selectedDealId) {
+                    const selectedMeta =
+                      contactLinkedDeals.find((d) => d.id === selectedDealId) ||
+                      deals.find((d) => d.id === selectedDealId) ||
+                      (activePreviewDeal?.id === selectedDealId ? activePreviewDeal : null);
+                    emitChange({ dealId: selectedDealId }, selectedMeta);
                   } else {
                     emitChange({});
                   }
@@ -741,6 +845,31 @@ export function ContactDealModal({
             <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-12 divide-y md:divide-y-0 md:divide-x divide-border overflow-hidden">
               {/* COLUNA ESQUERDA: Cards Vinculados + Resultados da Busca */}
               <div className="md:col-span-5 overflow-y-auto p-4 space-y-4 scrollbar-thin bg-muted/10">
+                {/* Alerta orientativo quando o contato não possui nenhum card vinculado */}
+                {!loadingContactDeals && directLinkedDealIds.length === 0 && (
+                  <div className="rounded-2xl border border-amber-500/35 bg-amber-500/[0.08] p-3.5 space-y-2">
+                    <div className="flex items-start gap-2">
+                      <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                      <div className="space-y-1 min-w-0">
+                        <p className="text-xs font-extrabold text-foreground">
+                          Este contato ainda não possui card vinculado
+                        </p>
+                        <p className="text-[11px] text-muted-foreground leading-relaxed">
+                          Para evitar misturar clientes diferentes no mesmo card, crie uma nova negociação ou pesquise pelo nome/CNPJ exato abaixo.
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleSwitchToNew}
+                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-primary px-3 py-2 text-xs font-bold text-primary-foreground shadow-2xs hover:opacity-90 transition cursor-pointer"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>Criar nova negociação para este contato</span>
+                    </button>
+                  </div>
+                )}
+
                 {/* Seção 1: Cards que JÁ possuem este contato / empresa vinculada */}
                 {(loadingContactDeals || contactLinkedDeals.length > 0) && (
                   <div className="space-y-2">
@@ -764,8 +893,7 @@ export function ContactDealModal({
                     ) : (
                       <div className="space-y-2">
                         {contactLinkedDeals.map((deal) => {
-                          const isSelected =
-                            (value.dealId || inspectedDealId) === deal.id;
+                          const isSelected = effectiveSelectedDealId === deal.id;
                           const { pipelineName, stageName } = getPipelineAndStage(
                             deal.pipelineId,
                             deal.stageId
@@ -862,9 +990,8 @@ export function ContactDealModal({
                   ) : (
                     <div className="space-y-2">
                       {searchResultDeals.map((deal) => {
-                        const isSelected =
-                          (value.dealId || inspectedDealId) === deal.id;
-                        const isAlreadyLinked = linkedIdsSet.has(deal.id);
+                        const isSelected = effectiveSelectedDealId === deal.id;
+                        const isAlreadyLinked = directLinkedIdsSet.has(deal.id);
                         const { pipelineName, stageName } = getPipelineAndStage(
                           deal.pipelineId,
                           deal.stageId
@@ -931,7 +1058,7 @@ export function ContactDealModal({
                         activePreviewDeal.pipelineId,
                         activePreviewDeal.stageId
                       );
-                    const isAlreadyLinked = linkedIdsSet.has(activePreviewDeal.id);
+                    const isAlreadyLinked = directLinkedIdsSet.has(activePreviewDeal.id);
                     const accountObj = activePreviewDeal.account;
                     const formattedDoc = formatDoc(
                       accountObj?.document,
@@ -943,9 +1070,96 @@ export function ContactDealModal({
                     const dealProducts: any[] = Array.isArray(detailedDeal?.products)
                       ? detailedDeal.products
                       : [];
+                    const otherParticipantNames = dealContacts
+                      .map((dc: any) => dc.contact)
+                      .filter(
+                        (c: any) =>
+                          c &&
+                          c.id !== (contactContext?.id || contactContext?.contactId || null)
+                      )
+                      .map((c: any) => c.name || c.phone || "Outro contato");
 
                     return (
                       <div className="space-y-4 animate-in fade-in duration-150">
+                        {/* Alerta obrigatório quando o card selecionado pertence a outro cliente/empresa */}
+                        {requiresCrossClientConfirm &&
+                          activePreviewDeal.id === effectiveSelectedDealId && (
+                            <div
+                              role="alert"
+                              className="rounded-2xl border-2 border-amber-500/60 bg-amber-500/[0.10] p-4 space-y-3"
+                            >
+                              <div className="flex items-start gap-2.5">
+                                <AlertTriangle className="h-5 w-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                                <div className="space-y-1 min-w-0">
+                                  <p className="text-xs font-extrabold uppercase tracking-wide text-amber-800 dark:text-amber-300">
+                                    Atenção: este card já pertence a outro cliente/empresa
+                                  </p>
+                                  <p className="text-[11px] text-foreground/90 leading-relaxed">
+                                    Responsável atual:{" "}
+                                    <strong>{getOperatorName(activePreviewDeal.operatorId)}</strong>
+                                    {accountObj?.name ? (
+                                      <>
+                                        {" "}• Empresa:{" "}
+                                        <strong>
+                                          {accountObj.name}
+                                          {formattedDoc ? ` (${formattedDoc})` : ""}
+                                        </strong>
+                                      </>
+                                    ) : null}
+                                    {otherParticipantNames.length > 0 ? (
+                                      <>
+                                        {" "}• Participantes:{" "}
+                                        <strong>{otherParticipantNames.join(", ")}</strong>
+                                      </>
+                                    ) : null}
+                                    .
+                                  </p>
+                                  <p className="text-[11px] text-muted-foreground">
+                                    Se este contato for de outro cliente, clique em{" "}
+                                    <button
+                                      type="button"
+                                      onClick={handleSwitchToNew}
+                                      className="font-bold text-primary underline cursor-pointer"
+                                    >
+                                      Criar nova negociação
+                                    </button>{" "}
+                                    para não misturar atendimentos.
+                                  </p>
+                                </div>
+                              </div>
+
+                              <button
+                                type="button"
+                                role="checkbox"
+                                aria-checked={crossClientConfirmed}
+                                onClick={() => {
+                                  setCrossClientConfirmed((prev) => !prev);
+                                  setError("");
+                                }}
+                                className={`flex w-full items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left text-xs font-bold transition cursor-pointer ${
+                                  crossClientConfirmed
+                                    ? "border-emerald-500/60 bg-emerald-500/10 text-emerald-900 dark:text-emerald-200"
+                                    : "border-amber-500/50 bg-card text-foreground hover:bg-amber-500/[0.06]"
+                                }`}
+                              >
+                                <span
+                                  className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border transition ${
+                                    crossClientConfirmed
+                                      ? "border-emerald-600 bg-emerald-600 text-white"
+                                      : "border-amber-600/60 bg-background"
+                                  }`}
+                                >
+                                  {crossClientConfirmed && <Check className="h-3 w-3 stroke-[3]" />}
+                                </span>
+                                <span>
+                                  Confirmo que{" "}
+                                  <strong>{contactContext?.name || "este contato"}</strong> faz parte
+                                  desta mesma negociação ({activePreviewDeal.title}).
+                                </span>
+                              </button>
+                            </div>
+                          )}
+
                         {/* Cabeçalho da Preview */}
                         <div className="rounded-2xl border border-border bg-muted/20 p-4 space-y-3">
                           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1461,17 +1675,35 @@ export function ContactDealModal({
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-muted/25 px-6 py-4 shrink-0">
           <div className="min-w-0 text-xs">
             {mode === "existing" ? (
-              activePreviewDeal ? (
+              effectiveSelectedDealId && activePreviewDeal ? (
                 <div className="flex items-center gap-2 truncate">
-                  <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
-                  <span className="text-muted-foreground">Card selecionado:</span>
-                  <strong className="text-foreground truncate max-w-[360px]">
-                    {activePreviewDeal.title}
-                  </strong>
+                  {!isSelectedAlreadyLinked && (!selectedDetailReady || loadingDetail) ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin text-primary shrink-0" />
+                      <span className="text-muted-foreground">
+                        Carregando detalhes do card para validação...
+                      </span>
+                    </>
+                  ) : requiresCrossClientConfirm && !crossClientConfirmed ? (
+                    <>
+                      <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
+                      <span className="text-amber-700 dark:text-amber-400 font-semibold truncate">
+                        Confirme o alerta acima para vincular ao card "{activePreviewDeal.title}"
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                      <span className="text-muted-foreground">Card selecionado:</span>
+                      <strong className="text-foreground truncate max-w-[360px]">
+                        {activePreviewDeal.title}
+                      </strong>
+                    </>
+                  )}
                 </div>
               ) : (
                 <span className="text-muted-foreground">
-                  Clique em uma negociação da lista para revisar e vincular.
+                  Clique em uma negociação da lista ou crie uma nova para continuar.
                 </span>
               )
             ) : (
@@ -1499,7 +1731,7 @@ export function ContactDealModal({
               disabled={
                 effectiveSaving ||
                 (mode === "existing"
-                  ? !(value.dealId || inspectedDealId)
+                  ? !canConfirmExisting
                   : !draft.title.trim() || !draft.pipelineId || !draft.stageId)
               }
               onClick={handleConfirm}

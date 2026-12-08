@@ -761,25 +761,46 @@ export async function writeDealCwrClassification(
       .where(and(eq(crmDeals.tenantId, cleanTenant), eq(crmDeals.id, cleanDealId)));
 
     const originTag = options?.origin?.trim() || "marketing_cwr_classification";
+    const rawOperatorId = options?.operatorId ?? null;
+    const isSyntheticActorId = Boolean(
+      rawOperatorId && (rawOperatorId.startsWith("mcp:") || rawOperatorId.startsWith("system:")),
+    );
+    const fkSafeInputOperatorId = isSyntheticActorId ? null : rawOperatorId;
     const resolvedOrigin = resolveAuditOrigin({
       tenantId: cleanTenant,
-      operatorId: options?.operatorId ?? null,
+      operatorId: fkSafeInputOperatorId,
       operatorName: options?.actorName ?? null,
       metadata: { origin: originTag },
       override: {
-        ...(options?.actorType ? { actorType: options.actorType } : {}),
-        ...(options?.sourceChannel ? { sourceChannel: options.sourceChannel } : {}),
+        ...(options?.actorType
+          ? { actorType: options.actorType }
+          : isSyntheticActorId
+            ? { actorType: "system" }
+            : {}),
+        ...(options?.sourceChannel
+          ? { sourceChannel: options.sourceChannel }
+          : rawOperatorId?.startsWith("mcp:")
+            ? { sourceChannel: "mcp" }
+            : {}),
         ...(options?.actorName ? { actorName: options.actorName } : {}),
-        ...(options?.operatorId !== undefined ? { actorOperatorId: options.operatorId } : {}),
+        ...(fkSafeInputOperatorId !== null ? { actorOperatorId: fkSafeInputOperatorId } : {}),
       },
     });
+
+    const candidateEventOpId = fkSafeInputOperatorId ?? resolvedOrigin.actorOperatorId ?? null;
+    const safeEventOperatorId =
+      candidateEventOpId &&
+      !candidateEventOpId.startsWith("mcp:") &&
+      !candidateEventOpId.startsWith("system:")
+        ? candidateEventOpId
+        : null;
 
     await tx.insert(crmDealEvents).values({
       id: `ev-cwr-cf-${Date.now()}-${crypto.randomUUID().slice(0, 6)}`,
       tenantId: cleanTenant,
       dealId: cleanDealId,
       eventType: "custom_fields_changed",
-      operatorId: options?.operatorId ?? resolvedOrigin.actorOperatorId ?? null,
+      operatorId: safeEventOperatorId,
       actorType: resolvedOrigin.actorType,
       sourceChannel: resolvedOrigin.sourceChannel,
       actorName: resolvedOrigin.actorName,

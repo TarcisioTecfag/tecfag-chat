@@ -32,7 +32,6 @@ import {
   normalizeContactEmailsInput,
 } from "../../../lib/crm/contact-emails";
 import { getContactDealRows } from "../../../lib/crm/contact-deals-query";
-import { isAccountEligibleForCrossContactPropagation } from "../../../lib/crm/generic-account-guard";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -618,7 +617,10 @@ export const Route = createFileRoute("/api/contacts/$contactId")({
               .limit(1);
             account = acc || null;
           } else {
-            const { crmAccounts, crmDeals } = await import("../../../db/schema");
+            // GET é estritamente somente leitura: nunca mutar contacts.accountId em uma consulta
+            // nem herdar empresa de cards/participações cruzadas de outros contatos.
+            // Apenas exibe correspondência de empresa quando o próprio contato já possui CNPJ válido cadastrado.
+            const { crmAccounts } = await import("../../../db/schema");
             const cleanCnpj = (contact.cnpj || "").replace(/\D/g, "");
             if (cleanCnpj.length === 14) {
               const [accByCnpj] = await db
@@ -632,50 +634,6 @@ export const Route = createFileRoute("/api/contacts/$contactId")({
                 )
                 .limit(1);
               if (accByCnpj) account = accByCnpj;
-            }
-            if (!account) {
-              const [dealWithAcc] = await db
-                .select({ account: crmAccounts })
-                .from(crmDealContacts)
-                .innerJoin(
-                  crmDeals,
-                  and(
-                    eq(crmDeals.id, crmDealContacts.dealId),
-                    eq(crmDeals.tenantId, session.tenantId),
-                  ),
-                )
-                .innerJoin(
-                  crmAccounts,
-                  and(
-                    eq(crmAccounts.id, crmDeals.accountId),
-                    eq(crmAccounts.tenantId, session.tenantId),
-                  ),
-                )
-                .where(
-                  and(
-                    eq(crmDealContacts.tenantId, session.tenantId),
-                    eq(crmDealContacts.contactId, contact.id),
-                  ),
-                )
-                .limit(1);
-              if (
-                dealWithAcc?.account &&
-                isAccountEligibleForCrossContactPropagation({
-                  name: dealWithAcc.account.name,
-                  tradeName: dealWithAcc.account.tradeName,
-                  document: dealWithAcc.account.document,
-                })
-              ) {
-                account = dealWithAcc.account;
-              }
-            }
-            if (account?.id) {
-              await db
-                .update(contacts)
-                .set({ accountId: account.id })
-                .where(and(eq(contacts.id, contact.id), eq(contacts.tenantId, session.tenantId)))
-                .catch(() => {});
-              contact.accountId = account.id;
             }
           }
 
