@@ -23,6 +23,11 @@ import {
   getGestaoResponseCache,
   invalidateAllGestaoCachesForTenant,
 } from "../../../lib/gestao-response-cache";
+import {
+  buildMissingPartUniqueModelMap,
+  pickPreferredPartDisplayName,
+  resolveMissingPartGroupKey,
+} from "../../../lib/recurrence-taxonomy";
 
 const missingPartsCache = getGestaoResponseCache<string>("gestao:missing-parts", {
   ttlMs: 20_000,
@@ -231,10 +236,15 @@ export const Route = createFileRoute("/api/gestao/missing-parts")({
               return true;
             });
 
-            // Agrupamento consolidado por (partNameNormalized, machineModel)
+            // Agrupamento consolidado por peça específica + modelo (unifica null quando há 1 modelo único)
+            const uniqueModelMap = buildMissingPartUniqueModelMap([...validCur, ...validPrev]);
             const prevGroupCounts = new Map<string, number>();
             for (const r of validPrev) {
-              const gKey = `${r.partNameNormalized}||${r.machineModel || ""}`;
+              const { groupKey: gKey } = resolveMissingPartGroupKey(
+                r.partNameNormalized,
+                r.machineModel,
+                uniqueModelMap,
+              );
               prevGroupCounts.set(gKey, (prevGroupCounts.get(gKey) ?? 0) + 1);
             }
 
@@ -264,12 +274,23 @@ export const Route = createFileRoute("/api/gestao/missing-parts")({
                   `${r.partNameRaw} ${r.machineModel || ""} ${r.contactName || ""}`.toLowerCase();
                 if (!hay.includes(search)) continue;
               }
-              const gKey = `${r.partNameNormalized}||${r.machineModel || ""}`;
+              const { groupKey: gKey, effectiveMachineModel } = resolveMissingPartGroupKey(
+                r.partNameNormalized,
+                r.machineModel,
+                uniqueModelMap,
+              );
               const existing = groupMap.get(gKey);
               const contactKey = r.contactId || r.contactName || r.conversationId;
               const opName = r.operatorId ? opMap.get(r.operatorId) || "Operador" : "Sem operador";
               if (existing) {
                 existing.count++;
+                existing.partNameDisplay = pickPreferredPartDisplayName(
+                  existing.partNameDisplay,
+                  r.partNameRaw,
+                );
+                if (!existing.machineModel && effectiveMachineModel) {
+                  existing.machineModel = effectiveMachineModel;
+                }
                 if (r.status === "open") existing.openCount++;
                 else if (r.status === "sent_to_purchasing") existing.sentToPurchasingCount++;
                 else if (r.status === "restocked") existing.restockedCount++;
@@ -286,7 +307,7 @@ export const Route = createFileRoute("/api/gestao/missing-parts")({
                   partNameDisplay: r.partNameRaw,
                   partNameNormalized: r.partNameNormalized,
                   partType: r.partType,
-                  machineModel: r.machineModel,
+                  machineModel: effectiveMachineModel,
                   count: 1,
                   openCount: r.status === "open" ? 1 : 0,
                   sentToPurchasingCount: r.status === "sent_to_purchasing" ? 1 : 0,

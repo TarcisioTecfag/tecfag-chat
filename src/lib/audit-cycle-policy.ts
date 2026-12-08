@@ -230,9 +230,43 @@ export interface CycleBusinessSlaMetrics {
   maxBusinessSeconds: number | null;
   overdueBusiness15mCount: number;
   severeBusiness30mCount: number;
+  severeBusiness60mCount: number;
+  severeBusiness120mCount: number;
   over24hRawCount: number;
   shouldForceLongGap: boolean;
   formattedSlaContext: string;
+}
+
+const OPERATIONAL_AUDIT_PROFILES = new Set(["pos_venda", "pecas", "financeiro", "geral"]);
+
+function isOperationalAuditProfile(auditProfile: string | null | undefined): boolean {
+  return OPERATIONAL_AUDIT_PROFILES.has((auditProfile || "").trim().toLowerCase());
+}
+
+/**
+ * Identifica mensagens curtas de mera cortesia/encerramento do cliente enviadas
+ * quando ele NÃO tem pergunta pendente (ex.: "Ok", "Obrigado!", "👍", "Combinado").
+ * Evita abrir relógio de SLA contra o operador quando o cliente apenas agradece ou encerra.
+ */
+const COURTESY_TOKEN_PATTERN =
+  "(?:ok+|okay|obrigad[oa]s?|obg+|muito\\s+obrigad[oa]|valeu+|vlw|blz|beleza|perfeito|show|combinado|certo|certinho|entendi|entendido|t[aá]\\s*(?:bom|ok|certo|[oó]timo)|j[oó]ia|excelente|maravilha|[oó]timo|legal|disponha|imagina|bom\\s+dia|boa\\s+tarde|boa\\s+noite|deus\\s+aben[cç]oe|am[eé]m|att|grato|grata|gratid[aã]o)";
+
+const PURE_CLIENT_COURTESY_ACK_REGEX = new RegExp(
+  `^${COURTESY_TOKEN_PATTERN}(?:[\\s,!.;-]+${COURTESY_TOKEN_PATTERN}){0,2}[\\s!.,;:]*$`,
+  "i",
+);
+
+const EMOJI_STRIP_REGEX = /[\p{Extended_Pictographic}\uFE0F]/gu;
+
+export function isNonExpectingClientCourtesy(content: string | null | undefined): boolean {
+  const raw = (content || "").trim();
+  if (!raw || raw.length > 48) return false;
+  if (raw.includes("?")) return false;
+  const withoutEmoji = raw.replace(EMOJI_STRIP_REGEX, "").trim();
+  const stripped = withoutEmoji.replace(/[\s!.,;:()\-_'"~*+]+/g, "");
+  if (!stripped) return true;
+  if (!/[a-zA-Z0-9À-ÿ]/.test(stripped)) return true;
+  return PURE_CLIENT_COURTESY_ACK_REGEX.test(withoutEmoji);
 }
 
 function formatMinutesSeconds(sec: number | null): string {
@@ -254,10 +288,17 @@ function formatMinutesSeconds(sec: number | null): string {
  * Se um BOT (`senderType === 'bot'`) interage ou transfere após a mensagem do cliente
  * (ex.: Fagner transfere às 08:19 depois do cliente escrever às 07:18), o relógio do
  * consultor humano passa a contar a partir do marco do handoff do bot.
+ *
+ * Calibração por perfil:
+ * - `pos_venda` / `pecas` / `financeiro` / `geral`: consultas de estoque, transportadora
+ *   e diagnósticos técnicos toleram retornos pontuais de 30–60min sem caracterizar
+ *   "demora longa". Força o flag apenas com mediana útil > 1h, >= 2 gaps > 2h ou 1 gap > 4h.
+ * - `comercial`: SLA mais ágil (força com mediana > 30min, >= 2 gaps > 1h ou 1 gap > 3h).
  */
 export function computeCycleBusinessSlaMetrics(
   cycleMsgs: AuditRawMessage[],
   cycleSlaLogs?: Array<{ responseTimeSeconds: number | null; isOverdue?: boolean | null }>,
+  auditProfile?: string | null,
 ): CycleBusinessSlaMetrics {
   const businessTurns: number[] = [];
   let waitingSinceMs: number | null = null;
@@ -270,6 +311,11 @@ export function computeCycleBusinessSlaMetrics(
 
     if (m.senderType === "client") {
       if (waitingSinceMs === null) {
+        // Ignora cortesia isolada pós-resposta humana ("Ok", "Obrigado!", "👍") para não
+        // contabilizar falsa espera até um follow-up horas ou dias depois.
+        if (isNonExpectingClientCourtesy(m.content)) {
+          continue;
+        }
         waitingSinceMs = ts;
         lastClientWaitStartMs = ts;
       }
@@ -293,7 +339,7 @@ export function computeCycleBusinessSlaMetrics(
         const bizSec = computeBusinessSecondsBetween(new Date(waitingSinceMs), new Date(ts));
         const rawSec = Math.floor((ts - (lastClientWaitStartMs ?? waitingSinceMs)) / 1000);
         if (rawSec > 86400) over24hRawCount++;
-        // Desconsidera gaps > 24h úteis (ex.: cliente sumiu e consultor deu follow-up dias depois)
+        // Desconsidera gaps > 10h úteis (1 dia útil inteiro — ex.: cliente sumiu e consultor deu follow-up dias depois)
         if (bizSec <= 10 * 3600) {
           businessTurns.push(bizSec);
         }
@@ -322,20 +368,27 @@ export function computeCycleBusinessSlaMetrics(
   const maxBusinessSeconds = businessTurns.length > 0 ? Math.max(...businessTurns) : null;
   const overdueBusiness15mCount = businessTurns.filter((s) => s > 900).length;
   const severeBusiness30mCount = businessTurns.filter((s) => s > 1800).length;
+  const severeBusiness60mCount = businessTurns.filter((s) => s > 3600).length;
+  const severeBusiness120mCount = businessTurns.filter((s) => s > 7200).length;
 
-  // Só força `hadLongResponseGap` automaticamente quando houver demora RELEVANTE em horário comercial
-  // (mediana útil > 30 min OU >= 2 respostas úteis > 30 min OU alguma resposta útil > 2h).
-  const shouldForceLongGap =
-    (medianBusinessSeconds !== null && medianBusinessSeconds > 1800) ||
-    severeBusiness30mCount >= 2 ||
-    (maxBusinessSeconds !== null && maxBusinessSeconds > 7200);
+  const isOperational = isOperationalAuditProfile(auditProfile);
+
+  // Só força `hadLongResponseGap` automaticamente quando houver demora REALMENTE relevante
+  // em horário comercial, calibrada pelo perfil do setor.
+  const shouldForceLongGap = isOperational
+    ? (medianBusinessSeconds !== null && medianBusinessSeconds > 3600) ||
+      severeBusiness120mCount >= 2 ||
+      (maxBusinessSeconds !== null && maxBusinessSeconds > 14400)
+    : (medianBusinessSeconds !== null && medianBusinessSeconds > 1800) ||
+      severeBusiness60mCount >= 2 ||
+      (maxBusinessSeconds !== null && maxBusinessSeconds > 10800);
 
   const formattedSlaContext =
     businessTurns.length > 0
-      ? `Métricas reais do CICLO ATUAL em horário comercial (Seg–Sex 08h–18h BRT, desconsiderando pernoites/fins de semana e pré-expediente): ` +
+      ? `Métricas reais do CICLO ATUAL em horário comercial (Seg–Sex 08h–18h BRT, desconsiderando pernoites/fins de semana, pré-expediente e cortesias isoladas): ` +
         `Mediana de resposta humana: ${formatMinutesSeconds(medianBusinessSeconds)} ` +
         `(média útil: ${formatMinutesSeconds(avgBusinessSeconds)}; maior espera útil: ${formatMinutesSeconds(maxBusinessSeconds)}; ` +
-        `${businessTurns.length} turno(s) analisado(s); respostas úteis >15min: ${overdueBusiness15mCount}; >30min: ${severeBusiness30mCount}).`
+        `${businessTurns.length} turno(s) analisado(s); respostas úteis >15min: ${overdueBusiness15mCount}; >30min: ${severeBusiness30mCount}; >1h: ${severeBusiness60mCount}; >2h: ${severeBusiness120mCount}).`
       : "Métricas de SLA baseadas apenas nos horários em expediente comercial (Seg–Sex 08h–18h BRT) das mensagens do ciclo atual.";
 
   return {
@@ -345,10 +398,35 @@ export function computeCycleBusinessSlaMetrics(
     maxBusinessSeconds,
     overdueBusiness15mCount,
     severeBusiness30mCount,
+    severeBusiness60mCount,
+    severeBusiness120mCount,
     over24hRawCount,
     shouldForceLongGap,
     formattedSlaContext,
   };
+}
+
+/**
+ * Reconcilia a flag `hadLongResponseGap` retornada pelo LLM com as métricas reais em horário
+ * comercial do ciclo, evitando que atendimentos rápidos (ex.: mediana 1–4 min e NPS 9) sejam
+ * marcados como "Demora longa" por esperas pequenas ou pausas operacionais normais.
+ */
+export function resolveFactualLongResponseGap(
+  aiFlag: boolean | null | undefined,
+  slaMetrics: CycleBusinessSlaMetrics,
+  auditProfile?: string | null,
+): boolean {
+  if (slaMetrics.shouldForceLongGap) return true;
+  if (slaMetrics.turnSampleCount === 0) return Boolean(aiFlag);
+  if (!aiFlag) return false;
+
+  const isOperational = isOperationalAuditProfile(auditProfile);
+  if (isOperational) {
+    // Em Suporte/Peças/Pós-venda, exige ao menos 1 turno real > 60 min úteis para aceitar o flag do LLM
+    return slaMetrics.severeBusiness60mCount >= 1;
+  }
+  // Em Comercial, exige ao menos 1 turno real > 30 min úteis para aceitar o flag do LLM
+  return slaMetrics.severeBusiness30mCount >= 1;
 }
 
 // ── Guarda Anti-Falso-Positivo & Limpeza de Peças Faltantes ───────────────────

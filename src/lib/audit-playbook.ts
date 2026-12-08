@@ -207,6 +207,15 @@ Analise se **o OPERADOR/ATENDENTE** informou explicitamente que a empresa **NÃO
 ## PEÇAS FALTANTES
 Se não houver declaração explícita de falta de peça/insumo em pronta entrega pelo operador, retorne \`"missingParts": []\`.`;
 
+  const isOperationalProfile =
+    profile === "pos_venda" ||
+    profile === "pecas" ||
+    profile === "financeiro" ||
+    profile === "geral";
+  const longGapRule = isOperationalProfile
+    ? "<true SOMENTE se houve demora relevante (>1h útil sem justificativa ou mediana >1h útil) DENTRO do horário comercial Seg–Sex 08h–18h BRT que prejudicou o cliente; false para consultas de estoque/transportadora/técnico avisadas, esperas noturnas, pré-08h, fins de semana ou atendimentos conduzidos com boa agilidade>"
+    : "<true SOMENTE se houve demora relevante (>30min úteis ou múltiplas demoras >30min) DENTRO do horário comercial Seg–Sex 08h–18h BRT sem justificativa que prejudicou o cliente; false para esperas noturnas, pré-08h, fins de semana ou pausas combinadas>";
+
   return `
 ## CRITÉRIOS DE PONTUAÇÃO, NPS IMPLÍCITO E SENTIMENTO (CALIBRAGEM JUSTA)
 - Avalie o atendimento do **consultor humano neste ciclo atual** de forma justa, equilibrada e baseada exclusivamente em evidências reais:
@@ -229,7 +238,7 @@ Responda APENAS com um objeto JSON válido, sem markdown, sem explicações fora
   "npsScore": <número inteiro de 0 a 10>,
   "npsReason": "<1 frase objetiva justificando a nota NPS implícita 0-10 sob a perspectiva do cliente>",
   "clientSentiment": "<satisfeito | neutro | frustrado>",
-  "hadLongResponseGap": <true SOMENTE se houve demora relevante (>30min ou múltiplas demoras >15min) DENTRO do horário comercial Seg–Sex 08h–18h BRT sem justificativa que prejudicou o cliente; false para esperas noturnas, pré-08h, fins de semana ou pausas combinadas>,
+  "hadLongResponseGap": ${longGapRule},
   "hadMissedObjection": <true se o cliente fez pergunta/reclamação/objeção que foi ignorada ou mal respondida>,
   "hadRudeLanguage": <true se houve linguagem ríspida, impaciente, inadequada ou desatenta>,
   "hadNoFollowUp": <true se o atendimento parou/encerrou sem solução nem próximo passo/prazo claro quando cabia>,

@@ -30,6 +30,26 @@ import {
   resolveGestaoPeriod,
 } from "./gestao-period";
 import type { ResolvedGestaoScope } from "./gestao-scope";
+import {
+  buildMissingPartUniqueModelMap,
+  pickPreferredPartDisplayName,
+  resolveMissingPartGroupKey,
+} from "./recurrence-taxonomy";
+
+const CURRENT_DECK_PAYLOAD_VERSION = 2;
+
+export function formatCriticalCaseNpsReason(npsScore: number | null | undefined): string {
+  if (typeof npsScore !== "number" || !Number.isFinite(npsScore)) {
+    return "Cliente frustrado";
+  }
+  if (npsScore <= 6) {
+    return `NPS ${npsScore}/10 (Detrator)`;
+  }
+  if (npsScore <= 8) {
+    return `NPS ${npsScore}/10 (Neutro · Atrito)`;
+  }
+  return `NPS ${npsScore}/10 (Atrito pontual)`;
+}
 
 export type DeckMode = "team" | "individual";
 
@@ -75,6 +95,7 @@ export interface OneOnOneCriticalCase {
 }
 
 export interface OneOnOneDeckPayload {
+  payloadVersion?: number;
   deckId: string;
   tenantId: string;
   companyName: string;
@@ -451,11 +472,13 @@ export async function buildOneOnOneDeck(params: {
 
   if (!forceRegenerate && existingRows.length > 0) {
     const existing = existingRows[0];
+    const existingPayload = existing.payloadJson as OneOnOneDeckPayload | null;
+    const isCurrentVersion = existingPayload?.payloadVersion === CURRENT_DECK_PAYLOAD_VERSION;
     const ageMs = Date.now() - new Date(existing.updatedAt).getTime();
-    // Cache quente de 30 min (ou ilimitado para mês fechado já editado)
-    if (period.isClosedMonth || ageMs < 30 * 60_000) {
+    // Cache quente de 30 min (ou ilimitado para mês fechado já editado), invalidado se payloadVersion mudou
+    if (isCurrentVersion && (period.isClosedMonth || ageMs < 30 * 60_000)) {
       return {
-        payload: hydrateDeckOperatorAvatars(existing.payloadJson as OneOnOneDeckPayload, allOps),
+        payload: hydrateDeckOperatorAvatars(existingPayload, allOps),
         overrides: (existing.editedOverrides as OneOnOneDeckOverrides) || {},
         cached: true,
       };
@@ -647,9 +670,10 @@ export async function buildOneOnOneDeck(params: {
     prevConvByOp.set(m.operatorId, set);
   }
 
-  // Casos críticos (outliers > 24h ou detratores NPS <= 6)
+  // Casos críticos (detratores NPS <= 6 primeiro, depois neutros com frustração real, depois > 24h)
   const criticalCases: OneOnOneCriticalCase[] = [];
   const seenCriticalKey = new Set<string>();
+  const auditCriticalCandidates: Array<{ priority: number; item: OneOnOneCriticalCase }> = [];
 
   for (const a of curAudits) {
     const nps = typeof a.npsScore === "number" ? a.npsScore : null;
@@ -657,19 +681,28 @@ export async function buildOneOnOneDeck(params: {
       const k = `aud:${a.conversationId}`;
       if (seenCriticalKey.has(k)) continue;
       seenCriticalKey.add(k);
-      criticalCases.push({
-        conversationId: a.conversationId,
-        operatorId: a.operatorId,
-        operatorName: a.operatorId ? opNameMap.get(a.operatorId) || "Operador" : "Sem operador",
-        operatorAvatar: a.operatorId ? (opAvatarMap.get(a.operatorId) ?? null) : null,
-        contactName: a.contactName || "Cliente",
-        categoryLabel: a.recurrenceCategoryLabel || "Atendimento",
-        machineModel: a.machineModel,
-        reasonLabel: nps !== null ? `NPS ${nps}/10 (Detrator)` : "Cliente frustrado",
-        durationSeconds: null,
-        npsScore: nps,
+      auditCriticalCandidates.push({
+        priority: nps !== null && nps <= 6 ? 0 : 1,
+        item: {
+          conversationId: a.conversationId,
+          operatorId: a.operatorId,
+          operatorName: a.operatorId ? opNameMap.get(a.operatorId) || "Operador" : "Sem operador",
+          operatorAvatar: a.operatorId ? (opAvatarMap.get(a.operatorId) ?? null) : null,
+          contactName: a.contactName || "Cliente",
+          categoryLabel: a.recurrenceCategoryLabel || "Atendimento",
+          machineModel: a.machineModel,
+          reasonLabel: formatCriticalCaseNpsReason(nps),
+          durationSeconds: null,
+          npsScore: nps,
+        },
       });
     }
+  }
+  auditCriticalCandidates.sort(
+    (a, b) => a.priority - b.priority || (a.item.npsScore ?? 99) - (b.item.npsScore ?? 99),
+  );
+  for (const c of auditCriticalCandidates) {
+    criticalCases.push(c.item);
   }
 
   // Também inclui maiores tempos de resposta acima de 24h
@@ -701,6 +734,8 @@ export async function buildOneOnOneDeck(params: {
     0,
   );
 
+  const hasNativeScopeAudits = curAudits.some((a) => typeof a.npsScore === "number");
+
   const operatorSlidesBase: Array<
     Omit<OneOnOneOperatorSlide, "strengths" | "attention" | "focus">
   > = includedOpIds
@@ -724,11 +759,11 @@ export async function buildOneOnOneDeck(params: {
 
       const opAudits = curAudits.filter((a) => a.operatorId === opId);
       const opNativeAudits = opAudits.filter((a) => typeof a.npsScore === "number");
+      const effectiveOpAudits = hasNativeScopeAudits ? opNativeAudits : opAudits;
       const npsSummary = computeNpsSummary(
         opNativeAudits.map((a) => (typeof a.npsScore === "number" ? a.npsScore : null)),
       );
-      const perfSource = opNativeAudits.length > 0 ? opNativeAudits : opAudits;
-      const perfVals = perfSource
+      const perfVals = effectiveOpAudits
         .map((a) => a.performanceScore)
         .filter((v): v is number => typeof v === "number");
       const avgQaScore =
@@ -737,7 +772,7 @@ export async function buildOneOnOneDeck(params: {
           : null;
 
       const catCount = new Map<string, number>();
-      for (const a of opAudits) {
+      for (const a of effectiveOpAudits) {
         if (!a.recurrenceCategoryLabel) continue;
         catCount.set(a.recurrenceCategoryLabel, (catCount.get(a.recurrenceCategoryLabel) ?? 0) + 1);
       }
@@ -770,7 +805,7 @@ export async function buildOneOnOneDeck(params: {
         npsIndex: npsSummary.npsIndex,
         avgNps10: npsSummary.avgNps10,
         avgQaScore,
-        auditedCount: opAudits.length,
+        auditedCount: effectiveOpAudits.length,
         promoters: npsSummary.promoters,
         passives: npsSummary.passives,
         detractors: npsSummary.detractors,
@@ -827,24 +862,35 @@ export async function buildOneOnOneDeck(params: {
     .sort((a, b) => b.count - a.count)
     .slice(0, 8);
 
+  const scopedMissingSignals = missingSignals.filter((s) => {
+    if (s.status === "false_positive") return false;
+    if (mode === "individual") {
+      return Boolean(s.operatorId && s.operatorId === targetOperatorId);
+    }
+    return !s.operatorId || includedOpSet.has(s.operatorId);
+  });
+  const missingUniqueModelMap = buildMissingPartUniqueModelMap(scopedMissingSignals);
   const missingCounter = new Map<
     string,
     { partName: string; machineModel: string | null; count: number }
   >();
-  for (const s of missingSignals) {
-    if (s.status === "false_positive") continue;
-    if (mode === "individual") {
-      if (!s.operatorId || s.operatorId !== targetOperatorId) continue;
-    } else if (s.operatorId && !includedOpSet.has(s.operatorId)) {
-      continue;
-    }
-    const key = `${s.partNameNormalized}||${s.machineModel || ""}`;
-    const curr = missingCounter.get(key);
-    if (curr) curr.count++;
-    else {
-      missingCounter.set(key, {
+  for (const s of scopedMissingSignals) {
+    const { groupKey, effectiveMachineModel } = resolveMissingPartGroupKey(
+      s.partNameNormalized,
+      s.machineModel,
+      missingUniqueModelMap,
+    );
+    const curr = missingCounter.get(groupKey);
+    if (curr) {
+      curr.count++;
+      curr.partName = pickPreferredPartDisplayName(curr.partName, s.partNameRaw);
+      if (!curr.machineModel && effectiveMachineModel) {
+        curr.machineModel = effectiveMachineModel;
+      }
+    } else {
+      missingCounter.set(groupKey, {
         partName: s.partNameRaw,
-        machineModel: s.machineModel,
+        machineModel: effectiveMachineModel,
         count: 1,
       });
     }
@@ -889,7 +935,8 @@ export async function buildOneOnOneDeck(params: {
   const totalHandled = totalCurConvs.size;
   const prevTotalHandled = totalPrevConvs.size;
   // Proteção contra distorção "+999%" quando o período anterior é pré-virada (< 20 atendimentos nativos)
-  const hasReliablePrevBaseline = Boolean(prevStart) && (prevTotalHandled >= 20 || totalHandled < 20);
+  const hasReliablePrevBaseline =
+    Boolean(prevStart) && (prevTotalHandled >= 20 || totalHandled < 20);
   const handledDeltaPct = hasReliablePrevBaseline
     ? computeSafeDeltaPct(totalHandled, prevTotalHandled)
     : null;
@@ -1112,6 +1159,7 @@ Retorne APENAS JSON válido:
     .slice(0, 14)}`;
 
   const payload: OneOnOneDeckPayload = {
+    payloadVersion: CURRENT_DECK_PAYLOAD_VERSION,
     deckId,
     tenantId,
     companyName: persona.company,
@@ -1144,7 +1192,7 @@ Retorne APENAS JSON válido:
       promotersPct: globalNps.promotersPct,
       passivesPct: globalNps.passivesPct,
       detractorsPct: globalNps.detractorsPct,
-      auditedCount: curAudits.length,
+      auditedCount: hasNativeScopeAudits ? globalNps.sampleCount : curAudits.length,
       resolutionRatePct,
       over24hTotal,
       summaryLine: aiSummaryLine || summaryLine,

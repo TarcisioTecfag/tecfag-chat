@@ -1323,8 +1323,19 @@ export function QualityAndRecurrencesTab({
                       >
                         <div className="min-w-0 flex-1 space-y-1">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="inline-flex items-center rounded-md bg-rose-500/15 text-rose-600 dark:text-rose-400 px-2 py-0.5 text-[10px] font-black tabular-nums">
-                              NPS {item.npsScore ?? "–"}/10
+                            <span
+                              className={cn(
+                                "inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-black tabular-nums",
+                                item.npsScore !== null && item.npsScore >= 7
+                                  ? "bg-amber-500/15 text-amber-700 dark:text-amber-400"
+                                  : "bg-rose-500/15 text-rose-600 dark:text-rose-400",
+                              )}
+                            >
+                              {item.npsScore !== null
+                                ? item.npsScore <= 6
+                                  ? `NPS ${item.npsScore}/10 · Detrator`
+                                  : `NPS ${item.npsScore}/10 · Atrito`
+                                : "Frustrado"}
                             </span>
                             <span className="text-xs font-extrabold text-foreground">
                               {item.contactName}

@@ -4,10 +4,20 @@ import { resolve } from "node:path";
 import {
   computeBusinessSecondsBetween,
   computeCycleBusinessSlaMetrics,
+  isNonExpectingClientCourtesy,
+  resolveFactualLongResponseGap,
   selectActiveAuditCycleMessages,
   validateMissingPartSignalFactual,
 } from "../src/lib/audit-cycle-policy";
-import { normalizeMachineModelForTenant, normalizePartName } from "../src/lib/recurrence-taxonomy";
+import { formatCriticalCaseNpsReason } from "../src/lib/one-on-one-deck-builder";
+import {
+  buildMissingPartUniqueModelMap,
+  isGenericSingleWordPart,
+  normalizeMachineModelForTenant,
+  normalizePartName,
+  pickPreferredPartDisplayName,
+  resolveMissingPartGroupKey,
+} from "../src/lib/recurrence-taxonomy";
 
 describe("Calibração Factual 0082 v2 — Corte de Ciclo, SLA Útil, Peças & Normalização", () => {
   test("bloqueia conversas que só possuem histórico legado rd_conversas (caso Gabriel Navarro OXQuim)", () => {
@@ -314,6 +324,166 @@ describe("Calibração Factual 0082 v2 — Corte de Ciclo, SLA Útil, Peças & N
     expect(perfRoute).not.toContain("Math.round(a.performanceScore / 10)");
     expect(auditSvc).toContain("selectActiveAuditCycleMessages");
     expect(auditSvc).toContain("BOT AUTOMÁTICO");
+    expect(auditSvc).toContain("resolveFactualLongResponseGap");
     expect(auditSvc).not.toContain("Boolean(result.hadLongResponseGap || overdueCount > 0)");
+  });
+
+  test("Deck 1:1 rotula corretamente NPS 0-6 como Detrator e NPS 7-8 como Neutro · Atrito", () => {
+    expect(formatCriticalCaseNpsReason(3)).toBe("NPS 3/10 (Detrator)");
+    expect(formatCriticalCaseNpsReason(6)).toBe("NPS 6/10 (Detrator)");
+    expect(formatCriticalCaseNpsReason(7)).toBe("NPS 7/10 (Neutro · Atrito)");
+    expect(formatCriticalCaseNpsReason(8)).toBe("NPS 8/10 (Neutro · Atrito)");
+    expect(formatCriticalCaseNpsReason(9)).toBe("NPS 9/10 (Atrito pontual)");
+    expect(formatCriticalCaseNpsReason(null)).toBe("Cliente frustrado");
+  });
+
+  test("consolidação de peças unifica Suporte Baquelite (null + FQL450A/T -> 4) sem colapsar placa/motor genéricos", () => {
+    const signals = [
+      {
+        partNameRaw: "Suporte Baquelite",
+        partNameNormalized: "suporte baquelite",
+        machineModel: null,
+      },
+      { partNameRaw: "baquelite", partNameNormalized: "suporte baquelite", machineModel: null },
+      {
+        partNameRaw: "SUPORTE DA RESISTENCIA P/FQL450A/T",
+        partNameNormalized: "suporte baquelite",
+        machineModel: "FQL450A/T",
+      },
+      {
+        partNameRaw: "Suporte da Resistência p/FQL450A/T (Alojamento Baquelite)",
+        partNameNormalized: "suporte baquelite",
+        machineModel: "FQL450A/T",
+      },
+      { partNameRaw: "placa", partNameNormalized: "placa", machineModel: "SM10H" },
+      { partNameRaw: "placa", partNameNormalized: "placa", machineModel: "OP150" },
+      { partNameRaw: "motor", partNameNormalized: "motor", machineModel: "BCFNG" },
+      { partNameRaw: "motor", partNameNormalized: "motor", machineModel: null },
+    ];
+
+    expect(isGenericSingleWordPart("suporte baquelite")).toBe(false);
+    expect(isGenericSingleWordPart("placa")).toBe(true);
+    expect(isGenericSingleWordPart("motor")).toBe(true);
+
+    const uniqueMap = buildMissingPartUniqueModelMap(signals);
+    expect(uniqueMap.get("suporte baquelite")).toBe("FQL450A/T");
+    expect(uniqueMap.get("placa")).toBeNull();
+    expect(uniqueMap.get("motor")).toBeNull();
+
+    const groups = new Map<string, { display: string; model: string | null; count: number }>();
+    for (const s of signals) {
+      const { groupKey, effectiveMachineModel } = resolveMissingPartGroupKey(
+        s.partNameNormalized,
+        s.machineModel,
+        uniqueMap,
+      );
+      const cur = groups.get(groupKey);
+      if (cur) {
+        cur.count++;
+        cur.display = pickPreferredPartDisplayName(cur.display, s.partNameRaw);
+      } else {
+        groups.set(groupKey, { display: s.partNameRaw, model: effectiveMachineModel, count: 1 });
+      }
+    }
+
+    // Suporte Baquelite consolidado em 1 única linha com count=4 e modelo FQL450A/T
+    expect(groups.get("suporte baquelite||FQL450A/T")).toEqual({
+      display: "Suporte Baquelite",
+      model: "FQL450A/T",
+      count: 4,
+    });
+    expect(groups.has("suporte baquelite||")).toBe(false);
+
+    // Genéricos mantidos rigorosamente separados por máquina
+    expect(groups.get("placa||SM10H")?.count).toBe(1);
+    expect(groups.get("placa||OP150")?.count).toBe(1);
+    expect(groups.get("motor||BCFNG")?.count).toBe(1);
+    expect(groups.get("motor||")?.count).toBe(1);
+  });
+
+  test("calibração v2.1 de hadLongResponseGap ignora cortesias isoladas e não pune promotores rápidos de Peças/Suporte", () => {
+    // Cortesias isoladas NÃO abrem cronômetro de espera; perguntas e "Fico no aguardo" SIM
+    expect(isNonExpectingClientCourtesy("Obrigado!")).toBe(true);
+    expect(isNonExpectingClientCourtesy("Ok 👍")).toBe(true);
+    expect(isNonExpectingClientCourtesy("Combinado, valeu")).toBe(true);
+    expect(isNonExpectingClientCourtesy("Fico no aguardo")).toBe(false);
+    expect(isNonExpectingClientCourtesy("Vocês têm a resistência?")).toBe(false);
+
+    // Promotor rápido em Peças (mediana ~2 min, 1 checagem de estoque de 40 min + "Obrigado" 3h antes de despedida)
+    const fastPecasMsgs = [
+      {
+        senderType: "client",
+        senderName: "Ricardo",
+        content: "Preciso do orçamento da resistência da FRD1000",
+        sentAt: "2026-12-03T09:00:00-03:00",
+        provider: "meta",
+      },
+      {
+        senderType: "agent",
+        senderName: "Keicy Cardoso",
+        content: "Bom dia Ricardo! Vou confirmar no estoque e já te mando.",
+        sentAt: "2026-12-03T09:02:00-03:00",
+        provider: "meta",
+      },
+      {
+        senderType: "client",
+        senderName: "Ricardo",
+        content: "Perfeito, pode cotar com frete para SP também",
+        sentAt: "2026-12-03T09:05:00-03:00",
+        provider: "meta",
+      },
+      {
+        senderType: "agent",
+        senderName: "Keicy Cardoso",
+        content: "Segue proposta completa com frete incluso!",
+        sentAt: "2026-12-03T09:45:00-03:00", // 40 min úteis (consulta estoque/frete)
+        provider: "meta",
+      },
+      {
+        senderType: "client",
+        senderName: "Ricardo",
+        content: "Obrigado!",
+        sentAt: "2026-12-03T09:46:00-03:00",
+        provider: "meta",
+      },
+      {
+        senderType: "agent",
+        senderName: "Keicy Cardoso",
+        content: "Imagina, qualquer coisa estamos à disposição!",
+        sentAt: "2026-12-03T13:30:00-03:00", // 3h44 depois de "Obrigado!" -> NÃO deve contar como SLA!
+        provider: "meta",
+      },
+    ];
+
+    const pecasSla = computeCycleBusinessSlaMetrics(fastPecasMsgs, [], "pecas");
+    expect(pecasSla.turnSampleCount).toBe(2); // "Obrigado!" ignorado
+    expect(pecasSla.severeBusiness60mCount).toBe(0);
+    expect(pecasSla.shouldForceLongGap).toBe(false);
+    // Mesmo se LLM marcar true por engano, reconciliador factual de Peças derruba para false (0 turnos > 60m)
+    expect(resolveFactualLongResponseGap(true, pecasSla, "pecas")).toBe(false);
+    // Já no Comercial, 40 min úteis (> 30m) permite aceitar o flag se o LLM sinalizou
+    const comSla = computeCycleBusinessSlaMetrics(fastPecasMsgs, [], "comercial");
+    expect(resolveFactualLongResponseGap(true, comSla, "comercial")).toBe(true);
+
+    // Demora real grave em Suporte (cliente esperando 4h30 úteis na máquina parada -> FORÇA true)
+    const slowSupportMsgs = [
+      {
+        senderType: "client",
+        senderName: "Lindomar",
+        content: "Estou parado aqui na máquina aguardando suporte!",
+        sentAt: "2026-12-03T09:00:00-03:00",
+        provider: "meta",
+      },
+      {
+        senderType: "agent",
+        senderName: "Raiane Aguiar",
+        content: "Olá, só consegui ver agora",
+        sentAt: "2026-12-03T13:30:00-03:00", // 4h30 úteis (> 4h)
+        provider: "meta",
+      },
+    ];
+    const slowSla = computeCycleBusinessSlaMetrics(slowSupportMsgs, [], "pos_venda");
+    expect(slowSla.shouldForceLongGap).toBe(true);
+    expect(resolveFactualLongResponseGap(false, slowSla, "pos_venda")).toBe(true);
   });
 });

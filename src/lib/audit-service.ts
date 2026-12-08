@@ -28,6 +28,7 @@ import {
 } from "./audit-playbook";
 import {
   computeCycleBusinessSlaMetrics,
+  resolveFactualLongResponseGap,
   selectActiveAuditCycleMessages,
   validateMissingPartSignalFactual,
 } from "./audit-cycle-policy";
@@ -743,23 +744,34 @@ export class AuditService {
 
       const visibleMsgs = cycle.cycleMessages;
 
-      // 2. Coleta métricas de SLA estritamente do ciclo ativo + calcula SLA em horário comercial BRT
-      const slaLogs = await db
-        .select({
-          responseTimeSeconds: responseTimeLogs.responseTimeSeconds,
-          isOverdue: responseTimeLogs.isOverdue,
-        })
-        .from(responseTimeLogs)
-        .where(
-          and(
-            eq(responseTimeLogs.tenantId, tenantId),
-            eq(responseTimeLogs.conversationId, conversationId),
-            isNotNull(responseTimeLogs.responseTimeSeconds),
-            sql`${responseTimeLogs.clientMessageAt} >= ${cycle.cycleStartAt.toISOString()}::timestamptz`,
-          ),
-        );
+      // 2. Coleta métricas de SLA do ciclo ativo + perfil do setor + contexto CRM em paralelo
+      const [slaLogs, crmContext, learnedCalibrationContext, profileMeta, activeCategories] =
+        await Promise.all([
+          db
+            .select({
+              responseTimeSeconds: responseTimeLogs.responseTimeSeconds,
+              isOverdue: responseTimeLogs.isOverdue,
+            })
+            .from(responseTimeLogs)
+            .where(
+              and(
+                eq(responseTimeLogs.tenantId, tenantId),
+                eq(responseTimeLogs.conversationId, conversationId),
+                isNotNull(responseTimeLogs.responseTimeSeconds),
+                sql`${responseTimeLogs.clientMessageAt} >= ${cycle.cycleStartAt.toISOString()}::timestamptz`,
+              ),
+            ),
+          this.buildCrmContextForPrompt(tenantId, conversationId, resolved.contactId),
+          this.buildLearnedCalibrationContext(tenantId),
+          resolveConversationAuditProfile(tenantId, operatorId, resolved.sectorId),
+          listActiveRecurrenceCategories(tenantId).catch(() => []),
+        ]);
 
-      const slaMetrics = computeCycleBusinessSlaMetrics(visibleMsgs, slaLogs);
+      const slaMetrics = computeCycleBusinessSlaMetrics(
+        visibleMsgs,
+        slaLogs,
+        profileMeta.auditProfile,
+      );
 
       // 3. Monta a transcrição formatada do ciclo ativo distinguindo CLIENTE, BOT AUTOMÁTICO e CONSULTOR
       const transcript = visibleMsgs
@@ -789,13 +801,6 @@ export class AuditService {
 
       // 4. Monta as métricas de SLA (horário comercial), Contexto CRM e Memória de Aprendizado
       const slaContext = slaMetrics.formattedSlaContext;
-
-      const [crmContext, learnedCalibrationContext, profileMeta, activeCategories] = await Promise.all([
-        this.buildCrmContextForPrompt(tenantId, conversationId, resolved.contactId),
-        this.buildLearnedCalibrationContext(tenantId),
-        resolveConversationAuditProfile(tenantId, operatorId, resolved.sectorId),
-        listActiveRecurrenceCategories(tenantId).catch(() => []),
-      ]);
 
       const specificDirectorInstruction =
         existingDirectorReview && existingDirectorReview.comment
@@ -913,7 +918,11 @@ export class AuditService {
         });
       }
 
-      const hadLongGap = Boolean(result.hadLongResponseGap || slaMetrics.shouldForceLongGap);
+      const hadLongGap = resolveFactualLongResponseGap(
+        result.hadLongResponseGap,
+        slaMetrics,
+        profileMeta.auditProfile,
+      );
       const pillarScores = computeFallbackPillarScores({
         performanceScore: finalPerformanceScore,
         hadLongResponseGap: hadLongGap,
@@ -934,8 +943,11 @@ export class AuditService {
           droppedPriorCyclesCount: cycle.droppedPriorCyclesCount,
           primaryHumanAgentName: cycle.primaryHumanAgentName,
           medianBusinessSeconds: slaMetrics.medianBusinessSeconds,
+          maxBusinessSeconds: slaMetrics.maxBusinessSeconds,
           overdueBusiness15mCount: slaMetrics.overdueBusiness15mCount,
           severeBusiness30mCount: slaMetrics.severeBusiness30mCount,
+          severeBusiness60mCount: slaMetrics.severeBusiness60mCount,
+          severeBusiness120mCount: slaMetrics.severeBusiness120mCount,
         },
         npsScore: finalNpsScore,
         npsBand: finalNpsBand,

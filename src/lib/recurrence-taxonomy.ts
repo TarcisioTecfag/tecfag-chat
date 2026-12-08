@@ -384,6 +384,133 @@ export function normalizePartName(raw: string, evidenceQuote?: string | null): s
   return normalized.slice(0, 120);
 }
 
+/**
+ * Substantivos de 1 palavra excessivamente genéricos ("placa", "motor", "sensor", etc.)
+ * que NÃO devem mesclar registros sem modelo com um único modelo conhecido — pois
+ * "placa" de uma máquina sem modelo pode ser completamente diferente de "placa (SM10H)".
+ */
+const GENERIC_SINGLE_WORD_PARTS = new Set([
+  "placa",
+  "motor",
+  "sensor",
+  "resistencia",
+  "correia",
+  "cabo",
+  "bucha",
+  "rolamento",
+  "teflon",
+  "engrenagem",
+  "valvula",
+  "chave",
+  "botao",
+  "fusivel",
+  "display",
+  "fonte",
+  "kit",
+  "peca",
+  "insumo",
+  "mola",
+  "eixo",
+  "polia",
+  "lamina",
+  "faca",
+  "mangueira",
+  "borracha",
+  "anel",
+  "selo",
+  "bomba",
+  "cilindro",
+  "pistao",
+  "bloco",
+  "suporte",
+]);
+
+export function isGenericSingleWordPart(partNameNormalized: string): boolean {
+  const clean = (partNameNormalized || "").trim().toLowerCase();
+  if (!clean) return true;
+  const words = clean.split(/\s+/).filter(Boolean);
+  if (words.length > 1) return false;
+  return clean.length <= 4 || GENERIC_SINGLE_WORD_PARTS.has(clean);
+}
+
+/**
+ * Mapeia nomes específicos de peças (ex.: "suporte baquelite", "bloco de ajuste superior")
+ * que possuem EXATAMENTE um `machineModel` não-nulo conhecido no recorte, permitindo
+ * consolidar ocorrências sem modelo (`null`) junto ao modelo único sem perder especificidade
+ * de substantivos genéricos de 1 palavra ("placa", "motor").
+ */
+export function buildMissingPartUniqueModelMap(
+  rows: Array<{ partNameNormalized: string; machineModel?: string | null }>,
+): Map<string, string | null> {
+  const modelsByPart = new Map<string, Set<string>>();
+  for (const r of rows) {
+    const part = (r.partNameNormalized || "").trim();
+    const model = (r.machineModel || "").trim();
+    if (!part || !model) continue;
+    const set = modelsByPart.get(part) ?? new Set<string>();
+    set.add(model);
+    modelsByPart.set(part, set);
+  }
+  const uniqueMap = new Map<string, string | null>();
+  for (const [part, models] of modelsByPart.entries()) {
+    if (!isGenericSingleWordPart(part) && models.size === 1) {
+      uniqueMap.set(part, Array.from(models)[0]);
+    } else {
+      uniqueMap.set(part, null);
+    }
+  }
+  return uniqueMap;
+}
+
+/**
+ * Resolve a chave de agrupamento e o modelo efetivo de uma ocorrência de peça faltante,
+ * compartilhado entre API UI/CSV/XLSX, Deck 1:1 e MCP para paridade absoluta.
+ */
+export function resolveMissingPartGroupKey(
+  partNameNormalized: string,
+  machineModel: string | null | undefined,
+  uniqueModelMap: Map<string, string | null>,
+): { groupKey: string; effectiveMachineModel: string | null } {
+  const part = (partNameNormalized || "").trim();
+  const cleanModel = (machineModel || "").trim() || null;
+  const effectiveMachineModel = cleanModel ?? uniqueModelMap.get(part) ?? null;
+  return {
+    groupKey: `${part}||${effectiveMachineModel || ""}`,
+    effectiveMachineModel,
+  };
+}
+
+function scorePartDisplayName(raw: string): number {
+  const s = (raw || "").trim();
+  if (!s) return -100;
+  let score = 0;
+  const words = s.split(/\s+/).filter(Boolean);
+  if (words.length >= 2 && words.length <= 5) score += 25;
+  else if (words.length === 1) score += 5;
+  if (s.length >= 6 && s.length <= 36) score += 20;
+  else if (s.length > 50) score -= 10;
+  const hasLower = /[a-zà-ÿ]/.test(s);
+  const hasUpper = /[A-ZÀ-Ý]/.test(s);
+  if (hasLower && hasUpper)
+    score += 20; // Title Case / legível
+  else if (!hasLower && hasUpper) score -= 12; // ALL CAPS bruto de ERP
+  if (/\b(?:p\/|pa[a-z]{2,6}\d{2,6})\b/i.test(s)) score -= 12;
+  if (/[()]/.test(s)) score -= 6;
+  return score;
+}
+
+/**
+ * Escolhe o rótulo mais limpo e legível ao consolidar variações da mesma peça
+ * (ex.: prefere "Suporte Baquelite" sobre "baquelite" ou "SUPORTE DA RESISTENCIA P/FQL450A/T").
+ */
+export function pickPreferredPartDisplayName(currentDisplay: string, candidateRaw: string): string {
+  const cur = (currentDisplay || "").trim();
+  const cand = (candidateRaw || "").trim();
+  if (!cur) return cand;
+  if (!cand) return cur;
+  return scorePartDisplayName(cand) > scorePartDisplayName(cur) ? cand : cur;
+}
+
 export function formatRecurrencePromptBlock(categories: RecurrenceCategoryRow[]): string {
   const lines = categories.map(
     (c) => `- "${c.key}" (${c.label}): ${c.description || "Categoria operacional."}`,

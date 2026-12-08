@@ -46,7 +46,13 @@ import {
   type SectorReportProfile,
 } from "../gestao-scope";
 import { applyDeckOverrides, buildOneOnOneDeck, type DeckMode } from "../one-on-one-deck-builder";
-import { ensureDefaultRecurrenceCategories, slugifyRecurrenceKey } from "../recurrence-taxonomy";
+import {
+  buildMissingPartUniqueModelMap,
+  ensureDefaultRecurrenceCategories,
+  pickPreferredPartDisplayName,
+  resolveMissingPartGroupKey,
+  slugifyRecurrenceKey,
+} from "../recurrence-taxonomy";
 import type { McpToolDefinition, McpWriteActorContext } from "./valem-tecfag-mcp-write-tools";
 
 const TENANT_ID_PROP = {
@@ -1754,10 +1760,15 @@ export async function executeQualityMcpTool(
 
       const validCur = curRows.filter((r) => r.status !== "false_positive");
       const validPrev = prevRows.filter((r) => r.status !== "false_positive");
+      const uniqueModelMap = buildMissingPartUniqueModelMap([...validCur, ...validPrev]);
 
       const prevCounts = new Map<string, number>();
       for (const r of validPrev) {
-        const key = `${r.partNameNormalized}||${r.machineModel || ""}`;
+        const { groupKey: key } = resolveMissingPartGroupKey(
+          r.partNameNormalized,
+          r.machineModel,
+          uniqueModelMap,
+        );
         prevCounts.set(key, (prevCounts.get(key) ?? 0) + 1);
       }
 
@@ -1779,11 +1790,19 @@ export async function executeQualityMcpTool(
       >();
 
       for (const r of validCur) {
-        const key = `${r.partNameNormalized}||${r.machineModel || ""}`;
+        const { groupKey: key, effectiveMachineModel } = resolveMissingPartGroupKey(
+          r.partNameNormalized,
+          r.machineModel,
+          uniqueModelMap,
+        );
         const clientKey = r.contactId || r.contactName || r.conversationId;
         const curr = rankMap.get(key);
         if (curr) {
           curr.count++;
+          curr.partNameDisplay = pickPreferredPartDisplayName(curr.partNameDisplay, r.partNameRaw);
+          if (!curr.machineModel && effectiveMachineModel) {
+            curr.machineModel = effectiveMachineModel;
+          }
           if (r.status === "open") curr.openCount++;
           else if (r.status === "sent_to_purchasing") curr.sentToPurchasingCount++;
           else if (r.status === "restocked") curr.restockedCount++;
@@ -1794,7 +1813,7 @@ export async function executeQualityMcpTool(
             partNameDisplay: r.partNameRaw,
             partNameNormalized: r.partNameNormalized,
             partType: r.partType,
-            machineModel: r.machineModel,
+            machineModel: effectiveMachineModel,
             count: 1,
             openCount: r.status === "open" ? 1 : 0,
             sentToPurchasingCount: r.status === "sent_to_purchasing" ? 1 : 0,
