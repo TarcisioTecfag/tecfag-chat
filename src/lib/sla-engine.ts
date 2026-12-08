@@ -21,10 +21,20 @@ import {
   tenants,
   channelConfigs,
   conversations,
+  messages,
   aiConversationAudits,
   aiReports,
 } from "../db/schema";
-import { eq, isNull, and, sql, gte, desc, asc } from "drizzle-orm";
+import { eq, isNull, and, sql, gte, desc, asc, ne } from "drizzle-orm";
+import { invalidateGestaoNamespaceForTenant } from "./gestao-response-cache";
+import {
+  ALERT_AI_MIN_WAIT_SECONDS,
+  enqueueAlertIntentAssessments,
+  isAssessmentSuppressingAlert,
+  loadAlertAssessmentsForConversations,
+  shouldEvaluateConversationAlertIntent,
+  type AlertCandidateForAi,
+} from "./alert-intent-classifier";
 
 // Helper para obter a semana em formato YYYY-WNN
 function getWeekString(d: Date) {
@@ -101,13 +111,126 @@ export class SlaEngine {
 
   /**
    * Varre todos os ciclos SLA ainda sem resposta.
-   * Marca como overdue quando o tempo de espera excede o threshold.
-   * Também atualiza o overdueCount nas métricas diárias do operador.
+   * - Pré-classifica conversas >= 3 min sem resposta via Vertex AI (assíncrono) para evitar
+   *   penalizar encerramentos/cortesias/adiamentos antes de atingir o limite de 15 min.
+   * - Antes de marcar como overdue, valida se o operador já respondeu ou se a conversa foi
+   *   dispensada pela IA / gestão para o `lastClientMessageId` atual.
    */
   private async runOverdueCheck() {
     const now = new Date();
 
-    // Busca ciclos pendentes que ainda não foram marcados como overdue
+    // 1. Pré-aquecimento inteligente: ciclos abertos com >= 3 min sem resposta ainda não vencidos
+    // são enfileirados para classificação contextual (Vertex AI) antes de bater o threshold SLA.
+    try {
+      const preOverdueLogs = await db
+        .select({
+          tenantId: responseTimeLogs.tenantId,
+          conversationId: responseTimeLogs.conversationId,
+          clientMessageAt: responseTimeLogs.clientMessageAt,
+        })
+        .from(responseTimeLogs)
+        .where(
+          and(
+            isNull(responseTimeLogs.agentResponseId),
+            sql`EXTRACT(EPOCH FROM (NOW() - ${responseTimeLogs.clientMessageAt})) >= ${ALERT_AI_MIN_WAIT_SECONDS}`,
+          ),
+        )
+        .limit(60);
+
+      if (preOverdueLogs.length > 0) {
+        const byTenant = new Map<string, typeof preOverdueLogs>();
+        for (const item of preOverdueLogs) {
+          const list = byTenant.get(item.tenantId) || [];
+          list.push(item);
+          byTenant.set(item.tenantId, list);
+        }
+
+        for (const [tId, tenantLogs] of byTenant.entries()) {
+          const convIds = Array.from(new Set(tenantLogs.map((l) => l.conversationId)));
+          const existingAssessments = await loadAlertAssessmentsForConversations(tId, convIds);
+          const candidates: AlertCandidateForAi[] = [];
+
+          for (const logItem of tenantLogs) {
+            const recentMsgs = await db
+              .select({
+                id: messages.id,
+                senderType: messages.senderType,
+                senderName: messages.senderName,
+                content: messages.content,
+                mediaInterpretation: messages.mediaInterpretation,
+                sentAt: messages.sentAt,
+                status: messages.status,
+              })
+              .from(messages)
+              .where(
+                and(
+                  eq(messages.tenantId, tId),
+                  eq(messages.conversationId, logItem.conversationId),
+                  eq(messages.isInternalNote, false),
+                  ne(messages.senderType, "system"),
+                ),
+              )
+              .orderBy(desc(messages.sentAt), desc(messages.id))
+              .limit(10);
+
+            if (recentMsgs.length === 0) continue;
+            const chronological = [...recentMsgs].reverse();
+            const lastValid = [...chronological]
+              .reverse()
+              .find((m) => m.status !== "failed");
+            if (!lastValid || lastValid.senderType !== "client") continue;
+
+            const existing = existingAssessments.get(logItem.conversationId);
+            if (existing && existing.lastClientMessageId === lastValid.id) continue;
+
+            const hasPriorOutbound = chronological.some(
+              (m) =>
+                (m.senderType === "agent" || m.senderType === "bot") &&
+                m.status !== "failed" &&
+                m.sentAt.getTime() <= lastValid.sentAt.getTime(),
+            );
+            const waitSecs = Math.max(
+              0,
+              Math.floor((now.getTime() - new Date(logItem.clientMessageAt).getTime()) / 1000),
+            );
+            if (
+              !shouldEvaluateConversationAlertIntent({
+                isUnanswered: true,
+                waitingSeconds: waitSecs,
+                isConflictRisk: false,
+                hasUnresolvedDeliveryFailure: false,
+                hasPriorOutboundInCycle: hasPriorOutbound,
+                lastClientMessageId: lastValid.id,
+              })
+            ) {
+              continue;
+            }
+
+            candidates.push({
+              conversationId: logItem.conversationId,
+              lastClientMessageId: lastValid.id,
+              lastClientMessageAt: lastValid.sentAt,
+              recentCycleMessages: chronological.map((m) => ({
+                id: m.id,
+                senderType: m.senderType as "client" | "agent" | "bot" | "system",
+                senderName: m.senderName,
+                content: m.content,
+                mediaInterpretation: m.mediaInterpretation,
+                sentAt: m.sentAt,
+              })),
+            });
+          }
+
+          if (candidates.length > 0) {
+            enqueueAlertIntentAssessments(tId, candidates);
+          }
+        }
+      }
+    } catch (preErr: any) {
+      console.warn("[SlaEngine] Aviso no pré-aquecimento IA de alertas:", preErr?.message || preErr);
+    }
+
+    // 2. Busca ciclos pendentes que ainda não foram marcados como overdue
     // e cujo tempo de espera já excedeu o threshold
     const pendingLogs = await db
       .select()
@@ -123,7 +246,22 @@ export class SlaEngine {
 
     if (pendingLogs.length === 0) return;
 
-    console.log(`[SlaEngine] ${pendingLogs.length} ciclo(s) SLA marcado(s) como overdue.`);
+    console.log(`[SlaEngine] Avaliando ${pendingLogs.length} ciclo(s) SLA acima do threshold.`);
+
+    // Carrega avaliações IA/manuais por tenant em lote
+    const assessmentsByTenant = new Map<
+      string,
+      Awaited<ReturnType<typeof loadAlertAssessmentsForConversations>>
+    >();
+    const convIdsByTenant = new Map<string, string[]>();
+    for (const log of pendingLogs) {
+      const arr = convIdsByTenant.get(log.tenantId) || [];
+      arr.push(log.conversationId);
+      convIdsByTenant.set(log.tenantId, arr);
+    }
+    for (const [tId, ids] of convIdsByTenant.entries()) {
+      assessmentsByTenant.set(tId, await loadAlertAssessmentsForConversations(tId, Array.from(new Set(ids))));
+    }
 
     for (const log of pendingLogs) {
       const [conv] = await db
@@ -149,6 +287,57 @@ export class SlaEngine {
             responseTimeSeconds: 0,
           })
           .where(and(eq(responseTimeLogs.id, log.id), eq(responseTimeLogs.tenantId, log.tenantId)));
+        invalidateGestaoNamespaceForTenant(log.tenantId, "alerts");
+        continue;
+      }
+
+      // Verifica última mensagem real válida: se o operador já respondeu, auto-fecha o ciclo sem penalizar
+      const [latestReal] = await db
+        .select({
+          id: messages.id,
+          senderType: messages.senderType,
+          sentAt: messages.sentAt,
+          status: messages.status,
+        })
+        .from(messages)
+        .where(
+          and(
+            eq(messages.tenantId, log.tenantId),
+            eq(messages.conversationId, log.conversationId),
+            eq(messages.isInternalNote, false),
+            ne(messages.senderType, "system"),
+            ne(messages.status, "failed"),
+          ),
+        )
+        .orderBy(desc(messages.sentAt), desc(messages.id))
+        .limit(1);
+
+      if (
+        latestReal &&
+        (latestReal.senderType === "agent" || latestReal.senderType === "bot") &&
+        latestReal.sentAt.getTime() >= new Date(log.clientMessageAt).getTime()
+      ) {
+        await this.closeOpenSlaCycles({
+          tenantId: log.tenantId,
+          conversationId: log.conversationId,
+          agentResponseId: latestReal.id,
+          agentResponseAt: latestReal.sentAt,
+          operatorId: log.operatorId || conv.operatorId || null,
+        });
+        continue;
+      }
+
+      // Proteção de SLA: se a classificação IA / override manual dispensou o lastClientMessageId atual,
+      // isenta o ciclo em vez de marcar overdue e penalizar o consultor.
+      const assessment = assessmentsByTenant.get(log.tenantId)?.get(log.conversationId);
+      const currentClientMsgId =
+        latestReal?.senderType === "client" ? latestReal.id : log.clientMessageId;
+      if (isAssessmentSuppressingAlert(assessment, currentClientMsgId)) {
+        await this.waiveOpenSlaCycleByAiDismissal({
+          tenantId: log.tenantId,
+          conversationId: log.conversationId,
+          reason: assessment?.reason || "Dispensado por classificação contextual",
+        });
         continue;
       }
 
@@ -169,6 +358,7 @@ export class SlaEngine {
         const today = now.toISOString().split("T")[0];
         await this.incrementOperatorOverdue(log.tenantId, effectiveOperatorId, today);
       }
+      invalidateGestaoNamespaceForTenant(log.tenantId, "alerts");
     }
   }
 
@@ -236,6 +426,7 @@ export class SlaEngine {
         clientMessageAt,
         overdueThresholdSeconds,
       });
+      invalidateGestaoNamespaceForTenant(tenantId, "alerts");
       return id;
     } catch (e: any) {
       console.warn("[SlaEngine] Erro ao abrir ciclo SLA:", e?.message);
@@ -320,8 +511,93 @@ export class SlaEngine {
       if (effectiveOperatorId) {
         await this.updateResponseMetrics(tenantId, effectiveOperatorId, deltaSeconds);
       }
+      invalidateGestaoNamespaceForTenant(tenantId, "alerts");
     } catch (e: any) {
       console.warn("[SlaEngine] Erro ao fechar ciclo(s) SLA:", e?.message);
+    }
+  }
+
+  /**
+   * Isenta ciclos SLA abertos quando a IA (ou o gestor manualmente) confirma que a última
+   * mensagem do cliente não exige resposta (ex.: agradecimento, encerramento, retorno futuro).
+   * Se o ciclo já tiver contabilizado `overdueCount` na métrica diária do operador, estorna 1.
+   */
+  async waiveOpenSlaCycleByAiDismissal(params: {
+    tenantId: string;
+    conversationId: string;
+    reason?: string;
+  }) {
+    const { tenantId, conversationId } = params;
+    try {
+      const openLogs = await db
+        .select({
+          id: responseTimeLogs.id,
+          operatorId: responseTimeLogs.operatorId,
+          isOverdue: responseTimeLogs.isOverdue,
+          overdueNotifiedAt: responseTimeLogs.overdueNotifiedAt,
+        })
+        .from(responseTimeLogs)
+        .where(
+          and(
+            eq(responseTimeLogs.tenantId, tenantId),
+            eq(responseTimeLogs.conversationId, conversationId),
+            isNull(responseTimeLogs.agentResponseId),
+          ),
+        );
+
+      if (openLogs.length === 0) {
+        invalidateGestaoNamespaceForTenant(tenantId, "alerts");
+        return;
+      }
+
+      const now = new Date();
+      await db
+        .update(responseTimeLogs)
+        .set({
+          agentResponseId: "dismissed_no_reply_needed",
+          agentResponseAt: now,
+          responseTimeSeconds: 0,
+          isOverdue: false,
+        })
+        .where(
+          and(
+            eq(responseTimeLogs.tenantId, tenantId),
+            eq(responseTimeLogs.conversationId, conversationId),
+            isNull(responseTimeLogs.agentResponseId),
+          ),
+        );
+
+      // Estorna eventual overdueCount contabilizado hoje para ciclos que já tinham vencido antes da classificação
+      for (const log of openLogs) {
+        if (log.isOverdue && log.operatorId && log.overdueNotifiedAt) {
+          const dayKey = new Date(log.overdueNotifiedAt).toISOString().split("T")[0];
+          await this.decrementOperatorOverdue(tenantId, log.operatorId, dayKey);
+        }
+      }
+
+      invalidateGestaoNamespaceForTenant(tenantId, "alerts");
+    } catch (e: any) {
+      console.warn("[SlaEngine] Erro ao isentar ciclo SLA por dispensa IA:", e?.message || e);
+    }
+  }
+
+  private async decrementOperatorOverdue(tenantId: string, operatorId: string, date: string) {
+    try {
+      await db
+        .update(operatorDailyMetrics)
+        .set({
+          overdueCount: sql`GREATEST(0, COALESCE(${operatorDailyMetrics.overdueCount}, 0) - 1)`,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(operatorDailyMetrics.tenantId, tenantId),
+            eq(operatorDailyMetrics.operatorId, operatorId),
+            eq(operatorDailyMetrics.date, date),
+          ),
+        );
+    } catch (e: any) {
+      console.warn("[SlaEngine] Aviso ao estornar overdueCount:", e?.message || e);
     }
   }
 
@@ -364,6 +640,7 @@ export class SlaEngine {
             )
           );
       }
+      invalidateGestaoNamespaceForTenant(tenantId, "alerts");
     } catch (e: any) {
       console.warn("[SlaEngine] Erro ao sincronizar fila no SLA:", e?.message);
     }

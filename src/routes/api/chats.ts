@@ -474,6 +474,20 @@ export const Route = createFileRoute("/api/chats")({
             console.warn("[api/chats POST] Nota salva, falha ao emitir SSE:", sseErr);
           }
 
+          if (!isInternalNote && (senderType || "agent") === "agent") {
+            void import("../../lib/sla-engine")
+              .then(({ SlaEngine }) =>
+                SlaEngine.getInstance().closeOpenSlaCycles({
+                  tenantId: session.tenantId,
+                  conversationId,
+                  agentResponseId: msgId,
+                  agentResponseAt: now,
+                  operatorId: session.operator.id || conv.operatorId || null,
+                }),
+              )
+              .catch(() => {});
+          }
+
           // Integração externa usa exclusivamente o ID RD do card validado no servidor.
           if (isInternalNote && selectedRdDealId) {
             (async () => {

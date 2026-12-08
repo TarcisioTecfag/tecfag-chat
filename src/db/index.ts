@@ -659,6 +659,28 @@ export async function verifyDatabaseCompatibility(): Promise<void> {
       ALTER TABLE ai_reports ADD COLUMN IF NOT EXISTS scope_sector_ids JSONB NOT NULL DEFAULT '[]'::jsonb;
       CREATE INDEX IF NOT EXISTS idx_ai_reports_tenant_type_period_scope
         ON ai_reports (tenant_id, type, period, scope_key);
+      CREATE TABLE IF NOT EXISTS conversation_alert_assessments (
+        id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL,
+        conversation_id TEXT NOT NULL,
+        last_client_message_id TEXT NOT NULL,
+        last_client_message_at TIMESTAMP NOT NULL,
+        classification TEXT NOT NULL,
+        confidence REAL NOT NULL DEFAULT 0,
+        reason TEXT NOT NULL DEFAULT '',
+        suggested_followup_at TIMESTAMP,
+        model TEXT NOT NULL DEFAULT 'gemini-2.5-flash',
+        manual_override TEXT,
+        override_by_operator_id TEXT,
+        override_at TIMESTAMP,
+        override_note TEXT,
+        assessed_at TIMESTAMP NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_conv_alert_assess_tenant_conv
+        ON conversation_alert_assessments (tenant_id, conversation_id);
+      CREATE INDEX IF NOT EXISTS idx_conv_alert_assess_tenant_msg
+        ON conversation_alert_assessments (tenant_id, conversation_id, last_client_message_id);
       ALTER TABLE operators ADD COLUMN IF NOT EXISTS seen_feature_announcements JSONB NOT NULL DEFAULT '{}'::jsonb;
     `);
     console.log("[db] ✓ Compatibilidade do schema verificada com sucesso.");

@@ -952,6 +952,49 @@ export const aiReportFeedback = pgTable("ai_report_feedback", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
+// ─── 12d. CLASSIFICAÇÃO IA DE EXPECTATIVA DE RESPOSTA NA CENTRAL DE ALERTAS ──
+// Cache persistido (por tenant + conversa + lastClientMessageId) da classificação
+// contextual Vertex AI que identifica encerramentos/cortesias/retornos futuros
+// para não poluir a aba Alertas nem penalizar SLA indevidamente.
+export const conversationAlertAssessments = pgTable(
+  "conversation_alert_assessments",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id")
+      .references(() => tenants.id, { onDelete: "cascade" })
+      .notNull(),
+    conversationId: text("conversation_id")
+      .references(() => conversations.id, { onDelete: "cascade" })
+      .notNull(),
+    lastClientMessageId: text("last_client_message_id").notNull(),
+    lastClientMessageAt: timestamp("last_client_message_at").notNull(),
+    classification: text("classification").notNull(), // 'needs_reply' | 'closing_courtesy' | 'deferred_by_client' | 'auto_reply_or_noise'
+    confidence: real("confidence").default(0).notNull(),
+    reason: text("reason").default("").notNull(),
+    suggestedFollowupAt: timestamp("suggested_followup_at"),
+    model: text("model").default("gemini-2.5-flash").notNull(),
+    manualOverride: text("manual_override"), // NULL | 'force_alert' | 'force_dismiss'
+    overrideByOperatorId: text("override_by_operator_id").references(() => operators.id, {
+      onDelete: "set null",
+    }),
+    overrideAt: timestamp("override_at"),
+    overrideNote: text("override_note"),
+    assessedAt: timestamp("assessed_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => ({
+    tenantConvUniqIdx: uniqueIndex("idx_conv_alert_assess_tenant_conv").on(
+      table.tenantId,
+      table.conversationId,
+    ),
+    tenantConvMsgIdx: index("idx_conv_alert_assess_tenant_msg").on(
+      table.tenantId,
+      table.conversationId,
+      table.lastClientMessageId,
+    ),
+  }),
+);
+
 // ─── 13. TEMPLATES INDIVIDUAIS DOS OPERADORES ───────────────────────────────
 export const operatorTemplates = pgTable("operator_templates", {
   id: text("id").primaryKey(),

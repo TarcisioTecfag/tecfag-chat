@@ -149,6 +149,14 @@ export function getGestaoResponseCache<T = string>(
   return cache as NamespacedGestaoCache<T>;
 }
 
+export function invalidateGestaoNamespaceForTenant(tenantId: string, namespace: string): void {
+  if (!tenantId || !namespace) return;
+  const cache = registry.get(namespace);
+  if (cache) {
+    cache.invalidateTenant(tenantId);
+  }
+}
+
 export function invalidateAllGestaoCachesForTenant(tenantId: string): void {
   if (!tenantId) return;
   for (const cache of registry.values()) {

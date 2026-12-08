@@ -229,6 +229,22 @@ export type AlertPrimaryType =
   | "delivery_failure"
   | "overdue_task";
 
+export type AlertDismissalClassification =
+  | "needs_reply"
+  | "closing_courtesy"
+  | "deferred_by_client"
+  | "auto_reply_or_noise";
+
+export type AlertDismissalInfo = {
+  source: "ai" | "manual";
+  classification: AlertDismissalClassification;
+  confidence: number;
+  reason: string;
+  suggestedFollowUpAt?: string | null;
+  assessedAt?: string | null;
+  overrideByOperatorName?: string | null;
+};
+
 export type AlertItem = {
   logId: string;
   conversationId: string;
@@ -258,6 +274,7 @@ export type AlertItem = {
   alertType?: AlertPrimaryType;
   alertTags?: AlertCategoryTag[];
   conflictTriggerText?: string | null;
+  lastClientMessageId?: string | null;
   lastMessagePreview?: string;
   lastMessageRaw?: string | null;
   lastMessageMediaType?: string | null;
@@ -267,6 +284,7 @@ export type AlertItem = {
   lastMessageStatus?: string | null;
   lastMessageError?: string | null;
   failedMessagesCount?: number;
+  failedMessagePreview?: string | null;
   metaWindowOpen?: boolean;
   metaWindowRemainingMinutes?: number | null;
   activeDeal?: LiveDealSummary | null;
@@ -277,6 +295,7 @@ export type AlertItem = {
   clientSentiment?: string | null;
   conversationStartedAt?: string;
   recentMessages?: LiveMessage[];
+  dismissal?: AlertDismissalInfo | null;
 };
 
 export type AlertOperatorBottleneck = {
@@ -305,6 +324,7 @@ export type AlertsExecutiveSummary = {
   metaWindowExpiringCount: number;
   deliveryFailureCount: number;
   overdueTasksAlertsCount: number;
+  aiDismissedCount?: number;
   maxWaitMinutes: number;
   avgWaitMinutes: number;
   pipelineAtRiskValue: number;

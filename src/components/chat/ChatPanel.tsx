@@ -1254,7 +1254,9 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
     sessionRole,
     operatorProfile,
     currentGroup,
+    selectedChatId,
     setSelectedChatId,
+    hydratingChatId,
     setActiveView,
     markAsRead,
     refreshConversations,
@@ -3306,16 +3308,26 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
   }, [activeChat?.id, activeChat?.queue, focusInput]);
 
   if (!activeChat) {
+    const isHydratingSelected = Boolean(
+      hydratingChatId && selectedChatId && hydratingChatId === selectedChatId,
+    );
     return (
       <section className="flex h-full min-w-0 flex-1 flex-col items-center justify-center rounded-3xl bg-chat-panel border border-border shadow-soft text-muted-foreground select-none">
         <div className="text-center max-w-sm p-6">
           <div className="grid h-16 w-16 place-items-center rounded-full bg-muted mx-auto mb-4">
-            <Zap className="h-8 w-8 text-muted-foreground/30 animate-pulse" />
+            {isHydratingSelected ? (
+              <Loader2 className="h-7 w-7 text-primary animate-spin" />
+            ) : (
+              <Zap className="h-8 w-8 text-muted-foreground/30 animate-pulse" />
+            )}
           </div>
-          <h3 className="text-lg font-bold text-foreground">Nenhum Atendimento Ativo</h3>
+          <h3 className="text-lg font-bold text-foreground">
+            {isHydratingSelected ? "Abrindo Atendimento..." : "Nenhum Atendimento Ativo"}
+          </h3>
           <p className="text-sm mt-2">
-            Selecione uma conversa na barra lateral esquerda ou capture uma da Fila de Espera para
-            iniciar o atendimento.
+            {isHydratingSelected
+              ? "Carregando histórico e contexto completo desta conversa."
+              : "Selecione uma conversa na barra lateral esquerda ou capture uma da Fila de Espera para iniciar o atendimento."}
           </p>
         </div>
       </section>

@@ -149,7 +149,7 @@ export type Sector = {
   operatorIds: string[];
   managerIds?: string[];
   pipelineIds?: string[];
-  reportProfile?: "comercial" | "pos_venda" | "financeiro" | "geral";
+  reportProfile?: "comercial" | "pos_venda" | "pecas" | "financeiro" | "geral";
   tenantId?: "tecfag" | "valem";
   copilotWelcomeMessage?: string | null;
   copilotSuggestions?: string[] | null;
@@ -167,6 +167,8 @@ type ChatContextType = {
   ackFeatureAnnouncement: (key: string) => Promise<void>;
   selectedChatId: string | null;
   setSelectedChatId: (id: string | null) => void;
+  hydratingChatId: string | null;
+  openConversationInChat: (conversationId: string) => Promise<boolean>;
   conversations: Conversation[];
   chatListReady: boolean;
   activeChat: Conversation | null;
@@ -724,6 +726,9 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return null;
   });
   const [searchQuery, setSearchQuery] = useState("");
+  const [hydratingChatId, setHydratingChatId] = useState<string | null>(null);
+  const pendingOpenChatIdRef = useRef<string | null>(null);
+  const hydratedAttemptsRef = useRef<Set<string>>(new Set());
   const [channelFilter, setChannelFilter] = useState<Channel | "all">("all");
   const [baileysConnectionFilter, setBaileysConnectionFilter] = useState<string | null>(null);
   const [activeView, setActiveView] = useState<"chat" | "commercialHome" | "commercialManagement" | "commercialBi" | "crm" | "contacts" | "wallet" | "settings" | "groups" | "monitor" | "analytics" | "tasks" | "valentina" | "ligacoes">(() => {
@@ -2327,6 +2332,13 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Sync tab/queue changes to first chat in that queue if present
   useEffect(() => {
+    if (
+      pendingOpenChatIdRef.current &&
+      pendingOpenChatIdRef.current === selectedChatIdRef.current
+    ) {
+      pendingOpenChatIdRef.current = null;
+      return;
+    }
     const currentConvs = tenant === "tecfag" ? tecfagConvs : valemConvs;
     if (currentConvs.length === 0) return;
     const currentPrincipal = {
@@ -5055,24 +5067,231 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const fetchAndUpsertConversation = useCallback(
+    async (conversationId: string): Promise<Conversation | null> => {
+      const cleanId = conversationId.trim();
+      if (!cleanId) return null;
+      const response = await fetch(
+        `${BACKEND_URL}/api/chats?conversationId=${encodeURIComponent(cleanId)}`,
+        { credentials: "include" },
+      );
+      if (!response.ok) {
+        throw new Error("Não foi possível carregar este atendimento.");
+      }
+      const freshChats = (await response.json()) as Conversation[];
+      if (!Array.isArray(freshChats) || freshChats.length === 0) {
+        throw new Error("Atendimento não encontrado ou sem permissão de acesso.");
+      }
+      const fresh = freshChats[0];
+      setConversations((previous) => {
+        const current = previous.find((item) => item.id === fresh.id);
+        const updated = {
+          ...fresh,
+          pinned: (current as { pinned?: boolean } | undefined)?.pinned || false,
+          messages: current
+            ? mergeRecentMessages(current.messages, fresh.messages)
+            : fresh.messages,
+        };
+        return current
+          ? previous.map((item) => (item.id === fresh.id ? updated : item))
+          : [updated, ...previous];
+      });
+      return fresh;
+    },
+    [],
+  );
+
+  const alignQueueAndFiltersForConversation = useCallback(
+    (target: Conversation) => {
+      const currentPrincipal = {
+        tenantId: tenantRef.current ?? "",
+        operator: {
+          id: currentOperatorIdRef.current,
+          role: sessionRoleRef.current ?? undefined,
+          groupId: currentGroup?.id ?? null,
+        },
+        permissions: sessionPermissionsRef.current ?? undefined,
+        accessGroup: currentGroup,
+      };
+      const readRules = conversationReadRules(currentPrincipal);
+      const personalPendingMode = isPersonalPendingQueueEnabled(tenantRef.current);
+
+      let nextQueue: QueueType | null = null;
+      if (!matchesActiveQueue(target, activeQueue)) {
+        if (
+          target.queue === "meus" &&
+          target.operatorId === currentOperatorIdRef.current &&
+          readRules.queues.includes("meus")
+        ) {
+          nextQueue = "meus";
+        } else if (
+          target.queue === "fila" &&
+          !personalPendingMode &&
+          readRules.queues.includes("fila")
+        ) {
+          nextQueue = "fila";
+        } else if (
+          target.queue === "automacao" &&
+          readRules.queues.includes("automacao")
+        ) {
+          nextQueue = "automacao";
+        } else if (
+          target.queue === "finalizados" &&
+          readRules.queues.includes("finalizados")
+        ) {
+          nextQueue = "finalizados";
+        } else if (readRules.canViewAllTab) {
+          nextQueue = "todos";
+        }
+      }
+
+      if (searchQuery) setSearchQuery("");
+      if (channelFilter !== "all" && target.channel && target.channel !== channelFilter) {
+        setChannelFilter("all");
+      }
+      if (
+        baileysConnectionFilter &&
+        (baileysConnectionFilter === "corporate"
+          ? Boolean(target.whatsappConnectionId)
+          : target.whatsappConnectionId !== baileysConnectionFilter)
+      ) {
+        setBaileysConnectionFilter(null);
+      }
+
+      if (nextQueue && nextQueue !== activeQueue) {
+        pendingOpenChatIdRef.current = target.id;
+        setActiveQueue(nextQueue);
+      }
+    },
+    [
+      activeQueue,
+      baileysConnectionFilter,
+      channelFilter,
+      currentGroup,
+      matchesActiveQueue,
+      searchQuery,
+    ],
+  );
+
+  const openConversationInChat = useCallback(
+    async (conversationId: string): Promise<boolean> => {
+      const cleanId = conversationId?.trim();
+      if (!cleanId) return false;
+
+      if (cleanId === "valentina") {
+        setSelectedChatId("valentina");
+        setActiveView("chat");
+        return true;
+      }
+
+      pendingOpenChatIdRef.current = cleanId;
+      selectedChatIdRef.current = cleanId;
+      hydratedAttemptsRef.current.add(cleanId);
+      setSelectedChatId(cleanId);
+      setActiveView("chat");
+
+      const existing = conversationsRef.current.find((c) => c.id === cleanId);
+      if (existing) {
+        alignQueueAndFiltersForConversation(existing);
+        setHydratingChatId(null);
+        return true;
+      }
+
+      setHydratingChatId(cleanId);
+      try {
+        const loaded = await fetchAndUpsertConversation(cleanId);
+        if (!loaded) {
+          throw new Error("Atendimento não encontrado.");
+        }
+        if (selectedChatIdRef.current === cleanId) {
+          alignQueueAndFiltersForConversation(loaded);
+          setSelectedChatId(loaded.id);
+        }
+        return true;
+      } catch (err) {
+        if (pendingOpenChatIdRef.current === cleanId) {
+          pendingOpenChatIdRef.current = null;
+        }
+        toast.error(
+          err instanceof Error
+            ? err.message
+            : "Não foi possível abrir este atendimento no Chat.",
+        );
+        return false;
+      } finally {
+        setHydratingChatId((prev) => (prev === cleanId ? null : prev));
+      }
+    },
+    [alignQueueAndFiltersForConversation, fetchAndUpsertConversation],
+  );
+
+  // Rede de segurança: se qualquer tela definir selectedChatId + activeView="chat" para uma
+  // conversa que não está na fatia em memória (top 100), hidrata automaticamente sem cair no limbo.
+  useEffect(() => {
+    hydratedAttemptsRef.current.clear();
+  }, [tenant]);
+
+  useEffect(() => {
+    if (!isAuthenticated || !chatListReady || activeView !== "chat") return;
+    if (!selectedChatId || selectedChatId === "valentina") {
+      if (hydratingChatId) setHydratingChatId(null);
+      return;
+    }
+    if (activeChat) {
+      if (hydratingChatId === selectedChatId) setHydratingChatId(null);
+      return;
+    }
+    if (hydratedAttemptsRef.current.has(selectedChatId)) return;
+    hydratedAttemptsRef.current.add(selectedChatId);
+
+    let cancelled = false;
+    const targetId = selectedChatId;
+    pendingOpenChatIdRef.current = targetId;
+    setHydratingChatId(targetId);
+
+    void fetchAndUpsertConversation(targetId)
+      .then((loaded) => {
+        if (cancelled || !loaded) return;
+        if (selectedChatIdRef.current === targetId) {
+          alignQueueAndFiltersForConversation(loaded);
+        }
+      })
+      .catch(() => {
+        if (pendingOpenChatIdRef.current === targetId) {
+          pendingOpenChatIdRef.current = null;
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setHydratingChatId((prev) => (prev === targetId ? null : prev));
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    isAuthenticated,
+    chatListReady,
+    activeView,
+    selectedChatId,
+    activeChat,
+    hydratingChatId,
+    fetchAndUpsertConversation,
+    alignQueueAndFiltersForConversation,
+  ]);
+
   const refreshConversations = async (conversationId?: string) => {
-    const params = conversationId ? `conversationId=${encodeURIComponent(conversationId)}` : "limit=100";
-    const response = await fetch(`${BACKEND_URL}/api/chats?${params}`, { credentials: "include" });
+    if (conversationId) {
+      await fetchAndUpsertConversation(conversationId);
+      return;
+    }
+    const response = await fetch(`${BACKEND_URL}/api/chats?limit=100`, { credentials: "include" });
     if (!response.ok) throw new Error("Não foi possível atualizar os atendimentos.");
     const freshChats = (await response.json()) as Conversation[];
     if (!Array.isArray(freshChats)) throw new Error("Resposta inválida ao atualizar atendimentos.");
-    if (conversationId && freshChats.length === 0) throw new Error("Atendimento não encontrado.");
     setConversations((previous) => {
       const previousById = new Map(previous.map((item) => [item.id, item]));
-      if (conversationId) {
-        const fresh = freshChats[0];
-        const current = previousById.get(conversationId);
-        const updated = { ...fresh, pinned: (current as any)?.pinned || false,
-          messages: current ? mergeRecentMessages(current.messages, fresh.messages) : fresh.messages };
-        return current
-          ? previous.map((item) => (item.id === conversationId ? updated : item))
-          : [updated, ...previous];
-      }
       const aiChat = previous.find((item) => item.id === "valentina");
       const freshIds = new Set(freshChats.map((item) => item.id));
       return [
@@ -7458,6 +7677,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         ackFeatureAnnouncement,
         selectedChatId,
         setSelectedChatId,
+        hydratingChatId,
+        openConversationInChat,
         conversations,
         chatListReady,
         activeChat,

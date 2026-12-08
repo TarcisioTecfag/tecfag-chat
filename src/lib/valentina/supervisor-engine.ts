@@ -6,6 +6,10 @@ import { conversations, contacts, messages, internalMessages, operators, mediaFi
 import { isNull, eq, ne, desc, and, inArray, gte, sql } from "drizzle-orm";
 import crypto from "crypto";
 import { parseCitedMessageMedia, type CitedMessageMedia } from "./cited-media";
+import {
+  isAssessmentSuppressingAlert,
+  loadAlertAssessmentsForConversations,
+} from "../alert-intent-classifier";
 
 /**
  * Tenants com Supervisor ativo.
@@ -123,6 +127,11 @@ export class SupervisorEngine {
     >();
     const operatorTenantMap = new Map<string, string>();
 
+    const assessmentsByConv = await loadAlertAssessmentsForConversations(
+      tenantId,
+      activeConvs.map((c) => c.id),
+    );
+
     for (const conv of activeConvs) {
       if (conv.operatorId && conv.tenantId) {
         operatorTenantMap.set(conv.operatorId, conv.tenantId);
@@ -143,7 +152,11 @@ export class SupervisorEngine {
         .limit(1);
 
       const lastMsg = lastMsgs[0];
-      const isClientWaiting = lastMsg?.senderType === "client";
+      const convAssessment = assessmentsByConv.get(conv.id);
+      const isSuppressedByAiOrManual =
+        lastMsg?.senderType === "client" &&
+        isAssessmentSuppressingAlert(convAssessment, lastMsg.id);
+      const isClientWaiting = lastMsg?.senderType === "client" && !isSuppressedByAiOrManual;
       const diffMs = lastMsg ? Date.now() - lastMsg.sentAt.getTime() : 0;
       const waitMinutes = lastMsg ? Math.max(0, Math.floor(diffMs / 60000)) : 0;
       const parsedLastMessage = parseCitedMessageMedia(

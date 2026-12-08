@@ -681,7 +681,8 @@ type AlertFilterCategory =
   | "queue"
   | "conflict"
   | "meta_window"
-  | "delivery";
+  | "delivery"
+  | "ai_dismissed";
 
 type AlertSortMode =
   | "severity"
@@ -773,6 +774,7 @@ const SUPERVISOR_ALERT_PRESETS = [
 
 function AlertsTab({
   alerts,
+  dismissedAlerts = [],
   summary,
   operatorBottlenecks,
   operators = [],
@@ -781,6 +783,7 @@ function AlertsTab({
   reportProfile = "comercial",
 }: {
   alerts: AlertItem[];
+  dismissedAlerts?: AlertItem[];
   summary: AlertsExecutiveSummary | null;
   operatorBottlenecks: AlertOperatorBottleneck[];
   operators?: OperatorOverviewItem[];
@@ -789,7 +792,7 @@ function AlertsTab({
   reportProfile?: ScopeReportProfile;
 }) {
   const isServiceProfile = reportProfile === "pos_venda" || reportProfile === "financeiro";
-  const { tenant, setActiveView, setSelectedChatId } = useChat();
+  const { tenant, openConversationInChat } = useChat();
   const navigate = useNavigate();
 
   // Filtros e ordenação
@@ -798,6 +801,7 @@ function AlertsTab({
   const [searchQuery, setSearchQuery] = useState("");
   const [sortBy, setSortBy] = useState<AlertSortMode>("severity");
   const [compactMode, setCompactMode] = useState<boolean>(false);
+  const [overridingConvId, setOverridingConvId] = useState<string | null>(null);
 
   // Estados por card: Inspeção Inline da Conversa e Sussurro de Cobrança
   const [expandedConvId, setExpandedConvId] = useState<string | null>(null);
@@ -957,25 +961,39 @@ function AlertsTab({
     return {
       all: alerts.length,
       critical: alerts.filter(
-        (a) => a.isCritical || a.isOverdue || hasTag(a, "sla_critical")
+        (a) =>
+          a.isCritical ||
+          hasTag(a, "sla_critical") ||
+          (a.isUnanswered !== false && a.isOverdue),
       ).length,
       warning: alerts.filter(
-        (a) => hasTag(a, "sla_warning") || (!a.isOverdue && a.waitingMinutes < 15)
+        (a) =>
+          a.isUnanswered !== false &&
+          hasTag(a, "sla_warning") &&
+          !hasTag(a, "sla_critical") &&
+          !a.isOverdue,
       ).length,
       queue: alerts.filter(
-        (a) => hasTag(a, "unassigned_queue") || (!a.operatorId && a.queueState === "fila")
+        (a) =>
+          a.isUnanswered !== false &&
+          (hasTag(a, "unassigned_queue") || (!a.operatorId && a.queueState === "fila")),
       ).length,
       conflict: alerts.filter(
-        (a) => hasTag(a, "conflict_risk") || a.alertType === "conflict"
+        (a) =>
+          a.isUnanswered !== false &&
+          (hasTag(a, "conflict_risk") || a.alertType === "conflict"),
       ).length,
       meta_window: alerts.filter(
-        (a) => hasTag(a, "meta_window_expiring") || a.alertType === "meta_window"
+        (a) =>
+          a.isUnanswered !== false &&
+          (hasTag(a, "meta_window_expiring") || a.alertType === "meta_window"),
       ).length,
       delivery: alerts.filter(
-        (a) => hasTag(a, "delivery_failed") || a.alertType === "delivery_failure"
+        (a) => hasTag(a, "delivery_failed") || a.alertType === "delivery_failure",
       ).length,
+      ai_dismissed: dismissedAlerts.length,
     };
-  }, [alerts]);
+  }, [alerts, dismissedAlerts]);
 
   // Filtragem e Ordenação da lista
   const filteredAlerts = useMemo(() => {
@@ -983,7 +1001,9 @@ function AlertsTab({
     const hasTag = (a: AlertItem, tag: AlertCategoryTag) =>
       Boolean(a.alertTags?.includes(tag));
 
-    const list = alerts.filter((a) => {
+    const sourceList = categoryFilter === "ai_dismissed" ? dismissedAlerts : alerts;
+
+    const list = sourceList.filter((a) => {
       // Filtro de operador
       if (selectedOperatorId) {
         const itemOpKey = a.operatorId || "__fila__";
@@ -992,18 +1012,53 @@ function AlertsTab({
 
       // Filtro de categoria
       if (categoryFilter === "critical") {
-        if (!(a.isCritical || a.isOverdue || hasTag(a, "sla_critical"))) return false;
+        if (
+          !(
+            a.isCritical ||
+            hasTag(a, "sla_critical") ||
+            (a.isUnanswered !== false && a.isOverdue)
+          )
+        ) {
+          return false;
+        }
       } else if (categoryFilter === "warning") {
-        if (!(hasTag(a, "sla_warning") || (!a.isOverdue && a.waitingMinutes < 15)))
+        if (
+          !(
+            a.isUnanswered !== false &&
+            hasTag(a, "sla_warning") &&
+            !hasTag(a, "sla_critical") &&
+            !a.isOverdue
+          )
+        ) {
           return false;
+        }
       } else if (categoryFilter === "queue") {
-        if (!(hasTag(a, "unassigned_queue") || (!a.operatorId && a.queueState === "fila")))
+        if (
+          !(
+            a.isUnanswered !== false &&
+            (hasTag(a, "unassigned_queue") || (!a.operatorId && a.queueState === "fila"))
+          )
+        ) {
           return false;
+        }
       } else if (categoryFilter === "conflict") {
-        if (!(hasTag(a, "conflict_risk") || a.alertType === "conflict")) return false;
-      } else if (categoryFilter === "meta_window") {
-        if (!(hasTag(a, "meta_window_expiring") || a.alertType === "meta_window"))
+        if (
+          !(
+            a.isUnanswered !== false &&
+            (hasTag(a, "conflict_risk") || a.alertType === "conflict")
+          )
+        ) {
           return false;
+        }
+      } else if (categoryFilter === "meta_window") {
+        if (
+          !(
+            a.isUnanswered !== false &&
+            (hasTag(a, "meta_window_expiring") || a.alertType === "meta_window")
+          )
+        ) {
+          return false;
+        }
       } else if (categoryFilter === "delivery") {
         if (!(hasTag(a, "delivery_failed") || a.alertType === "delivery_failure"))
           return false;
@@ -1018,6 +1073,7 @@ function AlertsTab({
         const matchOp = a.operatorName?.toLowerCase().includes(q);
         const matchMsg = a.lastMessagePreview?.toLowerCase().includes(q);
         const matchTranscript = a.lastMessageTranscription?.toLowerCase().includes(q);
+        const matchDismissReason = a.dismissal?.reason?.toLowerCase().includes(q);
         if (
           !matchName &&
           !matchPhone &&
@@ -1025,7 +1081,8 @@ function AlertsTab({
           !matchDeal &&
           !matchOp &&
           !matchMsg &&
-          !matchTranscript
+          !matchTranscript &&
+          !matchDismissReason
         ) {
           return false;
         }
@@ -1035,6 +1092,12 @@ function AlertsTab({
     });
 
     return [...list].sort((a, b) => {
+      if (categoryFilter === "ai_dismissed" && sortBy === "severity") {
+        const ta = a.dismissal?.assessedAt ? Date.parse(a.dismissal.assessedAt) : 0;
+        const tb = b.dismissal?.assessedAt ? Date.parse(b.dismissal.assessedAt) : 0;
+        if (tb !== ta) return tb - ta;
+        return b.waitingSeconds - a.waitingSeconds;
+      }
       if (sortBy === "wait_desc") {
         return b.waitingSeconds - a.waitingSeconds;
       }
@@ -1066,7 +1129,40 @@ function AlertsTab({
       if (a.isOverdue !== b.isOverdue) return a.isOverdue ? -1 : 1;
       return b.waitingSeconds - a.waitingSeconds;
     });
-  }, [alerts, selectedOperatorId, categoryFilter, searchQuery, sortBy]);
+  }, [alerts, dismissedAlerts, selectedOperatorId, categoryFilter, searchQuery, sortBy]);
+
+  const handleOverrideAlert = useCallback(
+    async (alert: AlertItem, action: "dismiss" | "reactivate") => {
+      if (!alert.conversationId || overridingConvId) return;
+      setOverridingConvId(alert.conversationId);
+      try {
+        const res = await fetch("/api/gestao/alerts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action,
+            conversationId: alert.conversationId,
+            lastClientMessageId: alert.lastClientMessageId || undefined,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.error || "Não foi possível atualizar o alerta.");
+        }
+        toast.success(
+          action === "dismiss"
+            ? "Alerta dispensado (SLA isento). Reativará automaticamente se o cliente mandar nova mensagem."
+            : "Alerta reativado e devolvido para a fila principal!",
+        );
+        onRefresh?.();
+      } catch (err: any) {
+        toast.error(err?.message || "Falha ao atualizar status do alerta.");
+      } finally {
+        setOverridingConvId(null);
+      }
+    },
+    [overridingConvId, onRefresh],
+  );
 
   const handleLoadFullConversation = useCallback(
     async (convId: string) => {
@@ -1548,6 +1644,12 @@ function AlertsTab({
                 count: categoryCounts.delivery,
                 icon: XCircle,
               },
+              {
+                id: "ai_dismissed",
+                label: "Dispensados pela IA",
+                count: categoryCounts.ai_dismissed,
+                icon: Sparkles,
+              },
             ] as const
           ).map((pill) => {
             const Icon = pill.icon;
@@ -1655,18 +1757,37 @@ function AlertsTab({
         </div>
       </div>
 
+      {/* Banner informativo na pílula Dispensados pela IA */}
+      {categoryFilter === "ai_dismissed" && (
+        <div className="rounded-2xl border border-primary/25 bg-primary/5 px-4 py-3 flex items-start gap-2.5 text-xs shrink-0">
+          <Sparkles className="h-4 w-4 text-primary shrink-0 mt-0.5" />
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <p className="font-extrabold text-foreground">
+              Auditoria de Conversas Dispensadas Automaticamente (Encerramento, Cortesia ou Retorno Futuro)
+            </p>
+            <p className="text-[11px] text-muted-foreground leading-relaxed">
+              Estes atendimentos foram removidos da fila de alertas e isentos da penalização de SLA após análise contextual do diálogo. Se o cliente enviar qualquer nova mensagem, o alerta é reativado automaticamente — ou você pode reativar manualmente abaixo.
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* ── BLOCO 4: LISTA DE CARDS 360º DE ALERTAS OPERACIONAIS ───────────── */}
       {filteredAlerts.length === 0 ? (
         <div className="flex flex-col items-center justify-center flex-1 py-16 bg-card rounded-2xl border border-border text-muted-foreground gap-3">
           <CheckCircle className="h-11 w-11 text-primary" />
           <div className="text-center">
             <p className="font-extrabold text-sm text-foreground">
-              {alerts.length === 0
+              {categoryFilter === "ai_dismissed"
+                ? "Nenhuma conversa dispensada pela IA ou pela gestão neste recorte."
+                : alerts.length === 0
                 ? "Operação em dia! Nenhum alerta ativo no momento."
                 : "Nenhum alerta encontrado para este filtro."}
             </p>
             <p className="text-xs mt-1">
-              {alerts.length === 0
+              {categoryFilter === "ai_dismissed"
+                ? "Conversas classificadas como agradecimento, encerramento ou retorno futuro aparecerão aqui para auditoria."
+                : alerts.length === 0
                 ? "Todos os clientes ativos foram respondidos dentro do SLA e não há falhas pendentes."
                 : "Experimente limpar os filtros de categoria, consultor ou busca textual."}
             </p>
@@ -1820,35 +1941,65 @@ function AlertsTab({
                     <SystemTooltip content="Expandir conversa e detalhes completos">
                       <button
                         type="button"
-                        onClick={() => void handleToggleExpandAlert(alert.conversationId)}
+                        onClick={() =>
+                          setExpandedConvId((prev) =>
+                            prev === alert.conversationId ? null : alert.conversationId,
+                          )
+                        }
                         className="h-7 px-2 rounded-lg border border-border bg-card hover:bg-muted text-[11px] font-bold text-foreground transition cursor-pointer inline-flex items-center gap-1"
                       >
                         <Eye className="h-3 w-3 text-primary" />
                         <span>Espiar</span>
                       </button>
                     </SystemTooltip>
-                    <SystemTooltip content="Cobrar ou orientar consultor agora">
-                      <button
-                        type="button"
-                        onClick={() => setWhisperOpenConvId(alert.conversationId)}
-                        className="h-7 px-2 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary border border-primary/25 text-[11px] font-bold transition cursor-pointer inline-flex items-center gap-1"
-                      >
-                        <Megaphone className="h-3 w-3" />
-                        <span>Cobrar</span>
-                      </button>
-                    </SystemTooltip>
+                    {alert.dismissal ? (
+                      <SystemTooltip content="Reativar este alerta e devolver para a fila principal">
+                        <button
+                          type="button"
+                          disabled={overridingConvId === alert.conversationId}
+                          onClick={() => void handleOverrideAlert(alert, "reactivate")}
+                          className="h-7 px-2 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary border border-primary/25 text-[11px] font-bold transition cursor-pointer inline-flex items-center gap-1 disabled:opacity-50"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          <span>Reativar</span>
+                        </button>
+                      </SystemTooltip>
+                    ) : (
+                      <>
+                        <SystemTooltip content="Cobrar ou orientar consultor agora">
+                          <button
+                            type="button"
+                            onClick={() => setWhisperOpenConvId(alert.conversationId)}
+                            className="h-7 px-2 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary border border-primary/25 text-[11px] font-bold transition cursor-pointer inline-flex items-center gap-1"
+                          >
+                            <Megaphone className="h-3 w-3" />
+                            <span>Cobrar</span>
+                          </button>
+                        </SystemTooltip>
+                        {alert.isUnanswered !== false && (
+                          <SystemTooltip content="Dispensar como encerrado ou retorno futuro (isenta SLA até nova msg do cliente)">
+                            <button
+                              type="button"
+                              disabled={overridingConvId === alert.conversationId}
+                              onClick={() => void handleOverrideAlert(alert, "dismiss")}
+                              className="h-7 w-7 rounded-lg border border-border bg-card hover:bg-muted text-muted-foreground hover:text-primary transition cursor-pointer inline-flex items-center justify-center disabled:opacity-50"
+                            >
+                              <CheckCheck className="h-3.5 w-3.5" />
+                            </button>
+                          </SystemTooltip>
+                        )}
+                      </>
+                    )}
                     <SystemTooltip content="Abrir atendimento direto no Chat">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedChatId(alert.conversationId);
-                          setActiveView("chat");
-                          navigate({ to: "/conversas" });
+                      <AppNavLink
+                        href={`/chat/${encodeURIComponent(alert.conversationId)}`}
+                        onNavigate={() => {
+                          void openConversationInChat(alert.conversationId);
                         }}
                         className="h-7 w-7 rounded-lg border border-border bg-card hover:bg-muted text-muted-foreground hover:text-primary transition cursor-pointer inline-flex items-center justify-center"
                       >
                         <ExternalLink className="h-3 w-3" />
-                      </button>
+                      </AppNavLink>
                     </SystemTooltip>
                   </div>
                 </div>
@@ -2003,7 +2154,7 @@ function AlertsTab({
                     {(alert.isUnanswered !== false || alert.waitingMinutes > 0) && (
                       <WaitBadge
                         minutes={alert.waitingMinutes}
-                        isCritical={alert.isCritical || alert.isOverdue}
+                        isCritical={!alert.dismissal && (alert.isCritical || alert.isOverdue)}
                       />
                     )}
                   </div>
@@ -2074,11 +2225,54 @@ function AlertsTab({
                   </div>
                 )}
 
-                {/* 3. Última Mensagem / Áudio com Transcrição IA / Erro de Entrega */}
+                {/* 2.5. Banner de Dispensa Inteligente / Manual (exibido na aba Dispensados pela IA) */}
+                {alert.dismissal && (
+                  <div className="rounded-xl border border-primary/25 bg-primary/5 px-3.5 py-2.5 flex flex-wrap items-start justify-between gap-2 text-xs">
+                    <div className="flex items-start gap-2 min-w-0 flex-1">
+                      <Sparkles className="h-4 w-4 text-primary shrink-0 mt-0.5" />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center flex-wrap gap-1.5">
+                          <span className="text-[10px] font-extrabold uppercase tracking-wider text-primary">
+                            {alert.dismissal.source === "manual"
+                              ? `Dispensado pela Gestão${alert.dismissal.overrideByOperatorName ? ` (${alert.dismissal.overrideByOperatorName})` : ""}`
+                              : alert.dismissal.classification === "deferred_by_client"
+                              ? "Retorno Futuro pelo Cliente (IA)"
+                              : alert.dismissal.classification === "auto_reply_or_noise"
+                              ? "Auto-resposta / URA do Cliente (IA)"
+                              : "Encerramento / Cortesia (IA)"}
+                          </span>
+                          {alert.dismissal.source === "ai" && alert.dismissal.confidence > 0 && (
+                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-card border border-border text-muted-foreground">
+                              {Math.round(alert.dismissal.confidence * 100)}% confiança
+                            </span>
+                          )}
+                          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-card border border-border text-foreground">
+                            SLA isento
+                          </span>
+                          {alert.dismissal.suggestedFollowUpAt && (
+                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-primary/10 text-primary border border-primary/20">
+                              Retorno previsto:{" "}
+                              {new Date(alert.dismissal.suggestedFollowUpAt).toLocaleDateString(
+                                "pt-BR",
+                              )}
+                            </span>
+                          )}
+                        </div>
+                        {alert.dismissal.reason && (
+                          <p className="text-[11px] text-foreground/90 mt-1 leading-relaxed">
+                            {alert.dismissal.reason}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* 3. Última Mensagem do Cliente / Áudio com Transcrição IA / Erro de Entrega */}
                 <div className="flex flex-col gap-1.5">
                   <span className="text-[9px] font-extrabold uppercase tracking-wider text-muted-foreground ml-1">
-                    {alert.lastMessageSenderType === "agent"
-                      ? "Último Disparo do Atendimento"
+                    {alert.isUnanswered === false && isDeliveryFailed
+                      ? "Falha no Envio do Atendimento (Não Entregue)"
                       : "Última Mensagem do Cliente"}
                   </span>
 
@@ -2130,6 +2324,11 @@ function AlertsTab({
                           <span className="font-extrabold text-primary block">
                             Diagnóstico da Falha de Entrega no WhatsApp:
                           </span>
+                          {alert.isUnanswered !== false && alert.failedMessagePreview && (
+                            <span className="text-muted-foreground block mt-0.5 italic truncate">
+                              Envio que falhou: &ldquo;{alert.failedMessagePreview}&rdquo;
+                            </span>
+                          )}
                           <span className="text-foreground/90 block mt-0.5">
                             {translatedDeliveryError}
                           </span>
@@ -2254,8 +2453,7 @@ function AlertsTab({
                     <AppNavLink
                       href={`/chat/${encodeURIComponent(alert.conversationId)}`}
                       onNavigate={() => {
-                        setSelectedChatId(alert.conversationId);
-                        setActiveView("chat");
+                        void openConversationInChat(alert.conversationId);
                       }}
                       className="inline-flex items-center justify-center gap-1.5 text-xs font-bold text-primary-foreground bg-primary hover:bg-primary/90 px-3.5 py-2 rounded-xl transition shadow-xs cursor-pointer"
                     >
@@ -2280,43 +2478,77 @@ function AlertsTab({
                       {isExpanded ? "Ocultar Conversa" : "Espiar Conversa"}
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const willOpen = whisperOpenConvId !== alert.conversationId;
-                        setWhisperOpenConvId(willOpen ? alert.conversationId : null);
-                        if (willOpen) {
-                          setWhisperDraft("");
-                          if (!whisperTargetOpByConv[alert.conversationId]) {
-                            const defaultTarget =
-                              effectiveOperatorId ||
-                              alert.suggestedOperatorId ||
-                              availableConsultants[0]?.id ||
-                              "";
-                            if (defaultTarget) {
-                              setWhisperTargetOpByConv((prev) => ({
-                                ...prev,
-                                [alert.conversationId]: defaultTarget,
-                              }));
+                    {alert.dismissal ? (
+                      <SystemTooltip content="Reativar este alerta e devolvê-lo para a fila principal de monitoramento">
+                        <button
+                          type="button"
+                          disabled={overridingConvId === alert.conversationId}
+                          onClick={() => void handleOverrideAlert(alert, "reactivate")}
+                          className="inline-flex items-center justify-center gap-1.5 text-xs font-bold px-3.5 py-2 rounded-xl border border-primary/30 bg-primary/10 hover:bg-primary/20 text-primary transition cursor-pointer disabled:opacity-50"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" />
+                          {overridingConvId === alert.conversationId
+                            ? "Reativando..."
+                            : "Reativar Alerta"}
+                        </button>
+                      </SystemTooltip>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const willOpen = whisperOpenConvId !== alert.conversationId;
+                            setWhisperOpenConvId(willOpen ? alert.conversationId : null);
+                            if (willOpen) {
+                              setWhisperDraft("");
+                              if (!whisperTargetOpByConv[alert.conversationId]) {
+                                const defaultTarget =
+                                  effectiveOperatorId ||
+                                  alert.suggestedOperatorId ||
+                                  availableConsultants[0]?.id ||
+                                  "";
+                                if (defaultTarget) {
+                                  setWhisperTargetOpByConv((prev) => ({
+                                    ...prev,
+                                    [alert.conversationId]: defaultTarget,
+                                  }));
+                                }
+                              }
                             }
-                          }
-                        }
-                      }}
-                      className={`inline-flex items-center justify-center gap-1.5 text-xs font-bold px-3.5 py-2 rounded-xl border transition cursor-pointer ${
-                        isWhisperOpen
-                          ? "bg-primary text-primary-foreground border-primary shadow-xs"
-                          : "bg-card hover:bg-muted text-foreground border-border"
-                      }`}
-                    >
-                      <Lock
-                        className={`h-3.5 w-3.5 ${
-                          isWhisperOpen ? "text-primary-foreground" : "text-primary"
-                        }`}
-                      />
-                      {hasHumanConsultant
-                        ? "Cobrar / Orientar Consultor"
-                        : "Atribuir & Cobrar Consultor"}
-                    </button>
+                          }}
+                          className={`inline-flex items-center justify-center gap-1.5 text-xs font-bold px-3.5 py-2 rounded-xl border transition cursor-pointer ${
+                            isWhisperOpen
+                              ? "bg-primary text-primary-foreground border-primary shadow-xs"
+                              : "bg-card hover:bg-muted text-foreground border-border"
+                          }`}
+                        >
+                          <Lock
+                            className={`h-3.5 w-3.5 ${
+                              isWhisperOpen ? "text-primary-foreground" : "text-primary"
+                            }`}
+                          />
+                          {hasHumanConsultant
+                            ? "Cobrar / Orientar Consultor"
+                            : "Atribuir & Cobrar Consultor"}
+                        </button>
+
+                        {alert.isUnanswered !== false && (
+                          <SystemTooltip content="Marcar como encerrado ou retorno futuro — remove do alerta e isenta o SLA até o cliente enviar nova mensagem">
+                            <button
+                              type="button"
+                              disabled={overridingConvId === alert.conversationId}
+                              onClick={() => void handleOverrideAlert(alert, "dismiss")}
+                              className="inline-flex items-center justify-center gap-1.5 text-xs font-bold px-3 py-2 rounded-xl border border-border bg-card hover:bg-muted text-muted-foreground hover:text-foreground transition cursor-pointer disabled:opacity-50"
+                            >
+                              <CheckCheck className="h-3.5 w-3.5 text-primary" />
+                              {overridingConvId === alert.conversationId
+                                ? "Dispensando..."
+                                : "Dispensar"}
+                            </button>
+                          </SystemTooltip>
+                        )}
+                      </>
+                    )}
                   </div>
 
                   {/* Botão CRM Nativo (ou link externo RD fallback) com SystemTooltip */}
@@ -7040,6 +7272,7 @@ function LiveTab({
     tenant,
     setSelectedChatId,
     setActiveView,
+    openConversationInChat,
     operatorTypingStatus,
     clientTypingStatus,
   } = useChat();
@@ -8128,8 +8361,7 @@ function LiveTab({
                     whileHover={{ scale: 1.02 }}
                     whileTap={{ scale: 0.97 }}
                     onNavigate={() => {
-                      setSelectedChatId(selectedConv.id);
-                      setActiveView("chat");
+                      void openConversationInChat(selectedConv.id);
                     }}
                     className="inline-flex items-center gap-1.5 text-[11px] font-bold text-primary bg-primary/10 hover:bg-primary/15 border border-primary/20 px-3 py-1.5 rounded-lg transition cursor-pointer"
                   >
@@ -10054,7 +10286,7 @@ function GlobalTasksTab({
   hideInactive?: boolean;
   scopeInitialized?: boolean;
 }) {
-  const { tenant, setSelectedChatId, setActiveView } = useChat();
+  const { tenant, openConversationInChat } = useChat();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
@@ -10520,8 +10752,7 @@ function GlobalTasksTab({
   // ─── Abrir ou Iniciar Atendimento WhatsApp ──────────────────────────────
   const handleOpenOrStartChat = async (task: GlobalTaskItem) => {
     if (task.chatConversationId) {
-      setSelectedChatId(task.chatConversationId);
-      setActiveView("chat");
+      void openConversationInChat(task.chatConversationId);
       return;
     }
     if (!task.chatContactId) return;
@@ -10536,8 +10767,7 @@ function GlobalTasksTab({
       if (!res.ok || !data.conversation?.id) {
         throw new Error(data.error || "Não foi possível iniciar o atendimento.");
       }
-      setSelectedChatId(data.conversation.id);
-      setActiveView("chat");
+      void openConversationInChat(data.conversation.id);
     } catch (err: any) {
       toast.error(err.message || "Erro ao iniciar conversa.");
     } finally {
@@ -13301,6 +13531,7 @@ export function MonitorView() {
   const [whisperModalOpen, setWhisperModalOpen] = useState(false);
   const [overview, setOverview] = useState<OverviewData | null>(null);
   const [alerts, setAlerts] = useState<AlertItem[]>([]);
+  const [dismissedAlerts, setDismissedAlerts] = useState<AlertItem[]>([]);
   const [alertsSummary, setAlertsSummary] = useState<AlertsExecutiveSummary | null>(null);
   const [alertBottlenecks, setAlertBottlenecks] = useState<AlertOperatorBottleneck[]>([]);
   const [audits, setAudits] = useState<AuditItem[]>([]);
@@ -13378,11 +13609,13 @@ export function MonitorView() {
     alertsParams.set("summary", "1");
     const cachedAlerts = readGestaoClientCache<{
       alerts: AlertItem[];
+      dismissedAlerts?: AlertItem[];
       summary: AlertsExecutiveSummary | null;
       operatorBottlenecks: AlertOperatorBottleneck[];
     }>(tenant, "monitor:alerts", alertsParams.toString());
     if (cachedAlerts) {
       setAlerts(cachedAlerts.alerts);
+      setDismissedAlerts(Array.isArray(cachedAlerts.dismissedAlerts) ? cachedAlerts.dismissedAlerts : []);
       setAlertsSummary(cachedAlerts.summary);
       setAlertBottlenecks(cachedAlerts.operatorBottlenecks);
       setLoadingAlerts(false);
@@ -13424,12 +13657,16 @@ export function MonitorView() {
           const cached = !forceRefresh
             ? readGestaoClientCache<{
                 alerts: AlertItem[];
+                dismissedAlerts?: AlertItem[];
                 summary: AlertsExecutiveSummary | null;
                 operatorBottlenecks: AlertOperatorBottleneck[];
               }>(tenant, "monitor:alerts", cacheKey)
             : null;
           if (cached) {
             setAlerts(cached.alerts);
+            setDismissedAlerts(
+              Array.isArray(cached.dismissedAlerts) ? cached.dismissedAlerts : [],
+            );
             setAlertsSummary(cached.summary);
             setAlertBottlenecks(cached.operatorBottlenecks);
             setLoadingAlerts(false);
@@ -13438,7 +13675,10 @@ export function MonitorView() {
           }
 
           const reqParams = new URLSearchParams(alertsParams);
-          if (forceRefresh) reqParams.set("refresh", "1");
+          if (forceRefresh) {
+            reqParams.set("fresh", "1");
+            reqParams.set("refresh", "1");
+          }
           const alRes = await fetch(`/api/gestao/alerts?${reqParams.toString()}`);
           if (seq !== fetchSeqRef.current) return;
 
@@ -13449,16 +13689,22 @@ export function MonitorView() {
               : Array.isArray(alData?.alerts)
               ? alData.alerts
               : [];
+            const nextDismissed =
+              !Array.isArray(alData) && Array.isArray(alData?.dismissedAlerts)
+                ? alData.dismissedAlerts
+                : [];
             const nextSummary = !Array.isArray(alData) ? (alData?.summary ?? null) : null;
             const nextBottlenecks =
               !Array.isArray(alData) && Array.isArray(alData?.operatorBottlenecks)
                 ? alData.operatorBottlenecks
                 : [];
             setAlerts(nextAlerts);
+            setDismissedAlerts(nextDismissed);
             setAlertsSummary(nextSummary);
             setAlertBottlenecks(nextBottlenecks);
             writeGestaoClientCache(tenant, "monitor:alerts", cacheKey, {
               alerts: nextAlerts,
+              dismissedAlerts: nextDismissed,
               summary: nextSummary,
               operatorBottlenecks: nextBottlenecks,
             });
@@ -13485,7 +13731,10 @@ export function MonitorView() {
           }
 
           const reqParams = new URLSearchParams(baseParams);
-          if (forceRefresh) reqParams.set("refresh", "1");
+          if (forceRefresh) {
+            reqParams.set("fresh", "1");
+            reqParams.set("refresh", "1");
+          }
           const auditsParams = new URLSearchParams(reqParams);
           auditsParams.set("limit", "40");
 
@@ -13549,11 +13798,29 @@ export function MonitorView() {
   useEffect(() => {
     void fetchData(false);
     if (activeTab !== "alerts" && activeTab !== "operators") return;
+    const pollMs = activeTab === "alerts" ? 30_000 : 45_000;
     const interval = setInterval(() => {
       if (typeof document !== "undefined" && document.hidden) return;
-      void fetchData(false);
-    }, 45_000); // Auto-refresh 45s apenas na aba ativa
-    return () => clearInterval(interval);
+      void fetchData(activeTab === "alerts");
+    }, pollMs);
+    const handleVisibility = () => {
+      if (
+        activeTab === "alerts" &&
+        typeof document !== "undefined" &&
+        document.visibilityState === "visible"
+      ) {
+        void fetchData(true);
+      }
+    };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", handleVisibility);
+    }
+    return () => {
+      clearInterval(interval);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", handleVisibility);
+      }
+    };
   }, [fetchData, activeTab]);
 
   const today = new Date().toLocaleDateString("pt-BR", {
@@ -13677,6 +13944,7 @@ export function MonitorView() {
             {activeTab === "alerts" && (
               <AlertsTab
                 alerts={alerts}
+                dismissedAlerts={dismissedAlerts}
                 summary={alertsSummary}
                 operatorBottlenecks={alertBottlenecks}
                 operators={overview?.operators ?? scopedOperatorsFallback}
