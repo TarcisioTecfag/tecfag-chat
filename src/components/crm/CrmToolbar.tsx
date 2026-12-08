@@ -430,7 +430,7 @@ export function CrmToolbar({
                   </SelectValue>
                 </span>
                 {isServiceMode && (
-                  <span className="hidden sm:inline-flex shrink-0 items-center rounded-md border border-sky-500/30 bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-sky-700 dark:text-sky-400">
+                  <span className="hidden sm:inline-flex shrink-0 items-center rounded-md border border-primary/25 bg-primary/10 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-primary">
                     Pós-Venda
                   </span>
                 )}
@@ -448,7 +448,7 @@ export function CrmToolbar({
                   <span className="inline-flex items-center gap-2">
                     <span>{pipeline.name}</span>
                     {pipeline.mode === "service" && (
-                      <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[9px] font-bold uppercase text-sky-700 dark:text-sky-400">
+                      <span className="rounded border border-primary/25 bg-primary/10 px-1.5 py-0.5 text-[9px] font-bold uppercase text-primary">
                         Pós-Venda
                       </span>
                     )}

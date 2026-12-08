@@ -368,13 +368,13 @@ export const DealCard = React.memo(function DealCard({
     : null;
   const slaBadgeClass =
     slaSnapshot?.state === "breached" || slaSnapshot?.state === "missed"
-      ? "bg-red-500/15 text-red-700 dark:text-red-400 border-red-500/35"
+      ? "bg-primary/12 text-primary border-primary/30"
       : slaSnapshot?.state === "warning"
-        ? "bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/35"
+        ? "bg-amber-500/12 text-amber-600 dark:text-amber-400 border-amber-500/30"
         : slaSnapshot?.state === "paused"
-          ? "bg-sky-500/10 text-sky-700 dark:text-sky-400 border-sky-500/30"
+          ? "bg-muted text-muted-foreground border-border"
           : slaSnapshot?.state === "met" || slaSnapshot?.state === "ok"
-            ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/30"
+            ? "bg-muted/70 text-foreground/80 border-border"
             : "bg-muted text-muted-foreground border-border";
 
   const handleStartEditValue = (e: React.MouseEvent) => {
@@ -590,13 +590,15 @@ export const DealCard = React.memo(function DealCard({
           : isDragging
           ? "opacity-25 border-dashed border-2 border-primary/50 bg-primary/[0.04] pointer-events-none"
           : isServiceMode && slaSnapshot?.state === "breached"
-          ? "border-red-500/55 bg-red-500/[0.03] shadow-xs cursor-grab active:cursor-grabbing hover:border-primary/60 transition-colors duration-100"
+          ? "border-primary/45 bg-primary/[0.03] shadow-xs cursor-grab active:cursor-grabbing hover:border-primary/70 transition-colors duration-100"
           : isServiceMode && slaSnapshot?.state === "warning"
-          ? "border-amber-400/70 dark:border-amber-500/50 bg-amber-500/[0.04] shadow-xs cursor-grab active:cursor-grabbing hover:border-primary/60 transition-colors duration-100"
+          ? "border-amber-500/45 bg-amber-500/[0.03] shadow-xs cursor-grab active:cursor-grabbing hover:border-primary/60 transition-colors duration-100"
           : !isServiceMode && isCooling
           ? "border-amber-400/70 dark:border-amber-500/50 bg-amber-500/[0.04] shadow-xs cursor-grab active:cursor-grabbing hover:border-primary/60 transition-colors duration-100"
           : deal.status === "won"
-          ? "border-emerald-500/40 bg-emerald-500/[0.02] shadow-xs cursor-grab active:cursor-grabbing hover:border-primary/60 transition-colors duration-100"
+          ? isServiceMode
+            ? "border-border bg-card/85 shadow-xs cursor-grab active:cursor-grabbing hover:border-primary/60 transition-colors duration-100"
+            : "border-emerald-500/40 bg-emerald-500/[0.02] shadow-xs cursor-grab active:cursor-grabbing hover:border-primary/60 transition-colors duration-100"
           : deal.status === "lost"
           ? "border-destructive/30 bg-destructive/[0.02] shadow-xs cursor-grab active:cursor-grabbing hover:border-primary/60 transition-colors duration-100"
           : "border-border/80 bg-card shadow-xs cursor-grab active:cursor-grabbing hover:border-primary/60 transition-colors duration-100"

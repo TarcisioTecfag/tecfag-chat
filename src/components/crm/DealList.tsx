@@ -458,12 +458,12 @@ export function DealList({
                                   <span
                                     className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
                                       slaSnapshot.state === "breached" || slaSnapshot.state === "missed"
-                                        ? "bg-red-500/15 text-red-700 dark:text-red-400 border-red-500/35"
+                                        ? "bg-primary/12 text-primary border-primary/30"
                                         : slaSnapshot.state === "warning"
-                                          ? "bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/35"
+                                          ? "bg-amber-500/12 text-amber-600 dark:text-amber-400 border-amber-500/30"
                                           : slaSnapshot.state === "paused"
-                                            ? "bg-sky-500/10 text-sky-700 dark:text-sky-400 border-sky-500/30"
-                                            : "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/30"
+                                            ? "bg-muted text-muted-foreground border-border"
+                                            : "bg-muted/70 text-foreground/80 border-border"
                                     }`}
                                   >
                                     {slaSnapshot.shortLabel}
@@ -785,12 +785,12 @@ export function DealList({
                               <span
                                 className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-bold tabular-nums ${
                                   slaSnapshot.state === "breached" || slaSnapshot.state === "missed"
-                                    ? "bg-red-500/15 text-red-700 dark:text-red-400 border-red-500/35"
+                                    ? "bg-primary/12 text-primary border-primary/30"
                                     : slaSnapshot.state === "warning"
-                                      ? "bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/35"
+                                      ? "bg-amber-500/12 text-amber-600 dark:text-amber-400 border-amber-500/30"
                                       : slaSnapshot.state === "paused"
-                                        ? "bg-sky-500/10 text-sky-700 dark:text-sky-400 border-sky-500/30"
-                                        : "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/30"
+                                        ? "bg-muted text-muted-foreground border-border"
+                                        : "bg-muted/70 text-foreground/80 border-border"
                                 }`}
                               >
                                 <Clock className="h-2.5 w-2.5 shrink-0" />

@@ -205,8 +205,8 @@ export const PipelineColumn = React.memo(function PipelineColumn({
         {isServiceMode ? (
           <div className="mt-1.5 flex items-center justify-between gap-1.5 text-[11px] min-h-[20px]">
             {stage.isWinStage ? (
-              <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-400">
-                <CheckCircle2 className="h-3 w-3 shrink-0" />
+              <span className="inline-flex items-center gap-1 font-semibold text-muted-foreground">
+                <CheckCircle2 className="h-3 w-3 shrink-0 text-primary" />
                 <span>Etapa de finalização</span>
               </span>
             ) : stage.isLossStage ? (
@@ -216,20 +216,20 @@ export const PipelineColumn = React.memo(function PipelineColumn({
             ) : overdueSlaCount > 0 || criticalPriorityCount > 0 ? (
               <div className="flex flex-wrap items-center gap-1.5">
                 {overdueSlaCount > 0 && (
-                  <span className="inline-flex items-center gap-1 rounded bg-red-500/15 border border-red-500/30 px-1.5 py-0.5 text-[10px] font-bold text-red-700 dark:text-red-400 tabular-nums">
+                  <span className="inline-flex items-center gap-1 rounded bg-primary/12 border border-primary/30 px-1.5 py-0.5 text-[10px] font-bold text-primary tabular-nums">
                     <AlertTriangle className="h-2.5 w-2.5 shrink-0" />
                     {overdueSlaCount} SLA vencido{overdueSlaCount > 1 ? "s" : ""}
                   </span>
                 )}
                 {criticalPriorityCount > 0 && (
-                  <span className="inline-flex items-center gap-1 rounded bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-400 tabular-nums">
+                  <span className="inline-flex items-center gap-1 rounded bg-amber-500/12 border border-amber-500/30 px-1.5 py-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-400 tabular-nums">
                     <Flame className="h-2.5 w-2.5 shrink-0" />
                     {criticalPriorityCount} crítico{criticalPriorityCount > 1 ? "s" : ""}
                   </span>
                 )}
               </div>
             ) : (
-              <span className="inline-flex items-center gap-1 text-emerald-700/80 dark:text-emerald-400/80 font-medium">
+              <span className="inline-flex items-center gap-1 text-muted-foreground font-medium">
                 <CheckCircle2 className="h-3 w-3 shrink-0" />
                 <span>SLA sob controle</span>
               </span>

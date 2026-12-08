@@ -4020,12 +4020,12 @@ export function DealDetailModal({
                       <span
                         className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold tabular-nums ${
                           serviceSlaSnapshot.state === "breached" || serviceSlaSnapshot.state === "missed"
-                            ? "bg-red-500/15 text-red-700 dark:text-red-400 border-red-500/35"
+                            ? "bg-primary/12 text-primary border-primary/30"
                             : serviceSlaSnapshot.state === "warning"
-                              ? "bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/35"
+                              ? "bg-amber-500/12 text-amber-600 dark:text-amber-400 border-amber-500/30"
                               : serviceSlaSnapshot.state === "paused"
-                                ? "bg-sky-500/10 text-sky-700 dark:text-sky-400 border-sky-500/30"
-                                : "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/30"
+                                ? "bg-muted text-muted-foreground border-border"
+                                : "bg-muted/70 text-foreground/80 border-border"
                         }`}
                       >
                         <Clock className="h-2.5 w-2.5 shrink-0" />
@@ -4185,9 +4185,9 @@ export function DealDetailModal({
                       <button
                         type="button"
                         onClick={handleOpenConvertModal}
-                        className="flex h-8 items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-3 text-xs font-bold text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20 transition-colors cursor-pointer"
+                        className="flex h-8 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-bold text-foreground hover:border-primary/40 hover:bg-primary/[0.06] hover:text-primary transition-colors cursor-pointer"
                       >
-                        <ArrowUpRight className="h-3.5 w-3.5" />
+                        <ArrowUpRight className="h-3.5 w-3.5 text-primary" />
                         <span>Gerar oportunidade</span>
                       </button>
                     </SystemTooltip>
@@ -4266,9 +4266,7 @@ export function DealDetailModal({
                             }
                             setShowWinPrompt(true);
                           }}
-                          className={`flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-bold text-white shadow-sm hover:opacity-90 transition-opacity cursor-pointer ${
-                            isServiceMode ? "bg-emerald-600 hover:bg-emerald-700" : "bg-primary text-primary-foreground"
-                          }`}
+                          className="flex h-8 items-center gap-1.5 rounded-full bg-primary px-3 text-xs font-bold text-primary-foreground shadow-sm hover:opacity-90 transition-opacity cursor-pointer"
                         >
                           <CheckCircle2 className="h-3.5 w-3.5" />
                           <span>{isServiceMode ? "Finalizar chamado" : "Marcar venda"}</span>
@@ -4305,7 +4303,7 @@ export function DealDetailModal({
 
           {/* Modal / Prompt de Ganho (Comercial) ou Finalização (Pós-Venda / Suporte) */}
           {showWinPrompt && (
-            <div className="mt-3 rounded-xl border border-emerald-500/30 bg-emerald-500/[0.06] p-3 animate-in fade-in space-y-2.5">
+            <div className="mt-3 rounded-xl border border-border bg-muted/25 p-3 animate-in fade-in space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-bold text-foreground">
                   {isServiceMode
@@ -4313,7 +4311,7 @@ export function DealDetailModal({
                     : "Confirmar Ganho da Negociação"}
                 </span>
                 {isServiceMode && serviceConfig.requireResolutionOutcome && (
-                  <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                  <span className="text-[11px] font-semibold text-primary">
                     Desfecho obrigatório *
                   </span>
                 )}
@@ -4331,7 +4329,7 @@ export function DealDetailModal({
                       }}
                       pipelineId={deal?.pipelineId || deal?.pipeline?.id}
                       stageId={pendingWinStage?.id || deal?.stageId}
-                      className="h-8 flex-1 min-w-[220px] rounded-lg border-emerald-500/40 bg-card text-xs"
+                      className="h-8 flex-1 min-w-[220px] rounded-lg border-border bg-card text-xs"
                       placeholder={
                         serviceConfig.requireResolutionOutcome
                           ? "Selecione o desfecho da resolução *"
@@ -4344,7 +4342,7 @@ export function DealDetailModal({
                       type="button"
                       disabled={serviceConfig.requireResolutionOutcome && !resolutionOutcome.trim()}
                       onClick={handleConfirmWin}
-                      className="h-8 px-4 rounded-lg bg-emerald-600 text-xs font-bold text-white hover:bg-emerald-700 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                      className="h-8 px-4 rounded-lg bg-primary text-xs font-bold text-primary-foreground hover:opacity-90 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       Finalizar Chamado
                     </button>
@@ -4364,7 +4362,7 @@ export function DealDetailModal({
                       checked={isRetentionSaved}
                       onCheckedChange={(checked) => setIsRetentionSaved(Boolean(checked))}
                     />
-                    <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                    <ShieldCheck className="h-3.5 w-3.5 text-primary" />
                     <span>Cliente retido / Devolução revertida</span>
                   </label>
                 </div>
@@ -4605,9 +4603,9 @@ export function DealDetailModal({
                 <div className="space-y-3 text-xs">
                   {/* Link de origem (para oportunidades comerciais geradas a partir do Pós-Venda) */}
                   {!isServiceMode && deal?.originDeal && (
-                    <div className="rounded-lg border border-sky-500/25 bg-sky-500/[0.06] p-2 space-y-1">
-                      <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase text-sky-700 dark:text-sky-400">
-                        <Headset className="h-3 w-3" />
+                    <div className="rounded-lg border border-border bg-muted/30 p-2 space-y-1">
+                      <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase text-muted-foreground">
+                        <Headset className="h-3 w-3 text-primary" />
                         Originado do Pós-Venda
                       </span>
                       <button
@@ -4716,7 +4714,7 @@ export function DealDetailModal({
                             Prazo SLA
                           </label>
                           {Number(deal?.slaPausedTotalSeconds || 0) > 0 && (
-                            <span className="text-[10px] text-sky-600 dark:text-sky-400 font-medium">
+                            <span className="text-[10px] text-muted-foreground font-medium">
                               Pausado: {formatSlaCompactDuration(Number(deal.slaPausedTotalSeconds))}
                             </span>
                           )}
@@ -4737,8 +4735,8 @@ export function DealDetailModal({
                       </div>
 
                       {(deal?.resolutionOutcome || deal?.isRetentionSaved) && (
-                        <div className="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] p-2.5 space-y-1">
-                          <span className="text-[10px] font-bold uppercase text-emerald-700 dark:text-emerald-400 block">
+                        <div className="rounded-lg border border-border bg-muted/30 p-2.5 space-y-1">
+                          <span className="text-[10px] font-bold uppercase text-muted-foreground block">
                             Desfecho da Resolução
                           </span>
                           {deal?.resolutionOutcome && (
@@ -4747,7 +4745,7 @@ export function DealDetailModal({
                             </p>
                           )}
                           {deal?.isRetentionSaved && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600/15 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                            <span className="inline-flex items-center gap-1 rounded-full border border-primary/25 bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary">
                               <ShieldCheck className="h-3 w-3" />
                               Cliente retido / Devolução revertida
                             </span>
@@ -4756,12 +4754,12 @@ export function DealDetailModal({
                       )}
 
                       {typeof deal?.csatScore === "number" && deal.csatScore >= 1 && (
-                        <div className="rounded-lg border border-amber-500/25 bg-amber-500/[0.06] p-2.5 space-y-1">
+                        <div className="rounded-lg border border-border bg-muted/30 p-2.5 space-y-1">
                           <div className="flex items-center justify-between">
-                            <span className="text-[10px] font-bold uppercase text-amber-700 dark:text-amber-400">
+                            <span className="text-[10px] font-bold uppercase text-muted-foreground">
                               Avaliação CSAT
                             </span>
-                            <span className="inline-flex items-center gap-0.5 text-xs font-extrabold text-amber-600 dark:text-amber-300">
+                            <span className="inline-flex items-center gap-0.5 text-xs font-extrabold text-foreground">
                               <Star className="h-3.5 w-3.5 fill-amber-500 text-amber-500" />
                               {deal.csatScore}/5
                             </span>
@@ -4776,7 +4774,7 @@ export function DealDetailModal({
 
                       {/* Oportunidades comerciais geradas a partir deste chamado */}
                       {Array.isArray(deal?.generatedDeals) && deal.generatedDeals.length > 0 && (
-                        <div className="rounded-lg border border-emerald-500/25 bg-card p-2.5 space-y-1.5">
+                        <div className="rounded-lg border border-border bg-card p-2.5 space-y-1.5">
                           <span className="text-[10px] font-bold uppercase text-muted-foreground block">
                             Oportunidades Comerciais Geradas ({deal.generatedDeals.length})
                           </span>
@@ -9024,7 +9022,7 @@ export function DealDetailModal({
         <DialogContent className="max-w-md bg-card">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-base">
-              <ArrowUpRight className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+              <ArrowUpRight className="h-4 w-4 text-primary" />
               Gerar Oportunidade Comercial
             </DialogTitle>
           </DialogHeader>
@@ -9135,7 +9133,7 @@ export function DealDetailModal({
               <button
                 type="submit"
                 disabled={convertingToCommercial || !convertTargetPipelineId || !convertTitle.trim()}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 font-bold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 font-bold text-primary-foreground hover:opacity-90 disabled:opacity-50 cursor-pointer"
               >
                 {convertingToCommercial ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />

@@ -1375,18 +1375,18 @@ export function ConversationDealsPanel({
                         {isServiceDeal ? (
                           <>
                             <span className="text-[9px] text-muted-foreground uppercase font-bold flex items-center gap-1">
-                              <Activity className="h-2.5 w-2.5 shrink-0 text-sky-500" />
+                              <Activity className="h-2.5 w-2.5 shrink-0 text-primary" />
                               SLA
                             </span>
                             <span
                               className={`text-xs font-bold block ${
                                 dealSlaSnapshot?.state === "breached" || dealSlaSnapshot?.state === "missed"
-                                  ? "text-red-600 dark:text-red-400"
+                                  ? "text-primary"
                                   : dealSlaSnapshot?.state === "warning"
                                     ? "text-amber-600 dark:text-amber-400"
                                     : dealSlaSnapshot?.state === "paused"
-                                      ? "text-sky-600 dark:text-sky-400"
-                                      : "text-emerald-600 dark:text-emerald-400"
+                                      ? "text-muted-foreground"
+                                      : "text-foreground"
                               }`}
                             >
                               {dealSlaSnapshot?.shortLabel || "Sem SLA"}

@@ -805,7 +805,7 @@ function PipelineStagesRow({
             </span>
           )}
           {isServiceMode && (
-            <span className="inline-flex items-center gap-1 rounded-full border border-sky-500/30 bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold uppercase text-sky-700 dark:text-sky-400">
+            <span className="inline-flex items-center gap-1 rounded-full border border-primary/25 bg-primary/10 px-2 py-0.5 text-[10px] font-bold uppercase text-primary">
               <Headset className="h-3 w-3" />
               Pós-Venda / Suporte
             </span>
@@ -1123,8 +1123,8 @@ function PipelineStagesRow({
                                     </span>
                                   )}
                                   {isServiceMode && !stage.isWinStage && !stage.isLossStage && (
-                                    <span className="inline-flex items-center gap-0.5 rounded border border-sky-500/25 bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700 dark:text-sky-400">
-                                      <Clock className="h-2.5 w-2.5" />
+                                    <span className="inline-flex items-center gap-0.5 rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-foreground/80">
+                                      <Clock className="h-2.5 w-2.5 text-primary" />
                                       {settings?.slaEnabled && settings.slaDuration
                                         ? `SLA ${settings.slaDuration}${settings.slaUnit === "days" ? "d" : "h"}`
                                         : `SLA ${resolvedServiceConfig.defaultSlaHours}h`}
@@ -1146,6 +1146,39 @@ function PipelineStagesRow({
                               </SystemTooltip>
                             </div>
 
+                            {/* No modo Pós-Venda o SLA substitui o alerta comercial de esfriamento */}
+                            {isServiceMode ? (
+                              <div className="border-t border-border/60 pt-2.5 text-[11px] text-muted-foreground">
+                                {stage.isWinStage ? (
+                                  <span>Encerra o chamado e para o relógio de SLA.</span>
+                                ) : stage.isLossStage ? (
+                                  <span>Cancela o chamado e encerra o acompanhamento.</span>
+                                ) : settings?.slaEnabled && settings.slaDuration ? (
+                                  <span>
+                                    Prazo específico:{" "}
+                                    <strong className="text-foreground">
+                                      {settings.slaDuration}{" "}
+                                      {settings.slaUnit === "days"
+                                        ? settings.slaDuration === 1
+                                          ? "dia"
+                                          : "dias"
+                                        : settings.slaDuration === 1
+                                          ? "hora"
+                                          : "horas"}
+                                    </strong>
+                                  </span>
+                                ) : (
+                                  <span>
+                                    Usa SLA padrão do funil (
+                                    <strong className="text-foreground">
+                                      {resolvedServiceConfig.defaultSlaHours}h
+                                    </strong>
+                                    )
+                                  </span>
+                                )}
+                              </div>
+                            ) : (
+                              <>
                             {/* Configuração de esfriamento */}
                             <div className="flex items-start justify-between gap-2 border-t border-border/60 pt-2.5">
                               <span className="text-[11px] font-semibold leading-4">
@@ -1213,6 +1246,8 @@ function PipelineStagesRow({
                                 </div>
                                 <span>{coolingDays === 1 ? "dia" : "dias"} sem interação</span>
                               </label>
+                            )}
+                              </>
                             )}
                           </div>
 
@@ -2255,9 +2290,9 @@ export function PipelineSettingsModal({
 
             {pipelineDraft?.mode === "service" ? (
               <div className="space-y-3.5">
-                <div className="space-y-3 rounded-xl border border-sky-500/25 bg-sky-500/[0.04] p-3.5">
+                <div className="space-y-3 rounded-xl border border-border bg-muted/25 p-3.5">
                   <div className="flex items-center gap-2 font-bold text-foreground">
-                    <Headset className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+                    <Headset className="h-4 w-4 text-primary" />
                     <span>Operação de Pós-Venda / Suporte</span>
                   </div>
 
@@ -2494,7 +2529,7 @@ export function PipelineSettingsModal({
 
                 {/* D5: Ação sob demanda para regularizar cards abertos em etapas de Finalização */}
                 {pipelineDraft.id && (
-                  <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.04] p-3">
+                  <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card p-3">
                     <div>
                       <p className="font-semibold text-foreground">
                         Regularizar histórico de finalizados
@@ -2507,7 +2542,7 @@ export function PipelineSettingsModal({
                       type="button"
                       disabled={busy}
                       onClick={() => pipelineDraft.id && void regularizeTerminalDeals(pipelineDraft.id)}
-                      className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-2.5 py-1.5 text-[11px] font-bold text-primary hover:bg-primary/15 disabled:opacity-50 cursor-pointer"
                     >
                       <CheckCircle2 className="h-3.5 w-3.5" />
                       Regularizar
@@ -3006,11 +3041,11 @@ export function PipelineSettingsModal({
                   </span>
                 </label>
 
-                {stageDraft.pipelineMode === "service" && (
-                  <div className="space-y-3 rounded-xl border border-sky-500/25 bg-sky-500/[0.04] p-3">
+                {stageDraft.pipelineMode === "service" ? (
+                  <div className="space-y-3 rounded-xl border border-border bg-muted/25 p-3">
                     <label className="flex items-center justify-between gap-3 font-semibold cursor-pointer">
                       <span className="inline-flex items-center gap-1.5">
-                        <Clock className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+                        <Clock className="h-3.5 w-3.5 text-primary" />
                         SLA específico desta etapa
                       </span>
                       <Switch
@@ -3079,7 +3114,7 @@ export function PipelineSettingsModal({
                       </div>
                     )}
                   </div>
-                )}
+                ) : (
                 <div className="space-y-3 rounded-xl border border-border p-3">
                   <label className="flex items-center justify-between gap-3 font-semibold">
                     <span>Destacar negociações esfriando</span>
@@ -3154,10 +3189,13 @@ export function PipelineSettingsModal({
                     </label>
                   )}
                 </div>
+                )}
                 <div className="space-y-3 rounded-xl border border-border p-3">
                   <p className="font-semibold">Campos exigidos para entrar nesta etapa</p>
                   <p className="text-[11px] text-muted-foreground">
-                    Ao mover uma negociação, os campos selecionados devem estar preenchidos.
+                    {stageDraft.pipelineMode === "service"
+                      ? "Ao mover um chamado, os campos selecionados devem estar preenchidos."
+                      : "Ao mover uma negociação, os campos selecionados devem estar preenchidos."}
                   </p>
                   {dealCustomFields
                     .filter(

@@ -760,7 +760,7 @@ export function CrmAnalyticsTab({
       {/* ─── BARRA DE FILTROS EXECUTIVOS DO CRM ─────────────────────────────── */}
       <div className="rounded-2xl bg-card border border-border p-3.5 md:p-4 shadow-soft flex flex-col xl:flex-row xl:items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <div className={`h-9 w-9 rounded-xl border grid place-items-center shrink-0 ${isServiceAnalytics ? "bg-sky-500/10 border-sky-500/25 text-sky-600 dark:text-sky-400" : "bg-primary/10 border-primary/20 text-primary"}`}>
+          <div className="h-9 w-9 rounded-xl border bg-primary/10 border-primary/20 text-primary grid place-items-center shrink-0">
             {isServiceAnalytics ? <Headset className="h-4.5 w-4.5" /> : <Briefcase className="h-4.5 w-4.5" />}
           </div>
           <div>
@@ -771,7 +771,7 @@ export function CrmAnalyticsTab({
                   : "Inteligência de CRM, Kanban & Funis"}
               </h2>
               {isServiceAnalytics && (
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/10 text-sky-700 dark:text-sky-400 border border-sky-500/25">
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-primary/10 text-primary border border-primary/25">
                   Modo Atendimento / SLA
                 </span>
               )}
@@ -892,7 +892,7 @@ export function CrmAnalyticsTab({
                 <span className="text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground">
                   Backlog Ativo
                 </span>
-                <div className="h-7 w-7 rounded-lg bg-sky-500/10 text-sky-600 dark:text-sky-400 grid place-items-center">
+                <div className="h-7 w-7 rounded-lg bg-primary/10 text-primary grid place-items-center">
                   <Headset className="h-3.5 w-3.5" />
                 </div>
               </div>
@@ -907,19 +907,19 @@ export function CrmAnalyticsTab({
                 </div>
                 <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                   {serviceMetrics.backlog.overdueSlaCount > 0 && (
-                    <span className="inline-flex items-center gap-1 rounded bg-red-500/15 border border-red-500/30 px-1.5 py-0.5 text-[10px] font-bold text-red-700 dark:text-red-400 tabular-nums">
+                    <span className="inline-flex items-center gap-1 rounded bg-primary/12 border border-primary/30 px-1.5 py-0.5 text-[10px] font-bold text-primary tabular-nums">
                       <AlertTriangle className="h-2.5 w-2.5" />
                       {serviceMetrics.backlog.overdueSlaCount} SLA vencido
                     </span>
                   )}
                   {serviceMetrics.backlog.criticalCount > 0 && (
-                    <span className="inline-flex items-center gap-1 rounded bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-400 tabular-nums">
+                    <span className="inline-flex items-center gap-1 rounded bg-amber-500/12 border border-amber-500/30 px-1.5 py-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-400 tabular-nums">
                       <Flame className="h-2.5 w-2.5" />
                       {serviceMetrics.backlog.criticalCount} crítico(s)
                     </span>
                   )}
                   {serviceMetrics.backlog.overdueSlaCount === 0 && serviceMetrics.backlog.criticalCount === 0 && (
-                    <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">
+                    <span className="text-[11px] text-muted-foreground font-medium">
                       Sem alertas críticos abertos
                     </span>
                   )}
@@ -937,16 +937,16 @@ export function CrmAnalyticsTab({
                 <span className="text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground">
                   Resolvidos & TMA Líquido
                 </span>
-                <div className="h-7 w-7 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 grid place-items-center">
+                <div className="h-7 w-7 rounded-lg bg-primary/10 text-primary grid place-items-center">
                   <CheckCircle2 className="h-3.5 w-3.5" />
                 </div>
               </div>
               <div className="my-2">
                 <div className="flex items-baseline gap-2">
-                  <span className="text-2xl font-black text-emerald-600 dark:text-emerald-400 tracking-tight tabular-nums">
+                  <span className="text-2xl font-black text-foreground tracking-tight tabular-nums">
                     {serviceMetrics.resolution.resolvedPeriodCount.toLocaleString("pt-BR")}
                   </span>
-                  <span className="text-xs font-bold text-foreground">
+                  <span className="text-xs font-bold text-primary">
                     finalizados ({serviceMetrics.resolution.resolutionRatePct}%)
                   </span>
                 </div>
@@ -1005,7 +1005,7 @@ export function CrmAnalyticsTab({
               <div className="pt-2 border-t border-border/60 flex items-center justify-between text-[10px] text-muted-foreground">
                 <span>Reaberturas: <strong className="text-foreground">{serviceMetrics.reopen.reopenedCount} ({serviceMetrics.reopen.reopenRatePct}%)</strong></span>
                 {serviceMetrics.sla.avgOverdueHours > 0 && (
-                  <span>Atraso médio: <strong className="text-red-600 dark:text-red-400">{formatHoursCompact(serviceMetrics.sla.avgOverdueHours)}</strong></span>
+                  <span>Atraso médio: <strong className="text-primary">{formatHoursCompact(serviceMetrics.sla.avgOverdueHours)}</strong></span>
                 )}
               </div>
             </div>
@@ -1016,7 +1016,7 @@ export function CrmAnalyticsTab({
                 <span className="text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground">
                   Retenção & Conversão Comercial
                 </span>
-                <div className="h-7 w-7 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 grid place-items-center">
+                <div className="h-7 w-7 rounded-lg bg-primary/10 text-primary grid place-items-center">
                   <ShieldCheck className="h-3.5 w-3.5" />
                 </div>
               </div>
@@ -1025,7 +1025,7 @@ export function CrmAnalyticsTab({
                   <span className="text-2xl font-black text-foreground tracking-tight tabular-nums">
                     {serviceMetrics.conversionAndRetention.retentionSavedCount}
                   </span>
-                  <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                  <span className="text-xs font-bold text-muted-foreground">
                     retidos / revertidos ({serviceMetrics.conversionAndRetention.retentionRatePct}%)
                   </span>
                 </div>
@@ -1039,7 +1039,7 @@ export function CrmAnalyticsTab({
               <div className="pt-2 border-t border-border/60 flex items-center justify-between text-[10px] text-muted-foreground">
                 <span>Convertidas em venda: <strong className="text-foreground">{serviceMetrics.conversionAndRetention.generatedWonCount}</strong></span>
                 {serviceMetrics.conversionAndRetention.generatedWonValue > 0 && (
-                  <strong className="text-emerald-600 dark:text-emerald-400">
+                  <strong className="text-primary">
                     {formatBrlCompact(serviceMetrics.conversionAndRetention.generatedWonValue)}
                   </strong>
                 )}
@@ -1074,9 +1074,9 @@ export function CrmAnalyticsTab({
                         fontSize: "11px",
                       }}
                     />
-                    <Area type="monotone" dataKey="createdCount" name="Abertos" stroke="#0284c7" fill="#0284c7" fillOpacity={0.14} strokeWidth={2} />
-                    <Area type="monotone" dataKey="wonCount" name="Finalizados" stroke="#10b981" fill="#10b981" fillOpacity={0.16} strokeWidth={2} />
-                    <Area type="monotone" dataKey="lostCount" name="Cancelados" stroke="#ef4444" fill="#ef4444" fillOpacity={0.1} strokeWidth={1.5} />
+                    <Area type="monotone" dataKey="createdCount" name="Abertos" stroke="var(--muted-foreground)" fill="var(--muted-foreground)" fillOpacity={0.14} strokeWidth={2} />
+                    <Area type="monotone" dataKey="wonCount" name="Finalizados" stroke="var(--primary)" fill="var(--primary)" fillOpacity={0.16} strokeWidth={2} />
+                    <Area type="monotone" dataKey="lostCount" name="Cancelados" stroke="#d97706" fill="#d97706" fillOpacity={0.08} strokeDasharray="4 4" strokeWidth={1.5} />
                   </AreaChart>
                 </ResponsiveContainer>
               </div>
@@ -1113,12 +1113,12 @@ export function CrmAnalyticsTab({
                           </div>
                           <div className="flex items-center gap-1.5 shrink-0 text-[11px] tabular-nums">
                             {st.overdueSlaCount > 0 && (
-                              <span className="rounded bg-red-500/15 px-1.5 py-0.5 text-[10px] font-bold text-red-600 dark:text-red-400">
+                              <span className="rounded bg-primary/12 px-1.5 py-0.5 text-[10px] font-bold text-primary">
                                 {st.overdueSlaCount} venc.
                               </span>
                             )}
                             {st.criticalCount > 0 && (
-                              <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-400">
+                              <span className="rounded bg-amber-500/12 px-1.5 py-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-400">
                                 {st.criticalCount} crít.
                               </span>
                             )}
@@ -1131,7 +1131,7 @@ export function CrmAnalyticsTab({
                         <div className="h-2 w-full rounded-full bg-muted/60 overflow-hidden">
                           <div
                             className={`h-full rounded-full transition-all ${
-                              st.overdueSlaCount > 0 ? "bg-red-500/80" : "bg-sky-500/80"
+                              st.overdueSlaCount > 0 ? "bg-primary" : "bg-foreground/35"
                             }`}
                             style={{ width: `${pct}%` }}
                           />
@@ -1160,12 +1160,12 @@ export function CrmAnalyticsTab({
                     <div key={item.outcome} className="space-y-1 text-xs">
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-medium text-foreground truncate">{item.outcome}</span>
-                        <span className="font-bold text-emerald-600 dark:text-emerald-400 tabular-nums shrink-0">
+                        <span className="font-bold text-foreground tabular-nums shrink-0">
                           {item.count} ({item.sharePct}%)
                         </span>
                       </div>
                       <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
-                        <div className="h-full rounded-full bg-emerald-500" style={{ width: `${Math.max(4, item.sharePct)}%` }} />
+                        <div className="h-full rounded-full bg-primary/80" style={{ width: `${Math.max(4, item.sharePct)}%` }} />
                       </div>
                     </div>
                   ))}
@@ -1187,12 +1187,12 @@ export function CrmAnalyticsTab({
                     <div key={item.reason} className="space-y-1 text-xs">
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-medium text-foreground truncate">{item.reason}</span>
-                        <span className="font-bold text-red-600 dark:text-red-400 tabular-nums shrink-0">
+                        <span className="font-bold text-muted-foreground tabular-nums shrink-0">
                           {item.count} ({item.sharePct}%)
                         </span>
                       </div>
                       <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
-                        <div className="h-full rounded-full bg-red-500/80" style={{ width: `${Math.max(4, item.sharePct)}%` }} />
+                        <div className="h-full rounded-full bg-muted-foreground/55" style={{ width: `${Math.max(4, item.sharePct)}%` }} />
                       </div>
                     </div>
                   ))}
@@ -1203,10 +1203,10 @@ export function CrmAnalyticsTab({
             <div className="rounded-2xl bg-card border border-border p-4 shadow-soft space-y-3">
               <div className="flex items-center justify-between">
                 <h3 className="text-xs font-extrabold uppercase tracking-wider text-foreground flex items-center gap-1.5">
-                  <RotateCcw className="h-3.5 w-3.5 text-amber-500" />
+                  <RotateCcw className="h-3.5 w-3.5 text-primary" />
                   Reincidência & Recorrência
                 </h3>
-                <span className="rounded-full bg-amber-500/10 border border-amber-500/25 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-400">
+                <span className="rounded-full bg-muted border border-border px-2 py-0.5 text-[10px] font-bold text-foreground">
                   {serviceMetrics.reopen.reopenedCount} reabertos
                 </span>
               </div>
@@ -1222,7 +1222,7 @@ export function CrmAnalyticsTab({
                       className="flex items-center justify-between gap-2 rounded-lg border border-border/60 bg-muted/20 px-2.5 py-1.5 text-xs"
                     >
                       <span className="font-semibold text-foreground truncate">{acc.accountName}</span>
-                      <span className="text-[11px] font-bold text-amber-700 dark:text-amber-400 tabular-nums shrink-0">
+                      <span className="text-[11px] font-bold text-primary tabular-nums shrink-0">
                         {acc.ticketsCount} chamados
                         {acc.openCount > 0 ? ` (${acc.openCount} ab.)` : ""}
                       </span>
@@ -1276,11 +1276,11 @@ export function CrmAnalyticsTab({
                         <td className="py-2.5 px-2 text-right font-semibold tabular-nums">{tech.openCount}</td>
                         <td className="py-2.5 px-2 text-right text-muted-foreground tabular-nums">{tech.waitingCount}</td>
                         <td className="py-2.5 px-2 text-right tabular-nums">
-                          <span className={tech.overdueSlaCount > 0 ? "font-bold text-red-600 dark:text-red-400" : "text-muted-foreground"}>
+                          <span className={tech.overdueSlaCount > 0 ? "font-bold text-primary" : "text-muted-foreground"}>
                             {tech.overdueSlaCount}
                           </span>
                         </td>
-                        <td className="py-2.5 px-2 text-right font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                        <td className="py-2.5 px-2 text-right font-extrabold text-foreground tabular-nums">
                           {tech.resolvedPeriodCount}
                         </td>
                         <td className="py-2.5 px-2 text-right font-bold tabular-nums">
@@ -1289,14 +1289,19 @@ export function CrmAnalyticsTab({
                         <td className="py-2.5 px-2 text-right tabular-nums">
                           {formatHoursCompact(tech.avgResolutionHours)}
                         </td>
-                        <td className="py-2.5 px-2 text-right font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                        <td className="py-2.5 px-2 text-right font-semibold text-foreground tabular-nums">
                           {tech.retentionSavedCount}
                         </td>
                         <td className="py-2.5 px-2 text-right font-semibold text-primary tabular-nums">
                           {tech.conversionsGeneratedCount}
                         </td>
-                        <td className="py-2.5 px-2 text-right font-bold text-amber-600 dark:text-amber-400 tabular-nums">
-                          {tech.csatAvg !== null ? `★ ${tech.csatAvg}` : "–"}
+                        <td className="py-2.5 px-2 text-right font-bold text-foreground tabular-nums">
+                          {tech.csatAvg !== null ? (
+                            <span className="inline-flex items-center justify-end gap-0.5">
+                              <Star className="h-3 w-3 fill-amber-500 text-amber-500" />
+                              {tech.csatAvg}
+                            </span>
+                          ) : "–"}
                         </td>
                       </tr>
                     ))}

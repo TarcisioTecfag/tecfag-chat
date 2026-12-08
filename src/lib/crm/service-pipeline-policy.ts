@@ -127,8 +127,8 @@ export const SERVICE_PRIORITY_MAP: Record<ServicePriority, ServicePriorityMeta> 
     shortLabel: "Crítica",
     order: 0,
     badgeClass:
-      "bg-red-500/15 text-red-700 dark:text-red-400 border-red-500/35",
-    dotClass: "bg-red-500",
+      "bg-primary/15 text-primary border-primary/35",
+    dotClass: "bg-primary",
   },
   alta: {
     value: "alta",
@@ -136,7 +136,7 @@ export const SERVICE_PRIORITY_MAP: Record<ServicePriority, ServicePriorityMeta> 
     shortLabel: "Alta",
     order: 1,
     badgeClass:
-      "bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/35",
+      "bg-amber-500/12 text-amber-600 dark:text-amber-400 border-amber-500/30",
     dotClass: "bg-amber-500",
   },
   normal: {
@@ -145,8 +145,8 @@ export const SERVICE_PRIORITY_MAP: Record<ServicePriority, ServicePriorityMeta> 
     shortLabel: "Normal",
     order: 2,
     badgeClass:
-      "bg-sky-500/10 text-sky-700 dark:text-sky-400 border-sky-500/25",
-    dotClass: "bg-sky-500",
+      "bg-muted text-foreground/80 border-border",
+    dotClass: "bg-foreground/45",
   },
   baixa: {
     value: "baixa",
@@ -154,8 +154,8 @@ export const SERVICE_PRIORITY_MAP: Record<ServicePriority, ServicePriorityMeta> 
     shortLabel: "Baixa",
     order: 3,
     badgeClass:
-      "bg-muted text-muted-foreground border-border",
-    dotClass: "bg-muted-foreground/60",
+      "bg-muted/60 text-muted-foreground border-border/70",
+    dotClass: "bg-muted-foreground/50",
   },
 };
 

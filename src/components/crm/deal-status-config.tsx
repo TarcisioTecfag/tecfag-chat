@@ -76,6 +76,8 @@ export const SERVICE_STATUS_FILTER_MAP: Record<CrmStatusFilter, DealStatusMeta> 
   won: {
     ...CRM_STATUS_FILTER_MAP.won,
     label: "Finalizado",
+    iconColor: "text-primary",
+    badgeColor: "text-foreground bg-muted border-border",
   },
   lost: {
     ...CRM_STATUS_FILTER_MAP.lost,
