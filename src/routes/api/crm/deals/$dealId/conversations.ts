@@ -37,6 +37,7 @@ import { isNull, eq, and, desc, asc, notLike, or, sql } from "drizzle-orm";
 import { setAttendanceActor } from "../../../../../lib/attendance-events";
 import { isSiteConversationId } from "../../../../../lib/livechat/site-channel-policy";
 import { isStrictDedicatedBaileysOperator } from "../../../../../lib/whatsapp/dedicated-routing";
+import { resolveNewConversationAssignment } from "../../../../../lib/contacts/new-conversation-assignment";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -518,8 +519,28 @@ export const Route = createFileRoute("/api/crm/deals/$dealId/conversations")({
                       ),
                     )
                     .limit(1);
+                  const [targetContactRow] = await tx
+                    .select({
+                      mainChannel: contacts.mainChannel,
+                      walletOperatorId: contacts.walletOperatorId,
+                    })
+                    .from(contacts)
+                    .where(
+                      and(eq(contacts.id, targetContactId), eq(contacts.tenantId, tenantId)),
+                    )
+                    .limit(1);
+                  const newConvDecision = resolveNewConversationAssignment({
+                    session,
+                    mainChannel: targetContactRow?.mainChannel || "whatsapp",
+                    preferredConnectionId,
+                    requiresExplicitCapture: true,
+                    origin: "deal_conversation_ensure",
+                    explicitAutoCapture:
+                      typeof body.autoCapture === "boolean" ? body.autoCapture : undefined,
+                  });
+                  const assignNewConv = newConvDecision.assignToCreator;
                   const creationActorName =
-                    rdReceipt && !autoCapture
+                    rdReceipt && !assignNewConv
                       ? `Automação RD Station Marketing (${session.operator.name})`
                       : session.operator.name;
                   await setAttendanceActor(
@@ -529,7 +550,6 @@ export const Route = createFileRoute("/api/crm/deals/$dealId/conversations")({
                     session.operator.id,
                   );
                   const now = new Date();
-                  const assignDedicatedOrAuto = autoCapture || Boolean(preferredConnectionId);
                   const [insertedConv] = await tx
                     .insert(conversations)
                     .values({
@@ -539,8 +559,8 @@ export const Route = createFileRoute("/api/crm/deals/$dealId/conversations")({
                       contactPhoneId: targetPhoneItem?.id || null,
                       contactPhone: targetPhoneItem?.phone || null,
                       whatsappConnectionId: preferredConnectionId,
-                      operatorId: assignDedicatedOrAuto ? session.operator.id : null,
-                      queueState: assignDedicatedOrAuto ? "meus" : "fila",
+                      operatorId: newConvDecision.operatorId,
+                      queueState: newConvDecision.queueState,
                       unreadCount: 0,
                       lastMessageText: "Atendimento iniciado pelo CRM",
                       lastMessageTime: now,
@@ -558,6 +578,22 @@ export const Route = createFileRoute("/api/crm/deals/$dealId/conversations")({
                         contactId: targetContactId,
                       })
                       .onConflictDoNothing();
+                  }
+                  if (
+                    assignNewConv &&
+                    (!targetContactRow?.walletOperatorId ||
+                      targetContactRow.walletOperatorId === session.operator.id ||
+                      autoCapture)
+                  ) {
+                    await tx
+                      .update(contacts)
+                      .set({
+                        walletOperatorId: session.operator.id,
+                        responsibleName: session.operator.name,
+                      })
+                      .where(
+                        and(eq(contacts.id, targetContactId), eq(contacts.tenantId, tenantId)),
+                      );
                   }
                   targetConv = insertedConv;
                   created = true;
@@ -698,10 +734,28 @@ export const Route = createFileRoute("/api/crm/deals/$dealId/conversations")({
                   targetContactId,
                   session.operator.id,
                 );
+              const capturedExisting =
+                Boolean(autoCapture) &&
+                Boolean(targetConv) &&
+                !(
+                  targetConv!.queueState === "meus" &&
+                  targetConv!.operatorId &&
+                  targetConv!.operatorId !== session.operator.id
+                );
+              const finalQueueState = capturedExisting
+                ? "meus"
+                : targetConv?.queueState || "fila";
+              const finalOperatorId = capturedExisting
+                ? session.operator.id
+                : targetConv?.operatorId || null;
               return {
                 conversationId: targetConv?.id || null,
                 contactId: targetContactId,
                 created,
+                readOnly:
+                  finalQueueState !== "meus" || finalOperatorId !== session.operator.id,
+                lookupReadOnly: false,
+                queueState: finalQueueState,
               };
             });
 
@@ -711,6 +765,9 @@ export const Route = createFileRoute("/api/crm/deals/$dealId/conversations")({
                 conversationId: result.conversationId,
                 contactId: result.contactId,
                 created: result.created,
+                readOnly: result.readOnly,
+                lookupReadOnly: result.lookupReadOnly,
+                queueState: result.queueState,
               }),
               {
                 status: result.created ? 201 : 200,

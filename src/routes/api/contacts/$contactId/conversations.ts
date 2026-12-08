@@ -28,6 +28,7 @@ import { setAttendanceActor } from "../../../../lib/attendance-events";
 import { isStrictDedicatedBaileysOperator } from "../../../../lib/whatsapp/dedicated-routing";
 import { projectIndustrialMonitoring } from "../../../../lib/triage/industrial-monitor";
 import { buildContactConversationForbiddenError } from "../../../../lib/contacts/contact-attendance-status";
+import { resolveNewConversationAssignment } from "../../../../lib/contacts/new-conversation-assignment";
 
 export const Route = createFileRoute("/api/contacts/$contactId/conversations")({
   server: {
@@ -346,13 +347,21 @@ export const Route = createFileRoute("/api/contacts/$contactId/conversations")({
               };
             }
 
-            const assignNewConv =
-              Boolean(preferredConnectionId) || (canCapture && (!requiresExplicitCapture || autoCapture));
+            const newConvDecision = resolveNewConversationAssignment({
+              session,
+              mainChannel: contact.mainChannel,
+              preferredConnectionId,
+              requiresExplicitCapture,
+              origin: "contact_conversation_start",
+              explicitAutoCapture:
+                typeof body?.autoCapture === "boolean" ? body.autoCapture : undefined,
+            });
+            const assignNewConv = newConvDecision.assignToCreator;
             if (
               !canReadConversation(session, {
                 tenantId,
-                operatorId: assignNewConv ? session.operator.id : null,
-                queueState: assignNewConv ? "meus" : "fila",
+                operatorId: newConvDecision.operatorId,
+                queueState: newConvDecision.queueState,
                 mainChannel: contact.mainChannel === "livechat" ? "whatsapp" : contact.mainChannel,
                 whatsappConnectionId: preferredConnectionId,
                 connectionOwnerOperatorId: preferredConnectionId ? session.operator.id : null,
@@ -412,7 +421,12 @@ export const Route = createFileRoute("/api/contacts/$contactId/conversations")({
                 .onConflictDoNothing();
             }
 
-            if (assignNewConv) {
+            if (
+              assignNewConv &&
+              (!contact.walletOperatorId ||
+                contact.walletOperatorId === session.operator.id ||
+                autoCapture)
+            ) {
               await tx
                 .update(contacts)
                 .set({

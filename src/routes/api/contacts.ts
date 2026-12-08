@@ -12,6 +12,7 @@ import {
   crmPipelines,
   crmStages,
   operators,
+  whatsappConnectionContacts,
 } from "../../db/schema.js";
 import { eq, and, count, desc, ilike, inArray, or, sql } from "drizzle-orm";
 import { projectIndustrialMonitoring } from "../../lib/triage/industrial-monitor";
@@ -46,6 +47,8 @@ import {
 import { syncConversationDeals } from "../../lib/crm/deal-associations";
 import { listCustomFields, validateFieldValues } from "../../lib/crm/custom-fields";
 import { setAttendanceActor } from "../../lib/attendance-events";
+import { isStrictDedicatedBaileysOperator } from "../../lib/whatsapp/dedicated-routing";
+import { resolveNewConversationAssignment } from "../../lib/contacts/new-conversation-assignment";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -592,6 +595,24 @@ export const Route = createFileRoute("/api/contacts")({
             .where(eq(channelConfigs.tenantId, tenantId))
             .limit(1);
           const requiresExplicitCapture = channelConfig?.activeProvider === "meta";
+          const dedicatedStatus = await isStrictDedicatedBaileysOperator(
+            db,
+            tenantId,
+            session.operator.id,
+            session.operator.role,
+          );
+          const preferredConnectionId =
+            dedicatedStatus.dedicated && dedicatedStatus.connection
+              ? dedicatedStatus.connection.id
+              : null;
+          const newConvDecision = resolveNewConversationAssignment({
+            session,
+            mainChannel: channel || "whatsapp",
+            preferredConnectionId,
+            requiresExplicitCapture,
+            origin: "contact_create",
+          });
+          const assignToCreator = newConvDecision.assignToCreator;
 
           const duplicate = await db.transaction(async (tx) => {
             if (normalizedPhone || normalizedEmail) {
@@ -644,8 +665,8 @@ export const Route = createFileRoute("/api/contacts")({
               email: normalizedEmail || null,
               accountId: accountId || null,
               mainChannel: channel || "whatsapp",
-              walletOperatorId: requiresExplicitCapture ? null : session.operator.id,
-              responsibleName: requiresExplicitCapture ? "Na Fila" : session.operator.name,
+              walletOperatorId: assignToCreator ? session.operator.id : null,
+              responsibleName: assignToCreator ? session.operator.name : "Na Fila",
               customFields: mergedCustomFields,
               createdAt: now,
             });
@@ -677,16 +698,28 @@ export const Route = createFileRoute("/api/contacts")({
               contactId: finalContactId,
               contactPhoneId: syncedPhones.primaryPhoneItem?.id || null,
               contactPhone: syncedPhones.primaryPhone || null,
-              operatorId: requiresExplicitCapture ? null : session.operator.id,
-              queueState: requiresExplicitCapture ? "fila" : "meus",
-              lastMessageText: requiresExplicitCapture
-                ? "Contato criado. Aguardando captura do atendimento."
-                : "Contato criado e atendimento iniciado.",
+              whatsappConnectionId: preferredConnectionId,
+              operatorId: newConvDecision.operatorId,
+              queueState: newConvDecision.queueState,
+              lastMessageText: assignToCreator
+                ? "Contato criado e atendimento iniciado."
+                : "Contato criado. Aguardando captura do atendimento.",
               lastMessageTime: now,
               version: 1,
               updatedAt: now,
               createdAt: now,
             });
+            if (preferredConnectionId) {
+              await tx
+                .insert(whatsappConnectionContacts)
+                .values({
+                  id: crypto.randomUUID(),
+                  tenantId,
+                  connectionId: preferredConnectionId,
+                  contactId: finalContactId,
+                })
+                .onConflictDoNothing();
+            }
             await syncConversationDeals(
               tx,
               tenantId,
@@ -744,7 +777,7 @@ export const Route = createFileRoute("/api/contacts")({
               success: true,
               contactId: finalContactId,
               conversationId: finalConversationId,
-              queueState: requiresExplicitCapture ? "fila" : "meus",
+              queueState: newConvDecision.queueState,
             }),
             {
               status: 201,
