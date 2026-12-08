@@ -149,6 +149,34 @@ export async function validateFlow(tenantId: string, input: unknown) {
   return settings;
 }
 
+export function resolveRdContactPhoneForLead(
+  rawPhoneInput: unknown,
+  hasValidEmail: boolean,
+): { phone: string; warningNote: string | null } {
+  const rawPhone = String(rawPhoneInput || "").trim();
+  if (!rawPhone) return { phone: "", warningNote: null };
+
+  const phoneError = phoneRegistrationError(rawPhone);
+  if (phoneError) {
+    if (!hasValidEmail) throw new CrmValidationError(phoneError);
+    return {
+      phone: "",
+      warningNote: `⚠️ Telefone recebido no RD fora do padrão (${rawPhone}): ${phoneError} Cadastro salvo por e-mail para não perder o lead.`,
+    };
+  }
+
+  const normalized = normalizeCanonicalPhone(rawPhone);
+  if (normalized && (normalized.length < 8 || normalized.length > 15)) {
+    if (!hasValidEmail) throw new CrmValidationError("Telefone do contato inválido.");
+    return {
+      phone: "",
+      warningNote: `⚠️ Telefone recebido no RD inválido (${rawPhone}). Cadastro salvo por e-mail para não perder o lead.`,
+    };
+  }
+
+  return { phone: normalized, warningNote: null };
+}
+
 async function prepareLead(
   tenantId: string,
   lead: Record<string, unknown>,
@@ -156,12 +184,16 @@ async function prepareLead(
   executor: Pick<typeof db, "select"> = db,
 ) {
   const mapped = mapLead(lead, settings);
-  const phoneError = phoneRegistrationError(String(mapped.contact.phone || ""));
-  if (phoneError) throw new CrmValidationError(phoneError);
-  mapped.contact.phone = normalizeCanonicalPhone(String(mapped.contact.phone || ""));
-  const phone = String(mapped.contact.phone);
-  if (phone && (phone.length < 8 || phone.length > 15))
-    throw new CrmValidationError("Telefone do contato inválido.");
+  const hasMappedEmail = Boolean(String(mapped.contact.email || "").trim());
+  const resolvedPhone = resolveRdContactPhoneForLead(mapped.contact.phone, hasMappedEmail);
+  mapped.contact.phone = resolvedPhone.phone;
+  if (resolvedPhone.warningNote) {
+    const existingNote =
+      typeof mapped.deal.initialNote === "string" ? mapped.deal.initialNote.trim() : "";
+    mapped.deal.initialNote = existingNote
+      ? `${existingNote}\n\n${resolvedPhone.warningNote}`
+      : resolvedPhone.warningNote;
+  }
   const [contactDefs, companyDefs, dealDefs, stages] = await Promise.all([
     listCustomFields(tenantId, "contact", executor),
     listCustomFields(tenantId, "company", executor),
@@ -1205,7 +1237,7 @@ export async function receiveLeads(flow: Flow, payload: unknown) {
         );
       }
 
-      if (settings.whatsappTemplateId && !skipScheduledTemplate) {
+      if (settings.whatsappTemplateId && !skipScheduledTemplate && contact.phone) {
         const delayCfg = resolveFlowTemplateDelay(settings);
         templateJobs.push({
           tenantId,

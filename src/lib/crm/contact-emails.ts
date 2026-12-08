@@ -210,8 +210,8 @@ export function normalizeContactEmailsInput(
  * ou em qualquer entrada do array JSONB `contacts.custom_fields->'secondaryEmails'`.
  */
 export function buildContactExactEmailSql(
-  emailCol: AnyPgColumn,
-  customFieldsCol: AnyPgColumn,
+  emailCol: AnyPgColumn | SQL,
+  customFieldsCol: AnyPgColumn | SQL,
   normalizedEmail: string,
 ): SQL {
   return sql`(
@@ -231,7 +231,7 @@ export function buildContactExactEmailSql(
  * Condição SQL segura para busca parcial (ILIKE) em `contacts.custom_fields->'secondaryEmails'`.
  */
 export function buildContactSecondaryEmailSearchSql(
-  customFieldsCol: AnyPgColumn,
+  customFieldsCol: AnyPgColumn | SQL,
   pattern: string,
 ): SQL {
   return sql`(

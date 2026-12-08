@@ -177,9 +177,132 @@ export function formatNationalPhoneByCountry(nationalDigits: string, countryCode
 }
 
 /**
+ * Auto-cura corrupções comuns de telefones brasileiros vindos de formulários/integrações
+ * (ex.: RD Station Marketing), preservando estritamente números internacionais e DDD 55:
+ * - Número inteiro colado/duplicado 2x: "+554399929666543999296665" -> "5543999296665"
+ * - DDI +55 duplicado: "+55 +5519987411384" (14..16 dígitos 5555...) -> "5519987411384"
+ * - Zero de tronco após DDI 55: "+55 02196645348" / "+55 085989474881" -> "552196645348" / "5585989474881"
+ * - Zero de tronco sem DDI (sem '+'): "085989474881" -> "5585989474881"
+ * - Sufixo "55" indevido em entrada explícita "+55" com 13 dígitos nacionais (widget intl-tel-input):
+ *   "+55 08499422077055" -> "5584994220770"
+ */
+export function healMalformedBrazilPhone(rawPhone: string | null | undefined): string | null {
+  if (!rawPhone) return null;
+  const trimmed = rawPhone.trim();
+  if (!trimmed) return null;
+  const digits = trimmed.replace(/\D/g, "");
+  if (!digits) return null;
+
+  const isExplicitNonBrIntl = trimmed.startsWith("+") && !digits.startsWith("55");
+  if (isExplicitNonBrIntl || isNanpPhoneNumber(digits) || isCorruptedNanpWith55(digits)) {
+    return null;
+  }
+
+  // 1. Número inteiro colado/duplicado 2x (com ou sem DDI 55)
+  if (digits.length >= 20 && digits.length <= 28) {
+    if (digits.length % 2 === 0) {
+      const half = digits.slice(0, digits.length / 2);
+      if (half === digits.slice(digits.length / 2)) {
+        if (isValidBrazilNationalPhone(half)) return `55${half}`;
+        if (
+          half.startsWith("55") &&
+          (half.length === 12 || half.length === 13) &&
+          isValidBrazilNationalPhone(half.slice(2))
+        ) {
+          return half;
+        }
+        if (
+          half.startsWith("0") &&
+          (half.length === 11 || half.length === 12) &&
+          isValidBrazilNationalPhone(half.slice(1))
+        ) {
+          return `55${half.slice(1)}`;
+        }
+        if (
+          half.startsWith("550") &&
+          (half.length === 13 || half.length === 14) &&
+          isValidBrazilNationalPhone(half.slice(3))
+        ) {
+          return `55${half.slice(3)}`;
+        }
+      }
+    }
+    if (digits.startsWith("55")) {
+      const after55 = digits.slice(2);
+      if (after55.length >= 20 && after55.length <= 24 && after55.length % 2 === 0) {
+        const half = after55.slice(0, after55.length / 2);
+        if (half === after55.slice(after55.length / 2)) {
+          if (isValidBrazilNationalPhone(half)) return `55${half}`;
+          if (
+            half.startsWith("0") &&
+            (half.length === 11 || half.length === 12) &&
+            isValidBrazilNationalPhone(half.slice(1))
+          ) {
+            return `55${half.slice(1)}`;
+          }
+        }
+      }
+    }
+  }
+
+  // 2. DDI 55 duplicado (+55 +5519987411384 -> 555519987411384).
+  // Exige 14..16 dígitos, preservando integralmente DDD 55 (12..13 dígitos).
+  if (digits.startsWith("5555") && digits.length >= 14 && digits.length <= 16) {
+    const withoutExtra55 = digits.slice(4);
+    if (isValidBrazilNationalPhone(withoutExtra55)) {
+      return `55${withoutExtra55}`;
+    }
+    if (
+      withoutExtra55.startsWith("0") &&
+      (withoutExtra55.length === 11 || withoutExtra55.length === 12) &&
+      isValidBrazilNationalPhone(withoutExtra55.slice(1))
+    ) {
+      return `55${withoutExtra55.slice(1)}`;
+    }
+  }
+
+  // 3. Zero de tronco após DDI 55: "+55 02196645348" / "+55 085989474881"
+  if (
+    digits.startsWith("550") &&
+    (digits.length === 13 || digits.length === 14) &&
+    isValidBrazilNationalPhone(digits.slice(3))
+  ) {
+    return `55${digits.slice(3)}`;
+  }
+
+  // 4. Zero de tronco sem DDI (sem '+' explícito): "085989474881" / "02196645348"
+  if (
+    !trimmed.startsWith("+") &&
+    digits.startsWith("0") &&
+    !digits.startsWith("00") &&
+    (digits.length === 11 || digits.length === 12) &&
+    isValidBrazilNationalPhone(digits.slice(1))
+  ) {
+    return `55${digits.slice(1)}`;
+  }
+
+  // 5. Prefixo explícito "+55" com sufixo "55" indevido (widget intl-tel-input em formulários RD)
+  if (/^\+\s*55\b/.test(trimmed) && digits.startsWith("55")) {
+    let body = digits.slice(2);
+    if (body.startsWith("0") && body.length === 14) {
+      body = body.slice(1);
+    }
+    if (body.length === 13 && body.endsWith("55")) {
+      const candidate = body.slice(0, 11);
+      if (isValidBrazilNationalPhone(candidate) && candidate[2] === "9") {
+        return `55${candidate}`;
+      }
+    }
+  }
+
+  return null;
+}
+
+/**
  * Normaliza um número de telefone para o formato canônico E.164 (apenas dígitos).
  * - Preserva números internacionais (+1 EUA/Canadá, +595 Paraguai, +54 Argentina, etc.).
  * - Auto-cura números NANP de 13 dígitos que receberam 55 por engano (551... -> 1...).
+ * - Auto-cura corrupções comuns de formulários brasileiros (+55 0XX..., +55 +55..., colagem duplicada).
  * - Se for um número brasileiro válido (10 ou 11 dígitos: DDD + número), adiciona o DDI 55.
  */
 export function normalizeCanonicalPhone(phone: string | null | undefined): string {
@@ -196,6 +319,11 @@ export function normalizeCanonicalPhone(phone: string | null | undefined): strin
 
   if (isNanpPhoneNumber(digits)) {
     return digits;
+  }
+
+  const healedBr = healMalformedBrazilPhone(trimmed);
+  if (healedBr) {
+    return healedBr;
   }
 
   // Se já tem 12 ou 13 dígitos e começa com 55, é Brasil canônico
@@ -235,11 +363,17 @@ export function buildPhoneSearchTerms(rawPhone: string | null | undefined): stri
     return [clean, `55${clean}`];
   }
 
+  const healedBr = healMalformedBrazilPhone(trimmed);
+  const effectiveClean = healedBr || clean;
+
   // Normaliza para sem DDI
-  const withoutDDI = clean.startsWith("55") && clean.length >= 12 ? clean.slice(2) : clean;
+  const withoutDDI =
+    effectiveClean.startsWith("55") && effectiveClean.length >= 12
+      ? effectiveClean.slice(2)
+      : effectiveClean;
   // Só interpreta DDD em números brasileiros completos. DDD 55 também recebe DDI 55.
-  if (withoutDDI.length !== 10 && withoutDDI.length !== 11) return [clean];
-  if (phoneRegistrationError(rawPhone)) return [clean];
+  if (withoutDDI.length !== 10 && withoutDDI.length !== 11) return [effectiveClean];
+  if (phoneRegistrationError(healedBr || rawPhone)) return [effectiveClean];
   const withDDI = `55${withoutDDI}`;
 
   // Gera variante com/sem o nono dígito (Brasil: DDDs têm 2 dígitos)
@@ -286,6 +420,10 @@ export function phoneRegistrationError(rawPhone: string | null | undefined): str
   const digits = trimmed.replace(/\D/g, "");
 
   if (isNanpPhoneNumber(digits) || isCorruptedNanpWith55(digits)) {
+    return null;
+  }
+
+  if (healMalformedBrazilPhone(trimmed)) {
     return null;
   }
 
@@ -351,7 +489,10 @@ export function buildPhoneQueryPlan(rawQuery: string | null | undefined): PhoneQ
   let normalizedInput = trimmed;
 
   if (!isExplicitNonBrIntl) {
-    if (
+    const healedBr = healMalformedBrazilPhone(trimmed);
+    if (healedBr) {
+      normalizedInput = healedBr;
+    } else if (
       digits.startsWith("0") &&
       (digits.length === 11 || digits.length === 12) &&
       isValidBrazilNationalPhone(digits.slice(1))

@@ -79,6 +79,64 @@ import {
   GET_CRM_DEALS_BATCH_TOOL_SCHEMA,
   executeGetCrmDealsBatch,
 } from "./valem-tecfag-mcp-batch-tools";
+import { buildPhoneQueryPlan } from "../utils";
+
+function buildMcpContactPhoneMatchSql(
+  sql: any,
+  tenantId: string,
+  contactAlias: "c" | "ct",
+  rawQuery: string,
+  pattern: string,
+) {
+  const phonePlan = buildPhoneQueryPlan(rawQuery);
+  const phoneCol = contactAlias === "c" ? sql`c.phone` : sql`ct.phone`;
+  const contactIdCol = contactAlias === "c" ? sql`c.id` : sql`ct.id`;
+  const cleanPhoneExpr = sql`regexp_replace(COALESCE(${phoneCol}, ''), '[^0-9]', '', 'g')`;
+
+  const phoneClauses: any[] = [sql`COALESCE(${phoneCol}, '') ILIKE ${pattern}`];
+  if (phonePlan.digits.length >= 4) {
+    const digitsPattern = `%${phonePlan.digits}%`;
+    phoneClauses.push(sql`${cleanPhoneExpr} LIKE ${digitsPattern}`);
+  }
+  if (phonePlan.exactTerms.length > 0) {
+    phoneClauses.push(sql`${cleanPhoneExpr} IN ${sql(phonePlan.exactTerms)}`);
+  }
+  for (const suffix of phonePlan.localSuffixTerms) {
+    const suffixPattern = `%${suffix}`;
+    phoneClauses.push(sql`${cleanPhoneExpr} LIKE ${suffixPattern}`);
+  }
+
+  const cpClauses: any[] = [sql`COALESCE(cp.phone, '') ILIKE ${pattern}`];
+  if (phonePlan.digits.length >= 4) {
+    const digitsPattern = `%${phonePlan.digits}%`;
+    cpClauses.push(
+      sql`regexp_replace(COALESCE(cp.phone, ''), '[^0-9]', '', 'g') LIKE ${digitsPattern}`,
+    );
+  }
+  if (phonePlan.phoneIdentity) {
+    cpClauses.push(sql`cp.phone_identity = ${phonePlan.phoneIdentity}`);
+  }
+  if (phonePlan.exactTerms.length > 0) {
+    cpClauses.push(
+      sql`regexp_replace(COALESCE(cp.phone, ''), '[^0-9]', '', 'g') IN ${sql(phonePlan.exactTerms)}`,
+    );
+  }
+  for (const suffix of phonePlan.localSuffixTerms) {
+    const suffixPattern = `%${suffix}`;
+    cpClauses.push(
+      sql`regexp_replace(COALESCE(cp.phone, ''), '[^0-9]', '', 'g') LIKE ${suffixPattern}`,
+    );
+  }
+  const cpWhere = cpClauses.reduce((acc, cur, idx) => (idx === 0 ? cur : sql`${acc} OR ${cur}`));
+  phoneClauses.push(sql`EXISTS (
+    SELECT 1 FROM contact_phones cp
+    WHERE cp.tenant_id = ${tenantId}
+      AND cp.contact_id = ${contactIdCol}
+      AND (${cpWhere})
+  )`);
+
+  return phoneClauses.reduce((acc, cur, idx) => (idx === 0 ? cur : sql`${acc} OR ${cur}`));
+}
 
 export { flushPendingMcpAuditLogs };
 
@@ -3252,6 +3310,13 @@ async function executeCoreMcpToolBody(
 
       if (query) {
         const qPattern = `%${query}%`;
+        const dealContactPhoneMatch = buildMcpContactPhoneMatchSql(
+          sql,
+          tenantId,
+          "ct",
+          query,
+          qPattern,
+        );
         conditions.push(sql`(
           d.title ILIKE ${qPattern}
           OR COALESCE(d.rd_deal_id, '') ILIKE ${qPattern}
@@ -3259,6 +3324,25 @@ async function executeCoreMcpToolBody(
           OR COALESCE(acc.trade_name, '') ILIKE ${qPattern}
           OR COALESCE(acc.document, '') ILIKE ${qPattern}
           OR COALESCE(d.loss_reason, '') ILIKE ${qPattern}
+          OR EXISTS (
+            SELECT 1 FROM crm_deal_contacts dc
+            INNER JOIN contacts ct ON ct.id = dc.contact_id AND ct.tenant_id = dc.tenant_id
+            WHERE dc.deal_id = d.id
+              AND dc.tenant_id = ${tenantId}
+              AND (
+                ct.name ILIKE ${qPattern}
+                OR COALESCE(ct.email, '') ILIKE ${qPattern}
+                OR (
+                  jsonb_typeof(ct.custom_fields->'secondaryEmails') = 'array'
+                  AND EXISTS (
+                    SELECT 1
+                    FROM jsonb_array_elements_text(ct.custom_fields->'secondaryEmails') AS se(val)
+                    WHERE se.val ILIKE ${qPattern}
+                  )
+                )
+                OR (${dealContactPhoneMatch})
+              )
+          )
         )`);
       }
 
@@ -3938,10 +4022,13 @@ async function executeCoreMcpToolBody(
       const offset = Number.isFinite(rawOffset) && rawOffset > 0 ? Math.min(Math.floor(rawOffset), 100_000) : 0;
       const pattern = `%${query}%`;
 
+      const contactPhoneMatch = query
+        ? buildMcpContactPhoneMatchSql(sql, tenantId, "c", query, pattern)
+        : null;
       const whereContactFilter = query
         ? sql`AND (
             c.name ILIKE ${pattern}
-            OR COALESCE(c.phone, '') ILIKE ${pattern}
+            OR (${contactPhoneMatch})
             OR COALESCE(c.email, '') ILIKE ${pattern}
             OR (
               jsonb_typeof(c.custom_fields->'secondaryEmails') = 'array'
@@ -3952,6 +4039,7 @@ async function executeCoreMcpToolBody(
               )
             )
             OR COALESCE(c.cnpj, '') ILIKE ${pattern}
+            OR COALESCE(c.cpf, '') ILIKE ${pattern}
             OR COALESCE(acc.name, '') ILIKE ${pattern}
           )`
         : sql``;

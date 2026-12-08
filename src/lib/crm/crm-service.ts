@@ -82,6 +82,7 @@ import {
   buildContactPhonesExistsSearchSql,
   buildPhoneColumnSearchSql,
 } from "../phone-search-sql";
+import { buildContactSecondaryEmailSearchSql } from "./contact-emails";
 import {
   buildDefaultDealFileCachePath,
   persistDealFileBinaryChunks,
@@ -813,6 +814,7 @@ export function buildDealFilterConditions(tenantId: string, filters: CrmDealFilt
             AND (
               LOWER(ct.name) LIKE ${term}
               OR LOWER(ct.email) LIKE ${term}
+              OR ${buildContactSecondaryEmailSearchSql(sql`ct.custom_fields`, term)}
               ${contactPhoneCondition}
             )
         )
