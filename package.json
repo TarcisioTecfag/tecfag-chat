@@ -17,7 +17,7 @@
     "build:dev": "vite build --mode development",
     "build:widget:tecfag": "vite build --config tecfag-widget/vite.config.ts",
     "preview": "vite preview",
-    "start": "npm run db:migrate:platform && node .output/server/index.mjs",
+    "start": "node scripts/start-production.mjs",
     "db:seed": "tsx src/db/cleanup.ts && tsx src/db/seed.ts",
     "db:reset-data": "node scripts/reset-tenant-data.mjs",
     "db:reset-tenant": "node scripts/reset-tenant-data.mjs",

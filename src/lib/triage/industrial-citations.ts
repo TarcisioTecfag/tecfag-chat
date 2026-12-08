@@ -63,10 +63,17 @@ export function resolveMetaReplyContextMessageId(
   const stripped = raw.startsWith(inboundPrefix) ? raw.slice(inboundPrefix.length).trim() : raw;
   if (!stripped) return null;
 
+  // W11.6 (caso conv-1795086309207-ju2b): mensagens migradas de RD Conversas só são citáveis na Meta
+  // se preservarem um wamid real da Meta Cloud API.
+  if (prov === "rd_conversas" && !stripped.startsWith("wamid.")) {
+    return null;
+  }
+
   if (
     stripped.endsWith("-widget") ||
     stripped.startsWith("lc-") ||
     stripped.startsWith("lcx-") ||
+    stripped.startsWith("msg_rdc_") ||
     stripped.startsWith("usr_") ||
     stripped.startsWith("bot-durable-")
   ) {
@@ -125,8 +132,9 @@ export function isMessageQuotableOnChannel(
     return true;
   }
 
-  // No histórico do WhatsApp, quando o provedor for Meta, garantir que há externalId real
-  if (prov === "meta") {
+  // No histórico do WhatsApp, quando o provedor for Meta ou histórico migrado RD Conversas,
+  // garantir que há externalId real citável no canal (evita quoteDropped em msg_rdc_* sem wamid — W11.6)
+  if (prov === "meta" || prov === "rd_conversas" || id.startsWith("msg_rdc_")) {
     return Boolean(resolveMetaReplyContextMessageId(msg.externalId, tenantId, prov));
   }
 

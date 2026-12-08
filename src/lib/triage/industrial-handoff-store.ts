@@ -1,6 +1,16 @@
 import crypto from "node:crypto";
-import { and, desc, eq, isNull, ne, sql } from "drizzle-orm";
-import { agentConfigs, agentFlowStates, contacts, conversations, messages, operators, sectors } from "../../db/schema";
+import { and, desc, eq, inArray, isNull, ne, notInArray, sql } from "drizzle-orm";
+import {
+  agentConfigs,
+  agentFlowStates,
+  contacts,
+  conversations,
+  crmConversationDeals,
+  crmDeals,
+  messages,
+  operators,
+  sectors,
+} from "../../db/schema";
 import { getBrtTodayYmd, isOperatorOnLeaveToday } from "../valentina/rodizio-types";
 import {
   assessIndustrialReadiness,
@@ -111,6 +121,166 @@ export interface IndustrialFlowKey {
 }
 const empty = { operator: null, deal: null };
 const finished = new Set(["transferred", "completed", "stopped", "abandoned", "escalated"]);
+
+/**
+ * W11.2 (casos José Luiz / Geovane-BEEF):
+ * Ao transferir diretamente por solicitação nominal (`direct_operator_requested`),
+ * atribui `operatorId` a todos os negócios (deals) abertos órfãos (`operatorId IS NULL`)
+ * vinculados às conversas de origem/destino, evitando deals abertos sem responsável no FUNIL CWR.
+ */
+export async function syncOrphanOpenDealsOperatorForConversations(
+  tx: IndustrialTransaction,
+  params: {
+    tenantId: string;
+    conversationIds: readonly (string | null | undefined)[];
+    operatorId: string;
+    now?: Date;
+  },
+): Promise<string[]> {
+  const uniqueConvIds = Array.from(
+    new Set(
+      params.conversationIds
+        .map((id) => String(id || "").trim())
+        .filter(Boolean),
+    ),
+  );
+  if (!uniqueConvIds.length || !params.operatorId) return [];
+
+  const linked = await tx
+    .select({ dealId: crmConversationDeals.dealId })
+    .from(crmConversationDeals)
+    .where(
+      and(
+        eq(crmConversationDeals.tenantId, params.tenantId),
+        inArray(crmConversationDeals.conversationId, uniqueConvIds),
+        eq(crmConversationDeals.isActive, true),
+      ),
+    );
+  const uniqueDealIds = Array.from(
+    new Set(linked.map((row) => String(row.dealId || "").trim()).filter(Boolean)),
+  );
+  if (!uniqueDealIds.length) return [];
+
+  const updated = await tx
+    .update(crmDeals)
+    .set({
+      operatorId: params.operatorId,
+      updatedAt: params.now ?? new Date(),
+    })
+    .where(
+      and(
+        eq(crmDeals.tenantId, params.tenantId),
+        inArray(crmDeals.id, uniqueDealIds),
+        eq(crmDeals.status, "open"),
+        isNull(crmDeals.operatorId),
+      ),
+    )
+    .returning({ id: crmDeals.id });
+
+  return updated.map((row) => row.id);
+}
+
+/**
+ * W11.8 (caso CLEIDE — conversas `kxmk` + `0mx6`):
+ * Quando uma conversa de WhatsApp do contato conclui transferência (`transferred`),
+ * arquiva sessões de triagem irmãs duplicadas em `collecting` (`outcome = "in_progress"`,
+ * sem `pendingApproval` e sem operador atribuído) de outras conversas de WhatsApp do mesmo
+ * contato/tenant, evitando sessões órfãs presas em `collecting` por horas.
+ */
+export async function archiveDuplicateInProgressWhatsappFlowsForContact(
+  tx: IndustrialTransaction,
+  params: {
+    tenantId: string;
+    contactId: string | null | undefined;
+    winningConversationId: string;
+    excludeConversationIds?: readonly (string | null | undefined)[];
+    now?: Date;
+  },
+): Promise<string[]> {
+  const contactId = String(params.contactId || "").trim();
+  const winningConvId = String(params.winningConversationId || "").trim();
+  if (!contactId || !winningConvId || isSiteConversationId(winningConvId)) return [];
+
+  const excludeIds = Array.from(
+    new Set(
+      [winningConvId, ...(params.excludeConversationIds || [])]
+        .map((id) => String(id || "").trim())
+        .filter(Boolean),
+    ),
+  );
+
+  const siblingConvs = await tx
+    .select({
+      id: conversations.id,
+      operatorId: conversations.operatorId,
+      queueState: conversations.queueState,
+    })
+    .from(conversations)
+    .where(
+      and(
+        eq(conversations.tenantId, params.tenantId),
+        eq(conversations.contactId, contactId),
+        notInArray(conversations.id, excludeIds),
+      ),
+    );
+
+  const candidateConvIds = siblingConvs
+    .filter(
+      (c) =>
+        !isSiteConversationId(c.id) &&
+        !c.operatorId &&
+        c.queueState !== "meus",
+    )
+    .map((c) => c.id);
+  if (!candidateConvIds.length) return [];
+
+  const openSiblingFlows = await tx
+    .select({
+      id: agentFlowStates.id,
+      conversationId: agentFlowStates.conversationId,
+      metadata: agentFlowStates.metadata,
+    })
+    .from(agentFlowStates)
+    .where(
+      and(
+        eq(agentFlowStates.tenantId, params.tenantId),
+        inArray(agentFlowStates.conversationId, candidateConvIds),
+        eq(agentFlowStates.agentType, "sdr"),
+        eq(agentFlowStates.outcome, "in_progress"),
+      ),
+    );
+
+  const now = params.now ?? new Date();
+  const archivedFlowIds: string[] = [];
+  for (const siblingFlow of openSiblingFlows) {
+    const siblingMeta = (siblingFlow.metadata as Record<string, unknown> | null) || {};
+    // Preserva sessões irmãs que já estejam em awaiting_approval (revisão SDR explícita)
+    if (siblingMeta.pendingApproval) continue;
+    await tx
+      .update(agentFlowStates)
+      .set({
+        outcome: "completed",
+        currentStep: "Concluído (Substituído por outro atendimento)",
+        completedAt: now,
+        lastInteractionAt: now,
+        metadata: {
+          ...siblingMeta,
+          readyForHandoff: false,
+          handoffStatus: "superseded",
+          supersededByConversationId: winningConvId,
+          supersededAt: now.toISOString(),
+        },
+      })
+      .where(
+        and(
+          eq(agentFlowStates.tenantId, params.tenantId),
+          eq(agentFlowStates.id, siblingFlow.id),
+        ),
+      );
+    archivedFlowIds.push(siblingFlow.id);
+  }
+  return archivedFlowIds;
+}
 
 export function createIndustrialHandoffStore(
   database: IndustrialDatabase,
@@ -452,6 +622,12 @@ export function createIndustrialHandoffStore(
                   .where(and(eq(contacts.tenantId, key.tenantId), eq(contacts.id, contact.id)));
               }
 
+              await syncOrphanOpenDealsOperatorForConversations(tx, {
+                tenantId: key.tenantId,
+                conversationIds: [key.conversationId, targetConversationId],
+                operatorId: operator.id,
+              });
+
               const personaName = getAiPersona(key.tenantId).name;
               await tx.insert(messages).values({
                 id: `sys-dir-${crypto.randomUUID()}`,
@@ -792,6 +968,14 @@ export function createIndustrialHandoffStore(
             };
           }
           await persist(tx, key, state, result, meta);
+          if (result.status === "transferred") {
+            await archiveDuplicateInProgressWhatsappFlowsForContact(tx, {
+              tenantId: key.tenantId,
+              contactId: contact.id,
+              winningConversationId: result.targetConversationId || key.conversationId,
+              excludeConversationIds: [key.conversationId, result.targetConversationId],
+            });
+          }
           return result;
         });
         if (commitResult.status === "transferred" && commitResult.operator?.id) {

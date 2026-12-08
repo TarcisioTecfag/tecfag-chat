@@ -89,6 +89,10 @@ import {
   isTollFree0800Phone,
   isValidTriageDocument,
   detectInvalidDocumentCandidateInText,
+  messagesAskToVerifyInvalidDocument,
+  shouldBlockInvalidIndustrialDocumentPersistence,
+  buildInvalidDocumentPromptDirective,
+  claimsOutOfFlowNominalOperatorPromise,
   extractThirdPartyContactReferral,
   claimsBotWillContactThirdParty,
   hasVisitSchedulingOrAvailabilityViolation,
@@ -375,11 +379,11 @@ export async function syncContactDataFromTriage(
             const existingHasDoc = Boolean(String(existingAccount.document || "").trim());
             if (!existingHasDoc) {
               updates.accountId = conflictingAccountId;
-              console.warn(
+              console.info(
                 `[SdrEngine] ℹ️ CNPJ ${candidateDoc} já pertence à conta ${conflictingAccountId}; redirecionando vínculo do contato ${contactId} sem colidir unique index em ${contact.accountId}.`,
               );
             } else {
-              console.warn(
+              console.info(
                 `[SdrEngine] ℹ️ CNPJ ${candidateDoc} já pertence à conta ${conflictingAccountId}; atualizando ${contact.accountId} sem sobrescrever document.`,
               );
               await db
@@ -1801,6 +1805,21 @@ INSTRUÇÕES OBRIGATÓRIAS:
         });
       }
 
+      // W11.1 (caso Raimundo Albino — CPF 81206503253):
+      // Quando o cliente envia um CPF (ou CNPJ incompleto/inválido não capturado pela consulta de 14 dígitos)
+      // na 1ª tentativa, injeta alerta pré-LLM explícito proibindo confirmar "Documento registrado".
+      if (industrialTriage && !cnpjDirective.includes("⚠️ ALERTA DE CNPJ INVÁLIDO") && Number(metaState.invalidDocRetryCount || 0) < 1) {
+        const recentBotTextsForPreDocCheck = historyMsgs
+          .filter((m: any) => m.senderType === "bot" && !m.isInternalNote)
+          .map((m: any) => String(m.content || ""));
+        const preLlmInvalidDoc = detectInvalidDocumentCandidateInText(combinedBatchText, {
+          botAskedDocumentRecently: botAlreadyAskedExplicitDocumentNumber(recentBotTextsForPreDocCheck),
+        });
+        if (preLlmInvalidDoc) {
+          cnpjDirective = `${cnpjDirective}${buildInvalidDocumentPromptDirective(preLlmInvalidDoc)}`;
+        }
+      }
+
       const hasMediaInBatch =
         hydratedDbAttachments.length > 0 ||
         batchItems.some(
@@ -2657,9 +2676,9 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
           // e passa para a equipe (awaiting_approval) em vez de ficar forçando perguntas no cliente.
           aiResult.isCompleted = true;
           const cited = resolvedDirectOperator.citedName || "essa pessoa";
-          const hasQuestionOrFalseTransfer = aiResult.messagesToSend.some(
-            (m) => m.includes("?") || /\b(j[aá]\s+(?:estou\s+te\s+)?transferindo|transferi\s+para)\b/i.test(m),
-          );
+          const hasQuestionOrFalseTransfer =
+            aiResult.messagesToSend.some((m) => m.includes("?")) ||
+            claimsOutOfFlowNominalOperatorPromise(aiResult.messagesToSend, [cited]);
           const missingOffHoursNotice = !messagesCoverIndustrialBusinessHoursNotice(
             aiResult.messagesToSend,
             industrialBusinessHours,
@@ -2687,14 +2706,15 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
           );
         } else if (resolvedDirectOperator.status === "operator_out_of_flow") {
           // Operador citado está fora da escala ativa (ex.: carteira limpa / removido do rodízio):
-          // nunca permite transferência nominal direta nem alegação de "está disponível"; envia para revisão humana SDR.
+          // nunca permite transferência nominal direta nem alegação de "está disponível" ou "será notificado"; envia para revisão humana SDR.
           aiResult.isCompleted = true;
           const cited = resolvedDirectOperator.operator?.name || resolvedDirectOperator.citedName || "esse consultor";
-          const hasInvalidClaimOrQuestion = aiResult.messagesToSend.some(
-            (m) =>
-              m.includes("?") ||
-              /\b(est[aá]\s+dispon[ií]vel|j[aá]\s+(?:estou\s+te\s+)?transferindo|transferi\s+para)\b/i.test(m),
-          );
+          const hasInvalidClaimOrQuestion =
+            aiResult.messagesToSend.some((m) => m.includes("?")) ||
+            claimsOutOfFlowNominalOperatorPromise(aiResult.messagesToSend, [
+              resolvedDirectOperator.operator?.name,
+              resolvedDirectOperator.citedName,
+            ]);
           const missingOffHoursNotice = !messagesCoverIndustrialBusinessHoursNotice(
             aiResult.messagesToSend,
             industrialBusinessHours,
@@ -2933,10 +2953,23 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
             continue;
           }
           if (
-            tenantId === "tecfag" &&
+            industrialTriage &&
             (k === "CNPJ" || k === "CNPJ OU CPF") &&
             v.trim().toUpperCase() === "CPF"
           ) {
+            continue;
+          }
+          if (
+            industrialTriage &&
+            (k === "CNPJ" || k === "CNPJ OU CPF") &&
+            shouldBlockInvalidIndustrialDocumentPersistence(
+              v,
+              Number(metaState.invalidDocRetryCount || 0),
+            )
+          ) {
+            console.log(
+              `[SdrEngine] 🛡️ Bloqueado salvamento de CPF/CNPJ inválido (módulo 11) na 1ª tentativa em ${k}: "${v}"`,
+            );
             continue;
           }
           if (
@@ -3537,12 +3570,20 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
           invalidDocRetryPromptedThisTurn = true;
           nextInvalidDocRetryCount += 1;
           aiResult.isCompleted = false;
+          for (const docKey of ["CNPJ OU CPF", "CNPJ"] as const) {
+            const currentDocVal = updatedCollectedData[docKey]?.value;
+            if (currentDocVal && !isValidTriageDocument(currentDocVal)) {
+              delete updatedCollectedData[docKey];
+            }
+          }
+          const askedToVerifyDoc = messagesAskToVerifyInvalidDocument(aiResult.messagesToSend);
           if (
+            !askedToVerifyDoc ||
             !hasPendingTriageQuestion(aiResult.messagesToSend) ||
             claimsIndustrialHandoffEffect(aiResult.messagesToSend)
           ) {
             aiResult.messagesToSend = [
-              `Conferi aqui o ${invalidDocCandidate.kind.toUpperCase()} informado (${invalidDocCandidate.digits}) e parece que faltou ou trocou algum dígito na digitação. Consegue conferir e me enviar novamente para eu concluir o encaminhamento?`,
+              `Conferi aqui o ${invalidDocCandidate.kind.toUpperCase()} informado (${invalidDocCandidate.digits}) e parece que faltou ou trocou algum dígito na digitação. Consegue conferir e me enviar novamente para eu seguir com o seu atendimento?`,
             ];
             aiResult.messageQuotes = [];
             aiResult.quoteMessageId = null;

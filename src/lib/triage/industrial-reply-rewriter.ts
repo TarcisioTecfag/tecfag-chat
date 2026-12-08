@@ -8,6 +8,7 @@ import {
 } from "./industrial-handoff.ts";
 import {
   claimsBotWillContactThirdParty,
+  claimsOutOfFlowNominalOperatorPromise,
   claimsSendingDocumentFile,
   claimsVisitSchedulingOrAvailability,
   INDUSTRIAL_CURRICULUM_SOLIDES_URL,
@@ -240,13 +241,13 @@ export function buildIndustrialReplyRewritePrompt(input: RewriteIndustrialReplyI
       objectiveBlock = `OBJETIVO DESTE TURNO (NOME CITADO NÃO LOCALIZADO — PARADA SEGURA):
 - O cliente pediu para falar com "${input.directOperatorContext?.citedName || "essa pessoa"}", mas esse nome não consta na lista de operadores ativos.
 - Escreva 1 balão curto, simpático e natural avisando que não localizou esse nome diretamente aqui, mas que já está acionando a equipe para localizar e encaminhar certinho (se o bloco **EXPEDIENTE HUMANO DA EQUIPE** abaixo indicar fora do horário ou transição, incorpore o aviso do próximo retorno humano).
-- PROIBIDO fazer perguntas (não use "?") e PROIBIDO dizer "já estou transferindo para ${input.directOperatorContext?.citedName || "essa pessoa"}".`;
+- PROIBIDO fazer perguntas (não use "?"), PROIBIDO dizer "já estou transferindo para ${input.directOperatorContext?.citedName || "essa pessoa"}" e PROIBIDO prometer que "${input.directOperatorContext?.citedName || "essa pessoa"}" será notificado(a), avisado(a) ou vai retornar.`;
       break;
     case "direct_operator_out_of_flow":
       objectiveBlock = `OBJETIVO DESTE TURNO (OPERADOR CITADO FORA DA ESCALA AUTOMÁTICA — REVISÃO HUMANA):
 - O cliente pediu para falar com "${input.directOperatorContext?.operatorName || input.directOperatorContext?.citedName || "esse consultor"}", mas essa pessoa não está na escala automática de recebimento no momento.
 - Escreva 1 a 2 balões curtos, educados e naturais informando que já está direcionando o atendimento para a nossa equipe dar continuidade (e verificar a melhor forma de atender com o setor responsável), respeitando o bloco **EXPEDIENTE HUMANO DA EQUIPE** abaixo se estiver fora do horário.
-- PROIBIDO dizer que "${input.directOperatorContext?.operatorName || "essa pessoa"}" está disponível agora, PROIBIDO prometer transferência direta para esse nome e PROIBIDO fazer novas perguntas (não use "?").`;
+- PROIBIDO dizer que "${input.directOperatorContext?.operatorName || "essa pessoa"}" está disponível agora, PROIBIDO dizer que "${input.directOperatorContext?.operatorName || "essa pessoa"}" será notificado(a) ou vai atender/retornar, PROIBIDO prometer transferência direta para esse nome e PROIBIDO fazer novas perguntas (não use "?").`;
       break;
     case "direct_operator_homonym":
       objectiveBlock = `OBJETIVO DESTE TURNO (DESAMBIGUAÇÃO DE HOMÔNIMOS):
@@ -296,6 +297,7 @@ export function sanitizeRewrittenIndustrialMessages(
   rawMessages: readonly string[],
   shouldEscalateToReview: boolean,
   subflow?: string | null,
+  citedOperatorNames?: readonly (string | null | undefined)[],
 ): string[] {
   const cleaned = rawMessages
     .map((m) => String(m || "").trim())
@@ -322,7 +324,10 @@ export function sanitizeRewrittenIndustrialMessages(
             (m) =>
               !isPendingTriageQuestionBubble(m) &&
               !INDUSTRIAL_FALSE_SYSTEM_CLAIM_PATTERN.test(m) &&
-              (rewriteMode !== "third_party_contact_referral" || !claimsBotWillContactThirdParty([m])),
+              (rewriteMode !== "third_party_contact_referral" || !claimsBotWillContactThirdParty([m])) &&
+              ((rewriteMode !== "direct_operator_not_found" &&
+                rewriteMode !== "direct_operator_out_of_flow") ||
+                !claimsOutOfFlowNominalOperatorPromise([m], citedOperatorNames)),
           )
         : rewriteMode === "direct_operator_transferred"
           ? cleaned.filter(
@@ -390,6 +395,7 @@ export async function rewriteIndustrialReplyWithGemini(
       parsed.data.messagesToSend,
       shouldEscalate,
       input.subflow,
+      [input.directOperatorContext?.operatorName, input.directOperatorContext?.citedName],
     );
 
     if (sanitized.length === 0) return null;

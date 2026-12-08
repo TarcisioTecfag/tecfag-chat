@@ -588,7 +588,7 @@ export class MetaAdapter implements WhatsAppAdapter {
           bodyPayload.context = { message_id: replyContextId };
         } else {
           quoteDropped = true;
-          console.warn(
+          console.info(
             `[MetaAdapter] Citação ignorada no envio para ${userId ? "[BSUID]" : cleanTo} (tenant=${tenantId}, conv=${message.conversationId}, quotedMessageId=${message.quotedMessageId}): externalId não citável na Meta (provider=${quoted?.provider || "none"}, externalId=${quoted?.externalId || "null"}).`,
           );
         }

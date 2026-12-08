@@ -29,6 +29,7 @@ import { getMetaServiceWindow } from "../whatsapp/meta-policy";
 import { ensureCwrDealOnContacting, moveDealOnSdrApproval } from "./industrial-cwr-crm";
 import { resolveEffectiveCatalogLine, type MachineDecision } from "./industrial-decisor";
 import { industrialHandoffMessage } from "./industrial-handoff";
+import { archiveDuplicateInProgressWhatsappFlowsForContact } from "./industrial-handoff-store";
 import {
   assessIndustrialReadiness,
   INDUSTRIAL_POLICY_VERSION,
@@ -181,6 +182,28 @@ export function countRecentRodizioSkips(
 }
 
 /**
+ * W11.4 (caso Denise Gomes 20/31 vs Victor Goes 0/31):
+ * Conta quantos leads o operador recebeu efetivamente na janela ativa do rodízio (24h em dias úteis /
+ * 72h no fim de semana e segunda até 18h BRT), permitindo que a onda justa (`cycleWave`) gire entre
+ * todos os vendedores elegíveis mesmo quando há abismo acumulado histórico de semanas anteriores.
+ */
+export function countRecentRodizioLeads(
+  recentLeads: ReadonlyArray<{ receivedAt?: string | null }> | null | undefined,
+  nowMs: number = Date.now(),
+): number {
+  if (!Array.isArray(recentLeads) || recentLeads.length === 0) return 0;
+  const windowMs = resolveEffectiveRodizioSkipWindowMs(nowMs);
+  let count = 0;
+  for (const lead of recentLeads) {
+    const ms = lead?.receivedAt ? new Date(lead.receivedAt).getTime() : NaN;
+    if (Number.isFinite(ms) && nowMs - ms <= windowMs && nowMs - ms >= -60_000) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+/**
  * Guarda de janela de serviço 24h da Meta antes do envio de `hconf-*` pós-aprovação (W10.10):
  * quando a aprovação ocorre >24h após a última mensagem do cliente na Meta (ex.: leads do fim
  * de semana aprovados na segunda de manhã), o envio de texto livre falharia na Meta.
@@ -215,9 +238,10 @@ function resolveLastRodizioTouchMs(op: {
 
 /**
  * Ordena candidatos elegíveis do rodízio considerando:
- * 1) onda justa de pendências (`Math.floor(pending / 2)` — impede concentração extrema em filas
- *    acumuladas fora de expediente como 6/6 Jhordan ou 18/18 Denise+Evelyn enquanto colegas
- *    elegíveis ficam com 0 pendências, preservando 100% o catch-up de até 2 leads por onda — W10.9),
+ * 1) onda justa do ciclo ativo (`Math.floor((recentLeads + pending + skips) / 2)` — impede concentração
+ *    extrema tanto em filas acumuladas fora de expediente quanto em aprovações sequenciais ao longo do dia
+ *    quando um vendedor tem abismo histórico no acumulado global como Denise 20/31 vs Victor Goes 0/31,
+ *    preservando catch-up de até 2 leads por onda — W10.9 + W11.4),
  * 2) saldo real (`leadsReceivedCount - compensation`) + carga virtual pendente + skips recentes,
  * 3) desempate justo LRU (`lastTouchMs` mais antigo primeiro) antes do fallback determinístico por `id`.
  */
@@ -239,14 +263,20 @@ export function sortIndustrialRodizioCandidatesWithPendingLoad<
     const bReal = (b.leadsReceivedCount || 0) - (b.compensation || 0);
     const aPending = pendingCountByOperatorId.get(a.id) || 0;
     const bPending = pendingCountByOperatorId.get(b.id) || 0;
-    const aPendingWave = Math.floor(aPending / RODIZIO_PENDING_FAIRNESS_WAVE_SIZE);
-    const bPendingWave = Math.floor(bPending / RODIZIO_PENDING_FAIRNESS_WAVE_SIZE);
     const aSkips = countRecentRodizioSkips(a.recentSkippedAt, nowMs);
     const bSkips = countRecentRodizioSkips(b.recentSkippedAt, nowMs);
+    const aRecentLeads = countRecentRodizioLeads(a.recentLeads, nowMs);
+    const bRecentLeads = countRecentRodizioLeads(b.recentLeads, nowMs);
+    const aCycleWave = Math.floor(
+      (aRecentLeads + aPending + aSkips) / RODIZIO_PENDING_FAIRNESS_WAVE_SIZE,
+    );
+    const bCycleWave = Math.floor(
+      (bRecentLeads + bPending + bSkips) / RODIZIO_PENDING_FAIRNESS_WAVE_SIZE,
+    );
     const aVirtual = aReal + aPending + aSkips;
     const bVirtual = bReal + bPending + bSkips;
     return (
-      aPendingWave - bPendingWave ||
+      aCycleWave - bCycleWave ||
       aVirtual - bVirtual ||
       aPending - bPending ||
       aSkips - bSkips ||
@@ -2119,7 +2149,7 @@ export async function approveIndustrialTriage(
                 clientName,
                 receivedAt: now.toISOString(),
               },
-              ...(Array.isArray(op.recentLeads) ? op.recentLeads : []).slice(0, 9),
+              ...(Array.isArray(op.recentLeads) ? op.recentLeads : []).slice(0, 19),
             ],
           };
         }
@@ -2130,7 +2160,7 @@ export async function approveIndustrialTriage(
           });
           return {
             ...op,
-            recentSkippedAt: [now.toISOString(), ...pruned].slice(0, 10),
+            recentSkippedAt: [now.toISOString(), ...pruned].slice(0, 20),
           };
         }
         return op;
@@ -2298,6 +2328,13 @@ export async function approveIndustrialTriage(
       if (updatedFlow) {
         await appendIndustrialJournal(tx, flow, updatedFlow, "handoff", `approved:${actor.id || "mcp"}:${now.getTime()}`);
       }
+      await archiveDuplicateInProgressWhatsappFlowsForContact(tx, {
+        tenantId,
+        contactId: contact?.id || conv.contactId,
+        winningConversationId: updatedConv.id,
+        excludeConversationIds: [conv.id, updatedConv.id],
+        now,
+      });
     }
 
     // 5.1. Registrar auditoria de classificação MKT (HITL auto vs edição SDR) SOMENTE para funis comerciais

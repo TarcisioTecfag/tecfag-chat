@@ -1605,6 +1605,108 @@ export function detectInvalidDocumentCandidateInText(
   return null;
 }
 
+/**
+ * W11.1 (caso Raimundo Albino — CPF 81206503253):
+ * Verifica se a resposta gerada pelo LLM efetivamente pediu ao cliente para conferir/corrigir
+ * o CPF/CNPJ inválido, em vez de dizer falsamente "Documento registrado" e perguntar outro campo.
+ */
+export function messagesAskToVerifyInvalidDocument(messages: readonly string[]): boolean {
+  const joined = messages
+    .map((m) => String(m || "").trim())
+    .filter(Boolean)
+    .join(" ");
+  if (!joined) return false;
+  const norm = normalizeTriageText(joined);
+  // Se o bot afirmou que registrou/confirmou o documento, não está pedindo correção válida
+  if (
+    /\b(?:documento|cpf|cnpj)\s+(?:registrad[oa]|anotad[oa]|confirmad[oa]|recebid[oa]\s+com\s+sucesso|salvo)\b/.test(
+      norm,
+    )
+  ) {
+    return false;
+  }
+  const mentionsDoc = /\b(?:cpf|cnpj|documento|digitos?)\b/.test(norm);
+  const asksCorrection =
+    /\b(?:confer(?:ir|e|a)|corrig(?:ir|e|a)|verific(?:ar|a|ue)|invalid[oa]|faltou|faltando|trocou|incorret[oa]|incomplet[oa]|digitacao|envi(?:ar|e)\s+(?:novamente|de\s+novo)|pass(?:ar|e)\s+(?:novamente|de\s+novo)|mand(?:ar|e)\s+(?:novamente|de\s+novo)|revis(?:ar|e))\b/.test(
+      norm,
+    );
+  return mentionsDoc && asksCorrection;
+}
+
+/**
+ * W11.1: Impede persistir CPF/CNPJ numericamente inválido (reprovado no módulo 11)
+ * em `collectedData` durante a 1ª tentativa de validação (`invalidDocRetryCount < 1`).
+ */
+export function shouldBlockInvalidIndustrialDocumentPersistence(
+  rawValue: string,
+  invalidDocRetryCount: number,
+): boolean {
+  if (invalidDocRetryCount >= 1) return false;
+  const trimmed = String(rawValue || "").trim();
+  if (!trimmed) return false;
+  const digits = trimmed.replace(/\D/g, "");
+  if (digits.length < 8) return false;
+  return !isValidTriageDocument(trimmed);
+}
+
+/**
+ * W11.1: Diretiva pré-LLM para CPF/CNPJ com dígitos verificadores inválidos ou incompletos.
+ */
+export function buildInvalidDocumentPromptDirective(candidate: {
+  kind: "cpf" | "cnpj";
+  digits: string;
+}): string {
+  const label = candidate.kind.toUpperCase();
+  return `\n⚠️ ALERTA DE ${label} INVÁLIDO (${candidate.digits}): O ${label} informado pelo cliente POSSUI ERRO MATEMÁTICO nos dígitos verificadores ou está incompleto.
+É ESTRITAMENTE PROIBIDO DIZER "Documento registrado", INVENTAR NOME DE EMPRESA OU MARCAR 'CNPJ OU CPF' COMO PREENCHIDO!
+- NÃO inclua 'CNPJ OU CPF' nem 'CNPJ' em \`extractedData\`.
+- Informe o cliente com simpatia que o ${label} (${candidate.digits}) parece ter algum dígito faltando ou trocado na digitação e peça a gentileza de conferir e reenviar antes de prosseguir.`;
+}
+
+/**
+ * W11.8 (caso Luís Fernando → Guilherme):
+ * Detecta promessas indevidas de notificar/transferir diretamente para um operador nominal
+ * que está fora da escala automática (`operator_out_of_flow`) ou não localizado (`not_found`).
+ */
+export function claimsOutOfFlowNominalOperatorPromise(
+  messages: readonly string[],
+  citedNames: readonly (string | null | undefined)[] = [],
+): boolean {
+  const joined = messages
+    .map((m) => String(m || "").trim())
+    .filter(Boolean)
+    .join(" ");
+  if (!joined) return false;
+  const norm = normalizeTriageText(joined);
+
+  if (
+    /\b(?:esta\s+disponivel|ja\s+(?:estou\s+te\s+)?transferindo|transferi\s+para|sera\s+notificad[oa]|vai\s+ser\s+notificad[oa]|vou\s+notificar|ja\s+notifiquei|vou\s+avisar|ja\s+avisei|estou\s+avisando|estou\s+notificando)\b/.test(
+      norm,
+    )
+  ) {
+    return true;
+  }
+
+  const firstNames = Array.from(
+    new Set(
+      citedNames
+        .map((n) => normalizeTriageText(String(n || "").trim().split(/\s+/)[0] || ""))
+        .filter((n) => n.length >= 3),
+    ),
+  );
+  for (const name of firstNames) {
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const promiseRe = new RegExp(
+      `\\b(?:(?:o|a)\\s+)?${escaped}\\s+(?:sera|vai|ira|ja\\s+foi|esta\\s+sendo)\\s+(?:notificad[oa]|avisad[oa]|acionad[oa]|encaminhad[oa]|atender|retornar|entrar\\s+em\\s+contato|te\\s+atender|te\\s+chamar|falar\\s+com\\s+voce|dar\\s+continuidade)\\b|\\b(?:encaminh(?:ei|ando|ar)|direcion(?:ei|ando|ar)|transfer(?:i|indo|ir)|pass(?:ei|ando|ar)|notific(?:ar|ando|ei)|avis(?:ar|ando|ei))\\s+(?:seu\\s+atendimento\\s+|voce\\s+|o\\s+atendimento\\s+)?(?:para|ao|a|o)\\s+${escaped}\\b`,
+      "i",
+    );
+    if (promiseRe.test(norm)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export const INDUSTRIAL_ALL_DISPLAY_FIELDS = [
   "NOME COMPLETO",
   "EMPRESA",
@@ -2958,7 +3060,9 @@ export function isAutomatedBotOrUraMessage(params: {
   if (isTollFree0800Phone(params.phone)) {
     return true;
   }
-  const raw = String(params.text || "").replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, "");
+  const raw = String(params.text || "")
+    .replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, "")
+    .replace(/[*_~`]/g, "");
   const text = normalizeTriageText(raw);
   if (!text) return false;
 
@@ -2967,6 +3071,33 @@ export function isAutomatedBotOrUraMessage(params: {
       text,
     )
   ) {
+    return true;
+  }
+
+  // W11.5 (caso Alelo 551140037779): URAs corporativas que encerram por inatividade
+  // ("Parece que você não pode falar agora, por isso vou encerrar o atendimento. Sempre que precisar, é só dizer 'oi'. A Alelo agradece...")
+  // ou solicitam digitação de CNPJ alfanumérico/formatado em autoatendimento
+  // ("Por favor, digite o CNPJ da sua empresa. Alguns CNPJs podem conter números e letras. Exemplo: 12ABC345000175").
+  const hasCorporateUraIdleClose =
+    /\b(?:parece que voce nao pode falar agora|nao recebi sua resposta|por falta de interacao|como nao recebemos sua resposta)\b/.test(
+      text,
+    ) &&
+    /\b(?:encerrar (?:o|seu) atendimento|finalizar (?:o|seu) atendimento|atendimento encerrado)\b/.test(
+      text,
+    );
+  const hasCorporateUraReopenHint =
+    /\b(?:vou encerrar (?:o|seu) atendimento|estou encerrando (?:o|seu) atendimento|encerramos (?:o|seu) atendimento)\b/.test(
+      text,
+    ) &&
+    /\b(?:sempre que precisar|e so dizer\s+oi|basta enviar\s+oi|mande um\s+oi|agradece o seu contato)\b/.test(
+      text,
+    );
+  const hasCorporateUraCnpjPrompt =
+    /\b(?:por favor,\s*)?digite o\s+(?:cnpj|cpf)\s+da sua empresa\b/.test(text) &&
+    /\b(?:alguns cnpjs podem conter|numeros e letras|exemplo:\s*[a-z0-9]{8,}|sem pontos|apenas numeros|somente numeros)\b/.test(
+      text,
+    );
+  if (hasCorporateUraIdleClose || hasCorporateUraReopenHint || hasCorporateUraCnpjPrompt) {
     return true;
   }
 

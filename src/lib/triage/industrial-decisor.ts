@@ -232,10 +232,17 @@ export function detectIntegratedPersonnaliteLine(
 
   // Se o cliente está comparando alternativas ("envasadora ou dosadora", "seladora / empacotadora")
   // sem pista de linha integrada, NÃO é linha multi-máquina.
+  const combinedIntegratedText = normalized(
+    `${interestRaw} ${input.application} ${input.production} ${input.customerContext}`,
+  );
   const hasIntegratedLineCue =
-    /\b(?:linhas?\s+(?:completas?|integradas?|paralelas?|automatizadas?|automaticas?|de\s+(?:envase|producao|embalagem|envasamento|fabricacao|processamento))|(?:duas|2|tres|3)\s+linhas?\b|linha\s+industrial|projeto\s+integrado|integrar\s+(?:com|na\s+linha)|conjunto\s+(?:de\s+maquinas|completo|integrado)|equipamentos?\s+em\s+linha|(?:[4-9]|\d{2,})\s*bicos\b)\b/i.test(
-      normalized(`${interestRaw} ${input.application} ${input.production} ${input.customerContext}`),
-    );
+    /\b(?:linhas?\s+(?:completas?|integradas?|paralelas?|automatizadas?|automaticas?|de\s+(?:envase|producao|embalagem|envasamento|fabricacao|processamento))|(?:duas|2|tres|3)\s+linhas?\b|linha\s+industrial|projeto\s+integrado|integrar\s+(?:com|na\s+linha)|conjunto\s+(?:de\s+maquinas|completo|integrado)|equipamentos?\s+em\s+linha|solucao\s+completa\s+(?:de\s+)?(?:embalagem|envase|producao|empacotamento)|(?:seladora\s+automatica\s+em\s+l|selagem\s+lateral\s+continua|seladora\s+lateral\s+continua)|(?:[4-9]|\d{2,})\s*bicos\b)\b/i.test(
+      combinedIntegratedText,
+    ) ||
+    (/\btunel\s+de\s+encolhimento\b/i.test(combinedIntegratedText) &&
+      /\b(?:esteiras?|instalacao\s+e\s+treinamento|automatica|continua)\b/i.test(
+        combinedIntegratedText,
+      ));
 
   // Não classificar como Personnalité integrada se o cliente explicitamente pediu equipamento manual/bancada simples sem linha
   const explicitManualOnly =
@@ -295,6 +302,106 @@ export function hasMultiFormatTraySealerConflict(
     `${machine.id} ${machine.name} ${machine.code} ${(machine.aliases || []).join(" ")} ${machine.description || ""}`,
   );
   return machine.id === "catalog-951" || SINGLE_RING_TRAY_CATALOG_RE.test(machineText);
+}
+
+function parseLocaleDecimalNumber(raw: string): number {
+  const s = raw.trim();
+  if (/^\d{1,3}(?:\.\d{3})+(?:,\d+)?$/.test(s)) {
+    return Number(s.replaceAll(".", "").replace(",", "."));
+  }
+  return Number(s.replace(",", "."));
+}
+
+/**
+ * W11.3 (caso Gabrielly — refil sabonete líquido 500ml a 1L vs ALF100-4B 5/100ML):
+ * Extrai volumes individuais de embalagem/frasco/sachê/refil em mL pedidos pelo cliente,
+ * ignorando volumes de produção agregada com período (ex.: "5.000 L/dia", "2000 litros por hora").
+ */
+export function extractRequestedPackagingVolumesMl(rawText: string): number[] {
+  const clean = normalizeTriageText(String(rawText || ""));
+  if (!clean) return [];
+  const results: number[] = [];
+  const unitRe =
+    /(?:^|[^\d.])(\d+(?:[.,]\d{1,3})?)\s*(ml|mililitros?|litros?|l)\b(?:\s*(?:\/|\bpor\b)\s*(?:dia|hora|horas|h|min|minuto|minutos|mes|semana|turno))?/gi;
+
+  for (const match of clean.matchAll(unitRe)) {
+    const full = match[0] || "";
+    // Ignora volumes agregados de produtividade com período ("5.000 l/dia", "2000 litros por hora")
+    if (/(?:\/|\bpor\b)\s*(?:dia|hora|horas|h|min|minuto|minutos|mes|semana|turno)\b/i.test(full)) {
+      continue;
+    }
+    const rawNum = match[1];
+    const unit = (match[2] || "").toLowerCase();
+    // Evita confundir a letra "l" isolada de "seladora em l" ou "formato l" sem número válido
+    const value = parseLocaleDecimalNumber(rawNum);
+    if (!Number.isFinite(value) || value <= 0) continue;
+    const ml = unit.startsWith("ml") || unit.startsWith("mililitro") ? value : value * 1000;
+    // Filtra valores plausíveis de embalagem unitária (1 ml a 50.000 ml = 50 L)
+    if (ml >= 1 && ml <= 50_000) {
+      results.push(ml);
+    }
+  }
+  return results;
+}
+
+/**
+ * W11.3: Extrai a faixa volumétrica (minMl / maxMl) declarada no nome/aliases da máquina
+ * (ex.: "ALF100-4B - ENVASADORA AUTOM. 4 BICOS P/ LIQ. 5/100ML" -> { minMl: 5, maxMl: 100 }).
+ */
+export function extractMachineDosageRangeMl(
+  machine: Pick<IndustrialMachine, "name" | "aliases">,
+): { minMl: number; maxMl: number } | null {
+  const source = normalizeTriageText(
+    `${machine.name || ""} ${(machine.aliases || []).join(" ")}`,
+  );
+  if (!source) return null;
+
+  let bestMin: number | null = null;
+  let bestMax: number | null = null;
+  const rangeRe =
+    /\b(\d+(?:[.,]\d{1,2})?)\s*(?:\/|-|\ba\b)\s*(\d+(?:[.,]\d{1,2})?)\s*(ml|l|litros?)\b/gi;
+  for (const match of source.matchAll(rangeRe)) {
+    const lo = parseLocaleDecimalNumber(match[1]);
+    const hi = parseLocaleDecimalNumber(match[2]);
+    const unit = (match[3] || "").toLowerCase();
+    if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi <= 0 || hi < lo) continue;
+    const mult = unit === "ml" ? 1 : 1000;
+    const minMl = lo * mult;
+    const maxMl = hi * mult;
+    if (bestMax === null || maxMl > bestMax) {
+      bestMin = minMl;
+      bestMax = maxMl;
+    }
+  }
+  if (bestMin !== null && bestMax !== null) {
+    return { minMl: bestMin, maxMl: bestMax };
+  }
+  return null;
+}
+
+/**
+ * W11.3 (caso Gabrielly): Impede selecionar uma envasadora/dosadora cuja faixa volumétrica máxima
+ * seja incompatível com o volume da embalagem solicitada pelo cliente
+ * (ex.: cliente pede refil 500ml a 1L -> bloqueia ALF100-4B 5/100ML e ALF500-4B 50/500ML).
+ */
+export function hasVolumetricRangeConflict(
+  input: MachineDecisionInput,
+  machine: IndustrialMachine,
+): boolean {
+  const machineRange = extractMachineDosageRangeMl(machine);
+  if (!machineRange) return false;
+  const requested = extractRequestedPackagingVolumesMl(
+    `${input.interest} ${input.application} ${input.customerContext}`,
+  );
+  if (!requested.length) return false;
+  const requestedMaxMl = Math.max(...requested);
+  if (requestedMaxMl > machineRange.maxMl * 1.25) {
+    return true;
+  }
+  if (machineRange.minMl > 0 && requestedMaxMl < machineRange.minMl * 0.5) {
+    return true;
+  }
+  return false;
 }
 
 function compatibleAnyCategory(interest: string, machine: IndustrialMachine) {
@@ -399,6 +506,12 @@ export function prepareMachineDecision(
     return { decision: review("resale_or_tender"), candidates: [] };
   const active = settings.catalog.filter((machine) => machine.active);
   if (!active.length) return { decision: review("catalog_empty"), candidates: [] };
+  // W11.3 (caso Leonardo): linha integrada multi-máquina (ex.: seladora automática em L + túnel + esteiras)
+  // prevalece sobre exact match parcial de 1 ou 2 componentes avulsos do catálogo.
+  const integratedLineDecision = detectIntegratedPersonnaliteLine(input, revision);
+  if (integratedLineDecision) {
+    return { decision: integratedLineDecision, candidates: [] };
+  }
   const exact = active.filter((machine) =>
     [machine.code, machine.sku, machine.name, ...machine.aliases]
       .filter((term) => term.length >= 3)
@@ -453,15 +566,12 @@ export function prepareMachineDecision(
       decision: confirmMachine(exact[0], revision, input, "exact_catalog", 1),
       candidates: [],
     };
-  const integratedLineDecision = detectIntegratedPersonnaliteLine(input, revision);
-  if (integratedLineDecision) {
-    return { decision: integratedLineDecision, candidates: [] };
-  }
   const requested = machineCategories(input.interest);
   let rawCandidates = active.filter(
     (machine) =>
       (!requested.length || compatibleCategory(input.interest, machine)) &&
-      !hasMultiFormatTraySealerConflict(input, machine),
+      !hasMultiFormatTraySealerConflict(input, machine) &&
+      !hasVolumetricRangeConflict(input, machine),
   );
   // Quando o cliente descreve 2+ categorias combinadas (ex.: "Envasadora e rotuladora" ou
   // "Máquina para envasar e selar geladinho" com referência de seladora manual — casos Beto Montenegro e Cleider),
@@ -477,7 +587,8 @@ export function prepareMachineDecision(
       rawCandidates = active.filter(
         (machine) =>
           compatibleAnyCategory(input.interest, machine) &&
-          !hasMultiFormatTraySealerConflict(input, machine),
+          !hasMultiFormatTraySealerConflict(input, machine) &&
+          !hasVolumetricRangeConflict(input, machine),
       );
     }
   }
@@ -489,8 +600,21 @@ export function prepareMachineDecision(
           compatibleCategory(input.interest, machine) &&
           hasMultiFormatTraySealerConflict(input, machine),
       );
+    const hadOnlyVolumetricConflict =
+      requested.length > 0 &&
+      active.some(
+        (machine) =>
+          compatibleCategory(input.interest, machine) &&
+          hasVolumetricRangeConflict(input, machine),
+      );
     return {
-      decision: review(hadOnlyMultiFormatTrayConflict ? "category_conflict" : "no_category_match"),
+      decision: review(
+        hadOnlyMultiFormatTrayConflict
+          ? "category_conflict"
+          : hadOnlyVolumetricConflict
+            ? "capacity_requires_review"
+            : "no_category_match",
+      ),
       candidates: [],
     };
   }
@@ -530,7 +654,10 @@ function confirmMachine(
   let reason = "catalog_confirmed";
   if (!compatibleCategory(input.interest, machine) || hasMultiFormatTraySealerConflict(input, machine)) {
     reason = "category_conflict";
-  } else if (exceedsCatalogCapacity(input.production, machine.production)) {
+  } else if (
+    exceedsCatalogCapacity(input.production, machine.production) ||
+    hasVolumetricRangeConflict(input, machine)
+  ) {
     reason = "capacity_requires_review";
   }
   // Decisão 3: Capital Social >= R$ 350.000 NÃO derruba mais o destino para Análise e revisão humana;
