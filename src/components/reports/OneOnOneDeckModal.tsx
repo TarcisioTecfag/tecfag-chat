@@ -12,6 +12,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  Award,
   Check,
   Download,
   FileText,
@@ -39,6 +40,7 @@ import {
 } from "@/components/ui/select";
 import { SystemTooltip } from "@/components/ui/tooltip";
 import { buildRecentMonthOptions } from "@/lib/gestao-period";
+import { useEnhancedAvatarSrc } from "@/lib/avatar-image";
 import { cn } from "@/lib/utils";
 import type {
   DeckMode,
@@ -50,6 +52,70 @@ interface AvailableOp {
   id: string;
   name: string;
   sectorName: string | null;
+  avatar?: string | null;
+}
+
+function getInitials(name: string): string {
+  const parts = (name || "").trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "OP";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+function DeckOperatorAvatar({
+  name,
+  avatar,
+  size = "md",
+  highlight = false,
+}: {
+  name: string;
+  avatar?: string | null;
+  size?: "xs" | "md" | "lg";
+  highlight?: boolean;
+}) {
+  const resolved = useEnhancedAvatarSrc(avatar);
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [avatar]);
+
+  const sizeCls =
+    size === "lg"
+      ? "h-16 w-16 text-lg"
+      : size === "md"
+        ? "h-10 w-10 text-xs"
+        : "h-5 w-5 text-[9px]";
+
+  if (resolved && !imgError) {
+    return (
+      <img
+        src={resolved}
+        alt={name}
+        decoding="async"
+        onError={() => setImgError(true)}
+        className={cn(
+          sizeCls,
+          "rounded-full object-cover shrink-0 border",
+          highlight ? "border-primary/50 ring-2 ring-primary/15" : "border-border",
+        )}
+      />
+    );
+  }
+
+  return (
+    <div
+      className={cn(
+        sizeCls,
+        "rounded-full shrink-0 flex items-center justify-center font-extrabold border",
+        highlight
+          ? "bg-primary/15 text-primary border-primary/40 ring-2 ring-primary/15"
+          : "bg-muted text-muted-foreground border-border",
+      )}
+    >
+      {getInitials(name)}
+    </div>
+  );
 }
 
 function formatSec(s: number | null | undefined): string {
@@ -365,8 +431,13 @@ export function OneOnOneDeckModal({
                   <SelectContent>
                     {availableOperators.map((op) => (
                       <SelectItem key={op.id} value={op.id} className="text-xs">
-                        {op.name}
-                        {op.sectorName ? ` · ${op.sectorName}` : ""}
+                        <span className="inline-flex items-center gap-2">
+                          <DeckOperatorAvatar name={op.name} avatar={op.avatar} size="xs" />
+                          <span>
+                            {op.name}
+                            {op.sectorName ? ` · ${op.sectorName}` : ""}
+                          </span>
+                        </span>
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -404,15 +475,25 @@ export function OneOnOneDeckModal({
               {/* Resumo Executivo (Slide 01) */}
               <div className="rounded-2xl border border-border bg-muted/20 p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="text-[10px] font-extrabold uppercase tracking-wider text-primary">
-                      {deck.companyName} / {deck.scopeLabel}
-                    </p>
-                    <h3 className="text-sm font-black text-foreground">
-                      {deck.mode === "individual" && deck.targetOperatorName
-                        ? `Feedback Individual 1:1 — ${deck.targetOperatorName}`
-                        : `Fechamento Mensal — ${deck.periodLabel}`}
-                    </h3>
+                  <div className="flex items-center gap-3 min-w-0">
+                    {deck.mode === "individual" && deck.targetOperatorName && (
+                      <DeckOperatorAvatar
+                        name={deck.targetOperatorName}
+                        avatar={deck.targetOperatorAvatar ?? deck.operators[0]?.operatorAvatar}
+                        size="md"
+                        highlight
+                      />
+                    )}
+                    <div className="min-w-0">
+                      <p className="text-[10px] font-extrabold uppercase tracking-wider text-primary">
+                        {deck.companyName} / {deck.scopeLabel}
+                      </p>
+                      <h3 className="text-sm font-black text-foreground truncate">
+                        {deck.mode === "individual" && deck.targetOperatorName
+                          ? `Feedback Individual 1:1 — ${deck.targetOperatorName}`
+                          : `Fechamento Mensal — ${deck.periodLabel}`}
+                      </h3>
+                    </div>
                   </div>
                   <span className="rounded-lg bg-background border border-border px-2.5 py-1 text-[10px] font-bold text-muted-foreground">
                     {deck.operators.length} operador(es) · {deck.recurrences.totalClassified}{" "}
@@ -483,6 +564,50 @@ export function OneOnOneDeckModal({
                 )}
               </div>
 
+              {/* Prévia do Slide 06 — Destaques do Período */}
+              {deck.mode === "team" && deck.highlights.length > 0 && (
+                <div className="space-y-2.5">
+                  <div className="flex items-center gap-2">
+                    <Award className="h-3.5 w-3.5 text-primary" />
+                    <h4 className="text-xs font-extrabold uppercase tracking-wider text-muted-foreground">
+                      Destaques do Período (Slide 06 do PDF)
+                    </h4>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    {deck.highlights.slice(0, 3).map((h, idx) => (
+                      <div
+                        key={`${h.title}-${idx}`}
+                        className="relative overflow-hidden rounded-2xl border border-border bg-card p-4 pt-5 flex flex-col items-center text-center gap-2.5"
+                      >
+                        <div className="absolute inset-x-0 top-0 h-1 bg-primary" />
+                        <span className="inline-flex items-center rounded-full border border-primary/25 bg-primary/10 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-primary">
+                          {h.title}
+                        </span>
+                        <DeckOperatorAvatar
+                          name={h.operatorName}
+                          avatar={h.operatorAvatar}
+                          size="lg"
+                          highlight
+                        />
+                        <div className="min-w-0 w-full">
+                          <p className="text-sm font-black text-foreground truncate">
+                            {h.operatorName}
+                          </p>
+                          {h.sectorName && (
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground truncate">
+                              {h.sectorName}
+                            </p>
+                          )}
+                        </div>
+                        <p className="mt-auto w-full rounded-xl border border-border bg-muted/30 px-3 py-2 text-xs font-semibold text-foreground leading-snug">
+                          {h.detail}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* Fichas Individuais Editáveis (1 por operador) */}
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
@@ -507,14 +632,24 @@ export function OneOnOneDeckModal({
                       className="rounded-2xl border border-border bg-card p-4 space-y-3"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-line">
-                        <div>
-                          <p className="text-sm font-black text-foreground">{op.operatorName}</p>
-                          <p className="text-[11px] text-muted-foreground">
-                            {op.sectorName} · <strong>{op.handledCurrent}</strong> atend. (
-                            {op.completedCurrent} concl.) · Mediana{" "}
-                            <strong>{formatSec(op.medianResponseSeconds)}</strong> · NPS{" "}
-                            <strong>{op.npsIndex ?? "–"}</strong>
-                          </p>
+                        <div className="flex items-center gap-3 min-w-0">
+                          <DeckOperatorAvatar
+                            name={op.operatorName}
+                            avatar={op.operatorAvatar}
+                            size="md"
+                            highlight
+                          />
+                          <div className="min-w-0">
+                            <p className="text-sm font-black text-foreground truncate">
+                              {op.operatorName}
+                            </p>
+                            <p className="text-[11px] text-muted-foreground">
+                              {op.sectorName} · <strong>{op.handledCurrent}</strong> atend. (
+                              {op.completedCurrent} concl.) · Mediana{" "}
+                              <strong>{formatSec(op.medianResponseSeconds)}</strong> · NPS{" "}
+                              <strong>{op.npsIndex ?? "–"}</strong>
+                            </p>
+                          </div>
                         </div>
                       </div>
 

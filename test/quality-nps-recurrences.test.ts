@@ -15,7 +15,11 @@ import {
   resolveGestaoScopeFromData,
   resolveScopeReportProfile,
 } from "../src/lib/gestao-scope";
-import { applyDeckOverrides, type OneOnOneDeckPayload } from "../src/lib/one-on-one-deck-builder";
+import {
+  applyDeckOverrides,
+  hydrateDeckOperatorAvatars,
+  type OneOnOneDeckPayload,
+} from "../src/lib/one-on-one-deck-builder";
 import { renderOneOnOneDeckPdf, safeWinAnsi } from "../src/lib/one-on-one-pdf-renderer";
 
 describe("Onda 1–4: Períodos Comparativos, NPS IA, Mediana, Recorrências, Escopo & PDF 16:9", () => {
@@ -456,5 +460,181 @@ describe("Onda 1–4: Períodos Comparativos, NPS IA, Mediana, Recorrências, Es
 
     // 3. report-builder não referencia openPipelineCount não declarado
     expect(reportSrc).not.toMatch(/if\s*\(\s*openPipelineCount\s*>/);
+  });
+
+  test("hydrateDeckOperatorAvatars e renderOneOnOneDeckPdf incorporam fotos circulares (WebP/PNG), caem em iniciais e bloqueiam avatar cross-tenant", async () => {
+    const sharp = (await import("sharp")).default;
+    const sampleWebp = await sharp({
+      create: {
+        width: 96,
+        height: 96,
+        channels: 4,
+        background: { r: 172, g: 28, b: 40, alpha: 1 },
+      },
+    })
+      .webp()
+      .toBuffer();
+    const webpDataUrl = `data:image/webp;base64,${sampleWebp.toString("base64")}`;
+
+    const cachedDeckWithoutAvatars: OneOnOneDeckPayload = {
+      deckId: "deck-avatar-test",
+      tenantId: "tecfag",
+      companyName: "Grupo Tecfag",
+      personaName: "Fagner",
+      scopeKey: "sectors:s-sup",
+      scopeLabel: "Suporte Técnico",
+      periodKey: "month:2026-12",
+      periodLabel: "Dezembro de 2026",
+      previousPeriodLabel: "Novembro de 2026",
+      mode: "team",
+      targetOperatorId: null,
+      targetOperatorName: null,
+      generatedAt: "2026-12-08T13:20:00.000Z",
+      aiSynthesized: false,
+      executive: {
+        totalHandled: 80,
+        prevTotalHandled: 60,
+        handledDeltaPct: 33,
+        totalCompleted: 72,
+        overallSlaPct: 88,
+        withinSlaCount: 70,
+        totalSlaSamples: 80,
+        overallMedianSeconds: 180,
+        prevMedianSeconds: 240,
+        overallAvgSeconds: 420,
+        npsIndex: 42,
+        prevNpsIndex: 30,
+        avgNps10: 8.1,
+        promotersPct: 55,
+        passivesPct: 32,
+        detractorsPct: 13,
+        auditedCount: 40,
+        resolutionRatePct: 90,
+        over24hTotal: 0,
+        summaryLine: "Resumo de teste com fotos de operadores.",
+      },
+      operators: [
+        {
+          operatorId: "op-mv",
+          operatorName: "Maria Vitoria",
+          sectorName: "Suporte Técnico",
+          handledCurrent: 47,
+          handledPrevious: 35,
+          handledDelta: 12,
+          sharePct: 58.8,
+          completedCurrent: 42,
+          slaPct: 91,
+          slaSampleCount: 47,
+          avgResponseSeconds: 300,
+          medianResponseSeconds: 120,
+          over24hCount: 0,
+          npsIndex: 50,
+          avgNps10: 8.6,
+          avgQaScore: 86,
+          auditedCount: 20,
+          promoters: 12,
+          passives: 6,
+          detractors: 2,
+          topCategories: [{ label: "Suporte", count: 15 }],
+          strengths: "Ótimo volume.",
+          attention: "Sem desvios.",
+          focus: "Manter ritmo.",
+        },
+        {
+          operatorId: "op-kc",
+          operatorName: "Keicy Cardoso",
+          sectorName: "Peças",
+          handledCurrent: 33,
+          handledPrevious: 25,
+          handledDelta: 8,
+          sharePct: 41.2,
+          completedCurrent: 30,
+          slaPct: 84,
+          slaSampleCount: 33,
+          avgResponseSeconds: 240,
+          medianResponseSeconds: 120,
+          over24hCount: 0,
+          npsIndex: 30,
+          avgNps10: 7.5,
+          avgQaScore: 78,
+          auditedCount: 20,
+          promoters: 8,
+          passives: 10,
+          detractors: 2,
+          topCategories: [{ label: "Peças", count: 12 }],
+          strengths: "Agilidade.",
+          attention: "Acompanhar estoque.",
+          focus: "Confirmar prazos.",
+        },
+      ],
+      recurrences: {
+        totalClassified: 27,
+        byCategory: [{ label: "Suporte", count: 15, sharePct: 55.6 }],
+        byMachine: [{ machineModel: "DZ-600", count: 8, topProblem: "Suporte" }],
+        missingPartsTop: [],
+      },
+      highlights: [
+        {
+          title: "Maior volume do período",
+          operatorName: "Maria Vitoria",
+          detail: "47 atendimentos conduzidos (58.8% da equipe).",
+        },
+        {
+          title: "Resposta mais rápida",
+          operatorName: "Keicy Cardoso",
+          detail: "Mediana de 2 min por resposta com SLA de 84%.",
+        },
+      ],
+      criticalCases: [
+        {
+          conversationId: "conv-av-1",
+          operatorId: "op-mv",
+          operatorName: "Maria Vitoria",
+          contactName: "Cliente Teste",
+          categoryLabel: "Suporte",
+          machineModel: "DZ-600",
+          reasonLabel: "NPS 5/10 (Detrator)",
+          durationSeconds: null,
+          npsScore: 5,
+        },
+      ],
+      cyclePriorities: [
+        { title: "Foco 1", detail: "Detalhe 1." },
+        { title: "Foco 2", detail: "Detalhe 2." },
+        { title: "Foco 3", detail: "Detalhe 3." },
+      ],
+      methodology: {
+        scopeNote: "Escopo teste.",
+        timingNote: "Tempos teste.",
+        qualityNote: "Qualidade teste.",
+      },
+    };
+
+    // Hidratação retroativa de cache:
+    // - Maria Vitoria recebe foto WebP real (data:image/webp)
+    // - Keicy Cardoso recebe URL cross-tenant (valem/avatars/...) que DEVE ser bloqueada e cair em iniciais
+    const hydrated = hydrateDeckOperatorAvatars(cachedDeckWithoutAvatars, [
+      { id: "op-mv", name: "Maria Vitoria", avatar: webpDataUrl },
+      {
+        id: "op-kc",
+        name: "Keicy Cardoso",
+        avatar: "/api/media/object?key=valem/avatars/objects/00/11/fake.jpg&kind=avatar",
+      },
+    ]);
+
+    expect(hydrated.operators[0].operatorAvatar).toBe(webpDataUrl);
+    expect(hydrated.highlights[0].operatorId).toBe("op-mv");
+    expect(hydrated.highlights[0].operatorAvatar).toBe(webpDataUrl);
+    expect(hydrated.highlights[0].sectorName).toBe("Suporte Técnico");
+    expect(hydrated.criticalCases[0].operatorAvatar).toBe(webpDataUrl);
+
+    // Renderização PDF em modo team com foto WebP convertida em PNG circular + fallback de iniciais sem erro
+    const pdfBytes = await renderOneOnOneDeckPdf(hydrated);
+    const pdfDoc = await PDFDocument.load(pdfBytes);
+    expect(pdfDoc.getPageCount()).toBeGreaterThanOrEqual(10);
+
+    // Confirma que a imagem PNG circular foi realmente incorporada como XObject no PDF
+    const rawPdfAscii = Buffer.from(pdfBytes).toString("latin1");
+    expect(rawPdfAscii).toContain("/Subtype /Image");
   });
 });

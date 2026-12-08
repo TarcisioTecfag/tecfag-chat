@@ -362,10 +362,14 @@ function OperatorAvatarBadge({
   name,
   avatar,
   highlight = false,
+  size = "sm",
+  className = "",
 }: {
   name: string;
   avatar?: string | null;
   highlight?: boolean;
+  size?: "sm" | "md" | "lg" | "xl";
+  className?: string;
 }) {
   const resolvedAvatar = useEnhancedAvatarSrc(avatar);
   const [imgError, setImgError] = useState(false);
@@ -374,6 +378,15 @@ function OperatorAvatarBadge({
     setImgError(false);
   }, [avatar]);
 
+  const sizeClass =
+    size === "xl"
+      ? "h-20 w-20 text-xl"
+      : size === "lg"
+        ? "h-14 w-14 text-base"
+        : size === "md"
+          ? "h-10 w-10 text-xs"
+          : "h-7 w-7 text-[10px]";
+
   if (resolvedAvatar && !imgError) {
     return (
       <img
@@ -381,19 +394,19 @@ function OperatorAvatarBadge({
         alt={name}
         decoding="async"
         onError={() => setImgError(true)}
-        className={`h-7 w-7 rounded-full object-cover shrink-0 border ${
+        className={`${sizeClass} rounded-full object-cover shrink-0 border ${
           highlight ? "border-primary/40" : "border-border"
-        }`}
+        } ${className}`}
       />
     );
   }
   return (
     <div
-      className={`h-7 w-7 rounded-full shrink-0 flex items-center justify-center text-[10px] font-extrabold border ${
+      className={`${sizeClass} rounded-full shrink-0 flex items-center justify-center font-extrabold border ${
         highlight
           ? "bg-primary/15 text-primary border-primary/30"
           : "bg-muted text-muted-foreground border-border"
-      }`}
+      } ${className}`}
     >
       {getOperatorInitials(name)}
     </div>
@@ -2034,30 +2047,30 @@ function PerformanceTab({
           monthlyHighlights.topCompleted ||
           monthlyHighlights.topQuality ||
           monthlyHighlights.fastestResponse) && (
-          <div className="bg-card rounded-2xl border border-border shadow-soft p-4 flex flex-col gap-3.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <div className="h-8 w-8 rounded-xl bg-amber-500/12 border border-amber-500/25 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-                  <Award className="h-4 w-4" />
+          <div className="bg-card rounded-2xl border border-border shadow-soft p-5 flex flex-col gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="h-10 w-10 rounded-xl bg-amber-500/12 border border-amber-500/30 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                  <Award className="h-5 w-5" />
                 </div>
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="text-xs font-extrabold text-foreground">
+                    <h3 className="text-sm font-black text-foreground">
                       Destaques do Período — {monthlyHighlights.periodLabel || kpis?.periodLabel || "Recorte Atual"}
                     </h3>
                     {kpis?.comparisonBadge && (
-                      <span className="rounded-md bg-muted px-2 py-0.5 text-[10px] font-bold text-muted-foreground">
+                      <span className="rounded-md bg-muted px-2 py-0.5 text-[11px] font-bold text-muted-foreground">
                         {kpis.comparisonBadge}
                       </span>
                     )}
                     {kpis?.medianResponseSeconds !== null && kpis?.medianResponseSeconds !== undefined && (
-                      <span className="rounded-md bg-primary/10 text-primary px-2 py-0.5 text-[10px] font-bold">
+                      <span className="rounded-md bg-primary/10 text-primary px-2 py-0.5 text-[11px] font-bold">
                         Mediana Equipe: {formatDurationHuman(kpis.medianResponseSeconds)}
                       </span>
                     )}
                   </div>
-                  <p className="text-[10px] text-muted-foreground">
-                    Reconhecimento automático por volume, finalizações, nota NPS/QA e velocidade (corte mínimo: ≥{monthlyHighlights.minConversationsCutoff} atend. / ≥{monthlyHighlights.minAuditsCutoff} aval.)
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Reconhecimento em destaque por volume, finalizações, nota NPS/QA e velocidade (corte mínimo: ≥{monthlyHighlights.minConversationsCutoff} atend. / ≥{monthlyHighlights.minAuditsCutoff} aval.)
                   </p>
                 </div>
               </div>
@@ -2141,119 +2154,264 @@ function PerformanceTab({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
               {/* Troféu 1: Maior Volume */}
-              <div className="rounded-xl border border-border bg-muted/25 p-3.5 flex items-center gap-3">
-                <OperatorAvatarBadge
-                  name={monthlyHighlights.topVolume?.name || "–"}
-                  avatar={monthlyHighlights.topVolume?.avatar}
-                  highlight
-                />
-                <div className="min-w-0 flex-1">
-                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-600 dark:text-amber-400">
-                    Maior Volume Atendido
+              <div className="relative overflow-hidden rounded-2xl border border-amber-500/25 bg-muted/20 hover:border-amber-500/50 transition-all pt-5 pb-4 px-4 flex flex-col items-center text-center gap-3">
+                <div className="absolute inset-x-0 top-0 h-1.5 bg-amber-500/80" />
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-[11px] font-extrabold uppercase tracking-wider text-amber-700 dark:text-amber-400">
+                  <TrendingUp className="h-3.5 w-3.5 shrink-0" />
+                  <span>Maior Volume Atendido</span>
+                </span>
+                <div className="relative">
+                  <div className="rounded-full p-1 border-2 border-amber-500/45 bg-card shadow-soft">
+                    <OperatorAvatarBadge
+                      name={monthlyHighlights.topVolume?.name || "–"}
+                      avatar={monthlyHighlights.topVolume?.avatar}
+                      size="xl"
+                      highlight
+                    />
+                  </div>
+                  <span className="absolute -bottom-1 -right-1 h-7 w-7 rounded-full bg-amber-500 text-white border-2 border-card flex items-center justify-center shadow-sm">
+                    <Award className="h-3.5 w-3.5" />
                   </span>
-                  <p className="text-xs font-black text-foreground truncate">
+                </div>
+                <div className="min-w-0 w-full">
+                  <p className="text-base font-black text-foreground truncate leading-tight">
                     {monthlyHighlights.topVolume?.name || "Sem amostra"}
                   </p>
-                  {monthlyHighlights.topVolume && (
-                    <p className="text-[11px] text-muted-foreground tabular-nums">
-                      <strong className="text-foreground">{monthlyHighlights.topVolume.value}</strong> atend.
-                      {monthlyHighlights.topVolume.delta !== null &&
-                        monthlyHighlights.topVolume.delta !== undefined && (
-                          <span className="ml-1 font-bold text-primary">
-                            ({monthlyHighlights.topVolume.delta >= 0 ? "+" : ""}
-                            {monthlyHighlights.topVolume.delta} vs. ant.)
-                          </span>
-                        )}
+                  {monthlyHighlights.topVolume?.sectorName && (
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground truncate mt-0.5">
+                      {monthlyHighlights.topVolume.sectorName}
                     </p>
                   )}
                 </div>
+                <div className="mt-auto w-full rounded-xl border border-border bg-card/90 px-3.5 py-2.5 space-y-0.5">
+                  {monthlyHighlights.topVolume ? (
+                    <>
+                      <p className="text-sm font-black text-foreground tabular-nums">
+                        {monthlyHighlights.topVolume.value} atendimentos
+                      </p>
+                      <p className="text-xs font-medium text-muted-foreground tabular-nums">
+                        {typeof monthlyHighlights.topVolume.sharePct === "number"
+                          ? `${monthlyHighlights.topVolume.sharePct}% da equipe`
+                          : "Líder de volume"}
+                        {monthlyHighlights.topVolume.delta !== null &&
+                          monthlyHighlights.topVolume.delta !== undefined && (
+                            <span className="ml-1 font-bold text-primary">
+                              · {monthlyHighlights.topVolume.delta >= 0 ? "+" : ""}
+                              {monthlyHighlights.topVolume.delta} vs. ant.
+                            </span>
+                          )}
+                      </p>
+                    </>
+                  ) : (
+                    <p className="text-xs font-medium text-muted-foreground">Sem amostra no período</p>
+                  )}
+                </div>
+                {onOpenOneOnOneDeck && monthlyHighlights.topVolume?.operatorId && (
+                  <SystemTooltip content={`Abrir PDF Individual 1:1 de ${monthlyHighlights.topVolume.name}`}>
+                    <button
+                      type="button"
+                      onClick={() => onOpenOneOnOneDeck(monthlyHighlights.topVolume!.operatorId)}
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-muted-foreground hover:text-primary transition cursor-pointer"
+                    >
+                      <FileText className="h-3 w-3" />
+                      <span>Ver ficha 1:1</span>
+                    </button>
+                  </SystemTooltip>
+                )}
               </div>
 
               {/* Troféu 2: Mais Finalizações */}
-              <div className="rounded-xl border border-border bg-muted/25 p-3.5 flex items-center gap-3">
-                <OperatorAvatarBadge
-                  name={monthlyHighlights.topCompleted?.name || "–"}
-                  avatar={monthlyHighlights.topCompleted?.avatar}
-                  highlight
-                />
-                <div className="min-w-0 flex-1">
-                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
-                    Mais Finalizações
+              <div className="relative overflow-hidden rounded-2xl border border-emerald-500/25 bg-muted/20 hover:border-emerald-500/50 transition-all pt-5 pb-4 px-4 flex flex-col items-center text-center gap-3">
+                <div className="absolute inset-x-0 top-0 h-1.5 bg-emerald-500/80" />
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-[11px] font-extrabold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                  <span>Mais Finalizações</span>
+                </span>
+                <div className="relative">
+                  <div className="rounded-full p-1 border-2 border-emerald-500/45 bg-card shadow-soft">
+                    <OperatorAvatarBadge
+                      name={monthlyHighlights.topCompleted?.name || "–"}
+                      avatar={monthlyHighlights.topCompleted?.avatar}
+                      size="xl"
+                      highlight
+                    />
+                  </div>
+                  <span className="absolute -bottom-1 -right-1 h-7 w-7 rounded-full bg-emerald-600 text-white border-2 border-card flex items-center justify-center shadow-sm">
+                    <CheckCircle2 className="h-3.5 w-3.5" />
                   </span>
-                  <p className="text-xs font-black text-foreground truncate">
+                </div>
+                <div className="min-w-0 w-full">
+                  <p className="text-base font-black text-foreground truncate leading-tight">
                     {monthlyHighlights.topCompleted?.name || "Sem amostra"}
                   </p>
-                  {monthlyHighlights.topCompleted && (
-                    <p className="text-[11px] text-muted-foreground tabular-nums">
-                      <strong className="text-foreground">{monthlyHighlights.topCompleted.value}</strong> finalizados
+                  {monthlyHighlights.topCompleted?.sectorName && (
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground truncate mt-0.5">
+                      {monthlyHighlights.topCompleted.sectorName}
                     </p>
                   )}
                 </div>
+                <div className="mt-auto w-full rounded-xl border border-border bg-card/90 px-3.5 py-2.5 space-y-0.5">
+                  {monthlyHighlights.topCompleted ? (
+                    <>
+                      <p className="text-sm font-black text-foreground tabular-nums">
+                        {monthlyHighlights.topCompleted.value} finalizados
+                      </p>
+                      <p className="text-xs font-medium text-muted-foreground tabular-nums">
+                        {monthlyHighlights.topCompleted.handledInPeriod &&
+                        monthlyHighlights.topCompleted.handledInPeriod > 0
+                          ? `${Math.round(
+                              (monthlyHighlights.topCompleted.value /
+                                monthlyHighlights.topCompleted.handledInPeriod) *
+                                100,
+                            )}% de conclusão (${monthlyHighlights.topCompleted.handledInPeriod} atend.)`
+                          : "Maior taxa de encerramento"}
+                      </p>
+                    </>
+                  ) : (
+                    <p className="text-xs font-medium text-muted-foreground">Sem amostra no período</p>
+                  )}
+                </div>
+                {onOpenOneOnOneDeck && monthlyHighlights.topCompleted?.operatorId && (
+                  <SystemTooltip content={`Abrir PDF Individual 1:1 de ${monthlyHighlights.topCompleted.name}`}>
+                    <button
+                      type="button"
+                      onClick={() => onOpenOneOnOneDeck(monthlyHighlights.topCompleted!.operatorId)}
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-muted-foreground hover:text-primary transition cursor-pointer"
+                    >
+                      <FileText className="h-3 w-3" />
+                      <span>Ver ficha 1:1</span>
+                    </button>
+                  </SystemTooltip>
+                )}
               </div>
 
               {/* Troféu 3: Melhor Nota / NPS IA */}
-              <div className="rounded-xl border border-border bg-muted/25 p-3.5 flex items-center gap-3">
-                <OperatorAvatarBadge
-                  name={monthlyHighlights.topQuality?.name || "–"}
-                  avatar={monthlyHighlights.topQuality?.avatar}
-                  highlight
-                />
-                <div className="min-w-0 flex-1">
-                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-primary">
-                    Melhor Nota / NPS IA
+              <div className="relative overflow-hidden rounded-2xl border border-primary/25 bg-muted/20 hover:border-primary/50 transition-all pt-5 pb-4 px-4 flex flex-col items-center text-center gap-3">
+                <div className="absolute inset-x-0 top-0 h-1.5 bg-primary" />
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-3 py-1 text-[11px] font-extrabold uppercase tracking-wider text-primary">
+                  <Star className="h-3.5 w-3.5 shrink-0" />
+                  <span>Melhor Nota / NPS IA</span>
+                </span>
+                <div className="relative">
+                  <div className="rounded-full p-1 border-2 border-primary/45 bg-card shadow-soft">
+                    <OperatorAvatarBadge
+                      name={monthlyHighlights.topQuality?.name || "–"}
+                      avatar={monthlyHighlights.topQuality?.avatar}
+                      size="xl"
+                      highlight
+                    />
+                  </div>
+                  <span className="absolute -bottom-1 -right-1 h-7 w-7 rounded-full bg-primary text-primary-foreground border-2 border-card flex items-center justify-center shadow-sm">
+                    <Star className="h-3.5 w-3.5" />
                   </span>
-                  <p className="text-xs font-black text-foreground truncate">
+                </div>
+                <div className="min-w-0 w-full">
+                  <p className="text-base font-black text-foreground truncate leading-tight">
                     {monthlyHighlights.topQuality?.name || "Sem auditorias"}
                   </p>
-                  {monthlyHighlights.topQuality && (
-                    <p className="text-[11px] text-muted-foreground tabular-nums">
-                      {monthlyHighlights.topQuality.avgNps10 !== null ? (
-                        <>
-                          NPS <strong className="text-foreground">{monthlyHighlights.topQuality.npsIndex ?? "–"}</strong> ·{" "}
-                          {monthlyHighlights.topQuality.avgNps10}/10
-                        </>
-                      ) : (
-                        <>
-                          Score <strong className="text-foreground">{monthlyHighlights.topQuality.avgQaScore}/100</strong>
-                        </>
-                      )}{" "}
-                      ({monthlyHighlights.topQuality.auditedCount} aval.)
+                  {monthlyHighlights.topQuality?.sectorName && (
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground truncate mt-0.5">
+                      {monthlyHighlights.topQuality.sectorName}
                     </p>
                   )}
                 </div>
+                <div className="mt-auto w-full rounded-xl border border-border bg-card/90 px-3.5 py-2.5 space-y-0.5">
+                  {monthlyHighlights.topQuality ? (
+                    <>
+                      <p className="text-sm font-black text-foreground tabular-nums">
+                        {monthlyHighlights.topQuality.avgNps10 !== null
+                          ? `NPS ${monthlyHighlights.topQuality.npsIndex ?? "–"} · ${monthlyHighlights.topQuality.avgNps10}/10`
+                          : `Score ${monthlyHighlights.topQuality.avgQaScore ?? "–"}/100`}
+                      </p>
+                      <p className="text-xs font-medium text-muted-foreground tabular-nums">
+                        Base de {monthlyHighlights.topQuality.auditedCount} avaliação(ões) IA
+                      </p>
+                    </>
+                  ) : (
+                    <p className="text-xs font-medium text-muted-foreground">Sem auditorias no recorte</p>
+                  )}
+                </div>
+                {onOpenOneOnOneDeck && monthlyHighlights.topQuality?.operatorId && (
+                  <SystemTooltip content={`Abrir PDF Individual 1:1 de ${monthlyHighlights.topQuality.name}`}>
+                    <button
+                      type="button"
+                      onClick={() => onOpenOneOnOneDeck(monthlyHighlights.topQuality!.operatorId)}
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-muted-foreground hover:text-primary transition cursor-pointer"
+                    >
+                      <FileText className="h-3 w-3" />
+                      <span>Ver ficha 1:1</span>
+                    </button>
+                  </SystemTooltip>
+                )}
               </div>
 
               {/* Troféu 4: Resposta Mais Rápida (Mediana) */}
-              <div className="rounded-xl border border-border bg-muted/25 p-3.5 flex items-center gap-3">
-                <OperatorAvatarBadge
-                  name={monthlyHighlights.fastestResponse?.name || "–"}
-                  avatar={monthlyHighlights.fastestResponse?.avatar}
-                  highlight
-                />
-                <div className="min-w-0 flex-1">
-                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-blue-600 dark:text-blue-400">
-                    Resposta Mais Rápida
+              <div className="relative overflow-hidden rounded-2xl border border-blue-500/25 bg-muted/20 hover:border-blue-500/50 transition-all pt-5 pb-4 px-4 flex flex-col items-center text-center gap-3">
+                <div className="absolute inset-x-0 top-0 h-1.5 bg-blue-500/80" />
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-500/30 bg-blue-500/10 px-3 py-1 text-[11px] font-extrabold uppercase tracking-wider text-blue-700 dark:text-blue-400">
+                  <Zap className="h-3.5 w-3.5 shrink-0" />
+                  <span>Resposta Mais Rápida</span>
+                </span>
+                <div className="relative">
+                  <div className="rounded-full p-1 border-2 border-blue-500/45 bg-card shadow-soft">
+                    <OperatorAvatarBadge
+                      name={monthlyHighlights.fastestResponse?.name || "–"}
+                      avatar={monthlyHighlights.fastestResponse?.avatar}
+                      size="xl"
+                      highlight
+                    />
+                  </div>
+                  <span className="absolute -bottom-1 -right-1 h-7 w-7 rounded-full bg-blue-600 text-white border-2 border-card flex items-center justify-center shadow-sm">
+                    <Zap className="h-3.5 w-3.5" />
                   </span>
-                  <p className="text-xs font-black text-foreground truncate">
+                </div>
+                <div className="min-w-0 w-full">
+                  <p className="text-base font-black text-foreground truncate leading-tight">
                     {monthlyHighlights.fastestResponse?.name || "Sem amostra"}
                   </p>
-                  {monthlyHighlights.fastestResponse && (
-                    <p className="text-[11px] text-muted-foreground tabular-nums">
-                      Mediana{" "}
-                      <strong className="text-foreground">
+                  {monthlyHighlights.fastestResponse?.sectorName && (
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground truncate mt-0.5">
+                      {monthlyHighlights.fastestResponse.sectorName}
+                    </p>
+                  )}
+                </div>
+                <div className="mt-auto w-full rounded-xl border border-border bg-card/90 px-3.5 py-2.5 space-y-0.5">
+                  {monthlyHighlights.fastestResponse ? (
+                    <>
+                      <p className="text-sm font-black text-foreground tabular-nums">
+                        Mediana{" "}
                         {formatDurationHuman(
                           monthlyHighlights.fastestResponse.medianSeconds ??
                             monthlyHighlights.fastestResponse.avgSeconds,
                         )}
-                      </strong>
-                      {monthlyHighlights.fastestResponse.slaPct !== null && (
-                        <span> · SLA {monthlyHighlights.fastestResponse.slaPct}%</span>
-                      )}
-                    </p>
+                      </p>
+                      <p className="text-xs font-medium text-muted-foreground tabular-nums">
+                        {monthlyHighlights.fastestResponse.slaPct !== null
+                          ? `SLA cumprido em ${monthlyHighlights.fastestResponse.slaPct}%`
+                          : "Menor tempo mediano"}
+                        {monthlyHighlights.fastestResponse.handledInPeriod > 0
+                          ? ` · ${monthlyHighlights.fastestResponse.handledInPeriod} atend.`
+                          : ""}
+                      </p>
+                    </>
+                  ) : (
+                    <p className="text-xs font-medium text-muted-foreground">Sem amostra no período</p>
                   )}
                 </div>
+                {onOpenOneOnOneDeck && monthlyHighlights.fastestResponse?.operatorId && (
+                  <SystemTooltip content={`Abrir PDF Individual 1:1 de ${monthlyHighlights.fastestResponse.name}`}>
+                    <button
+                      type="button"
+                      onClick={() => onOpenOneOnOneDeck(monthlyHighlights.fastestResponse!.operatorId)}
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-muted-foreground hover:text-primary transition cursor-pointer"
+                    >
+                      <FileText className="h-3 w-3" />
+                      <span>Ver ficha 1:1</span>
+                    </button>
+                  </SystemTooltip>
+                )}
               </div>
             </div>
           </div>

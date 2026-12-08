@@ -15,12 +15,27 @@
  *       2) mode = "individual": PDF privado 1:1 do colaborador (5 slides sem expor colegas).
  */
 
-import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage, type RGB } from "pdf-lib";
+import fs from "node:fs";
+import path from "node:path";
+import {
+  PDFDocument,
+  StandardFonts,
+  rgb,
+  type PDFFont,
+  type PDFImage,
+  type PDFPage,
+  type RGB,
+} from "pdf-lib";
 import {
   formatDurationShortPt,
   type OneOnOneDeckPayload,
   type OneOnOneOperatorSlide,
 } from "./one-on-one-deck-builder";
+import {
+  fetchMediaObjectBuffer,
+  isTenantOwnedStorageKey,
+  parseDataUrlToBuffer,
+} from "./object-storage";
 
 const SLIDE_W = 960;
 const SLIDE_H = 540;
@@ -43,6 +58,237 @@ function resolveAccentColor(companyName: string): RGB {
     return rgb(0xac / 255, 0x1c / 255, 0x28 / 255); // #AC1C28 (exato do PPTX)
   }
   return rgb(0x1d / 255, 0x4e / 255, 0xd8 / 255); // #1D4ED8 (institucional neutro)
+}
+
+function blendWithWhite(color: RGB, strength: number): RGB {
+  const s = Math.max(0, Math.min(1, strength));
+  return rgb(1 - (1 - color.red) * s, 1 - (1 - color.green) * s, 1 - (1 - color.blue) * s);
+}
+
+function getOperatorInitials(name: string | null | undefined): string {
+  const clean = safeWinAnsi(name);
+  const parts = clean.split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "OP";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+const AVATAR_RENDER_PX = 192;
+const AVATAR_MAX_BYTES = 4 * 1024 * 1024;
+const AVATAR_CIRCLE_SVG = Buffer.from(
+  `<svg width="${AVATAR_RENDER_PX}" height="${AVATAR_RENDER_PX}" viewBox="0 0 ${AVATAR_RENDER_PX} ${AVATAR_RENDER_PX}" xmlns="http://www.w3.org/2000/svg"><circle cx="${AVATAR_RENDER_PX / 2}" cy="${AVATAR_RENDER_PX / 2}" r="${AVATAR_RENDER_PX / 2}" fill="#ffffff"/></svg>`,
+);
+
+function isValidAvatarSource(raw: string | null | undefined): raw is string {
+  if (!raw || typeof raw !== "string") return false;
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  return (
+    trimmed.startsWith("data:image/") ||
+    trimmed.startsWith("/") ||
+    trimmed.startsWith("https://") ||
+    trimmed.startsWith("http://")
+  );
+}
+
+function isBlockedPrivateHost(hostname: string): boolean {
+  const h = hostname
+    .trim()
+    .toLowerCase()
+    .replace(/^\[|\]$/g, "");
+  if (!h) return true;
+  if (
+    h === "localhost" ||
+    h === "0.0.0.0" ||
+    h === "::1" ||
+    h.endsWith(".localhost") ||
+    h.endsWith(".local") ||
+    h.endsWith(".internal")
+  ) {
+    return true;
+  }
+  if (/^127\./.test(h) || /^10\./.test(h) || /^192\.168\./.test(h) || /^169\.254\./.test(h)) {
+    return true;
+  }
+  const m172 = h.match(/^172\.(\d+)\./);
+  if (m172) {
+    const second = Number(m172[1]);
+    if (second >= 16 && second <= 31) return true;
+  }
+  if (/^(fc|fd|fe80)/i.test(h)) return true;
+  return false;
+}
+
+async function resolveAvatarRawBuffer(tenantId: string, rawAvatar: string): Promise<Buffer | null> {
+  const src = rawAvatar.trim();
+  if (!isValidAvatarSource(src)) return null;
+
+  // 1. Data URL base64 legado (data:image/...)
+  if (src.startsWith("data:image/")) {
+    const parsed = parseDataUrlToBuffer(src);
+    if (!parsed || parsed.buffer.length === 0 || parsed.buffer.length > AVATAR_MAX_BYTES) {
+      return null;
+    }
+    return parsed.buffer;
+  }
+
+  // 2. URL relativa do sistema (/api/media/object, /api/livechat/media ou estático em public/)
+  if (src.startsWith("/")) {
+    if (src.startsWith("/api/media/object") || src.startsWith("/api/livechat/media")) {
+      try {
+        const parsedUrl = new URL(src, "http://internal.local");
+        const storageKey = (parsedUrl.searchParams.get("key") || "").trim();
+        if (!storageKey || !isTenantOwnedStorageKey(tenantId, storageKey)) {
+          return null;
+        }
+        return await fetchMediaObjectBuffer(storageKey, {
+          maxBytes: AVATAR_MAX_BYTES,
+          timeoutMs: 8_000,
+          maxAttempts: 2,
+        });
+      } catch {
+        return null;
+      }
+    }
+
+    // Caminho estático local dentro de public/ (protegido contra path traversal)
+    try {
+      const cleanPath = src.split("?")[0].split("#")[0];
+      const publicRoot = path.resolve(process.cwd(), "public");
+      const targetPath = path.resolve(publicRoot, cleanPath.replace(/^\/+/, ""));
+      if (!targetPath.startsWith(`${publicRoot}${path.sep}`)) return null;
+      if (!fs.existsSync(targetPath)) return null;
+      const stat = fs.statSync(targetPath);
+      if (!stat.isFile() || stat.size <= 0 || stat.size > AVATAR_MAX_BYTES) return null;
+      return fs.readFileSync(targetPath);
+    } catch {
+      return null;
+    }
+  }
+
+  // 3. URL pública externa (https:// ou http://) com bloqueio SSRF
+  try {
+    const parsedUrl = new URL(src);
+    if (parsedUrl.protocol !== "https:" && parsedUrl.protocol !== "http:") return null;
+    if (isBlockedPrivateHost(parsedUrl.hostname)) return null;
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5_000);
+    try {
+      const res = await fetch(parsedUrl.toString(), {
+        method: "GET",
+        redirect: "follow",
+        signal: controller.signal,
+      });
+      if (!res.ok) return null;
+      const finalUrl = res.url ? new URL(res.url) : parsedUrl;
+      if (isBlockedPrivateHost(finalUrl.hostname)) return null;
+      const ct = (res.headers.get("content-type") || "").toLowerCase();
+      if (ct && !ct.startsWith("image/")) return null;
+      const declaredLen = Number(res.headers.get("content-length") || "0");
+      if (declaredLen > AVATAR_MAX_BYTES) return null;
+      const arr = await res.arrayBuffer();
+      if (arr.byteLength === 0 || arr.byteLength > AVATAR_MAX_BYTES) return null;
+      return Buffer.from(arr);
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {
+    return null;
+  }
+}
+
+async function convertAvatarBufferToCircularPng(rawBuffer: Buffer): Promise<{
+  bytes: Uint8Array;
+  format: "png" | "jpg";
+} | null> {
+  try {
+    const sharpMod = await import("sharp");
+    const sharpFn = sharpMod.default;
+    const circularPng = await sharpFn(rawBuffer)
+      .rotate()
+      .resize(AVATAR_RENDER_PX, AVATAR_RENDER_PX, {
+        fit: "cover",
+        position: "attention",
+      })
+      .ensureAlpha()
+      .composite([{ input: AVATAR_CIRCLE_SVG, blend: "dest-in" }])
+      .png({ compressionLevel: 7 })
+      .toBuffer();
+    if (circularPng.length > 0) {
+      return { bytes: new Uint8Array(circularPng), format: "png" };
+    }
+  } catch {
+    // Fallback direto caso sharp falhe em algum ambiente
+  }
+
+  // Fallback seguro para PNG / JPEG crus
+  if (
+    rawBuffer.length >= 8 &&
+    rawBuffer[0] === 0x89 &&
+    rawBuffer[1] === 0x50 &&
+    rawBuffer[2] === 0x4e &&
+    rawBuffer[3] === 0x47
+  ) {
+    return { bytes: new Uint8Array(rawBuffer), format: "png" };
+  }
+  if (
+    rawBuffer.length >= 3 &&
+    rawBuffer[0] === 0xff &&
+    rawBuffer[1] === 0xd8 &&
+    rawBuffer[2] === 0xff
+  ) {
+    return { bytes: new Uint8Array(rawBuffer), format: "jpg" };
+  }
+  return null;
+}
+
+async function loadDeckAvatarImages(
+  doc: PDFDocument,
+  deck: OneOnOneDeckPayload,
+): Promise<Map<string, PDFImage>> {
+  const uniqueSources = new Set<string>();
+  const add = (val: string | null | undefined) => {
+    if (isValidAvatarSource(val)) {
+      uniqueSources.add(val.trim());
+    }
+  };
+  add(deck.targetOperatorAvatar);
+  for (const op of deck.operators || []) add(op.operatorAvatar);
+  for (const h of deck.highlights || []) add(h.operatorAvatar);
+  for (const c of deck.criticalCases || []) add(c.operatorAvatar);
+
+  const map = new Map<string, PDFImage>();
+  const sources = Array.from(uniqueSources).slice(0, 32);
+  if (sources.length === 0) return map;
+
+  const processed = await Promise.all(
+    sources.map(async (src) => {
+      try {
+        const raw = await resolveAvatarRawBuffer(deck.tenantId, src);
+        if (!raw) return { src, converted: null };
+        const converted = await convertAvatarBufferToCircularPng(raw);
+        return { src, converted };
+      } catch {
+        return { src, converted: null };
+      }
+    }),
+  );
+
+  for (const item of processed) {
+    if (!item.converted) continue;
+    try {
+      const embedded =
+        item.converted.format === "png"
+          ? await doc.embedPng(item.converted.bytes)
+          : await doc.embedJpg(item.converted.bytes);
+      map.set(item.src, embedded);
+    } catch {
+      // Ignora imagem corrompida preservando geração do PDF
+    }
+  }
+
+  return map;
 }
 
 /**
@@ -133,11 +379,95 @@ interface SlideCtx {
   brandHeader: string;
   footerLeft: string;
   slideIndex: number;
+  avatarImages: Map<string, PDFImage>;
 }
 
-function createSlide(ctx: SlideCtx, title: string, subtitle: string): PDFPage {
+function drawOperatorAvatar(
+  page: PDFPage,
+  ctx: SlideCtx,
+  opts: {
+    cx: number;
+    cy: number;
+    diameter: number;
+    name: string;
+    avatar?: string | null;
+    accentRing?: boolean;
+    ringWidth?: number;
+    outerHalo?: boolean;
+  },
+) {
+  const radius = opts.diameter / 2;
+  const img = opts.avatar ? ctx.avatarImages.get(opts.avatar.trim()) : undefined;
+
+  if (opts.outerHalo) {
+    page.drawCircle({
+      x: opts.cx,
+      y: opts.cy,
+      size: radius + 4.5,
+      color: blendWithWhite(ctx.accent, 0.09),
+      borderColor: blendWithWhite(ctx.accent, 0.28),
+      borderWidth: 1,
+    });
+  }
+
+  // Fundo branco limpo atrás do avatar/anel
+  page.drawCircle({
+    x: opts.cx,
+    y: opts.cy,
+    size: radius + 1.5,
+    color: COLOR_WHITE,
+  });
+
+  if (img) {
+    page.drawImage(img, {
+      x: opts.cx - radius,
+      y: opts.cy - radius,
+      width: opts.diameter,
+      height: opts.diameter,
+    });
+    page.drawCircle({
+      x: opts.cx,
+      y: opts.cy,
+      size: radius,
+      borderColor: opts.accentRing ? ctx.accent : COLOR_BORDER,
+      borderWidth: opts.ringWidth ?? (opts.accentRing ? 2 : 0.9),
+    });
+    return;
+  }
+
+  // Fallback elegante em círculo com iniciais do operador
+  const initials = getOperatorInitials(opts.name);
+  const bg = opts.accentRing ? blendWithWhite(ctx.accent, 0.14) : COLOR_ROW_ALT;
+  const fg = opts.accentRing ? ctx.accent : COLOR_TITLE;
+  page.drawCircle({
+    x: opts.cx,
+    y: opts.cy,
+    size: radius,
+    color: bg,
+    borderColor: opts.accentRing ? ctx.accent : COLOR_BORDER,
+    borderWidth: opts.ringWidth ?? (opts.accentRing ? 1.8 : 0.9),
+  });
+  const fontSize = Math.max(7.5, Math.round(opts.diameter * 0.36));
+  const textW = ctx.fontBold.widthOfTextAtSize(initials, fontSize);
+  page.drawText(initials, {
+    x: opts.cx - textW / 2,
+    y: opts.cy - fontSize * 0.35,
+    size: fontSize,
+    font: ctx.fontBold,
+    color: fg,
+  });
+}
+
+function createSlide(
+  ctx: SlideCtx,
+  title: string,
+  subtitle: string,
+  opts?: { headerOffsetX?: number },
+): PDFPage {
   ctx.slideIndex += 1;
   const page = ctx.doc.addPage([SLIDE_W, SLIDE_H]);
+  const textStartX = MARGIN_X + (opts?.headerOffsetX ?? 0);
+  const titleMaxW = SLIDE_W - MARGIN_X - textStartX;
 
   // Fundo branco limpo
   page.drawRectangle({ x: 0, y: 0, width: SLIDE_W, height: SLIDE_H, color: COLOR_WHITE });
@@ -155,8 +485,8 @@ function createSlide(ctx: SlideCtx, title: string, subtitle: string): PDFPage {
   });
 
   // Título principal
-  page.drawText(truncateText(title, ctx.fontBold, 26, SLIDE_W - MARGIN_X * 2), {
-    x: MARGIN_X,
+  page.drawText(truncateText(title, ctx.fontBold, 26, titleMaxW), {
+    x: textStartX,
     y: SLIDE_H - 76,
     size: 26,
     font: ctx.fontBold,
@@ -165,8 +495,8 @@ function createSlide(ctx: SlideCtx, title: string, subtitle: string): PDFPage {
 
   // Subtítulo
   if (subtitle) {
-    page.drawText(truncateText(subtitle, ctx.fontRegular, 13, SLIDE_W - MARGIN_X * 2), {
-      x: MARGIN_X,
+    page.drawText(truncateText(subtitle, ctx.fontRegular, 13, titleMaxW), {
+      x: textStartX,
       y: SLIDE_H - 100,
       size: 13,
       font: ctx.fontRegular,
@@ -276,6 +606,7 @@ function drawTable(
     columns: Array<{ label: string; width: number; align?: "left" | "right" }>;
     rows: string[][];
     rowHeight?: number;
+    rowAvatars?: Array<{ name: string; avatar?: string | null } | null>;
   },
 ) {
   const rowH = opts.rowHeight ?? 28;
@@ -326,19 +657,36 @@ function drawTable(
     });
 
     let rx = opts.x;
+    const rowAvatar = opts.rowAvatars?.[rIdx] ?? null;
     opts.columns.forEach((col, cIdx) => {
+      const hasInlineAvatar = cIdx === 0 && Boolean(rowAvatar);
+      const avatarDiameter = Math.min(20, Math.max(16, rowH - 8));
+      const leftPad = hasInlineAvatar ? avatarDiameter + 16 : 8;
+      if (hasInlineAvatar && rowAvatar) {
+        drawOperatorAvatar(page, ctx, {
+          cx: rx + 8 + avatarDiameter / 2,
+          cy: rowBottom + rowH / 2,
+          diameter: avatarDiameter,
+          name: rowAvatar.name,
+          avatar: rowAvatar.avatar,
+          accentRing: false,
+          ringWidth: 0.75,
+        });
+      }
       const val = truncateText(
         row[cIdx] ?? "-",
         cIdx === 0 ? ctx.fontBold : ctx.fontRegular,
         10.5,
-        col.width - 14,
+        Math.max(24, col.width - leftPad - 6),
       );
       const font = cIdx === 0 ? ctx.fontBold : ctx.fontRegular;
       const tx =
-        col.align === "right" ? rx + col.width - 8 - font.widthOfTextAtSize(val, 10.5) : rx + 8;
+        col.align === "right"
+          ? rx + col.width - 8 - font.widthOfTextAtSize(val, 10.5)
+          : rx + leftPad;
       page.drawText(val, {
         x: tx,
-        y: rowBottom + 9,
+        y: rowBottom + (rowH - 10.5) / 2,
         size: 10.5,
         font,
         color: cIdx === 0 ? COLOR_TITLE : COLOR_MUTED,
@@ -353,7 +701,20 @@ function drawOperatorOneOnOneSlide(ctx: SlideCtx, op: OneOnOneOperatorSlide, per
     ctx,
     op.operatorName,
     `Feedback individual · ${op.sectorName} · ${periodLabel}`,
+    { headerOffsetX: 70 },
   );
+
+  // Foto circular grande do operador no cabeçalho da ficha 1:1
+  drawOperatorAvatar(page, ctx, {
+    cx: MARGIN_X + 28,
+    cy: SLIDE_H - 80,
+    diameter: 56,
+    name: op.operatorName,
+    avatar: op.operatorAvatar,
+    accentRing: true,
+    ringWidth: 2,
+    outerHalo: true,
+  });
 
   const cardW = (SLIDE_W - MARGIN_X * 2 - 28) / 3;
   const topY = 290;
@@ -464,6 +825,7 @@ export async function renderOneOnOneDeckPdf(deck: OneOnOneDeckPayload): Promise<
   const fontRegular = await doc.embedFont(StandardFonts.Helvetica);
   const fontBold = await doc.embedFont(StandardFonts.HelveticaBold);
   const accent = resolveAccentColor(deck.companyName);
+  const avatarImages = await loadDeckAvatarImages(doc, deck);
 
   const ctx: SlideCtx = {
     doc,
@@ -475,6 +837,7 @@ export async function renderOneOnOneDeckPdf(deck: OneOnOneDeckPayload): Promise<
       deck.mode === "individual" ? "FEEDBACK ONE-ON-ONE" : "FEEDBACK MENSAL"
     }`,
     slideIndex: 0,
+    avatarImages,
   };
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -493,7 +856,17 @@ export async function renderOneOnOneDeckPdf(deck: OneOnOneDeckPayload): Promise<
         deck.previousPeriodLabel
           ? `${deck.periodLabel} comparado a ${deck.previousPeriodLabel}`
           : `Desempenho consolidado em ${deck.periodLabel}`,
+        { headerOffsetX: 60 },
       );
+      drawOperatorAvatar(evoPage, ctx, {
+        cx: MARGIN_X + 23,
+        cy: SLIDE_H - 80,
+        diameter: 46,
+        name: op.operatorName,
+        avatar: op.operatorAvatar,
+        accentRing: true,
+        ringWidth: 1.75,
+      });
       drawTable(evoPage, ctx, {
         x: MARGIN_X,
         topY: 400,
@@ -756,6 +1129,9 @@ export async function renderOneOnOneDeckPdf(deck: OneOnOneDeckPayload): Promise<
           op.handledDelta !== null ? `${op.handledDelta >= 0 ? "+" : ""}${op.handledDelta}` : "-",
           `${op.sharePct}%`,
         ]),
+      rowAvatars: deck.operators
+        .slice(0, 10)
+        .map((op) => ({ name: op.operatorName, avatar: op.operatorAvatar })),
       rowHeight: 30,
     });
   }
@@ -804,6 +1180,12 @@ export async function renderOneOnOneDeckPdf(deck: OneOnOneDeckPayload): Promise<
         { label: "Acima 24h", width: 110, align: "right" },
       ],
       rows,
+      rowAvatars: [
+        null,
+        ...deck.operators
+          .slice(0, 9)
+          .map((op) => ({ name: op.operatorName, avatar: op.operatorAvatar })),
+      ],
       rowHeight: 30,
     });
   }
@@ -948,7 +1330,7 @@ export async function renderOneOnOneDeckPdf(deck: OneOnOneDeckPayload): Promise<
     }
   }
 
-  // Slide 06 — Destaques do Período
+  // Slide 06 — Destaques do Período (foto grande centralizada + legenda em evidência)
   if (deck.highlights.length > 0) {
     const page = createSlide(
       ctx,
@@ -956,12 +1338,16 @@ export async function renderOneOnOneDeckPdf(deck: OneOnOneDeckPayload): Promise<
       "Reconhecimento por volume, qualidade (NPS IA) e velocidade de atendimento.",
     );
     const count = Math.min(3, deck.highlights.length);
-    const cardW = (SLIDE_W - MARGIN_X * 2 - (count - 1) * 16) / count;
+    const cardW = (SLIDE_W - MARGIN_X * 2 - (count - 1) * 18) / count;
+    const avatarDiameter = 96;
 
     deck.highlights.slice(0, 3).forEach((h, idx) => {
-      const bx = MARGIN_X + idx * (cardW + 16);
-      const by = 120;
-      const bh = 270;
+      const bx = MARGIN_X + idx * (cardW + 18);
+      const by = 64;
+      const bh = 352;
+      const cx = bx + cardW / 2;
+
+      // Cartão principal
       page.drawRectangle({
         x: bx,
         y: by,
@@ -971,35 +1357,118 @@ export async function renderOneOnOneDeckPdf(deck: OneOnOneDeckPayload): Promise<
         borderColor: COLOR_BORDER,
         borderWidth: 1,
       });
+
+      // Barra superior institucional em destaque
       page.drawRectangle({
         x: bx,
-        y: by + bh - 5,
+        y: by + bh - 6,
         width: cardW,
-        height: 5,
+        height: 6,
         color: ctx.accent,
       });
-      page.drawText(safeWinAnsi(h.title.toUpperCase()), {
-        x: bx + 18,
-        y: by + bh - 34,
-        size: 10,
+
+      // Selo / Kicker da categoria centralizado
+      const badgeLabel = truncateText(h.title.toUpperCase(), ctx.fontBold, 9.5, cardW - 36);
+      const badgeTextW = ctx.fontBold.widthOfTextAtSize(badgeLabel, 9.5);
+      const pillW = Math.min(cardW - 24, badgeTextW + 22);
+      const pillH = 22;
+      const pillX = cx - pillW / 2;
+      const pillY = by + bh - 42;
+      page.drawRectangle({
+        x: pillX,
+        y: pillY,
+        width: pillW,
+        height: pillH,
+        color: blendWithWhite(ctx.accent, 0.1),
+        borderColor: blendWithWhite(ctx.accent, 0.32),
+        borderWidth: 0.9,
+      });
+      page.drawText(badgeLabel, {
+        x: cx - badgeTextW / 2,
+        y: pillY + 7,
+        size: 9.5,
         font: ctx.fontBold,
         color: ctx.accent,
       });
-      page.drawText(truncateText(h.operatorName, ctx.fontBold, 20, cardW - 36), {
-        x: bx + 18,
-        y: by + bh - 68,
+
+      // Foto circular grande do destaque (96 x 96 pt) com halo institucional
+      const resolvedHighlightAvatar =
+        h.operatorAvatar ??
+        deck.operators.find(
+          (o) =>
+            (h.operatorId && o.operatorId === h.operatorId) ||
+            o.operatorName.trim().toLowerCase() === h.operatorName.trim().toLowerCase(),
+        )?.operatorAvatar ??
+        null;
+      const avatarCy = by + bh - 112;
+      drawOperatorAvatar(page, ctx, {
+        cx,
+        cy: avatarCy,
+        diameter: avatarDiameter,
+        name: h.operatorName,
+        avatar: resolvedHighlightAvatar,
+        accentRing: true,
+        ringWidth: 2.4,
+        outerHalo: true,
+      });
+
+      // Nome do colaborador centralizado em destaque
+      const displayName = truncateText(h.operatorName, ctx.fontBold, 20, cardW - 28);
+      const nameW = ctx.fontBold.widthOfTextAtSize(displayName, 20);
+      page.drawText(displayName, {
+        x: cx - nameW / 2,
+        y: by + bh - 190,
         size: 20,
         font: ctx.fontBold,
         color: COLOR_TITLE,
       });
-      const lines = wrapLines(h.detail, ctx.fontRegular, 13, cardW - 36, 7);
+
+      // Setor abaixo do nome (quando disponível)
+      if (h.sectorName) {
+        const secLabel = truncateText(h.sectorName.toUpperCase(), ctx.fontBold, 9.5, cardW - 32);
+        const secW = ctx.fontBold.widthOfTextAtSize(secLabel, 9.5);
+        page.drawText(secLabel, {
+          x: cx - secW / 2,
+          y: by + bh - 208,
+          size: 9.5,
+          font: ctx.fontBold,
+          color: COLOR_LIGHT_TEXT,
+        });
+      }
+
+      // Quadro branco de legenda com alto contraste e barra lateral institucional
+      const legX = bx + 16;
+      const legY = by + 18;
+      const legW = cardW - 32;
+      const legH = 108;
+      page.drawRectangle({
+        x: legX,
+        y: legY,
+        width: legW,
+        height: legH,
+        color: COLOR_WHITE,
+        borderColor: COLOR_BORDER,
+        borderWidth: 1,
+      });
+      page.drawRectangle({
+        x: legX,
+        y: legY,
+        width: 4,
+        height: legH,
+        color: ctx.accent,
+      });
+
+      const lines = wrapLines(h.detail, ctx.fontBold, 12.5, legW - 26, 4);
+      const lineStep = 19;
+      const blockHeight = lines.length * lineStep;
+      const firstLineY = legY + legH / 2 + blockHeight / 2 - 13;
       lines.forEach((line, lIdx) => {
         page.drawText(line, {
-          x: bx + 18,
-          y: by + bh - 104 - lIdx * 20,
-          size: 13,
-          font: ctx.fontRegular,
-          color: COLOR_MUTED,
+          x: legX + 14,
+          y: firstLineY - lIdx * lineStep,
+          size: 12.5,
+          font: lIdx === 0 ? ctx.fontBold : ctx.fontRegular,
+          color: lIdx === 0 ? COLOR_TITLE : COLOR_MUTED,
         });
       });
     });
@@ -1040,6 +1509,9 @@ export async function renderOneOnOneDeckPdf(deck: OneOnOneDeckPayload): Promise<
           c.machineModel || "-",
           c.reasonLabel,
         ]),
+        rowAvatars: slice.map((c) =>
+          c.operatorId ? { name: c.operatorName, avatar: c.operatorAvatar } : null,
+        ),
         rowHeight: 30,
       });
     }

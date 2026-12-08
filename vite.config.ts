@@ -38,7 +38,7 @@ export default defineConfig({
     // Externalizar socket.io, groq-sdk e extratores de documentos (pdf-parse/pdfjs-dist/mammoth/xlsx)
     // do bundle do servidor: pdfjs-dist carrega pdf.worker.mjs via caminho relativo em node_modules
     externals: {
-      external: ["socket.io", "groq-sdk", "pdf-parse", "pdfjs-dist", "mammoth", "xlsx"],
+      external: ["socket.io", "groq-sdk", "pdf-parse", "pdfjs-dist", "mammoth", "xlsx", "sharp"],
     },
     // Incluir explicitamente os plugins do servidor (ex: WebSocket handler)
     plugins: [

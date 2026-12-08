@@ -101,6 +101,7 @@ export const Route = createFileRoute("/api/gestao/one-on-one-deck")({
               id: o.id,
               name: o.name,
               sectorName: o.sectorName,
+              avatar: o.avatar ?? null,
             })),
           });
         } catch (err: unknown) {

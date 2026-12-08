@@ -565,6 +565,7 @@ export const Route = createFileRoute("/api/gestao/quality-analytics")({
                   operatorName: a.operatorId
                     ? (opMap.get(a.operatorId)?.name ?? "Operador")
                     : "Sem operador",
+                  operatorAvatar: a.operatorId ? (opMap.get(a.operatorId)?.avatar ?? null) : null,
                   sectorName:
                     (a.sectorId ? secMap.get(a.sectorId) : null) ??
                     (a.operatorId

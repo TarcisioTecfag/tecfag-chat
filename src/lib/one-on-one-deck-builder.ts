@@ -36,6 +36,7 @@ export type DeckMode = "team" | "individual";
 export interface OneOnOneOperatorSlide {
   operatorId: string;
   operatorName: string;
+  operatorAvatar?: string | null;
   sectorName: string;
   handledCurrent: number;
   handledPrevious: number;
@@ -64,6 +65,7 @@ export interface OneOnOneCriticalCase {
   conversationId: string;
   operatorId: string | null;
   operatorName: string;
+  operatorAvatar?: string | null;
   contactName: string;
   categoryLabel: string;
   machineModel: string | null;
@@ -85,6 +87,7 @@ export interface OneOnOneDeckPayload {
   mode: DeckMode;
   targetOperatorId: string | null;
   targetOperatorName: string | null;
+  targetOperatorAvatar?: string | null;
   generatedAt: string;
   aiSynthesized: boolean;
 
@@ -126,7 +129,10 @@ export interface OneOnOneDeckPayload {
   // Slide 06 — Destaques do Período
   highlights: Array<{
     title: string;
+    operatorId?: string | null;
     operatorName: string;
+    operatorAvatar?: string | null;
+    sectorName?: string | null;
     detail: string;
   }>;
 
@@ -158,6 +164,74 @@ export interface OneOnOneDeckOverrides {
     }
   >;
   cyclePriorities?: Array<{ title: string; detail: string }>;
+}
+
+export function hydrateDeckOperatorAvatars(
+  payload: OneOnOneDeckPayload,
+  operatorRows: Array<{ id: string; name: string; avatar?: string | null }>,
+): OneOnOneDeckPayload {
+  const avatarById = new Map<string, string | null>();
+  const avatarByName = new Map<string, string | null>();
+  const idByName = new Map<string, string>();
+  const sectorByOpId = new Map<string, string>();
+
+  for (const row of operatorRows) {
+    const cleanAvatar =
+      typeof row.avatar === "string" && row.avatar.trim() ? row.avatar.trim() : null;
+    avatarById.set(row.id, cleanAvatar);
+    const normName = row.name.trim().toLowerCase();
+    if (normName && !avatarByName.has(normName)) {
+      avatarByName.set(normName, cleanAvatar);
+      idByName.set(normName, row.id);
+    }
+  }
+  for (const op of payload.operators || []) {
+    if (op.operatorId && op.sectorName) {
+      sectorByOpId.set(op.operatorId, op.sectorName);
+    }
+  }
+
+  const resolveAvatar = (
+    operatorId: string | null | undefined,
+    operatorName: string | null | undefined,
+    fallback?: string | null,
+  ): string | null => {
+    if (operatorId && avatarById.has(operatorId)) {
+      return avatarById.get(operatorId) ?? null;
+    }
+    const norm = (operatorName || "").trim().toLowerCase();
+    if (norm && avatarByName.has(norm)) {
+      return avatarByName.get(norm) ?? null;
+    }
+    return fallback ?? null;
+  };
+
+  return {
+    ...payload,
+    targetOperatorAvatar: resolveAvatar(
+      payload.targetOperatorId,
+      payload.targetOperatorName,
+      payload.targetOperatorAvatar,
+    ),
+    operators: (payload.operators || []).map((op) => ({
+      ...op,
+      operatorAvatar: resolveAvatar(op.operatorId, op.operatorName, op.operatorAvatar),
+    })),
+    highlights: (payload.highlights || []).map((h) => {
+      const resolvedId =
+        h.operatorId || idByName.get((h.operatorName || "").trim().toLowerCase()) || null;
+      return {
+        ...h,
+        operatorId: resolvedId,
+        operatorAvatar: resolveAvatar(resolvedId, h.operatorName, h.operatorAvatar),
+        sectorName: h.sectorName ?? (resolvedId ? (sectorByOpId.get(resolvedId) ?? null) : null),
+      };
+    }),
+    criticalCases: (payload.criticalCases || []).map((c) => ({
+      ...c,
+      operatorAvatar: resolveAvatar(c.operatorId, c.operatorName, c.operatorAvatar),
+    })),
+  };
 }
 
 export function applyDeckOverrides(
@@ -324,7 +398,12 @@ export async function buildOneOnOneDeck(params: {
   // ── 1. Carregar operadores e setores do escopo (antes do cache para resolver fallback individual) ──
   const [allOps, allSectors] = await Promise.all([
     db
-      .select({ id: operators.id, name: operators.name, role: operators.role })
+      .select({
+        id: operators.id,
+        name: operators.name,
+        role: operators.role,
+        avatar: operators.avatar,
+      })
       .from(operators)
       .where(eq(operators.tenantId, tenantId)),
     db
@@ -334,6 +413,7 @@ export async function buildOneOnOneDeck(params: {
   ]);
 
   const opNameMap = new Map(allOps.map((o) => [o.id, o.name]));
+  const opAvatarMap = new Map(allOps.map((o) => [o.id, o.avatar ?? null]));
   const secNameMap = new Map(allSectors.map((s) => [s.id, s.name]));
 
   // Operadores incluídos no deck
@@ -375,7 +455,7 @@ export async function buildOneOnOneDeck(params: {
     // Cache quente de 30 min (ou ilimitado para mês fechado já editado)
     if (period.isClosedMonth || ageMs < 30 * 60_000) {
       return {
-        payload: existing.payloadJson as OneOnOneDeckPayload,
+        payload: hydrateDeckOperatorAvatars(existing.payloadJson as OneOnOneDeckPayload, allOps),
         overrides: (existing.editedOverrides as OneOnOneDeckOverrides) || {},
         cached: true,
       };
@@ -586,6 +666,7 @@ export async function buildOneOnOneDeck(params: {
         conversationId: a.conversationId,
         operatorId: a.operatorId,
         operatorName: a.operatorId ? opNameMap.get(a.operatorId) || "Operador" : "Sem operador",
+        operatorAvatar: a.operatorId ? (opAvatarMap.get(a.operatorId) ?? null) : null,
         contactName: a.contactName || "Cliente",
         categoryLabel: a.recurrenceCategoryLabel || "Atendimento",
         machineModel: a.machineModel,
@@ -610,6 +691,7 @@ export async function buildOneOnOneDeck(params: {
       conversationId: l.conversationId,
       operatorId: l.operatorId,
       operatorName: l.operatorId ? opNameMap.get(l.operatorId) || "Operador" : "Sem operador",
+      operatorAvatar: l.operatorId ? (opAvatarMap.get(l.operatorId) ?? null) : null,
       contactName: matchingAudit?.contactName || `Conv. ${l.conversationId.slice(-8)}`,
       categoryLabel: matchingAudit?.recurrenceCategoryLabel || "Resposta prolongada",
       machineModel: matchingAudit?.machineModel ?? null,
@@ -677,6 +759,7 @@ export async function buildOneOnOneDeck(params: {
       return {
         operatorId: opId,
         operatorName: opNameMap.get(opId) || "Operador",
+        operatorAvatar: opAvatarMap.get(opId) ?? null,
         sectorName:
           secInfo?.sectorName ||
           (opAudits[0]?.sectorId ? secNameMap.get(opAudits[0].sectorId) || "Setor" : "Equipe"),
@@ -840,12 +923,15 @@ export async function buildOneOnOneDeck(params: {
         }`;
 
   // ── 6. Destaques do Período (Slide 06) ──
-  const highlights: Array<{ title: string; operatorName: string; detail: string }> = [];
+  const highlights: OneOnOneDeckPayload["highlights"] = [];
   const topVol = operatorSlidesBase[0];
   if (topVol && topVol.handledCurrent > 0) {
     highlights.push({
       title: "Maior volume do período",
+      operatorId: topVol.operatorId,
       operatorName: topVol.operatorName,
+      operatorAvatar: topVol.operatorAvatar ?? null,
+      sectorName: topVol.sectorName,
       detail: `${topVol.handledCurrent} atendimentos conduzidos (${topVol.sharePct}% da equipe)${
         topVol.handledDelta !== null && topVol.handledDelta > 0
           ? `, +${topVol.handledDelta} frente ao período anterior.`
@@ -859,7 +945,10 @@ export async function buildOneOnOneDeck(params: {
   if (topQual) {
     highlights.push({
       title: "Melhor avaliação (NPS IA)",
+      operatorId: topQual.operatorId,
       operatorName: topQual.operatorName,
+      operatorAvatar: topQual.operatorAvatar ?? null,
+      sectorName: topQual.sectorName,
       detail: `NPS IA ${topQual.npsIndex ?? "-"} (média ${topQual.avgNps10 ?? "-"}/10 em ${topQual.auditedCount} avaliações) e ${topQual.promoters} promotor(es).`,
     });
   }
@@ -873,7 +962,10 @@ export async function buildOneOnOneDeck(params: {
   if (fastest) {
     highlights.push({
       title: "Resposta mais rápida",
+      operatorId: fastest.operatorId,
       operatorName: fastest.operatorName,
+      operatorAvatar: fastest.operatorAvatar ?? null,
+      sectorName: fastest.sectorName,
       detail: `Mediana de ${formatDurationShortPt(fastest.medianResponseSeconds)} por resposta${
         fastest.slaPct !== null ? ` com SLA de ${fastest.slaPct}%.` : "."
       }`,
@@ -1043,6 +1135,7 @@ Retorne APENAS JSON válido:
     mode,
     targetOperatorId,
     targetOperatorName: targetOperatorId ? opNameMap.get(targetOperatorId) || "Operador" : null,
+    targetOperatorAvatar: targetOperatorId ? (opAvatarMap.get(targetOperatorId) ?? null) : null,
     generatedAt: new Date().toISOString(),
     aiSynthesized,
     executive: {

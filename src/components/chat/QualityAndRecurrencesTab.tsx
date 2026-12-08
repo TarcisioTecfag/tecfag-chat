@@ -55,6 +55,7 @@ import {
 } from "recharts";
 import { toast } from "sonner";
 import { useChat } from "@/hooks/useChatState";
+import { useEnhancedAvatarSrc } from "@/lib/avatar-image";
 import { SystemTooltip } from "@/components/ui/tooltip";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
@@ -170,6 +171,7 @@ interface QualityAnalyticsPayload {
       contactName: string;
       operatorId: string | null;
       operatorName: string;
+      operatorAvatar?: string | null;
       sectorName: string;
       npsScore: number | null;
       performanceScore: number | null;
@@ -396,6 +398,52 @@ function DeltaPill({
     </span>
   );
   return tooltip ? <SystemTooltip content={tooltip}>{content}</SystemTooltip> : content;
+}
+
+function QualityOperatorAvatar({
+  name,
+  avatar,
+  size = "md",
+}: {
+  name: string;
+  avatar?: string | null;
+  size?: "sm" | "md";
+}) {
+  const resolved = useEnhancedAvatarSrc(avatar);
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [avatar]);
+
+  const parts = (name || "").trim().split(/\s+/).filter(Boolean);
+  const initials =
+    parts.length === 0
+      ? "OP"
+      : parts.length === 1
+        ? parts[0].slice(0, 2).toUpperCase()
+        : `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+
+  const sizeCls = size === "sm" ? "h-5 w-5 text-[9px]" : "h-8 w-8 text-[11px]";
+
+  if (resolved && !imgError) {
+    return (
+      <img
+        src={resolved}
+        alt={name}
+        decoding="async"
+        onError={() => setImgError(true)}
+        className={`${sizeCls} rounded-full object-cover shrink-0 border border-border`}
+      />
+    );
+  }
+  return (
+    <div
+      className={`${sizeCls} rounded-full shrink-0 flex items-center justify-center font-extrabold bg-muted text-muted-foreground border border-border`}
+    >
+      {initials}
+    </div>
+  );
 }
 
 export function QualityAndRecurrencesTab({
@@ -1177,7 +1225,14 @@ export function QualityAndRecurrencesTab({
                         qualityData?.nps?.byOperator.map((op) => (
                           <tr key={op.operatorId} className="hover:bg-muted/30 transition">
                             <td className="px-4 py-2.5 font-bold text-foreground">
-                              {op.operatorName}
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <QualityOperatorAvatar
+                                  name={op.operatorName}
+                                  avatar={op.operatorAvatar}
+                                  size="md"
+                                />
+                                <span className="truncate">{op.operatorName}</span>
+                              </div>
                             </td>
                             <td className="px-3 py-2.5 text-muted-foreground">{op.sectorName}</td>
                             <td className="px-3 py-2.5 text-right font-semibold tabular-nums">
@@ -1270,8 +1325,16 @@ export function QualityAndRecurrencesTab({
                             <span className="text-xs font-extrabold text-foreground">
                               {item.contactName}
                             </span>
-                            <span className="text-[11px] text-muted-foreground">
-                              · {item.operatorName} ({item.sectorName})
+                            <span className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                              <span>·</span>
+                              <QualityOperatorAvatar
+                                name={item.operatorName}
+                                avatar={item.operatorAvatar}
+                                size="sm"
+                              />
+                              <span>
+                                {item.operatorName} ({item.sectorName})
+                              </span>
                             </span>
                             {item.recurrenceCategoryLabel && (
                               <span className="rounded-md bg-muted px-2 py-0.5 text-[10px] font-semibold text-foreground">
