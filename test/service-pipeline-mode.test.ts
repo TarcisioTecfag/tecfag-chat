@@ -2,15 +2,18 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
+import { drizzle } from "drizzle-orm/pglite";
 import {
   DEFAULT_PIPELINE_SERVICE_CONFIG,
   computeEffectiveResolutionSeconds,
   computeInitialSlaDueAt,
   computeServiceSlaSnapshot,
   computeSlaTransitionPatch,
+  extractServiceTriageContextText,
   formatProtocolNumber,
   formatSlaCompactDuration,
   getServicePriorityMeta,
+  inferServicePriorityFromTriageText,
   isRetentionOutcome,
   isServicePipeline,
   normalizePipelineMode,
@@ -18,6 +21,7 @@ import {
   normalizeServicePriority,
   resolveSlaDurationHours,
 } from "../src/lib/crm/service-pipeline-policy";
+import { resolveServiceDealInitializationInTx } from "../src/lib/crm/service-deal-initializer";
 import {
   STANDARD_CATALOG_ITEMS,
   isCatalogKind,
@@ -599,5 +603,193 @@ describe("Onda 2 — report-builder v4 com métricas de Pós-Venda", () => {
     expect(fallback.summary).toContain("CSAT 4.7/5");
     expect(fallback.summary).toContain("2 com SLA vencido");
     expect(fallback.summary).not.toContain("R$");
+  });
+});
+
+describe("Integração Fagner / Triagem SDR com Modalidade Pós-Venda", () => {
+  test("infere prioridade operacional corretamente a partir dos dados coletados na triagem", () => {
+    expect(
+      inferServicePriorityFromTriageText("Minha seladora parou de funcionar e a produção está parada"),
+    ).toBe("critica");
+    expect(
+      inferServicePriorityFromTriageText("Linha parada desde cedo, envasadora não liga"),
+    ).toBe("critica");
+    expect(
+      inferServicePriorityFromTriageText("A máquina está com ruído mas não está parada"),
+    ).toBe("normal");
+    expect(
+      inferServicePriorityFromTriageText("Pedido muito atrasado, ainda não chegou e preciso com urgência"),
+    ).toBe("alta");
+    expect(
+      inferServicePriorityFromTriageText("Equipamento chegou com avaria e vazamento de óleo"),
+    ).toBe("alta");
+    expect(
+      inferServicePriorityFromTriageText("Preciso do manual em PDF da seladora BS-450"),
+    ).toBe("normal");
+
+    const extracted = extractServiceTriageContextText(
+      {
+        "NOME COMPLETO": { value: "João Silva", status: "filled" },
+        "MÁQUINA / PEÇA / INTERESSE": { value: "Seladora parou de funcionar", status: "filled" },
+        "CNPJ OU CPF": { value: "Aguardando...", status: "pending" },
+        _RECEITA_FEDERAL: { value: "emergencia ignorada", status: "filled" },
+      },
+      ["Assistência Técnica"],
+    );
+    expect(extracted).toContain("Seladora parou de funcionar");
+    expect(extracted).not.toContain("Aguardando");
+    expect(extracted).not.toContain("emergencia ignorada");
+    expect(inferServicePriorityFromTriageText(extracted)).toBe("critica");
+  });
+
+  test("resolveServiceDealInitializationInTx gera protocolo atômico, SLA e prioridade em PGlite preservando idempotência, funis comerciais e isolamento de tenant", async () => {
+    const pg = new PGlite();
+    await pg.exec(`
+      CREATE TABLE crm_pipelines (
+        id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        order_index INTEGER NOT NULL DEFAULT 0,
+        is_default BOOLEAN NOT NULL DEFAULT false,
+        color TEXT NOT NULL DEFAULT '#0284c7',
+        cooling_days INTEGER NOT NULL DEFAULT 10,
+        mode TEXT NOT NULL DEFAULT 'commercial',
+        service_config JSONB NOT NULL DEFAULT '{}'::jsonb,
+        protocol_sequence INTEGER NOT NULL DEFAULT 0,
+        created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+      );
+
+      CREATE TABLE crm_stage_settings (
+        stage_id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL,
+        cooling_enabled BOOLEAN NOT NULL DEFAULT true,
+        cooling_days INTEGER NOT NULL DEFAULT 10,
+        sla_enabled BOOLEAN NOT NULL DEFAULT false,
+        sla_duration INTEGER,
+        sla_unit TEXT NOT NULL DEFAULT 'hours',
+        updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+      );
+
+      INSERT INTO crm_pipelines (id, tenant_id, name, mode, service_config, protocol_sequence) VALUES
+        ('pipe-tecfag-sup', 'tecfag', 'FUNIL SUPORTE TÉCNICO', 'service', '{"protocolPrefix":"ATD","defaultSlaHours":48}'::jsonb, 0),
+        ('pipe-tecfag-com', 'tecfag', 'FUNIL MÁQUINAS', 'commercial', '{}'::jsonb, 0),
+        ('pipe-valem-com', 'valem', 'Funil Valem', 'commercial', '{}'::jsonb, 0);
+
+      INSERT INTO crm_stage_settings (stage_id, tenant_id, sla_enabled, sla_duration, sla_unit) VALUES
+        ('st-triagem', 'tecfag', true, 12, 'hours'),
+        ('st-suporte', 'tecfag', false, NULL, 'hours');
+    `);
+
+    const db = drizzle(pg);
+    const baseNow = new Date("2026-12-08T12:00:00.000Z");
+
+    // 1. Chamado vindo do Fagner para etapa com SLA específico (12h) + relato de máquina parada -> critica + ATD-0001
+    const first = await resolveServiceDealInitializationInTx(db, {
+      tenantId: "tecfag",
+      pipelineId: "pipe-tecfag-sup",
+      stageId: "st-triagem",
+      now: baseNow,
+      collectedData: {
+        "NOME COMPLETO": { value: "Carlos", status: "filled" },
+        "MÁQUINA / PEÇA / INTERESSE": { value: "Envasadora parou de funcionar, produção parada", status: "filled" },
+      },
+    });
+    expect(first.isServicePipeline).toBe(true);
+    expect(first.protocolNumber).toBe("ATD-0001");
+    expect(first.servicePriority).toBe("critica");
+    expect(first.slaDueAt?.toISOString()).toBe("2026-12-09T00:00:00.000Z"); // +12h
+    expect(first.patch).toEqual({
+      protocolNumber: "ATD-0001",
+      servicePriority: "critica",
+      slaDueAt: new Date("2026-12-09T00:00:00.000Z"),
+    });
+
+    // 2. Segundo chamado em etapa sem SLA próprio -> usa defaultSlaHours (48h) + ATD-0002 + prioridade normal
+    const second = await resolveServiceDealInitializationInTx(db, {
+      tenantId: "tecfag",
+      pipelineId: "pipe-tecfag-sup",
+      stageId: "st-suporte",
+      now: baseNow,
+      collectedData: {
+        "MÁQUINA / PEÇA / INTERESSE": { value: "Solicitação de manual técnico", status: "filled" },
+      },
+    });
+    expect(second.isServicePipeline).toBe(true);
+    expect(second.protocolNumber).toBe("ATD-0002");
+    expect(second.servicePriority).toBe("normal");
+    expect(second.slaDueAt?.toISOString()).toBe("2026-12-10T12:00:00.000Z"); // +48h
+
+    // 3. Idempotência: chamado já inicializado não consome novo protocolo nem sobrescreve prioridade/SLA
+    const idempotent = await resolveServiceDealInitializationInTx(db, {
+      tenantId: "tecfag",
+      pipelineId: "pipe-tecfag-sup",
+      stageId: "st-triagem",
+      now: baseNow,
+      existingProtocolNumber: "ATD-0001",
+      existingServicePriority: "alta",
+      existingSlaDueAt: new Date("2026-12-09T18:00:00.000Z"),
+      collectedData: {
+        "MÁQUINA / PEÇA / INTERESSE": { value: "Solicitação simples", status: "filled" },
+      },
+    });
+    expect(idempotent.isServicePipeline).toBe(true);
+    expect(idempotent.protocolNumber).toBe("ATD-0001");
+    expect(idempotent.servicePriority).toBe("alta");
+    expect(idempotent.slaDueAt?.toISOString()).toBe("2026-12-09T18:00:00.000Z");
+    expect(idempotent.patch).toEqual({});
+
+    // 4. Funil comercial e isolamento entre tenants (valem tentando acessar funil de tecfag) -> no-op absoluto
+    const commercial = await resolveServiceDealInitializationInTx(db, {
+      tenantId: "tecfag",
+      pipelineId: "pipe-tecfag-com",
+      stageId: "st-triagem",
+      now: baseNow,
+    });
+    expect(commercial.isServicePipeline).toBe(false);
+    expect(commercial.patch).toEqual({});
+
+    const crossTenant = await resolveServiceDealInitializationInTx(db, {
+      tenantId: "valem",
+      pipelineId: "pipe-tecfag-sup",
+      stageId: "st-triagem",
+      now: baseNow,
+    });
+    expect(crossTenant.isServicePipeline).toBe(false);
+    expect(crossTenant.patch).toEqual({});
+
+    // Sequência permaneceu exatamente em 2 (nenhuma chamada idempotente ou cross-tenant incrementou)
+    const seqCheck = await pg.query<{ protocol_sequence: number }>(
+      "SELECT protocol_sequence FROM crm_pipelines WHERE id = 'pipe-tecfag-sup'",
+    );
+    expect(seqCheck.rows[0]?.protocol_sequence).toBe(2);
+
+    await pg.close();
+  });
+
+  test("todos os pontos de escrita do Fagner e movimentação cross-funil usam resolveServiceDealInitializationInTx", () => {
+    const files = [
+      "src/lib/valentina/sdr-crm-local.ts",
+      "src/lib/triage/industrial-cwr-crm.ts",
+      "src/lib/triage/industrial-approval-store.ts",
+      "src/lib/crm/crm-service.ts",
+    ];
+    for (const rel of files) {
+      const content = readFileSync(resolve(process.cwd(), rel), "utf8");
+      expect(content).toContain("resolveServiceDealInitializationInTx");
+    }
+
+    const siteHandoff = readFileSync(
+      resolve(process.cwd(), "src/lib/livechat/site-whatsapp-handoff.ts"),
+      "utf8",
+    );
+    expect(siteHandoff).toContain("collectedData: input.data");
+
+    const sdrLocal = readFileSync(
+      resolve(process.cwd(), "src/lib/valentina/sdr-crm-local.ts"),
+      "utf8",
+    );
+    expect(sdrLocal).toContain("Chamado criado automaticamente");
+    expect(sdrLocal).toContain('inArray(crmDeals.status, ["open", "paused"])');
   });
 });

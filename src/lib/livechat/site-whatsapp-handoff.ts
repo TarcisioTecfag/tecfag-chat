@@ -991,6 +991,7 @@ export async function dispatchSiteTriageToWhatsApp(
       clientName: input.clientName,
       companyName: input.companyName,
       actorName: persona.name,
+      collectedData: input.data,
     });
 
     const interSectorConflict =

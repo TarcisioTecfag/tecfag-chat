@@ -28,6 +28,14 @@ import {
 import { eq, and, desc, asc, gte, inArray, or, sql } from "drizzle-orm";
 import { getAiPersona } from "../ai-persona";
 import { ensureCatalogOption } from "../crm/catalogs";
+import { resolveServiceDealInitializationInTx } from "../crm/service-deal-initializer";
+import {
+  getServicePriorityMeta,
+  isServicePipeline,
+  normalizePipelineMode,
+  type PipelineMode,
+  type ServicePriority,
+} from "../crm/service-pipeline-policy";
 import {
   getDefaultSiteCampaignLabel,
   isEffectiveCommercialWin,
@@ -282,14 +290,31 @@ function getCollectedValue(
 function buildTriageSummaryNote(
   params: EnsureLocalCrmDealParams,
   personaName: string,
-  reusedWithin3Hours: boolean
+  reusedWithin3Hours: boolean,
+  serviceMeta?: {
+    isServicePipeline?: boolean;
+    protocolNumber?: string | null;
+    servicePriority?: ServicePriority | null;
+  },
 ): string {
+  const isService = Boolean(serviceMeta?.isServicePipeline);
   const lines: string[] = [
     reusedWithin3Hours
-      ? `🔄 Atendimento vinculado automaticamente pelo ${personaName} SDR (Negociação existente criada há menos de 3 horas)`
-      : `🤖 Negociação criada automaticamente pelo ${personaName} SDR na conclusão da triagem`,
+      ? isService
+        ? `🔄 Atendimento vinculado automaticamente pelo ${personaName} SDR (Chamado existente aberto há menos de 3 horas)`
+        : `🔄 Atendimento vinculado automaticamente pelo ${personaName} SDR (Negociação existente criada há menos de 3 horas)`
+      : isService
+        ? `🤖 Chamado criado automaticamente pelo ${personaName} SDR na conclusão da triagem`
+        : `🤖 Negociação criada automaticamente pelo ${personaName} SDR na conclusão da triagem`,
     `• Cliente: ${params.clientName || "Não informado"}`,
   ];
+
+  if (isService && serviceMeta?.protocolNumber) {
+    lines.push(`• Protocolo: #${serviceMeta.protocolNumber}`);
+  }
+  if (isService && serviceMeta?.servicePriority) {
+    lines.push(`• Prioridade inicial: ${getServicePriorityMeta(serviceMeta.servicePriority).label}`);
+  }
 
   if (params.companyName && params.companyName !== "Empresa não informada") {
     lines.push(`• Empresa: ${params.companyName}`);
@@ -344,6 +369,8 @@ async function resolveTargetPipelineAndStage(
 ): Promise<{
   pipelineId: string;
   pipelineName: string;
+  pipelineMode: PipelineMode;
+  serviceConfig: unknown;
   stageId: string;
   stageName: string;
 }> {
@@ -467,6 +494,8 @@ async function resolveTargetPipelineAndStage(
   return {
     pipelineId: chosenPipeline.id,
     pipelineName: chosenPipeline.name,
+    pipelineMode: normalizePipelineMode(chosenPipeline.mode),
+    serviceConfig: chosenPipeline.serviceConfig,
     stageId: initialStage.id,
     stageName: initialStage.name,
   };
@@ -524,7 +553,14 @@ export async function ensureLocalCrmDealBeforeTransfer(
         const [pipeline] = await tx.select().from(crmPipelines).where(and(eq(crmPipelines.tenantId, tenantId), eq(crmPipelines.id, params.destination.pipelineId))).for("share");
         const [stage] = await tx.select().from(crmStages).where(and(eq(crmStages.tenantId, tenantId), eq(crmStages.id, params.destination.stageId), eq(crmStages.pipelineId, params.destination.pipelineId))).for("share");
         if (!pipeline || !stage || stage.isWinStage || stage.isLossStage) throw new Error("Destino CRM inválido para este tenant");
-        configuredTarget = { pipelineId: pipeline.id, pipelineName: pipeline.name, stageId: stage.id, stageName: stage.name };
+        configuredTarget = {
+          pipelineId: pipeline.id,
+          pipelineName: pipeline.name,
+          pipelineMode: normalizePipelineMode(pipeline.mode),
+          serviceConfig: pipeline.serviceConfig,
+          stageId: stage.id,
+          stageName: stage.name,
+        };
       }
 
       // 1. Extrair documento (CNPJ/CPF) e empresa coletados na triagem
@@ -640,6 +676,7 @@ export async function ensureLocalCrmDealBeforeTransfer(
 
       let recentDealWithin3h: typeof crmDeals.$inferSelect | null = null;
       if (matchConditions.length > 0) {
+        const isServiceConfiguredTarget = configuredTarget?.pipelineMode === "service";
         const [foundRecent] = await tx
           .select()
           .from(crmDeals)
@@ -647,7 +684,16 @@ export async function ensureLocalCrmDealBeforeTransfer(
             and(
               eq(crmDeals.tenantId, tenantId),
               gte(crmDeals.createdAt, threeHoursAgo),
-              ...(params.reuseScope === "person_and_funnel" && configuredTarget ? [eq(crmDeals.pipelineId, configuredTarget.pipelineId), eq(crmDeals.status, "open")] : []),
+              ...(params.reuseScope === "person_and_funnel" && configuredTarget
+                ? [
+                    eq(crmDeals.pipelineId, configuredTarget.pipelineId),
+                    isServiceConfiguredTarget
+                      ? inArray(crmDeals.status, ["open", "paused"])
+                      : eq(crmDeals.status, "open"),
+                  ]
+                : isServiceConfiguredTarget
+                  ? [inArray(crmDeals.status, ["open", "paused"])]
+                  : []),
               or(...matchConditions)
             )
           )
@@ -655,7 +701,45 @@ export async function ensureLocalCrmDealBeforeTransfer(
           .limit(1);
 
         if (foundRecent) {
-          recentDealWithin3h = foundRecent;
+          // Em funis Pós-Venda / Suporte Técnico, nunca reanexar nova demanda a um chamado já finalizado/cancelado
+          if (foundRecent.status === "won" || foundRecent.status === "lost") {
+            let foundPipeIsService = false;
+            try {
+              const [foundPipe] = await tx
+                .select({ mode: crmPipelines.mode })
+                .from(crmPipelines)
+                .where(
+                  and(
+                    eq(crmPipelines.id, foundRecent.pipelineId),
+                    eq(crmPipelines.tenantId, tenantId),
+                  ),
+                )
+                .limit(1);
+              foundPipeIsService = isServicePipeline(foundPipe);
+            } catch {
+              foundPipeIsService = false;
+            }
+            if (foundPipeIsService) {
+              const [foundActiveService] = await tx
+                .select()
+                .from(crmDeals)
+                .where(
+                  and(
+                    eq(crmDeals.tenantId, tenantId),
+                    gte(crmDeals.createdAt, threeHoursAgo),
+                    inArray(crmDeals.status, ["open", "paused"]),
+                    or(...matchConditions),
+                  ),
+                )
+                .orderBy(desc(crmDeals.createdAt))
+                .limit(1);
+              recentDealWithin3h = foundActiveService || null;
+            } else {
+              recentDealWithin3h = foundRecent;
+            }
+          } else {
+            recentDealWithin3h = foundRecent;
+          }
         }
       }
 
@@ -729,7 +813,20 @@ export async function ensureLocalCrmDealBeforeTransfer(
             );
         }
 
-        // A3. Atualizar responsável / conta / customFields no card existente se aplicável
+        // A3. Atualizar responsável / conta / customFields / campos de modo service (se faltantes) no card existente
+        const reusedServiceInit = await resolveServiceDealInitializationInTx(tx, {
+          tenantId,
+          pipelineId: recentDealWithin3h.pipelineId,
+          stageId: recentDealWithin3h.stageId,
+          now,
+          existingProtocolNumber: recentDealWithin3h.protocolNumber,
+          existingServicePriority: recentDealWithin3h.servicePriority,
+          existingSlaDueAt: recentDealWithin3h.slaDueAt,
+          collectedData,
+          triageText: targetFunnel,
+          dealStatus: recentDealWithin3h.status,
+        });
+
         const existingCustom = ((recentDealWithin3h.customFields as Record<string, any>) || {});
         const mergedCustom = {
           ...existingCustom,
@@ -744,6 +841,7 @@ export async function ensureLocalCrmDealBeforeTransfer(
             operatorId: params.reuseScope === "person_and_funnel" ? (targetOperatorId || recentDealWithin3h.operatorId || null) : (recentDealWithin3h.operatorId || targetOperatorId || null),
             accountId: recentDealWithin3h.accountId || resolvedAccountId || null,
             customFields: mergedCustom,
+            ...reusedServiceInit.patch,
             lastActivityAt: now,
             updatedAt: now,
           })
@@ -812,7 +910,11 @@ export async function ensureLocalCrmDealBeforeTransfer(
 
         // A4. Adicionar nota de triagem nas atividades do card
         const resolvedOwnerId = targetOperatorId || recentDealWithin3h.operatorId || null;
-        const noteDescription = buildTriageSummaryNote(normalizedParams, persona.name, true);
+        const noteDescription = buildTriageSummaryNote(normalizedParams, persona.name, true, {
+          isServicePipeline: reusedServiceInit.isServicePipeline,
+          protocolNumber: reusedServiceInit.protocolNumber,
+          servicePriority: reusedServiceInit.servicePriority,
+        });
         await tx.insert(crmDealActivities).values({
           id: `act-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
           tenantId,
@@ -925,8 +1027,16 @@ export async function ensureLocalCrmDealBeforeTransfer(
       }
 
       // B2. Resolver Funil e Etapa Inicial no CRM Local
-      const { pipelineId, pipelineName, stageId, stageName } =
-        configuredTarget || await resolveTargetPipelineAndStage(tx, tenantId, targetFunnel, funnelStage, params.requireConfiguredPipeline);
+      const resolvedTarget =
+        configuredTarget ||
+        (await resolveTargetPipelineAndStage(
+          tx,
+          tenantId,
+          targetFunnel,
+          funnelStage,
+          params.requireConfiguredPipeline,
+        ));
+      const { pipelineId, pipelineName, stageId, stageName } = resolvedTarget;
 
       // B3. Montar título rico e informativo da nova negociação
       const machineOrProduct =
@@ -1010,12 +1120,30 @@ export async function ensureLocalCrmDealBeforeTransfer(
           .where(and(eq(contacts.tenantId, tenantId), eq(contacts.id, contactId)));
       }
 
-      const initialWon = isEffectiveCommercialWin({
-        status: "open",
-        stageIsWin: sectorCtx.stageIsWin,
-        stageName: sectorCtx.stageName || stageName,
-        sectorCurrent: resolvedSector,
+      // B3.5. Modalidade Pós-Venda / Suporte Técnico: protocolo atômico, prioridade inferida e prazo SLA inicial
+      const serviceInit = await resolveServiceDealInitializationInTx(tx, {
+        tenantId,
+        pipelineId,
+        stageId,
+        now,
+        collectedData,
+        triageText: targetFunnel,
+        pipelineHint: {
+          id: pipelineId,
+          mode: resolvedTarget.pipelineMode,
+          serviceConfig: resolvedTarget.serviceConfig,
+        },
+        dealStatus: "open",
       });
+
+      const initialWon =
+        !serviceInit.isServicePipeline &&
+        isEffectiveCommercialWin({
+          status: "open",
+          stageIsWin: sectorCtx.stageIsWin,
+          stageName: sectorCtx.stageName || stageName,
+          sectorCurrent: resolvedSector,
+        });
 
       // B4. Inserir o novo Deal em crm_deals (100% Local, sem enqueueRdCommercial)
       const [createdDeal] = await tx
@@ -1046,6 +1174,9 @@ export async function ensureLocalCrmDealBeforeTransfer(
           sectorOrigin: resolvedSector,
           sectorCurrent: resolvedSector,
           wonAt: initialWon ? now : null,
+          protocolNumber: serviceInit.protocolNumber,
+          servicePriority: serviceInit.servicePriority,
+          slaDueAt: serviceInit.slaDueAt,
           isLegacy: false,
           isTest: Boolean(isTestDeal),
           rating: 0,
@@ -1145,7 +1276,11 @@ export async function ensureLocalCrmDealBeforeTransfer(
       });
 
       // B7. Registrar nota completa da triagem em crm_deal_activities
-      const noteDescription = buildTriageSummaryNote(normalizedParams, persona.name, false);
+      const noteDescription = buildTriageSummaryNote(normalizedParams, persona.name, false, {
+        isServicePipeline: serviceInit.isServicePipeline,
+        protocolNumber: serviceInit.protocolNumber,
+        servicePriority: serviceInit.servicePriority,
+      });
       await tx.insert(crmDealActivities).values({
         id: `act-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
         tenantId,

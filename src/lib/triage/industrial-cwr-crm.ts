@@ -13,6 +13,7 @@ import {
 } from "../../db/schema";
 import { getAiPersona } from "../ai-persona";
 import { ensureCatalogOption } from "../crm/catalogs";
+import { resolveServiceDealInitializationInTx } from "../crm/service-deal-initializer";
 import {
   getDefaultSiteCampaignLabel,
   isTestEntityTitle,
@@ -876,6 +877,20 @@ export async function moveDealOnSdrApproval(
     // Mantém setor atual se helper não conseguir resolver
   }
 
+  // Modalidade Pós-Venda / Suporte Técnico: gera protocolo (#ATD-XXXX), prioridade e SLA inicial ao entrar em funil service
+  const serviceInit = await resolveServiceDealInitializationInTx(tx, {
+    tenantId,
+    pipelineId: targetPipelineId,
+    stageId: targetStageId,
+    now,
+    existingProtocolNumber: existingDeal.protocolNumber,
+    existingServicePriority: existingDeal.servicePriority,
+    existingSlaDueAt: existingDeal.slaDueAt,
+    collectedData: params.collectedData,
+    triageText: params.targetFunnel,
+    dealStatus: existingDeal.status,
+  });
+
   await tx
     .update(crmDeals)
     .set({
@@ -885,6 +900,7 @@ export async function moveDealOnSdrApproval(
       stageId: targetStageId,
       operatorId: targetOperatorId,
       sectorCurrent: nextSectorCurrent,
+      ...serviceInit.patch,
       version: sql`${crmDeals.version} + 1`,
       lastActivityAt: now,
       updatedAt: now,
@@ -1168,6 +1184,7 @@ export async function ensureSiteDealOnWhatsappHandoff(
     clientName?: string | null;
     companyName?: string | null;
     actorName?: string | null;
+    collectedData?: Record<string, { value?: string; status?: string } | string | null | undefined> | null;
   },
 ): Promise<EnsureCwrContactingResult> {
   const {
@@ -1236,6 +1253,27 @@ export async function ensureSiteDealOnWhatsappHandoff(
   }
 
   if (existingDeal) {
+    const existingServiceInit = await resolveServiceDealInitializationInTx(tx, {
+      tenantId,
+      pipelineId: existingDeal.pipelineId,
+      stageId: existingDeal.stageId,
+      now,
+      existingProtocolNumber: existingDeal.protocolNumber,
+      existingServicePriority: existingDeal.servicePriority,
+      existingSlaDueAt: existingDeal.slaDueAt,
+      collectedData: params.collectedData,
+      triageText: normalizedKey,
+      dealStatus: existingDeal.status,
+    });
+    if (Object.keys(existingServiceInit.patch).length > 0) {
+      await tx
+        .update(crmDeals)
+        .set({
+          ...existingServiceInit.patch,
+          updatedAt: now,
+        })
+        .where(and(eq(crmDeals.tenantId, tenantId), eq(crmDeals.id, existingDeal.id)));
+    }
     await ensureConversationDealLinkInTx(tx, tenantId, whatsappConversationId, existingDeal.id, "auto_sdr");
     if (siteConversationId) {
       await ensureConversationDealLinkInTx(tx, tenantId, siteConversationId, existingDeal.id, "auto_sdr");
@@ -1317,6 +1355,16 @@ export async function ensureSiteDealOnWhatsappHandoff(
     }
   }
 
+  const siteServiceInit = await resolveServiceDealInitializationInTx(tx, {
+    tenantId,
+    pipelineId: targetPipelineId!,
+    stageId: targetStageId!,
+    now,
+    collectedData: params.collectedData,
+    triageText: normalizedKey,
+    dealStatus: "open",
+  });
+
   await tx.insert(crmDeals).values({
     id: newDealId,
     tenantId,
@@ -1339,6 +1387,9 @@ export async function ensureSiteDealOnWhatsappHandoff(
     landingPage: inheritedAttr.landingPage || null,
     sectorOrigin: resolvedSector || "suporte_tecnico",
     sectorCurrent: resolvedSector || "suporte_tecnico",
+    protocolNumber: siteServiceInit.protocolNumber,
+    servicePriority: siteServiceInit.servicePriority,
+    slaDueAt: siteServiceInit.slaDueAt,
     isTest: isTestEntityTitle(dealTitle),
     lastActivityAt: now,
     createdAt: now,

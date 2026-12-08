@@ -52,7 +52,6 @@ import { normalizeLossReasonInput, resolveRequiredLossReason } from "./loss-reas
 import {
   computeInitialSlaDueAt,
   computeSlaTransitionPatch,
-  formatProtocolNumber,
   isRetentionOutcome,
   isServicePipeline,
   normalizePipelineMode,
@@ -63,6 +62,7 @@ import {
   type PipelineServiceConfig,
   type ServicePriority,
 } from "./service-pipeline-policy";
+import { resolveServiceDealInitializationInTx } from "./service-deal-initializer";
 import {
   DealClosedAtValidationError,
   formatDateKeySaoPaulo,
@@ -5130,57 +5130,19 @@ export class CrmService {
       }
 
       // Modalidade Pós-Venda / Suporte Técnico: protocolo atômico, prioridade e prazo SLA inicial
-      const pipelineIsService = isServicePipeline(pipeline);
-      let generatedProtocolNumber: string | null = null;
-      let initialServicePriority: ServicePriority | null = null;
-      let initialSlaDueAt: Date | null = data.slaDueAt ?? null;
-      if (pipelineIsService) {
-        const svcConfig = normalizeServiceConfig(pipeline.serviceConfig);
-        initialServicePriority = normalizeServicePriority(data.servicePriority);
-        try {
-          const [seqRow] = await tx
-            .update(crmPipelines)
-            .set({ protocolSequence: sql`${crmPipelines.protocolSequence} + 1` })
-            .where(and(eq(crmPipelines.id, pipeline.id), eq(crmPipelines.tenantId, tenantId)))
-            .returning({ protocolSequence: crmPipelines.protocolSequence });
-          if (seqRow?.protocolSequence) {
-            generatedProtocolNumber = formatProtocolNumber(
-              svcConfig.protocolPrefix,
-              seqRow.protocolSequence,
-            );
-          }
-        } catch {
-          // Ignora em mocks parciais de testes unitários
-        }
-        if (!initialSlaDueAt) {
-          let stageSettingsRow: {
-            slaEnabled: boolean;
-            slaDuration: number | null;
-            slaUnit: string;
-          } | null = null;
-          try {
-            const [ss] = await tx
-              .select({
-                slaEnabled: crmStageSettings.slaEnabled,
-                slaDuration: crmStageSettings.slaDuration,
-                slaUnit: crmStageSettings.slaUnit,
-              })
-              .from(crmStageSettings)
-              .where(
-                and(
-                  eq(crmStageSettings.stageId, data.stageId),
-                  eq(crmStageSettings.tenantId, tenantId),
-                ),
-              )
-              .limit(1);
-            stageSettingsRow = ss || null;
-          } catch {
-            // Ignora em mocks parciais
-          }
-          const slaHours = resolveSlaDurationHours(stageSettingsRow, svcConfig);
-          initialSlaDueAt = computeInitialSlaDueAt(now, slaHours);
-        }
-      }
+      const serviceInit = await resolveServiceDealInitializationInTx(tx, {
+        tenantId,
+        pipelineId: data.pipelineId,
+        stageId: data.stageId,
+        now,
+        explicitServicePriority: data.servicePriority,
+        explicitSlaDueAt: data.slaDueAt ?? null,
+        pipelineHint: pipeline,
+        dealStatus: initialWon ? "won" : "open",
+      });
+      const generatedProtocolNumber = serviceInit.protocolNumber;
+      const initialServicePriority = serviceInit.servicePriority;
+      const initialSlaDueAt = serviceInit.slaDueAt;
 
       // 7. Inserção do Deal
       const [deal] = await tx
@@ -6188,6 +6150,7 @@ export class CrmService {
       // Carrega modalidade do funil alvo para aplicar regras comerciais vs Pós-Venda/Suporte
       let targetPipelineMode: PipelineMode = "commercial";
       let targetServiceConfig: PipelineServiceConfig = normalizeServiceConfig({});
+      let targetPipeMeta: { mode?: string | null; serviceConfig?: unknown } | null = null;
       try {
         const [pipeMeta] = await tx
           .select({
@@ -6198,6 +6161,7 @@ export class CrmService {
           .where(and(eq(crmPipelines.id, targetPipelineId), eq(crmPipelines.tenantId, tenantId)))
           .limit(1);
         if (pipeMeta) {
+          targetPipeMeta = pipeMeta;
           targetPipelineMode = normalizePipelineMode(pipeMeta.mode);
           targetServiceConfig = normalizeServiceConfig(pipeMeta.serviceConfig);
         }
@@ -6322,9 +6286,41 @@ export class CrmService {
         }
       }
 
-      // Se mudou de etapa em funil 'service' enquanto aberto e a etapa destino possui SLA próprio, recalcula SLA
+      // Se um card entra em um funil Pós-Venda/Suporte vindo de outro funil, inicializa protocolo,
+      // prioridade e SLA inicial (preservando cards legados já existentes no mesmo funil).
+      if (isTargetServiceMode && pipelineChanged) {
+        const entryInit = await resolveServiceDealInitializationInTx(tx, {
+          tenantId,
+          pipelineId: targetPipelineId,
+          stageId: updates.stageId || current.stageId,
+          now,
+          existingProtocolNumber: current.protocolNumber,
+          existingServicePriority:
+            (setPayload.servicePriority as string | null | undefined) ?? current.servicePriority,
+          existingSlaDueAt:
+            setPayload.slaDueAt !== undefined
+              ? (setPayload.slaDueAt as Date | null)
+              : current.slaDueAt,
+          explicitServicePriority: updates.servicePriority,
+          explicitSlaDueAt: updates.slaDueAt,
+          pipelineHint: targetPipeMeta,
+          dealStatus: effectiveNewStatus ?? current.status,
+        });
+        if (entryInit.patch.protocolNumber !== undefined) {
+          setPayload.protocolNumber = entryInit.patch.protocolNumber;
+        }
+        if (entryInit.patch.servicePriority !== undefined) {
+          setPayload.servicePriority = entryInit.patch.servicePriority;
+        }
+        if (entryInit.patch.slaDueAt !== undefined && updates.slaDueAt === undefined) {
+          setPayload.slaDueAt = entryInit.patch.slaDueAt;
+        }
+      }
+
+      // Se mudou de etapa dentro do mesmo funil 'service' enquanto aberto e a etapa destino possui SLA próprio, recalcula SLA
       if (
         isTargetServiceMode &&
+        !pipelineChanged &&
         stageChanged &&
         updates.stageId &&
         updates.slaDueAt === undefined &&

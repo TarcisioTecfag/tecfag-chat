@@ -27,6 +27,7 @@ import { getBrtTodayYmd, isOperatorOnLeaveToday } from "../valentina/rodizio-typ
 import { isSiteConversationId } from "../livechat/site-channel-policy";
 import { getMetaServiceWindow } from "../whatsapp/meta-policy";
 import { ensureCwrDealOnContacting, moveDealOnSdrApproval } from "./industrial-cwr-crm";
+import { resolveServiceDealInitializationInTx } from "../crm/service-deal-initializer";
 import { resolveEffectiveCatalogLine, type MachineDecision } from "./industrial-decisor";
 import { industrialHandoffMessage } from "./industrial-handoff";
 import { archiveDuplicateInProgressWhatsappFlowsForContact } from "./industrial-handoff-store";
@@ -2939,11 +2940,22 @@ export async function completeIndustrialTriageWithoutTransfer(
             createdAt: now,
           });
         } else if (input.targetPipelineId && input.targetStageId) {
+          const dismissServiceInit = await resolveServiceDealInitializationInTx(tx, {
+            tenantId,
+            pipelineId: input.targetPipelineId,
+            stageId: input.targetStageId,
+            now,
+            existingProtocolNumber: linked.deal.protocolNumber,
+            existingServicePriority: linked.deal.servicePriority,
+            existingSlaDueAt: linked.deal.slaDueAt,
+            dealStatus: linked.deal.status,
+          });
           await tx
             .update(crmDeals)
             .set({
               pipelineId: input.targetPipelineId,
               stageId: input.targetStageId,
+              ...dismissServiceInit.patch,
               version: sql`${crmDeals.version} + 1`,
               updatedAt: now,
             })

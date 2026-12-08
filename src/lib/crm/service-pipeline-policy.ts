@@ -450,3 +450,90 @@ export function isRetentionOutcome(
   if (!outcome) return false;
   return RETENTION_OUTCOME_REGEX.test(outcome);
 }
+
+const SERVICE_PRIORITY_NEGATED_STOP_RE =
+  /\b(?:nao|nem)\s+(?:esta|ta|ficou)\s+(?:totalmente\s+|completamente\s+)?parad[ao]\b/;
+
+const SERVICE_PRIORITY_CRITICAL_RE =
+  /\b(?:(?:maquina|equipamento|seladora|envasadora|dosadora|empacotadora|rotuladora|datador\w*|embaladora|arqueadora|esteira|tunel|linha|producao|fabrica|operacao)\s+(?:esta\s+|ta\s+|ficou\s+|totalmente\s+|completamente\s+|toda\s+)?(?:parad[ao]s?|parou(?:\s+de\s+funcionar)?|travad[ao]s?|travou|queimou|queimad[ao]|nao\s+(?:liga|funciona|sela|envasa|anda|aquece)|sem\s+funcionar)|parou\s+de\s+funcionar|parou\s+tudo|parou\s+a\s+producao|parou\s+a\s+linha|parada\s+total|producao\s+parada|linha\s+parada|maquina\s+parada|equipamento\s+parado|emergencia|prioridade\s+critica)\b/;
+
+const SERVICE_PRIORITY_HIGH_RE =
+  /\b(?:urgent[ei]\w*|urgencia|prioridade\s+alta|com\s+pressa|muito\s+atrasad[ao]|entrega\s+atrasada|pedido\s+atrasado|nao\s+chegou|nao\s+recebemos|nao\s+recebi|veio\s+(?:quebrad[ao]|danificad[ao]|errad[ao]|faltando)|avaria|curto[\s-]circuito|faisca|fumaca|vazando|vazamento|choque)\b/;
+
+/**
+ * Normaliza texto livre de triagem (remove acentos e caixa) para inferência determinística
+ * de prioridade operacional sem chamadas extras de IA.
+ */
+function normalizeServiceTriageText(raw: string): string {
+  return raw
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Extrai apenas os campos preenchidos relevantes da triagem (ignorando metadados `_...`
+ * e placeholders como `Aguardando...`) para compor o contexto textual de prioridade.
+ */
+export function extractServiceTriageContextText(
+  collectedData?: Record<string, { value?: string; status?: string } | string | null | undefined> | null,
+  extraTexts?: ReadonlyArray<string | null | undefined>,
+): string {
+  const parts: string[] = [];
+
+  if (collectedData && typeof collectedData === "object") {
+    for (const [key, entry] of Object.entries(collectedData)) {
+      if (!key || key.startsWith("_")) continue;
+      if (typeof entry === "string") {
+        const trimmed = entry.trim();
+        if (trimmed && trimmed !== "Aguardando...") parts.push(trimmed);
+        continue;
+      }
+      if (!entry || typeof entry !== "object") continue;
+      if (entry.status === "pending") continue;
+      const val = typeof entry.value === "string" ? entry.value.trim() : "";
+      if (val && val !== "Aguardando...") {
+        parts.push(val);
+      }
+    }
+  }
+
+  if (Array.isArray(extraTexts)) {
+    for (const item of extraTexts) {
+      if (typeof item === "string" && item.trim()) {
+        parts.push(item.trim());
+      }
+    }
+  }
+
+  return parts.join(" | ");
+}
+
+/**
+ * Infere a prioridade inicial de um chamado Pós-Venda / Suporte Técnico a partir do relato
+ * já coletado na triagem do cliente:
+ * - `critica`: máquina/equipamento/linha/produção parada, parou de funcionar ou não liga/aquece
+ * - `alta`: urgência explícita, atraso de entrega/pedido não recebido, avaria/curto/vazamento
+ * - `normal`: padrão para demais atendimentos
+ */
+export function inferServicePriorityFromTriageText(rawText?: string | null): ServicePriority {
+  if (!rawText || typeof rawText !== "string") return "normal";
+  const normalized = normalizeServiceTriageText(rawText);
+  if (!normalized) return "normal";
+
+  if (
+    !SERVICE_PRIORITY_NEGATED_STOP_RE.test(normalized) &&
+    SERVICE_PRIORITY_CRITICAL_RE.test(normalized)
+  ) {
+    return "critica";
+  }
+
+  if (SERVICE_PRIORITY_HIGH_RE.test(normalized)) {
+    return "alta";
+  }
+
+  return "normal";
+}
