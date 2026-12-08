@@ -68,6 +68,7 @@ export function reportRowNeedsHeal(
   row: { stage?: string | null; reportData?: unknown; period?: string | null; type?: string | null },
   scopeKey: string,
   expectedProfile: string,
+  expectedPipelineIds?: string[],
 ): boolean {
   if (scopeKey === "all") return false;
   if (row.stage !== "rascunho") return false;
@@ -78,6 +79,13 @@ export function reportRowNeedsHeal(
   if (builderVer < REPORT_BUILDER_VERSION) return true;
   if (vol === 0) return true;
   if (prof !== expectedProfile) return true;
+  if (Array.isArray(expectedPipelineIds)) {
+    const actualKey = Array.isArray(data?.linkedPipelineIds)
+      ? [...data.linkedPipelineIds].sort().join(",")
+      : "";
+    const expectedKey = [...expectedPipelineIds].sort().join(",");
+    if (actualKey !== expectedKey) return true;
+  }
   return false;
 }
 
@@ -102,9 +110,12 @@ async function ensureRealReportsCompiled(
   const scopeLabel = scopeKey !== "all" ? (scope?.scopeLabel ?? null) : null;
   const scopeSectorIds = scopeKey !== "all" && Array.isArray(scope?.sectorIds) ? scope.sectorIds : [];
   const expectedProfile = scope?.reportProfile ?? "comercial";
+  const expectedPipelineIds = Array.isArray(scope?.pipelineIds)
+    ? [...scope.pipelineIds].sort()
+    : [];
   const now = new Date();
   const todayBrt = getBrtDateString(now);
-  const memoKey = `${tenantId}|${scopeKey}|${expectedProfile}|v${REPORT_BUILDER_VERSION}|${todayBrt}`;
+  const memoKey = `${tenantId}|${scopeKey}|${expectedProfile}|p:${expectedPipelineIds.join(",")}|v${REPORT_BUILDER_VERSION}|${todayBrt}`;
   if (ensuredScopeKeysToday.has(memoKey)) return;
 
   let healedCount = 0;
@@ -134,7 +145,7 @@ async function ensureRealReportsCompiled(
         .where(and(eq(aiReports.tenantId, tenantId), eq(aiReports.scopeKey, scopeKey)));
 
       for (const row of existingAllScoped) {
-        if (!reportRowNeedsHeal(row, scopeKey, expectedProfile)) continue;
+        if (!reportRowNeedsHeal(row, scopeKey, expectedProfile, expectedPipelineIds)) continue;
         const weekend = row.type === "daily" && isBrtWeekend(row.period);
         const anchor =
           row.type === "daily" && /^\d{4}-\d{2}-\d{2}$/.test(row.period)
@@ -398,6 +409,7 @@ export const Route = createFileRoute("/api/gestao/reports-v2")({
                   operatorIds: gestaoScope.effectiveOperatorIds
                     ? Array.from(gestaoScope.effectiveOperatorIds)
                     : [],
+                  pipelineIds: gestaoScope.linkedPipelineIds,
                   includeUnassigned: gestaoScope.includeUnassigned,
                   reportProfile: gestaoScope.scopeReportProfile,
                 }
@@ -416,9 +428,12 @@ export const Route = createFileRoute("/api/gestao/reports-v2")({
             .limit(200);
 
           const expectedProfile = reportScope?.reportProfile ?? "comercial";
+          const expectedPipelineIds = reportScope?.pipelineIds ?? [];
           const needsHealOrCompile =
             baseReports.length === 0 ||
-            baseReports.some((r) => reportRowNeedsHeal(r, targetScopeKey, expectedProfile));
+            baseReports.some((r) =>
+              reportRowNeedsHeal(r, targetScopeKey, expectedProfile, expectedPipelineIds),
+            );
 
           if (needsHealOrCompile) {
             await ensureRealReportsCompiled(tenantId, reportScope);

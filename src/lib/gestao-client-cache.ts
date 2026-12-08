@@ -14,7 +14,7 @@ interface CachedRecord<T> {
 }
 
 const memoryStore = new Map<string, CachedRecord<unknown>>();
-const STORAGE_PREFIX = "gestao_swr_v2:";
+const STORAGE_PREFIX = "gestao_swr_v3:";
 const DEFAULT_MAX_AGE_MS = 120_000; // 2 minutos
 
 function buildFullKey(tenantId: string, namespace: string, key: string): string {

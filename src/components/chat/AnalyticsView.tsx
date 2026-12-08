@@ -3473,6 +3473,7 @@ export function AnalyticsView() {
           scopeLabel={gestaoScope.scopeLabel}
           scopeInitialized={gestaoScope.initialized}
           reportProfile={gestaoScope.activeReportProfile}
+          linkedPipelineNames={gestaoScope.activeLinkedPipelineNames}
         />
       ) : (
         <div className="flex-1 overflow-y-auto scrollbar-thin px-3 md:px-5 py-4 flex flex-col">

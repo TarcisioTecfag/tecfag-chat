@@ -397,6 +397,13 @@ const migrations = [
       import.meta.url,
     ),
   },
+  {
+    name: "0080_sector_pipelines",
+    url: new URL(
+      "../src/db/migrations/0080_sector_pipelines.sql",
+      import.meta.url,
+    ),
+  },
 ];
 const databaseUrl = process.env.DATABASE_URL;
 

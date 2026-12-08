@@ -96,6 +96,7 @@ export interface ReportScopeFilter {
   scopeLabel?: string | null;
   sectorIds?: string[];
   operatorIds?: string[] | null;
+  pipelineIds?: string[] | null;
   includeUnassigned?: boolean;
   reportProfile?: ScopeReportProfile;
 }
@@ -112,7 +113,7 @@ export function buildScopedReportId(
   return `${base}-sc-${hash}`;
 }
 
-export const REPORT_BUILDER_VERSION = 2;
+export const REPORT_BUILDER_VERSION = 3;
 
 export type StoredReport = {
   id: string;
@@ -123,6 +124,7 @@ export type StoredReport = {
   scopeKey?: string;
   scopeLabel?: string | null;
   reportProfile?: ScopeReportProfile;
+  linkedPipelineIds?: string[];
   builderVersion?: number;
   generatedAt: string;
   syncedAt: string;
@@ -326,18 +328,22 @@ type StageDistributionItem = {
   count: number;
 };
 
-type RawKpis = {
+export type RawKpis = {
   volume: number;
   totalChats: number;
   closed: number;
   unansweredChats: number;
   sla: number;
+  hasSlaSample: boolean;
   overdueSlaCount: number;
   frt: number;
+  hasFrtSample: boolean;
   qa: number;
+  hasQaSample: boolean;
   satisfied: number;
   neutral: number;
   frustrated: number;
+  hasSentimentSample: boolean;
   totalAudits: number;
   frictionAuditsCount: number;
   // Métricas comerciais CRM
@@ -367,6 +373,50 @@ type RawKpis = {
 };
 
 const RESOLVED_STAGE_REGEX = /(finaliz|conclu|resolvid|encerrad|entregue|solucionad)/i;
+const TEST_PIPELINE_REGEX = /(funil\s+de\s+teste|\btestes?\b)/i;
+const POS_VENDA_PIPELINE_REGEX = /(suporte|pos[\s-]?venda|p[oó]s[\s-]?venda|assist[eê]ncia|atendimento|sac|chamado|ouvidoria)/i;
+const FINANCEIRO_PIPELINE_REGEX = /(financ|cobran[cç]a|faturamento|fiscal|contab)/i;
+
+export function matchesDealReportProfile(
+  reportProfile: ScopeReportProfile,
+  pipelineName: string,
+  sectorCurrent?: string | null,
+): boolean {
+  if (TEST_PIPELINE_REGEX.test(pipelineName)) return false;
+  if (reportProfile === "pos_venda") {
+    const secNorm = (sectorCurrent || "").toLowerCase();
+    return (
+      POS_VENDA_PIPELINE_REGEX.test(pipelineName) ||
+      /(suporte|pos_venda|pos-venda|assistencia|sac)/.test(secNorm)
+    );
+  }
+  if (reportProfile === "financeiro") {
+    const secNorm = (sectorCurrent || "").toLowerCase();
+    return FINANCEIRO_PIPELINE_REGEX.test(pipelineName) || secNorm.includes("financ");
+  }
+  return true;
+}
+
+/**
+ * Filtro híbrido de negociações/chamados por escopo:
+ * 1. Nunca inclui funis de teste (ex.: FUNIL DE TESTE / FUNIL DE TESTES).
+ * 2. Se o(s) setor(es) do escopo possuem funis CRM vinculados (`scopedPipelineIds`),
+ *    exige que o card pertença explicitamente a um desses funis (além do filtro de
+ *    operadores do setor aplicado pelo chamador).
+ * 3. Caso contrário, aplica a classificação de perfil operacional (`matchesDealReportProfile`).
+ */
+export function matchesDealForScope(
+  deal: { pipelineId?: string | null; sectorCurrent?: string | null },
+  pipelineName: string,
+  reportProfile: ScopeReportProfile,
+  scopedPipelineIds?: Set<string> | null,
+): boolean {
+  if (TEST_PIPELINE_REGEX.test(pipelineName)) return false;
+  if (scopedPipelineIds && scopedPipelineIds.size > 0) {
+    return Boolean(deal.pipelineId && scopedPipelineIds.has(deal.pipelineId));
+  }
+  return matchesDealReportProfile(reportProfile, pipelineName, deal.sectorCurrent);
+}
 
 async function aggregateKpis(
   tenantId: string,
@@ -381,6 +431,10 @@ async function aggregateKpis(
     isScoped && Array.isArray(scope?.operatorIds) ? new Set(scope.operatorIds) : null;
   const scopedSecSet =
     isScoped && Array.isArray(scope?.sectorIds) ? new Set(scope.sectorIds) : null;
+  const scopedPipelineSet =
+    isScoped && Array.isArray(scope?.pipelineIds) && scope.pipelineIds.length > 0
+      ? new Set(scope.pipelineIds)
+      : null;
   const includeUnassigned = Boolean(scope?.includeUnassigned);
 
   const matchesConvScope = (c: { operatorId?: string | null; sectorId?: string | null }) => {
@@ -557,9 +611,18 @@ async function aggregateKpis(
     ? rawDailyMetricsRows.filter((r) => matchesOpScope(r.operatorId))
     : rawDailyMetricsRows;
 
-  // 4. Negociações / Chamados CRM e Atividades no período
+  // 4. Negociações / Chamados CRM e Atividades no período (exclui testes e legados arquivados)
   const [rawTenantDeals, rawStages, rawPipelines] = await Promise.all([
-    db.select().from(crmDeals).where(eq(crmDeals.tenantId, tenantId)),
+    db
+      .select()
+      .from(crmDeals)
+      .where(
+        and(
+          eq(crmDeals.tenantId, tenantId),
+          eq(crmDeals.isTest, false),
+          eq(crmDeals.isLegacy, false),
+        ),
+      ),
     db
       .select({
         id: crmStages.id,
@@ -587,9 +650,11 @@ async function aggregateKpis(
     });
   }
 
-  const allTenantDeals = isScoped
-    ? rawTenantDeals.filter((d) => matchesOpScope(d.operatorId))
-    : rawTenantDeals;
+  const allTenantDeals = rawTenantDeals.filter((d) => {
+    if (isScoped && !matchesOpScope(d.operatorId)) return false;
+    const pName = pipelineNameById.get(d.pipelineId) || "";
+    return matchesDealForScope(d, pName, reportProfile, scopedPipelineSet);
+  });
 
   const dealsCreated = allTenantDeals.filter(
     (d) => d.createdAt >= start && d.createdAt < end,
@@ -731,23 +796,19 @@ async function aggregateKpis(
     allPendingActivities.filter((a) => a.dueDate && a.dueDate < end).length +
     periodTasks.filter((t) => t.status !== "done" && t.status !== "completed" && t.dueDate && t.dueDate < end).length;
 
-  // Cálculo consolidado de SLA e FRT
+  // Cálculo consolidado de SLA e FRT — APENAS com amostra real (zero números inventados/hardcoded)
   const totalSlaLogs = slaLogs.length;
   const overdueSlaLogs = slaLogs.filter((l) => l.isOverdue).length;
   const odmConvs = dailyMetricsRows.reduce((s, r) => s + (r.totalConversations ?? 0), 0);
   const odmOverdue = dailyMetricsRows.reduce((s, r) => s + (r.overdueCount ?? 0), 0);
 
-  let metSlaPct = 94.0;
-  let overdueSlaCount = overdueSlaLogs + odmOverdue;
+  const hasSlaSample = totalSlaLogs > 0 || odmConvs > 0;
+  let metSlaPct = 0;
+  const overdueSlaCount = overdueSlaLogs + odmOverdue;
   if (totalSlaLogs > 0) {
     metSlaPct = ((totalSlaLogs - overdueSlaLogs) / totalSlaLogs) * 100;
   } else if (odmConvs > 0) {
     metSlaPct = Math.max(0, ((odmConvs - odmOverdue) / odmConvs) * 100);
-  } else if (periodActivities.length + tasksOverdueCount > 0) {
-    const totalOpsItems = Math.max(1, periodActivities.length + dealsTouched.length);
-    const latePenalty = Math.min(totalOpsItems, unansweredChats + Math.min(tasksOverdueCount, Math.ceil(totalOpsItems * 0.25)));
-    metSlaPct = Math.max(68, ((totalOpsItems - latePenalty) / totalOpsItems) * 100);
-    overdueSlaCount = latePenalty;
   }
 
   const validResponseTimes = slaLogs
@@ -757,14 +818,15 @@ async function aggregateKpis(
     .map((r) => r.avgResponseTimeSeconds)
     .filter((v): v is number => typeof v === "number" && v > 0);
 
-  let avgFRT = 115;
+  const hasFrtSample = validResponseTimes.length > 0 || odmResponseTimes.length > 0;
+  let avgFRT = 0;
   if (validResponseTimes.length > 0) {
     avgFRT = validResponseTimes.reduce((sum, val) => sum + val, 0) / validResponseTimes.length;
   } else if (odmResponseTimes.length > 0) {
     avgFRT = odmResponseTimes.reduce((sum, val) => sum + val, 0) / odmResponseTimes.length;
   }
 
-  // 5. Auditorias de QA e Sentimento (ignorando testes descartados)
+  // 5. Auditorias de QA e Sentimento (ignorando testes descartados e sem inventar dados quando não houve atendimento)
   const rawAudits = await db
     .select()
     .from(aiConversationAudits)
@@ -780,21 +842,26 @@ async function aggregateKpis(
     ? rawAudits.filter((a) => matchesOpScope(a.operatorId) || scopedConvIdSet.has(a.conversationId))
     : rawAudits;
 
-  // Se não houver auditoria exatamente na janela, busca amostra recente do escopo
+  // Só usa amostra recente (últimos 14 dias) se houve atendimentos no período mas ainda sem auditoria concluída na janela
+  const recentAuditCutoff = new Date(end.getTime() - 14 * 24 * 60 * 60 * 1000);
   const fallbackAudits =
     audits.length > 0
       ? audits
-      : await db
+      : effectiveTotalChats > 0
+      ? await db
           .select()
           .from(aiConversationAudits)
           .where(
             and(
               eq(aiConversationAudits.tenantId, tenantId),
+              gte(aiConversationAudits.auditedAt, recentAuditCutoff),
+              lt(aiConversationAudits.auditedAt, end),
               sql`COALESCE(${aiConversationAudits.rawAiResponse}->>'dismissedAsTest', 'false') != 'true'`,
             ),
           )
           .orderBy(desc(aiConversationAudits.auditedAt))
-          .limit(isScoped ? 80 : 25);
+          .limit(isScoped ? 80 : 25)
+      : [];
 
   const effectiveAudits = isScoped
     ? fallbackAudits
@@ -806,11 +873,10 @@ async function aggregateKpis(
     .map((a) => a.performanceScore)
     .filter((v): v is number => typeof v === "number" && v > 0);
 
-  // Se não houver auditorias mas houver negócios/atividades, deriva nota da saúde operacional do período
-  const avgScore =
-    scores.length > 0
-      ? scores.reduce((sum, val) => sum + val, 0) / scores.length
-      : Math.min(96, Math.max(72, Math.round(metSlaPct * 0.92)));
+  const hasQaSample = scores.length > 0;
+  const avgScore = hasQaSample
+    ? scores.reduce((sum, val) => sum + val, 0) / scores.length
+    : 0;
 
   const satisfiedCount = effectiveAudits.filter((a) => a.clientSentiment === "satisfeito").length;
   const neutralCount = effectiveAudits.filter((a) => a.clientSentiment === "neutro").length;
@@ -820,20 +886,14 @@ async function aggregateKpis(
   ).length;
   const totalSentiment = satisfiedCount + neutralCount + frustratedCount;
 
-  // Se não houver auditorias de sentimento, estima a distribuição a partir da conversão (ganhos vs perdas/atrasos)
-  let satisfiedPct = 82;
-  let neutralPct = 12;
-  let frustratedPct = 6;
-  if (totalSentiment > 0) {
+  const hasSentimentSample = totalSentiment > 0;
+  let satisfiedPct = 0;
+  let neutralPct = 0;
+  let frustratedPct = 0;
+  if (hasSentimentSample) {
     satisfiedPct = Math.round((satisfiedCount / totalSentiment) * 100);
     neutralPct = Math.round((neutralCount / totalSentiment) * 100);
     frustratedPct = Math.max(0, 100 - satisfiedPct - neutralPct);
-  } else if (dealsWon.length + dealsLost.length > 0) {
-    const totalClosed = dealsWon.length + dealsLost.length;
-    const winRatio = dealsWon.length / totalClosed;
-    satisfiedPct = Math.min(92, Math.max(60, Math.round(68 + winRatio * 24)));
-    frustratedPct = Math.min(25, Math.max(4, Math.round((1 - winRatio) * 14)));
-    neutralPct = Math.max(0, 100 - satisfiedPct - frustratedPct);
   }
 
   // 6. Performance por Consultor no período
@@ -923,7 +983,7 @@ async function aggregateKpis(
       ? effectiveTotalChats
       : Math.max(dealsTouched.length + periodActivities.length, dealsCreated.length);
 
-  // Fontes dinâmicas exibidas nos chips do Hero (respeitando perfil operacional do setor)
+  // Fontes dinâmicas exibidas nos chips do Hero (apenas evidências reais — zero chips fantasma)
   const sources: string[] = [];
   if (reportProfile === "pos_venda") {
     if (effectiveTotalChats > 0) sources.push(`${effectiveTotalChats} atendimentos ativos`);
@@ -931,27 +991,30 @@ async function aggregateKpis(
     if (cardsResolvedCount > 0) sources.push(`${cardsResolvedCount} chamados resolvidos`);
     if (audits.length > 0) sources.push(`${audits.length} auditorias QA`);
     if (periodActivities.length > 0) sources.push(`${periodActivities.length} acompanhamentos`);
-    if (sources.length < 3) {
-      sources.push("SLA & Tempos", "Satisfação do Cliente", `${openBacklogCount} chamados em aberto`);
-    }
+    if (hasSlaSample && sources.length < 4) sources.push("SLA & Tempos");
+    if (hasSentimentSample && sources.length < 4) sources.push("Satisfação do Cliente");
+    if (openBacklogCount > 0) sources.push(`${openBacklogCount} chamados em aberto`);
+    if (effectiveVolume === 0) sources.unshift("Sem novos atendimentos no período");
   } else if (reportProfile === "financeiro") {
     if (effectiveTotalChats > 0) sources.push(`${effectiveTotalChats} atendimentos ativos`);
     if (cardsTouchedCount > 0) sources.push(`${cardsTouchedCount} demandas financeiras`);
     if (cardsResolvedCount > 0) sources.push(`${cardsResolvedCount} demandas concluídas`);
     if (audits.length > 0) sources.push(`${audits.length} auditorias QA`);
     if (periodActivities.length > 0) sources.push(`${periodActivities.length} rotinas registradas`);
-    if (sources.length < 3) {
-      sources.push("SLA & Tempos", "Qualidade & Retorno", `${openBacklogCount} pendências abertas`);
-    }
+    if (hasSlaSample && sources.length < 4) sources.push("SLA & Tempos");
+    if (hasSentimentSample && sources.length < 4) sources.push("Qualidade & Retorno");
+    if (openBacklogCount > 0) sources.push(`${openBacklogCount} pendências abertas`);
+    if (effectiveVolume === 0) sources.unshift("Sem novos atendimentos no período");
   } else {
     if (effectiveTotalChats > 0) sources.push(`${effectiveTotalChats} conversas ativas`);
     if (dealsTouched.length > 0) sources.push(`${dealsTouched.length} negociações CRM`);
     if (dealsWon.length > 0) sources.push(`${dealsWon.length} vendas (${formatCurrencyBR(dealsWonValue)})`);
     if (audits.length > 0) sources.push(`${audits.length} auditorias QA`);
     if (periodActivities.length > 0) sources.push(`${periodActivities.length} atividades CRM`);
-    if (sources.length < 3) {
-      sources.push("SLA & Tempos", "Sentimento por IA", `Pipeline ${formatCurrencyBR(openPipelineValue)}`);
-    }
+    if (hasSlaSample && sources.length < 4) sources.push("SLA & Tempos");
+    if (hasSentimentSample && sources.length < 4) sources.push("Sentimento por IA");
+    if (openPipelineCount > 0) sources.push(`Pipeline ${formatCurrencyBR(openPipelineValue)}`);
+    if (effectiveVolume === 0) sources.unshift("Sem movimentação no período");
   }
 
   return {
@@ -959,13 +1022,17 @@ async function aggregateKpis(
     totalChats: effectiveTotalChats,
     closed: closedChats > 0 ? closedChats : (isServiceProfile ? cardsResolvedCount : dealsWon.length) + tasksCompletedCount,
     unansweredChats,
-    sla: parseFloat(metSlaPct.toFixed(1)),
+    sla: hasSlaSample ? parseFloat(metSlaPct.toFixed(1)) : 0,
+    hasSlaSample,
     overdueSlaCount,
-    frt: Math.round(avgFRT),
-    qa: parseFloat((avgScore / 10).toFixed(1)),
+    frt: hasFrtSample ? Math.round(avgFRT) : 0,
+    hasFrtSample,
+    qa: hasQaSample ? parseFloat((avgScore / 10).toFixed(1)) : 0,
+    hasQaSample,
     satisfied: satisfiedPct,
     neutral: neutralPct,
     frustrated: frustratedPct,
+    hasSentimentSample,
     totalAudits: audits.length,
     frictionAuditsCount,
     dealsCreatedCount: dealsCreated.length,
@@ -1086,28 +1153,45 @@ async function buildVolumeSeries(
     return labels.map((label) => ({ label, value: buckets.get(label) ?? 0 }));
   }
 
-  // Fallback para cards CRM criados/atualizados no período quando não houve mensagens no WhatsApp
+  // Fallback para cards CRM reais criados/atualizados no período quando não houve mensagens no WhatsApp
+  const reportProfile: ScopeReportProfile = scope?.reportProfile ?? "comercial";
+  const scopedPipelineSet =
+    isScoped && Array.isArray(scope?.pipelineIds) && scope.pipelineIds.length > 0
+      ? new Set(scope.pipelineIds)
+      : null;
+  const allPipelines = await db
+    .select({ id: crmPipelines.id, name: crmPipelines.name })
+    .from(crmPipelines)
+    .where(eq(crmPipelines.tenantId, tenantId));
+  const pipeNameById = new Map(allPipelines.map((p) => [p.id, p.name]));
+
   const rawDeals = await db
     .select({
       createdAt: crmDeals.createdAt,
       updatedAt: crmDeals.updatedAt,
       operatorId: crmDeals.operatorId,
+      pipelineId: crmDeals.pipelineId,
+      sectorCurrent: crmDeals.sectorCurrent,
     })
     .from(crmDeals)
     .where(
       and(
         eq(crmDeals.tenantId, tenantId),
+        eq(crmDeals.isTest, false),
+        eq(crmDeals.isLegacy, false),
         or(
           and(gte(crmDeals.createdAt, start), lt(crmDeals.createdAt, end)),
           and(gte(crmDeals.updatedAt, start), lt(crmDeals.updatedAt, end)),
         ),
       ),
     );
-  const deals = isScoped
-    ? rawDeals.filter((d) =>
-        d.operatorId ? Boolean(scopedOpSet?.has(d.operatorId)) : includeUnassigned,
-      )
-    : rawDeals;
+  const deals = rawDeals.filter((d) => {
+    if (!matchesDealForScope(d, pipeNameById.get(d.pipelineId) || "", reportProfile, scopedPipelineSet)) {
+      return false;
+    }
+    if (!isScoped) return true;
+    return d.operatorId ? Boolean(scopedOpSet?.has(d.operatorId)) : includeUnassigned;
+  });
 
   for (const d of deals) {
     const dt = d.createdAt >= start && d.createdAt < end ? d.createdAt : d.updatedAt;
@@ -1199,10 +1283,33 @@ async function generateAiAnalysis(
   const isFinanceiro = reportProfile === "financeiro";
   const isServiceProfile = isPosVenda || isFinanceiro;
 
+  // Quando não houve nenhuma movimentação na janela, retorna síntese determinística honesta
+  // (evita custo desnecessário de LLM e qualquer risco de alucinação sobre métricas sem amostra).
+  const hasAnyPeriodActivity =
+    current.volume > 0 ||
+    current.cardsOpenedCount > 0 ||
+    current.cardsResolvedCount > 0 ||
+    current.dealsCreatedCount > 0 ||
+    current.dealsWonCount > 0 ||
+    current.dealsLostCount > 0;
+  if (!hasAnyPeriodActivity) {
+    return buildFallbackAnalysis(current, previous, type, reportProfile);
+  }
+
   try {
     const { vertexAi } = await import("./vertex-ai");
     const persona = getAiPersona(tenantId);
     const feedbackContext = await fetchFeedbackContext(tenantId);
+
+    const slaText = current.hasSlaSample ? `${current.sla}%` : "Sem amostra no período";
+    const prevSlaText = previous.hasSlaSample ? `${previous.sla}%` : "Sem amostra";
+    const frtText = current.hasFrtSample ? formatFRT(current.frt) : "Sem amostra no período";
+    const prevFrtText = previous.hasFrtSample ? formatFRT(previous.frt) : "Sem amostra";
+    const qaText = current.hasQaSample ? `${current.qa.toFixed(1)}/10` : "Sem auditorias no período";
+    const prevQaText = previous.hasQaSample ? `${previous.qa.toFixed(1)}/10` : "Sem auditorias";
+    const sentimentText = current.hasSentimentSample
+      ? `Satisfeitos: ${current.satisfied}% · Neutros: ${current.neutral}% · Frustrados: ${current.frustrated}%`
+      : "Sem avaliações de sentimento auditadas no período";
 
     const topPerformersText =
       current.topConsultants.length > 0
@@ -1239,6 +1346,8 @@ async function generateAiAnalysis(
         ? `\nESCOPO SEGMENTADO DESTE RELATÓRIO: ${scope.scopeLabel}.\nAnalise exclusivamente os resultados, SLA, equipe e gargalos deste recorte gerencial, direcionando as recomendações ao gestor desta área.\n`
         : "";
 
+    const strictNoHallucinationRule = `- NUNCA invente percentuais, tempos ou notas que não estejam explícitos nos dados acima. Se SLA, 1ª resposta, QA ou Sentimento aparecerem como "Sem amostra" ou "Sem auditorias", declare ausência de amostra sem gerar alarmes falsos.`;
+
     let prompt: string;
     if (isPosVenda) {
       prompt = `Você é ${persona.name}, a Inteligência Artificial Analítica Executiva da ${persona.company} (${persona.segment}).
@@ -1248,11 +1357,12 @@ REGRAS CRÍTICAS DESTE PERFIL (PÓS-VENDA / SUPORTE TÉCNICO):
 - NÃO trate esta operação como funil comercial de vendas.
 - NÃO mencione "Vendas Ganhas", "Receita fechada em R$" ou "Diretoria Comercial".
 - Foque 100% em: atendimentos/chamados abertos vs. resolvidos, taxa de resolução, backlog por etapa do funil de atendimento, conformidade de SLA, tempo médio de 1ª resposta, satisfação/atrito do cliente e gargalos da equipe técnica.
+${strictNoHallucinationRule}
 
 DADOS CONSOLIDADOS DO PERÍODO (${period}):
 - Volume de Atendimentos / Chamados Ativos: ${current.volume} (anterior: ${previous.volume}) · Aguardando resposta agora: ${current.unansweredChats}
-- SLA Cumprido: ${current.sla}% (anterior: ${previous.sla}%) · Tempo médio 1ª resposta: ${formatFRT(current.frt)} (anterior: ${formatFRT(previous.frt)}) · Alertas de atraso: ${current.overdueSlaCount}
-- Qualidade & Satisfação: Nota Média QA ${current.qa}/10 (anterior: ${previous.qa}/10) · Satisfeitos: ${current.satisfied}% · Frustrados: ${current.frustrated}% · Sinalizações de atrito/demora: ${current.frictionAuditsCount}
+- SLA Cumprido: ${slaText} (anterior: ${prevSlaText}) · Tempo médio 1ª resposta: ${frtText} (anterior: ${prevFrtText}) · Alertas de atraso: ${current.overdueSlaCount}
+- Qualidade & Satisfação: Nota Média QA ${qaText} (anterior: ${prevQaText}) · ${sentimentText} · Sinalizações de atrito/demora: ${current.frictionAuditsCount}
 - Funil de Atendimentos / Suporte no Período:
   • Novos Chamados / Cards Abertos: ${current.cardsOpenedCount}
   • Chamados Resolvidos / Finalizados no Período: ${current.cardsResolvedCount} (Taxa de resolução estimada: ${current.resolutionRatePct}%)
@@ -1286,11 +1396,12 @@ Sua missão é gerar o Relatório Executivo ${type === "weekly" ? "Semanal" : "D
 REGRAS CRÍTICAS DESTE PERFIL (FINANCEIRO):
 - NÃO trate esta operação como funil comercial de vendas nem mencione "Diretoria Comercial" ou "vendas ganhas".
 - Foque em atendimento ao cliente financeiro, agilidade de resposta, regularização de demandas/pendências, SLA e organização das rotinas da equipe.
+${strictNoHallucinationRule}
 
 DADOS CONSOLIDADOS DO PERÍODO (${period}):
 - Volume de Atendimentos Financeiros: ${current.volume} (anterior: ${previous.volume}) · Aguardando resposta: ${current.unansweredChats}
-- SLA Cumprido: ${current.sla}% (anterior: ${previous.sla}%) · Tempo médio 1ª resposta: ${formatFRT(current.frt)} (anterior: ${formatFRT(previous.frt)})
-- Qualidade & Satisfação: Nota QA ${current.qa}/10 · Satisfeitos: ${current.satisfied}% · Frustrados: ${current.frustrated}%
+- SLA Cumprido: ${slaText} (anterior: ${prevSlaText}) · Tempo médio 1ª resposta: ${frtText} (anterior: ${prevFrtText})
+- Qualidade & Satisfação: Nota QA ${qaText} · ${sentimentText}
 - Fluxo de Demandas Financeiras: ${current.cardsOpenedCount} abertas · ${current.cardsResolvedCount} concluídas (${current.resolutionRatePct}% resolução) · ${current.openBacklogCount} pendências abertas (${stageDistributionText})
 - Rotinas & Follow-ups: ${current.tasksCompletedCount} concluídos · ${current.tasksOverdueCount} atrasados
 - Destaques da Equipe: ${topPerformersText}
@@ -1317,10 +1428,13 @@ Gere 3 highlights, 3 gaps e 3 actions baseados nos dados reais acima.`;
       prompt = `Você é ${persona.name}, a Inteligência Artificial Analítica Executiva da ${persona.company} (${persona.segment}).
 Sua missão é gerar o Relatório Executivo ${type === "weekly" ? "Semanal" : "Diário"} (${period}) para a Gestão/Diretoria com visão 360º da operação (Atendimento, SLA, Qualidade QA, Funil Comercial CRM e Equipe).${scopeContextBlock}
 
+REGRAS CRÍTICAS:
+${strictNoHallucinationRule}
+
 DADOS CONSOLIDADOS DO PERÍODO (${period}):
 - Volume Operacional (Conversas/Interações): ${current.volume} (anterior: ${previous.volume})
-- SLA Cumprido: ${current.sla}% (anterior: ${previous.sla}%) · Tempo médio 1ª resposta: ${formatFRT(current.frt)} (anterior: ${formatFRT(previous.frt)})
-- Nota Média de QA: ${current.qa}/10 (anterior: ${previous.qa}/10) · Clientes satisfeitos: ${current.satisfied}%
+- SLA Cumprido: ${slaText} (anterior: ${prevSlaText}) · Tempo médio 1ª resposta: ${frtText} (anterior: ${prevFrtText})
+- Nota Média de QA: ${qaText} (anterior: ${prevQaText}) · ${sentimentText}
 - Funil Comercial CRM no Período:
   • Novas Negociações Criadas: ${current.dealsCreatedCount} (${formatCurrencyBR(current.dealsCreatedValue)})
   • Vendas Ganhas (Fechadas): ${current.dealsWonCount} (${formatCurrencyBR(current.dealsWonValue)})
@@ -1392,7 +1506,7 @@ Gere 3 highlights, 3 gaps e 3 actions baseados nos dados reais acima. Cite valor
   return buildFallbackAnalysis(current, previous, type, reportProfile);
 }
 
-function buildFallbackAnalysis(
+export function buildFallbackAnalysis(
   current: RawKpis,
   previous: RawKpis,
   type: "daily" | "weekly",
@@ -1411,24 +1525,179 @@ function buildFallbackAnalysis(
         ? current.stageDistribution.map((s) => `${s.stageName} (${s.count})`).join(", ")
         : "";
 
+    const hasServiceActivity =
+      current.volume > 0 || current.cardsOpenedCount > 0 || current.cardsResolvedCount > 0;
+
+    // Caso 1: Período sem nenhum atendimento/movimentação registrada no recorte
+    if (!hasServiceActivity) {
+      const headline =
+        current.openBacklogCount > 0
+          ? `Sem novos atendimentos ${label} · ${current.openBacklogCount} ${itemNoun} no backlog`
+          : `Sem atendimentos registrados ${label}`;
+
+      const summaryParts: string[] = [
+        `Não foram registrados novos atendimentos nem movimentações de ${isFin ? "demandas financeiras" : "chamados"} ${label} neste recorte, portanto não há amostra de SLA, 1ª resposta, QA ou sentimento para o período.`,
+      ];
+      if (current.openBacklogCount > 0) {
+        summaryParts.push(
+          `O funil de ${isFin ? "pendências financeiras" : "atendimentos"} mantém ${current.openBacklogCount} ${itemNoun} em aberto${stageSummary ? ` (${stageSummary})` : ""}${current.tasksOverdueCount > 0 ? `, além de ${current.tasksOverdueCount} follow-up(s) com prazo vencido` : ""}.`,
+        );
+      } else if (current.tasksOverdueCount > 0) {
+        summaryParts.push(
+          `Há ${current.tasksOverdueCount} follow-up(s) agendado(s) com prazo vencido aguardando atualização pela equipe.`,
+        );
+      } else {
+        summaryParts.push(
+          `Não há backlog aberto nem pendências vencidas vinculadas aos operadores deste setor.`,
+        );
+      }
+
+      const highlights: Finding[] = [
+        {
+          title: "Sem novas ocorrências abertas no período",
+          detail: `Nenhuma conversa ativa ou novo registro foi capturado para os operadores deste recorte ${label}.`,
+          signal: "info",
+          tag: leadTag,
+          impact: "0 novos atendimentos no período",
+        },
+        current.tasksCompletedCount > 0
+          ? {
+              title: `${current.tasksCompletedCount} acompanhamento(s) concluído(s)`,
+              detail: `Mesmo sem novas entradas no chat, a equipe concluiu ${current.tasksCompletedCount} rotina(s) de acompanhamento ${label}.`,
+              signal: "positive",
+              tag: "Processo",
+              impact: `${current.tasksCompletedCount} tarefas concluídas`,
+            }
+          : {
+              title: "Sem alertas ou estouros de SLA gerados",
+              detail: "Como não houve interações no período, não foram registrados estouros de primeira resposta nem sinais de atrito.",
+              signal: "info",
+              tag: "SLA",
+              impact: "Sem amostra de SLA",
+            },
+      ];
+
+      const gaps: Finding[] = [];
+      if (current.openBacklogCount > 0) {
+        const topStage = current.stageDistribution[0];
+        gaps.push({
+          title: `Backlog acumulado no funil: ${current.openBacklogCount} ${itemNoun} em aberto`,
+          detail: topStage
+            ? `A etapa com maior concentração é "${topStage.stageName}" (${topStage.count} em aberto)${stageSummary ? `. Distribuição atual: ${stageSummary}.` : "."}`
+            : `Há ${current.openBacklogCount} ${itemNoun} abertos sem novas movimentações no período.`,
+          signal: current.openBacklogCount > 30 ? "critical" : "warning",
+          tag: isFin ? "Financeiro" : "Pós-Venda",
+          impact: `${current.openBacklogCount} em aberto no funil`,
+        });
+      }
+      if (current.tasksOverdueCount > 0) {
+        const alertNames = current.alertConsultants
+          .map((c) => `${c.name} (${c.overdueCount})`)
+          .join(", ");
+        gaps.push({
+          title: `Retornos e acompanhamentos vencidos: ${current.tasksOverdueCount}`,
+          detail: `Existem pendências de retorno expiradas aguardando baixa ou redistribuição${alertNames ? ` — concentração em: ${alertNames}` : ""}.`,
+          signal: current.tasksOverdueCount > 20 ? "critical" : "warning",
+          tag: "Processo",
+          impact: `${current.tasksOverdueCount} follow-ups vencidos`,
+        });
+      }
+      gaps.push({
+        title: "Sem volume de atendimento capturado neste setor",
+        detail:
+          "Confira em Grupos de Acesso → Setores se todos os operadores ativos desta frente estão vinculados a este setor ou se a demanda do período ocorreu em outro setor da gestão.",
+        signal: "warning",
+        tag: "Processo",
+        impact: "0 atendimentos no recorte",
+      });
+
+      const actions: Action[] = [
+        current.openBacklogCount > 0
+          ? {
+              title: isFin
+                ? "Saneamento das pendências financeiras paradas"
+                : "Saneamento do backlog parado no funil de atendimentos",
+              detail: `Revisar e atualizar os ${current.openBacklogCount} ${itemNoun} em aberto${current.stageDistribution[0] ? `, começando por "${current.stageDistribution[0].stageName}" (${current.stageDistribution[0].count})` : ""}, redistribuindo cards de operadores inativos se necessário.`,
+              owner: areaOwner,
+              horizon: "48 horas",
+              priority: current.openBacklogCount > 25 ? "Crítica" : "Alta",
+              expected: "Reduzir backlog parado e manter fila real higienizada",
+            }
+          : {
+              title: "Validar alocação de operadores no setor",
+              detail: "Conferir se os analistas ativos responsáveis pelo atendimento diário estão vinculados a este setor para que os indicadores de SLA e volume sejam consolidados aqui.",
+              owner: areaOwner,
+              horizon: "Esta semana",
+              priority: "Alta",
+              expected: "Garantir cobertura fiel dos relatórios segmentados",
+            },
+        current.tasksOverdueCount > 0
+          ? {
+              title: "Dar baixa ou redistribuir follow-ups vencidos",
+              detail: `Regularizar os ${current.tasksOverdueCount} acompanhamentos vencidos vinculados aos operadores do setor para evitar ruído na gestão diária.`,
+              owner: areaOwner,
+              horizon: "Hoje",
+              priority: current.tasksOverdueCount > 15 ? "Crítica" : "Alta",
+              expected: "Zerar tarefas vencidas de contas antigas ou inativas",
+            }
+          : {
+              title: "Acompanhar visão consolidada da gestão",
+              detail: "Utilizar a aba Minha Gestão quando desejar analisar em conjunto todos os setores sob sua responsabilidade no mesmo relatório.",
+              owner: areaOwner,
+              horizon: "Próximo ciclo",
+              priority: "Média",
+              expected: "Visibilidade completa da operação da equipe",
+            },
+      ];
+
+      return {
+        headline: headline.slice(0, 95),
+        summary: summaryParts.join(" "),
+        confidence: 80,
+        highlights: highlights.slice(0, 3),
+        gaps: gaps.slice(0, 3),
+        actions: actions.slice(0, 3),
+      };
+    }
+
+    // Caso 2: Houve atendimentos ou movimentações reais no período
     const headline =
       current.cardsResolvedCount > 0
-        ? `${current.volume} atendimentos · ${current.cardsResolvedCount} ${itemNoun} resolvido(s) e SLA ${current.sla}% ${label}`
-        : current.sla >= 92
-        ? `${current.volume} atendimentos com SLA de ${current.sla}% e 1ª resposta em ${formatFRT(current.frt)}`
-        : `Atenção no SLA (${current.sla}%): ${current.volume} atendimentos e ${current.openBacklogCount} em aberto ${label}`;
+        ? `${current.volume} atendimentos · ${current.cardsResolvedCount} ${itemNoun} resolvido(s)${current.hasSlaSample ? ` · SLA ${current.sla}%` : ""} ${label}`
+        : current.hasSlaSample && current.sla >= 92
+        ? `${current.volume} atendimentos com SLA de ${current.sla}%${current.hasFrtSample ? ` e 1ª resposta em ${formatFRT(current.frt)}` : ""}`
+        : current.hasSlaSample
+        ? `Atenção no SLA (${current.sla}%): ${current.volume} atendimentos${current.openBacklogCount > 0 ? ` e ${current.openBacklogCount} em aberto` : ""} ${label}`
+        : `${current.volume} atendimentos registrados ${label}${current.openBacklogCount > 0 ? ` · ${current.openBacklogCount} ${itemNoun} em aberto` : ""}`;
 
-    const summaryParts: string[] = [
-      `Foram registrados ${current.volume} atendimentos ${label}, com SLA cumprido em ${current.sla}% e tempo médio de 1ª resposta de ${formatFRT(current.frt)}.`,
-    ];
+    const firstSentence =
+      current.hasSlaSample && current.hasFrtSample
+        ? `Foram registrados ${current.volume} atendimentos ${label}, com SLA cumprido em ${current.sla}% e tempo médio de 1ª resposta de ${formatFRT(current.frt)}.`
+        : current.hasSlaSample
+        ? `Foram registrados ${current.volume} atendimentos ${label}, com SLA cumprido em ${current.sla}% (sem amostra consolidada de 1ª resposta).`
+        : current.hasFrtSample
+        ? `Foram registrados ${current.volume} atendimentos ${label}, com tempo médio de 1ª resposta de ${formatFRT(current.frt)} (sem ciclos de SLA fechados na janela).`
+        : `Foram registrados ${current.volume} atendimentos ${label} (sem ciclos de SLA/1ª resposta consolidados ainda no período).`;
+
+    const summaryParts: string[] = [firstSentence];
     if (current.cardsOpenedCount > 0 || current.cardsResolvedCount > 0 || current.openBacklogCount > 0) {
       summaryParts.push(
         `No funil de atendimentos, foram abertos ${current.cardsOpenedCount} novos registros e concluídos ${current.cardsResolvedCount} (taxa de resolução de ${current.resolutionRatePct}%), mantendo backlog ativo de ${current.openBacklogCount} ${itemNoun} em aberto${stageSummary ? ` (${stageSummary})` : ""}.`,
       );
     }
-    summaryParts.push(
-      `A qualidade QA fechou em ${current.qa.toFixed(1)}/10, com ${current.satisfied}% de clientes satisfeitos e ${current.frustrated}% sinalizados com atrito/frustração.`,
-    );
+    if (current.hasQaSample && current.hasSentimentSample) {
+      summaryParts.push(
+        `A qualidade QA fechou em ${current.qa.toFixed(1)}/10, com ${current.satisfied}% de clientes satisfeitos e ${current.frustrated}% sinalizados com atrito/frustração.`,
+      );
+    } else if (current.hasQaSample) {
+      summaryParts.push(`A qualidade QA fechou em ${current.qa.toFixed(1)}/10 nas auditorias do período.`);
+    } else if (current.hasSentimentSample) {
+      summaryParts.push(
+        `Nas auditorias de sentimento, ${current.satisfied}% dos clientes demonstraram satisfação e ${current.frustrated}% sinalizaram atrito/frustração.`,
+      );
+    } else {
+      summaryParts.push(`Ainda não há auditorias qualitativas de QA ou sentimento concluídas para este período.`);
+    }
 
     const highlights: Finding[] = [];
     if (current.cardsResolvedCount > 0) {
@@ -1441,11 +1710,11 @@ function buildFallbackAnalysis(
       });
     } else {
       highlights.push({
-        title: `Volume assistido com ritmo estável (${current.volume} atendimentos)`,
-        detail: `${current.volume} conversas acompanhadas ${label} com ${current.tasksCompletedCount} retornos e acompanhamentos concluídos pela equipe.`,
+        title: `Volume assistido no período (${current.volume} atendimentos)`,
+        detail: `${current.volume} conversas acompanhadas ${label}${current.tasksCompletedCount > 0 ? ` com ${current.tasksCompletedCount} retornos e acompanhamentos concluídos pela equipe` : ""}.`,
         signal: "positive",
         tag: leadTag,
-        impact: `${current.tasksCompletedCount} acompanhamentos finalizados`,
+        impact: current.tasksCompletedCount > 0 ? `${current.tasksCompletedCount} acompanhamentos finalizados` : `${current.volume} atendimentos ativos`,
       });
     }
 
@@ -1457,27 +1726,31 @@ function buildFallbackAnalysis(
         detail: `Liderou a vazão operacional com ${top.interactions} atendimentos/movimentações${top.resolvedCards > 0 ? ` e ${top.resolvedCards} ${itemNoun} finalizado(s)` : ""}${others ? `, seguido por ${others}` : ""}.`,
         signal: "positive",
         tag: "Qualidade",
-        impact: `QA médio da equipe em ${current.qa.toFixed(1)}/10`,
+        impact: current.hasQaSample ? `QA médio da equipe em ${current.qa.toFixed(1)}/10` : `${top.interactions} atendimentos conduzidos`,
       });
     }
 
-    highlights.push({
-      title: `Satisfação e conformidade de resposta (${current.sla}% SLA)`,
-      detail: `Tempo médio de 1ª resposta de ${formatFRT(current.frt)} com ${current.satisfied}% de sentimento positivo nas interações auditadas.`,
-      signal: "positive",
-      tag: "SLA",
-      impact: `${current.satisfied}% de satisfação percebida`,
-    });
+    if (current.hasSlaSample || current.hasSentimentSample) {
+      highlights.push({
+        title: current.hasSlaSample
+          ? `Conformidade de resposta monitorada (${current.sla}% SLA)`
+          : `Satisfação percebida em ${current.satisfied}%`,
+        detail: `${current.hasFrtSample ? `Tempo médio de 1ª resposta de ${formatFRT(current.frt)}` : "Tempo de 1ª resposta em consolidação"}${current.hasSentimentSample ? ` com ${current.satisfied}% de sentimento positivo nas interações auditadas` : ""}.`,
+        signal: current.hasSlaSample && current.sla < 85 ? "warning" : "positive",
+        tag: "SLA",
+        impact: current.hasSentimentSample ? `${current.satisfied}% de satisfação percebida` : `${current.sla}% SLA cumprido`,
+      });
+    }
 
     const gaps: Finding[] = [];
-    if (current.sla < 92 || current.unansweredChats > 0 || current.overdueSlaCount > 0) {
+    if ((current.hasSlaSample && current.sla < 92) || current.unansweredChats > 0 || current.overdueSlaCount > 0) {
       gaps.push({
         title:
-          current.sla < 92
+          current.hasSlaSample && current.sla < 92
             ? `SLA em ${current.sla}% (abaixo da meta de 92%)`
             : `${current.unansweredChats} cliente(s) aguardando retorno na fila`,
-        detail: `Foram registrados ${current.overdueSlaCount} ciclo(s) acima do prazo e tempo médio de 1ª resposta de ${formatFRT(current.frt)} ${label}.`,
-        signal: current.sla < 85 ? "critical" : "warning",
+        detail: `Foram registrados ${current.overdueSlaCount} ciclo(s) acima do prazo${current.hasFrtSample ? ` e tempo médio de 1ª resposta de ${formatFRT(current.frt)}` : ""} ${label}.`,
+        signal: current.hasSlaSample && current.sla < 85 ? "critical" : "warning",
         tag: "SLA",
         impact: `Meta institucional: ≥ 92% SLA`,
       });
@@ -1511,11 +1784,13 @@ function buildFallbackAnalysis(
 
     if (gaps.length === 0) {
       gaps.push({
-        title: "Monitoramento preventivo de atrito e reincidência",
-        detail: `Manter o acompanhamento de clientes com sentimento neutro/frustrado (${current.frustrated}%) para evitar reabertura de chamados.`,
+        title: "Monitoramento preventivo de qualidade e reincidência",
+        detail: current.hasSentimentSample
+          ? `Manter o acompanhamento de clientes com sentimento neutro/frustrado (${current.frustrated}%) para evitar reabertura de chamados.`
+          : "Ampliar a cobertura de auditorias de QA e sentimento sobre os atendimentos encerrados no período.",
         signal: "warning",
         tag: "Qualidade",
-        impact: `${current.frustrated}% de sinalização de atrito`,
+        impact: current.hasSentimentSample ? `${current.frustrated}% de sinalização de atrito` : "Cobertura de QA preventiva",
       });
     }
 
@@ -1530,7 +1805,7 @@ function buildFallbackAnalysis(
             : `Manter revisão diária da fila de atendimentos garantindo retorno em até 15 minutos.`,
         owner: areaOwner,
         horizon: "48 horas",
-        priority: current.openBacklogCount > 25 || current.sla < 85 ? "Crítica" : "Alta",
+        priority: current.openBacklogCount > 25 || (current.hasSlaSample && current.sla < 85) ? "Crítica" : "Alta",
         expected: "Reduzir fila acumulada e acelerar resolução de chamados",
       },
       {
@@ -1546,10 +1821,10 @@ function buildFallbackAnalysis(
       },
       {
         title: "Balanceamento de fila nas faixas de pico de atendimento",
-        detail: `Rebalancear atendimentos entre os analistas nos horários de pico para manter a 1ª resposta abaixo de 15m (atual: ${formatFRT(current.frt)}).`,
+        detail: `Rebalancear atendimentos entre os analistas nos horários de pico para manter a 1ª resposta abaixo de 15m${current.hasFrtSample ? ` (atual: ${formatFRT(current.frt)})` : ""}.`,
         owner: isFin ? "Coordenação Financeira" : "Supervisão Técnica",
         horizon: "Esta semana",
-        priority: current.sla < 90 ? "Crítica" : "Média",
+        priority: current.hasSlaSample && current.sla < 90 ? "Crítica" : "Média",
         expected: "Sustentar conformidade de SLA acima de 92%",
       },
     ];
@@ -1557,7 +1832,7 @@ function buildFallbackAnalysis(
     return {
       headline: headline.slice(0, 95),
       summary: summaryParts.join(" "),
-      confidence: 92,
+      confidence: current.hasSlaSample || current.hasQaSample ? 92 : 85,
       highlights: highlights.slice(0, 3),
       gaps: gaps.slice(0, 3),
       actions: actions.slice(0, 3),
@@ -1566,27 +1841,110 @@ function buildFallbackAnalysis(
 
   // ── PERFIL COMERCIAL / MISTO (360º) ──
   const hasCrmSales = current.dealsWonCount > 0 || current.dealsCreatedCount > 0;
+  const hasCommercialActivity =
+    current.volume > 0 || current.dealsCreatedCount > 0 || current.dealsWonCount > 0 || current.dealsLostCount > 0;
+
+  if (!hasCommercialActivity) {
+    const headline =
+      current.openPipelineCount > 0
+        ? `Sem novas interações ${label} · ${current.openPipelineCount} negócios em carteira`
+        : `Sem movimentação registrada ${label}`;
+
+    const summaryParts: string[] = [
+      `Não foram registradas novas conversas nem movimentações comerciais ${label} neste recorte, portanto não há amostra de SLA, 1ª resposta, QA ou sentimento para o período.`,
+    ];
+    if (current.openPipelineCount > 0) {
+      summaryParts.push(
+        `A carteira comercial permanece com ${current.openPipelineCount} negócio(s) aberto(s) somando ${formatCurrencyBR(current.openPipelineValue)}${current.tasksOverdueCount > 0 ? ` e ${current.tasksOverdueCount} tarefa(s) vencida(s)` : ""}.`,
+      );
+    }
+
+    return {
+      headline: headline.slice(0, 95),
+      summary: summaryParts.join(" "),
+      confidence: 80,
+      highlights: [
+        {
+          title: "Sem novas interações abertas no ciclo",
+          detail: `Nenhuma conversa ou negociação foi aberta/atualizada pelos operadores deste recorte ${label}.`,
+          signal: "info",
+          tag: "Comercial",
+          impact: "0 novas interações no período",
+        },
+      ],
+      gaps: [
+        ...(current.tasksOverdueCount > 0
+          ? [
+              {
+                title: `Follow-ups vencidos em carteira: ${current.tasksOverdueCount}`,
+                detail: `Existem ${current.tasksOverdueCount} tarefas comerciais vencidas aguardando atualização no CRM.`,
+                signal: (current.tasksOverdueCount > 25 ? "critical" : "warning") as Signal,
+                tag: "Processo",
+                impact: `${current.tasksOverdueCount} follow-ups em atraso`,
+              },
+            ]
+          : []),
+        {
+          title: "Ausência de movimentação capturada no período",
+          detail: "Verifique o vínculo de operadores ao setor ou o expediente do período consultado.",
+          signal: "warning",
+          tag: "Processo",
+          impact: "0 interações registradas",
+        },
+      ],
+      actions: [
+        {
+          title: "Saneamento da carteira e tarefas vencidas",
+          detail:
+            current.tasksOverdueCount > 0
+              ? `Priorizar a regularização das ${current.tasksOverdueCount} atividades atrasadas para destravar os ${formatCurrencyBR(current.openPipelineValue)} em carteira.`
+              : `Revisar a carteira ativa (${current.openPipelineCount} negócios) garantindo próxima atividade agendada.`,
+          owner: "Supervisão Comercial",
+          horizon: "48 horas",
+          priority: current.tasksOverdueCount > 20 ? "Crítica" : "Alta",
+          expected: "Retomar cadência comercial e manter pipeline higienizado",
+        },
+      ],
+    };
+  }
 
   const headline =
     current.dealsWonCount > 0
-      ? `${current.dealsWonCount} venda(s) ganha(s) (${formatCurrencyBR(current.dealsWonValue)}) e SLA de ${current.sla}% ${label}`
+      ? `${current.dealsWonCount} venda(s) ganha(s) (${formatCurrencyBR(current.dealsWonValue)})${current.hasSlaSample ? ` e SLA de ${current.sla}%` : ""} ${label}`
       : current.dealsCreatedCount > 0
-        ? `${current.dealsCreatedCount} novas oportunidades (${formatCurrencyBR(current.dealsCreatedValue)}) · SLA ${current.sla}%`
-        : current.sla >= previous.sla
-          ? `Operação estável: ${current.volume} interações com SLA de ${current.sla}% ${label}`
-          : `Atenção operacional: SLA oscilou para ${current.sla}% ${label}`;
+        ? `${current.dealsCreatedCount} novas oportunidades (${formatCurrencyBR(current.dealsCreatedValue)})${current.hasSlaSample ? ` · SLA ${current.sla}%` : ""}`
+        : current.hasSlaSample
+          ? current.sla >= previous.sla
+            ? `Operação estável: ${current.volume} interações com SLA de ${current.sla}% ${label}`
+            : `Atenção operacional: SLA oscilou para ${current.sla}% ${label}`
+          : `${current.volume} interações operacionais registradas ${label}`;
 
-  const summaryParts: string[] = [
-    `Foram processadas ${current.volume} interações operacionais ${label}, com cumprimento de SLA em ${current.sla}% e tempo médio de 1ª resposta de ${formatFRT(current.frt)}.`,
-  ];
+  const commFirstSentence =
+    current.hasSlaSample && current.hasFrtSample
+      ? `Foram processadas ${current.volume} interações operacionais ${label}, com cumprimento de SLA em ${current.sla}% e tempo médio de 1ª resposta de ${formatFRT(current.frt)}.`
+      : current.hasSlaSample
+      ? `Foram processadas ${current.volume} interações operacionais ${label}, com cumprimento de SLA em ${current.sla}%.`
+      : current.hasFrtSample
+      ? `Foram processadas ${current.volume} interações operacionais ${label}, com tempo médio de 1ª resposta de ${formatFRT(current.frt)}.`
+      : `Foram processadas ${current.volume} interações operacionais ${label} (sem ciclos de SLA/1ª resposta consolidados ainda no período).`;
+
+  const summaryParts: string[] = [commFirstSentence];
   if (hasCrmSales || current.openPipelineCount > 0) {
     summaryParts.push(
       `No funil comercial, entraram ${current.dealsCreatedCount} novas negociações (${formatCurrencyBR(current.dealsCreatedValue)}), com ${current.dealsWonCount} fechamento(s) ganho(s) somando ${formatCurrencyBR(current.dealsWonValue)} e pipeline ativo de ${formatCurrencyBR(current.openPipelineValue)} (${current.openPipelineCount} cards).`,
     );
   }
-  summaryParts.push(
-    `O índice de qualidade QA fechou em ${current.qa.toFixed(1)}/10 com ${current.satisfied}% de sentimento positivo dos clientes.`,
-  );
+  if (current.hasQaSample && current.hasSentimentSample) {
+    summaryParts.push(
+      `O índice de qualidade QA fechou em ${current.qa.toFixed(1)}/10 com ${current.satisfied}% de sentimento positivo dos clientes.`,
+    );
+  } else if (current.hasQaSample) {
+    summaryParts.push(`O índice de qualidade QA fechou em ${current.qa.toFixed(1)}/10.`);
+  } else if (current.hasSentimentSample) {
+    summaryParts.push(`Nas interações auditadas, ${current.satisfied}% dos clientes apresentaram sentimento positivo.`);
+  } else {
+    summaryParts.push(`Ainda não há auditorias qualitativas de QA ou sentimento concluídas para este período.`);
+  }
 
   const highlights: Finding[] = [];
 
@@ -1619,16 +1977,18 @@ function buildFallbackAnalysis(
       detail: `Liderou a tração do período com ${top.interactions} movimentações${top.dealsWon > 0 ? ` e ${top.dealsWon} venda(s) (${formatCurrencyBR(top.wonValue)})` : ""}${others ? `, seguido por ${others}` : ""}.`,
       signal: "positive",
       tag: "Qualidade",
-      impact: `${current.qa.toFixed(1)}/10 de nota QA média da operação`,
+      impact: current.hasQaSample ? `${current.qa.toFixed(1)}/10 de nota QA média da operação` : `${top.interactions} interações conduzidas`,
     });
   }
 
   highlights.push({
-    title: `Capacidade de atendimento e resolução (${current.sla}% SLA)`,
+    title: current.hasSlaSample
+      ? `Capacidade de atendimento e resolução (${current.sla}% SLA)`
+      : `Capacidade operacional (${current.volume} interações)`,
     detail: `${current.volume} interações operacionais acompanhadas com ${current.tasksCompletedCount} atividades/follow-ups concluídos pela equipe.`,
     signal: "positive",
     tag: "Processo",
-    impact: `1ª resposta média em ${formatFRT(current.frt)}`,
+    impact: current.hasFrtSample ? `1ª resposta média em ${formatFRT(current.frt)}` : `${current.tasksCompletedCount} atividades concluídas`,
   });
 
   const gaps: Finding[] = [];
@@ -1655,11 +2015,14 @@ function buildFallbackAnalysis(
     });
   }
 
-  if (current.sla < 92 || current.unansweredChats > 0) {
+  if ((current.hasSlaSample && current.sla < 92) || current.unansweredChats > 0) {
     gaps.push({
-      title: current.sla < 92 ? `SLA em ${current.sla}% (abaixo da meta de 92%)` : `${current.unansweredChats} conversa(s) aguardando retorno`,
-      detail: `O tempo médio de primeira resposta ficou em ${formatFRT(current.frt)} com ${current.overdueSlaCount} alerta(s) de atraso registrados no período.`,
-      signal: current.sla < 85 ? "critical" : "warning",
+      title:
+        current.hasSlaSample && current.sla < 92
+          ? `SLA em ${current.sla}% (abaixo da meta de 92%)`
+          : `${current.unansweredChats} conversa(s) aguardando retorno`,
+      detail: `${current.hasFrtSample ? `O tempo médio de primeira resposta ficou em ${formatFRT(current.frt)} com ` : "Foram registrados "}${current.overdueSlaCount} alerta(s) de atraso no período.`,
+      signal: current.hasSlaSample && current.sla < 85 ? "critical" : "warning",
       tag: "Suporte",
       impact: `Meta institucional: ≥ 92% SLA`,
     });
@@ -1703,10 +2066,10 @@ function buildFallbackAnalysis(
     },
     {
       title: "Blindagem do SLA nas janelas de pico",
-      detail: `Redistribuir atendimentos ativos nos horários de maior demanda e monitorar o tempo de 1ª resposta (atual: ${formatFRT(current.frt)}).`,
+      detail: `Redistribuir atendimentos ativos nos horários de maior demanda e monitorar o tempo de 1ª resposta${current.hasFrtSample ? ` (atual: ${formatFRT(current.frt)})` : ""}.`,
       owner: "Supervisão Operacional",
       horizon: "Próximo ciclo",
-      priority: current.sla < 90 ? "Crítica" : "Média",
+      priority: current.hasSlaSample && current.sla < 90 ? "Crítica" : "Média",
       expected: `Sustentar SLA acima de 92%`,
     },
   ];
@@ -1714,7 +2077,7 @@ function buildFallbackAnalysis(
   return {
     headline: headline.slice(0, 95),
     summary: summaryParts.join(" "),
-    confidence: 92,
+    confidence: current.hasSlaSample || current.hasQaSample ? 92 : 85,
     highlights: highlights.slice(0, 3),
     gaps: gaps.slice(0, 3),
     actions: actions.slice(0, 3),
@@ -1771,39 +2134,64 @@ export async function buildStoredReport(
     ? "Conversas atendidas"
     : "Interações & negócios";
 
+  const periodDeltaLabel = type === "weekly" ? "vs. semana anterior" : "vs. dia anterior";
+
   const metrics: Metric[] = [
     {
       label: firstMetricLabel,
       value: current.volume.toLocaleString("pt-BR"),
-      delta: pctDelta(current.volume, previous.volume),
-      deltaLabel: type === "weekly" ? "vs. semana anterior" : "vs. dia anterior",
+      delta: previous.volume > 0 || current.volume > 0 ? pctDelta(current.volume, previous.volume) : undefined,
+      deltaLabel: previous.volume > 0 || current.volume > 0 ? periodDeltaLabel : "Sem movimentação no período",
       goodWhen: "up",
     },
-    {
-      label: "1ª resposta (média)",
-      value: formatFRT(current.frt),
-      delta: pctDelta(current.frt, previous.frt),
-      deltaLabel: type === "weekly" ? "vs. semana anterior" : "vs. dia anterior",
-      goodWhen: "down",
-      target: "Meta 15m",
-    },
-    {
-      label: "SLA cumprido",
-      value: current.sla.toLocaleString("pt-BR", { maximumFractionDigits: 1 }),
-      unit: "%",
-      delta: pctDelta(current.sla, previous.sla),
-      goodWhen: "up",
-      progress: current.sla,
-      target: "Meta 92%",
-    },
-    {
-      label: "Nota média de QA",
-      value: current.qa.toLocaleString("pt-BR", { minimumFractionDigits: 1 }),
-      unit: "/10",
-      delta: pctDelta(current.qa, previous.qa),
-      goodWhen: "up",
-      progress: current.qa * 10,
-    },
+    current.hasFrtSample
+      ? {
+          label: "1ª resposta (média)",
+          value: formatFRT(current.frt),
+          delta: previous.hasFrtSample ? pctDelta(current.frt, previous.frt) : undefined,
+          deltaLabel: previous.hasFrtSample ? periodDeltaLabel : "Meta 15m",
+          goodWhen: "down",
+          target: "Meta 15m",
+        }
+      : {
+          label: "1ª resposta (média)",
+          value: "–",
+          deltaLabel: "Sem amostra no período",
+          goodWhen: "down",
+        },
+    current.hasSlaSample
+      ? {
+          label: "SLA cumprido",
+          value: current.sla.toLocaleString("pt-BR", { maximumFractionDigits: 1 }),
+          unit: "%",
+          delta: previous.hasSlaSample ? pctDelta(current.sla, previous.sla) : undefined,
+          deltaLabel: previous.hasSlaSample ? periodDeltaLabel : "Meta 92%",
+          goodWhen: "up",
+          progress: current.sla,
+          target: "Meta 92%",
+        }
+      : {
+          label: "SLA cumprido",
+          value: "–",
+          deltaLabel: "Sem ciclos de SLA no período",
+          goodWhen: "up",
+        },
+    current.hasQaSample
+      ? {
+          label: "Nota média de QA",
+          value: current.qa.toLocaleString("pt-BR", { minimumFractionDigits: 1 }),
+          unit: "/10",
+          delta: previous.hasQaSample ? pctDelta(current.qa, previous.qa) : undefined,
+          deltaLabel: previous.hasQaSample ? periodDeltaLabel : "Avaliação por IA",
+          goodWhen: "up",
+          progress: current.qa * 10,
+        }
+      : {
+          label: "Nota média de QA",
+          value: "–",
+          deltaLabel: "Sem auditorias no período",
+          goodWhen: "up",
+        },
   ];
 
   // Sentimento
@@ -1826,6 +2214,7 @@ export async function buildStoredReport(
     scopeKey,
     scopeLabel,
     reportProfile,
+    linkedPipelineIds: Array.isArray(scope?.pipelineIds) ? [...scope.pipelineIds].sort() : [],
     builderVersion: REPORT_BUILDER_VERSION,
     generatedAt: formatBR(now),
     syncedAt: formatBRTime(now),
@@ -1892,9 +2281,13 @@ export function buildMarkdownFromStoredReport(r: StoredReport): string {
   lines.push("");
   lines.push(`**KPIs do período:**`);
   for (const m of r.metrics) {
-    lines.push(
-      `- **${m.label}:** ${m.value}${m.unit ?? ""} (${(m.delta ?? 0) >= 0 ? "+" : ""}${m.delta ?? 0}% ${m.deltaLabel ?? ""})`,
-    );
+    const deltaSuffix =
+      m.delta !== undefined
+        ? ` (${m.delta >= 0 ? "+" : ""}${m.delta}% ${m.deltaLabel ?? ""})`
+        : m.deltaLabel
+        ? ` (${m.deltaLabel})`
+        : "";
+    lines.push(`- **${m.label}:** ${m.value}${m.unit ?? ""}${deltaSuffix}`);
   }
   lines.push("");
   if (r.highlights.length > 0) {

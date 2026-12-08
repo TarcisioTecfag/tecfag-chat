@@ -25,6 +25,8 @@ export interface ScopedSectorSummary {
   name: string;
   operatorIds: string[];
   managerIds: string[];
+  pipelineIds?: string[];
+  pipelineNames?: string[];
   reportProfile?: SectorReportProfile;
   totalOperators: number;
   onlineOperators: number;
@@ -48,6 +50,8 @@ export interface GestaoScopeCatalog {
   isLocked: boolean;
   managedSectorIds: string[];
   scopeReportProfile?: ScopeReportProfile;
+  linkedPipelineIds?: string[];
+  linkedPipelineNames?: string[];
   sectors: ScopedSectorSummary[];
   operators: ScopedOperatorSummary[];
   managerPresets: GestaoManagerPreset[];
@@ -78,7 +82,7 @@ function storageKey(tenant: string, operatorId: string) {
 }
 
 function catalogStorageKey(tenant: string, operatorId: string) {
-  return `gestao_scope_catalog_v1:${tenant || "default"}:${operatorId || "anon"}`;
+  return `gestao_scope_catalog_v2:${tenant || "default"}:${operatorId || "anon"}`;
 }
 
 function inferClientSectorProfile(sec: ScopedSectorSummary): SectorReportProfile {
@@ -639,6 +643,21 @@ export function useGestaoScope(options?: { defaultPeriod?: GestaoAnalyticsPeriod
     [catalog, selection],
   );
 
+  const activeLinkedPipelineNames = useMemo<string[]>(() => {
+    if (!catalog || selection.mode === "all" || selection.sectorIds.length === 0) return [];
+    const selectedSet = new Set(selection.sectorIds);
+    const names = new Set<string>();
+    for (const sec of catalog.sectors) {
+      if (!selectedSet.has(sec.id)) continue;
+      if (Array.isArray(sec.pipelineNames)) {
+        for (const n of sec.pipelineNames) {
+          if (n && n.trim()) names.add(n.trim());
+        }
+      }
+    }
+    return Array.from(names);
+  }, [catalog, selection.mode, selection.sectorIds]);
+
   return {
     loading,
     initialized,
@@ -650,6 +669,7 @@ export function useGestaoScope(options?: { defaultPeriod?: GestaoAnalyticsPeriod
     scopeKey,
     scopeLabel,
     activeReportProfile,
+    activeLinkedPipelineNames,
     refreshCatalog: fetchCatalog,
     selectManaged,
     selectAll,

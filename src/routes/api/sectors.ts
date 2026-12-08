@@ -5,6 +5,7 @@ import { db } from "../../db/index.js";
 import {
   sectors,
   operators,
+  crmPipelines,
 } from "../../db/schema.js";
 import { eq, and, sql } from "drizzle-orm";
 import { requireSession } from "../../lib/auth-session.js";
@@ -30,6 +31,7 @@ async function ensureSectorCopilotColumns() {
         ADD COLUMN IF NOT EXISTS copilot_welcome_message text,
         ADD COLUMN IF NOT EXISTS copilot_suggestions jsonb DEFAULT '[]'::jsonb,
         ADD COLUMN IF NOT EXISTS manager_ids jsonb NOT NULL DEFAULT '[]'::jsonb,
+        ADD COLUMN IF NOT EXISTS pipeline_ids jsonb NOT NULL DEFAULT '[]'::jsonb,
         ADD COLUMN IF NOT EXISTS report_profile text NOT NULL DEFAULT 'comercial';
     `);
     sectorCopilotColumnsReady = true;
@@ -59,14 +61,16 @@ function sanitizeReportProfile(raw: unknown, sectorName?: string): "comercial" |
 }
 
 export async function sanitizeAndRepairTenantSectors(tenantId: string) {
-  const [rawSectors, tenantOperators] = await Promise.all([
+  const [rawSectors, tenantOperators, tenantPipelines] = await Promise.all([
     db.select().from(sectors).where(eq(sectors.tenantId, tenantId)),
     db.select({ id: operators.id }).from(operators).where(eq(operators.tenantId, tenantId)),
+    db.select({ id: crmPipelines.id }).from(crmPipelines).where(eq(crmPipelines.tenantId, tenantId)),
   ]);
 
   const validOpIds = new Set(tenantOperators.map((op) => op.id));
+  const validPipelineIds = new Set(tenantPipelines.map((p) => p.id));
 
-  // Passo 1: Limpar IDs inexistentes (operadores já excluídos) e deduplicar dentro de cada setor
+  // Passo 1: Limpar IDs inexistentes (operadores/funis já excluídos) e deduplicar dentro de cada setor
   const workingSectors = rawSectors.map((sec) => {
     const rawIds = Array.isArray(sec.operatorIds) ? sec.operatorIds : [];
     const cleanIds = Array.from(
@@ -80,16 +84,25 @@ export async function sanitizeAndRepairTenantSectors(tenantId: string) {
         rawManagerIds.filter((id: unknown): id is string => typeof id === "string" && validOpIds.has(id)),
       ),
     );
+    const rawPipelineIds = Array.isArray((sec as any).pipelineIds) ? (sec as any).pipelineIds : [];
+    const cleanPipelineIds = Array.from(
+      new Set(
+        rawPipelineIds.filter(
+          (id: unknown): id is string => typeof id === "string" && validPipelineIds.has(id),
+        ),
+      ),
+    );
     return {
       row: sec,
       cleanIds,
       cleanManagerIds,
+      cleanPipelineIds,
     };
   });
 
   // Passo 2: Persistir alterações no banco e enriquecer config do Copiloto
   const enrichedList = await Promise.all(
-    workingSectors.map(async ({ row, cleanIds, cleanManagerIds }) => {
+    workingSectors.map(async ({ row, cleanIds, cleanManagerIds, cleanPipelineIds }) => {
       const resolved = resolveSectorCopilotConfig(row, tenantId);
       const needsCopilotBackfill =
         !row.copilotWelcomeMessage ||
@@ -107,13 +120,19 @@ export async function sanitizeAndRepairTenantSectors(tenantId: string) {
         origManagerIds.length !== cleanManagerIds.length ||
         origManagerIds.some((id: string, idx: number) => id !== cleanManagerIds[idx]);
 
-      if (needsCopilotBackfill || idsChanged || managerIdsChanged) {
+      const origPipelineIds = Array.isArray((row as any).pipelineIds) ? (row as any).pipelineIds : [];
+      const pipelineIdsChanged =
+        origPipelineIds.length !== cleanPipelineIds.length ||
+        origPipelineIds.some((id: string, idx: number) => id !== cleanPipelineIds[idx]);
+
+      if (needsCopilotBackfill || idsChanged || managerIdsChanged || pipelineIdsChanged) {
         try {
           await db
             .update(sectors)
             .set({
               operatorIds: cleanIds,
               managerIds: cleanManagerIds,
+              pipelineIds: cleanPipelineIds,
               copilotWelcomeMessage: resolved.welcomeMessage,
               copilotSuggestions: resolved.suggestions,
             })
@@ -127,6 +146,7 @@ export async function sanitizeAndRepairTenantSectors(tenantId: string) {
         ...row,
         operatorIds: cleanIds,
         managerIds: cleanManagerIds,
+        pipelineIds: cleanPipelineIds,
         reportProfile: sanitizeReportProfile((row as any).reportProfile, row.name),
         copilotWelcomeMessage: resolved.welcomeMessage,
         copilotSuggestions: resolved.suggestions,
@@ -343,7 +363,7 @@ export const Route = createFileRoute("/api/sectors")({
             );
           }
 
-          const { id, name, operatorIds, managerIds, reportProfile, copilotWelcomeMessage, copilotSuggestions } = body;
+          const { id, name, operatorIds, managerIds, pipelineIds, reportProfile, copilotWelcomeMessage, copilotSuggestions } = body;
 
           if (!id || !name) {
             return new Response(JSON.stringify({ error: "id e name são obrigatórios" }), {
@@ -352,13 +372,15 @@ export const Route = createFileRoute("/api/sectors")({
             });
           }
 
-          const [existing, tenantOperators] = await Promise.all([
+          const [existing, tenantOperators, tenantPipelines] = await Promise.all([
             db.query.sectors.findFirst({
               where: and(eq(sectors.id, id), eq(sectors.tenantId, tenantId)),
             }),
             db.select({ id: operators.id }).from(operators).where(eq(operators.tenantId, tenantId)),
+            db.select({ id: crmPipelines.id }).from(crmPipelines).where(eq(crmPipelines.tenantId, tenantId)),
           ]);
           const validOpIds = new Set(tenantOperators.map((o) => o.id));
+          const validPipelineIds = new Set(tenantPipelines.map((p) => p.id));
 
           const sanitizedOperatorIds = Array.isArray(operatorIds)
             ? Array.from(
@@ -377,6 +399,17 @@ export const Route = createFileRoute("/api/sectors")({
                   managerIds.filter(
                     (opId: unknown): opId is string =>
                       typeof opId === "string" && validOpIds.has(opId),
+                  ),
+                ),
+              )
+            : undefined;
+
+          const sanitizedPipelineIds = Array.isArray(pipelineIds)
+            ? Array.from(
+                new Set(
+                  pipelineIds.filter(
+                    (pipeId: unknown): pipeId is string =>
+                      typeof pipeId === "string" && validPipelineIds.has(pipeId),
                   ),
                 ),
               )
@@ -436,6 +469,15 @@ export const Route = createFileRoute("/api/sectors")({
               ),
             );
             const finalManagerIds = sanitizedManagerIds ?? existingCleanManagerIds;
+            const existingCleanPipelineIds = Array.from(
+              new Set(
+                (Array.isArray((existing as any).pipelineIds) ? (existing as any).pipelineIds : []).filter(
+                  (pipeId: unknown): pipeId is string =>
+                    typeof pipeId === "string" && validPipelineIds.has(pipeId),
+                ),
+              ),
+            );
+            const finalPipelineIds = sanitizedPipelineIds ?? existingCleanPipelineIds;
             const finalReportProfile =
               typeof reportProfile === "string" && VALID_REPORT_PROFILES.has(reportProfile.trim())
                 ? reportProfile.trim()
@@ -447,6 +489,7 @@ export const Route = createFileRoute("/api/sectors")({
                 name,
                 operatorIds: finalOperatorIds,
                 managerIds: finalManagerIds,
+                pipelineIds: finalPipelineIds,
                 reportProfile: finalReportProfile,
                 copilotWelcomeMessage: nextWelcome,
                 copilotSuggestions: nextSuggestions,
@@ -455,6 +498,7 @@ export const Route = createFileRoute("/api/sectors")({
           } else {
             finalOperatorIds = sanitizedOperatorIds || [];
             const initManagerIds = sanitizedManagerIds || [];
+            const initPipelineIds = sanitizedPipelineIds || [];
             const initReportProfile = sanitizeReportProfile(reportProfile, name);
             newlyAddedOpIds = [...finalOperatorIds];
             const initWelcome =
@@ -472,6 +516,7 @@ export const Route = createFileRoute("/api/sectors")({
               name,
               operatorIds: finalOperatorIds,
               managerIds: initManagerIds,
+              pipelineIds: initPipelineIds,
               reportProfile: initReportProfile,
               copilotWelcomeMessage: initWelcome,
               copilotSuggestions: initSuggestions,

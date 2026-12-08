@@ -87,13 +87,30 @@ export function OverviewPanel({
               ))}
             </div>
             <div className="mt-3 flex items-baseline gap-3">
-              <span className="font-display text-3xl font-semibold text-foreground">
-                {meta.format(current)}
-              </span>
-              <span className={cn("text-xs font-medium", good ? "text-positive" : "text-critical")}>
-                {delta >= 0 ? "+" : ""}
-                {delta.toFixed(1)}% vs. {range}d anteriores
-              </span>
+              {active !== "volume" && current === 0 ? (
+                <>
+                  <span className="font-display text-3xl font-semibold text-muted-foreground/70">–</span>
+                  <span className="text-xs font-medium text-muted-foreground">
+                    Sem amostra no período ({range}d)
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span className="font-display text-3xl font-semibold text-foreground">
+                    {meta.format(current)}
+                  </span>
+                  {previous > 0 ? (
+                    <span className={cn("text-xs font-medium", good ? "text-positive" : "text-critical")}>
+                      {delta >= 0 ? "+" : ""}
+                      {delta.toFixed(1)}% vs. {range}d anteriores
+                    </span>
+                  ) : (
+                    <span className="text-xs font-medium text-muted-foreground">
+                      Média dos últimos {range}d
+                    </span>
+                  )}
+                </>
+              )}
             </div>
             <TrendChart data={series} target={meta.target} goodWhen={meta.goodWhen} height={150} />
             <div className="mt-1 flex justify-between font-mono text-[10px] text-muted-foreground">
@@ -158,17 +175,23 @@ export function OverviewPanel({
           </p>
           <div className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(14px,1fr))] gap-1">
             {heatmap.map((r) => {
-              const tone =
-                r.kpis.sla >= 92 ? "bg-positive" : r.kpis.sla >= 88 ? "bg-warning" : "bg-critical";
+              const noSample = r.kpis.volume === 0 && r.kpis.sla === 0;
+              const tone = noSample
+                ? "bg-muted-foreground/25"
+                : r.kpis.sla >= 92
+                ? "bg-positive"
+                : r.kpis.sla >= 88
+                ? "bg-warning"
+                : "bg-critical";
+              const tooltipText = noSample
+                ? `${r.code} · Sem atendimentos registrados`
+                : `${r.code} · SLA ${r.kpis.sla.toFixed(1)}% · ${r.kpis.volume} interações`;
               return (
-                <SystemTooltip
-                  key={r.id}
-                  content={`${r.code} · SLA ${r.kpis.sla.toFixed(1)}% · ${r.kpis.volume} interações`}
-                >
+                <SystemTooltip key={r.id} content={tooltipText}>
                   <button
                     type="button"
                     onClick={() => onOpen(r.id)}
-                    aria-label={`${r.code} SLA ${r.kpis.sla.toFixed(1)}%`}
+                    aria-label={noSample ? `${r.code} Sem amostra` : `${r.code} SLA ${r.kpis.sla.toFixed(1)}%`}
                     className={cn(
                       "h-5 w-full rounded-[3px] opacity-80 transition-all hover:scale-110 hover:opacity-100",
                       tone,
@@ -178,7 +201,7 @@ export function OverviewPanel({
               );
             })}
           </div>
-          <div className="mt-3 flex items-center gap-4 text-[10px] text-muted-foreground">
+          <div className="mt-3 flex flex-wrap items-center gap-4 text-[10px] text-muted-foreground">
             <span className="flex items-center gap-1.5">
               <span className="size-2 rounded-sm bg-positive" /> ≥ 92%
             </span>
@@ -187,6 +210,9 @@ export function OverviewPanel({
             </span>
             <span className="flex items-center gap-1.5">
               <span className="size-2 rounded-sm bg-critical" /> &lt; 88%
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="size-2 rounded-sm bg-muted-foreground/25" /> Sem amostra
             </span>
           </div>
         </div>

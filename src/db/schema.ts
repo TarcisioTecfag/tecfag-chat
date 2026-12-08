@@ -419,6 +419,7 @@ export const sectors = pgTable("sectors", {
   name: text("name").notNull(),
   operatorIds: jsonb("operator_ids").$type<string[]>().default([]).notNull(),
   managerIds: jsonb("manager_ids").$type<string[]>().default([]).notNull(),
+  pipelineIds: jsonb("pipeline_ids").$type<string[]>().default([]).notNull(),
   reportProfile: text("report_profile").default("comercial").notNull(), // 'comercial' | 'pos_venda' | 'financeiro' | 'geral'
   copilotWelcomeMessage: text("copilot_welcome_message"),
   copilotSuggestions: jsonb("copilot_suggestions").$type<string[]>().default([]),

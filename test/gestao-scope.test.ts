@@ -13,7 +13,14 @@ import {
   type RawScopeOperator,
   type RawScopeSector,
 } from "../src/lib/gestao-scope";
-import { buildScopedReportId, REPORT_BUILDER_VERSION } from "../src/lib/report-builder";
+import {
+  buildFallbackAnalysis,
+  buildScopedReportId,
+  matchesDealForScope,
+  matchesDealReportProfile,
+  REPORT_BUILDER_VERSION,
+  type RawKpis,
+} from "../src/lib/report-builder";
 import { reportRowNeedsHeal } from "../src/routes/api/gestao/reports-v2";
 import {
   getGestaoResponseCache,
@@ -659,5 +666,282 @@ describe("resolveGestaoScopeFromData & matchers", () => {
     expect(afterInvA.payload.value).toBe("atualizado-a");
     expect(stillHitB.status).toBe("HIT");
     expect(stillHitB.payload.value).toBe("dados-b");
+  });
+
+  test("modelo híbrido Setor ↔ Funil (Funil ∩ Equipe): isola Suporte Técnico vs Pós-Venda dentro do mesmo funil e bloqueia cards comerciais", () => {
+    const pipelines = [
+      { id: "pipe-maquinas", name: "FUNIL MÁQUINAS" },
+      { id: "pipe-suporte", name: "FUNIL SUPORTE TÉCNICO" },
+      { id: "pipe-pecas", name: "FUNIL PEÇAS" },
+      { id: "pipe-financeiro", name: "FUNIL FINANCEIRO" },
+      { id: "pipe-teste", name: "FUNIL DE TESTE" },
+    ];
+    const hybridSectors: RawScopeSector[] = [
+      {
+        id: "sec-suporte",
+        name: "Suporte Técnico",
+        operatorIds: ["op-sup-1"],
+        managerIds: ["op-patricia"],
+        pipelineIds: ["pipe-suporte"],
+        reportProfile: "pos_venda",
+      },
+      {
+        id: "sec-posvenda",
+        name: "Pós venda",
+        operatorIds: ["op-pos-1"],
+        managerIds: ["op-patricia"],
+        pipelineIds: ["pipe-suporte"],
+        reportProfile: "pos_venda",
+      },
+      {
+        id: "sec-pecas",
+        name: "Peças",
+        operatorIds: ["op-maq-1"],
+        managerIds: ["op-patricia"],
+        pipelineIds: ["pipe-pecas"],
+        reportProfile: "comercial",
+      },
+    ];
+
+    // 1. Apenas setor Pós venda: só aceita cards no FUNIL SUPORTE TÉCNICO cujo dono é de Pós venda
+    const posVendaScope = resolveGestaoScopeFromData({
+      tenantId: "tenant-a",
+      viewerOperatorId: "op-patricia",
+      viewerOperatorName: "Patricia Pileggi",
+      sectors: hybridSectors,
+      operators: OPERATORS,
+      pipelines,
+      searchParams: new URLSearchParams({ scope: "sectors", sectorIds: "sec-posvenda" }),
+    });
+    expect(posVendaScope.linkedPipelineIds).toEqual(["pipe-suporte"]);
+    expect(posVendaScope.linkedPipelineNames).toEqual(["FUNIL SUPORTE TÉCNICO"]);
+
+    // Card de Pós-Venda no FUNIL SUPORTE TÉCNICO -> ENTRA
+    expect(
+      matchesScopedDealOrTask(posVendaScope, {
+        operatorId: "op-pos-1",
+        pipelineId: "pipe-suporte",
+      }),
+    ).toBe(true);
+    // Card comercial antigo da mesma operadora no FUNIL MÁQUINAS -> BLOQUEADO!
+    expect(
+      matchesScopedDealOrTask(posVendaScope, {
+        operatorId: "op-pos-1",
+        pipelineId: "pipe-maquinas",
+      }),
+    ).toBe(false);
+    // Card de Suporte Técnico (outra operadora) no mesmo FUNIL SUPORTE TÉCNICO -> BLOQUEADO no recorte só de Pós venda!
+    expect(
+      matchesScopedDealOrTask(posVendaScope, {
+        operatorId: "op-sup-1",
+        pipelineId: "pipe-suporte",
+      }),
+    ).toBe(false);
+
+    // 2. Minha Gestão (Patrícia): inclui FUNIL SUPORTE TÉCNICO + FUNIL PEÇAS e toda a equipe dela
+    const patriciaScope = resolveGestaoScopeFromData({
+      tenantId: "tenant-a",
+      viewerOperatorId: "op-patricia",
+      viewerOperatorName: "Patricia Pileggi",
+      sectors: hybridSectors,
+      operators: OPERATORS,
+      pipelines,
+      searchParams: new URLSearchParams({ scope: "managed" }),
+    });
+    expect(patriciaScope.linkedPipelineIds).toEqual(["pipe-pecas", "pipe-suporte"]);
+    expect(
+      matchesScopedDealOrTask(patriciaScope, {
+        operatorId: "op-sup-1",
+        pipelineId: "pipe-suporte",
+      }),
+    ).toBe(true);
+    expect(
+      matchesScopedDealOrTask(patriciaScope, {
+        operatorId: "op-pos-1",
+        pipelineId: "pipe-suporte",
+      }),
+    ).toBe(true);
+    expect(
+      matchesScopedDealOrTask(patriciaScope, {
+        operatorId: "op-pos-1",
+        pipelineId: "pipe-maquinas",
+      }),
+    ).toBe(false);
+
+    // 3. matchesDealForScope e matchesDealReportProfile: rejeita funis de teste e respeita funis vinculados
+    const posPipeSet = new Set(["pipe-suporte"]);
+    expect(matchesDealForScope({ pipelineId: "pipe-suporte" }, "FUNIL SUPORTE TÉCNICO", "pos_venda", posPipeSet)).toBe(true);
+    expect(matchesDealForScope({ pipelineId: "pipe-maquinas" }, "FUNIL MÁQUINAS", "pos_venda", posPipeSet)).toBe(false);
+    expect(matchesDealForScope({ pipelineId: "pipe-teste" }, "FUNIL DE TESTE", "comercial", new Set(["pipe-teste"]))).toBe(false);
+    expect(matchesDealReportProfile("pos_venda", "FUNIL MÁQUINAS", null)).toBe(false);
+    expect(matchesDealReportProfile("pos_venda", "FUNIL SUPORTE TÉCNICO", null)).toBe(true);
+    expect(matchesDealReportProfile("financeiro", "FUNIL FINANCEIRO", null)).toBe(true);
+    expect(matchesDealReportProfile("financeiro", "FUNIL MÁQUINAS", null)).toBe(false);
+  });
+
+  test("relatório IA v3 não inventa SLA 68%, 1m 55s, QA 7.2 ou 82% quando não há amostra no período e detecta mudança de funil no auto-heal", () => {
+    expect(REPORT_BUILDER_VERSION).toBeGreaterThanOrEqual(3);
+
+    const zeroKpis: RawKpis = {
+      volume: 0,
+      totalChats: 0,
+      closed: 0,
+      unansweredChats: 0,
+      sla: 0,
+      hasSlaSample: false,
+      overdueSlaCount: 0,
+      frt: 0,
+      hasFrtSample: false,
+      qa: 0,
+      hasQaSample: false,
+      satisfied: 0,
+      neutral: 0,
+      frustrated: 0,
+      hasSentimentSample: false,
+      totalAudits: 0,
+      frictionAuditsCount: 0,
+      dealsCreatedCount: 0,
+      dealsCreatedValue: 0,
+      dealsWonCount: 0,
+      dealsWonValue: 0,
+      dealsLostCount: 0,
+      dealsLostValue: 0,
+      openPipelineCount: 0,
+      openPipelineValue: 0,
+      topLossReasons: [],
+      cardsOpenedCount: 0,
+      cardsResolvedCount: 0,
+      cardsTouchedCount: 0,
+      openBacklogCount: 120,
+      resolutionRatePct: 0,
+      stageDistribution: [
+        { stageName: "SUPORTE", pipelineName: "FUNIL SUPORTE TÉCNICO", count: 80 },
+        { stageName: "NÃO CONFORME - DEVOLUÇÃO", pipelineName: "FUNIL SUPORTE TÉCNICO", count: 40 },
+      ],
+      tasksCompletedCount: 0,
+      tasksOverdueCount: 0,
+      topConsultants: [],
+      alertConsultants: [],
+      sources: ["Sem novos atendimentos no período", "120 chamados em aberto"],
+    };
+
+    const posVendaEmpty = buildFallbackAnalysis(zeroKpis, zeroKpis, "weekly", "pos_venda");
+    const fullText = `${posVendaEmpty.headline} ${posVendaEmpty.summary}`;
+    expect(posVendaEmpty.headline).toContain("Sem novos atendimentos");
+    expect(posVendaEmpty.headline).toContain("120");
+    expect(posVendaEmpty.summary).toContain("não há amostra de SLA");
+    expect(fullText).not.toContain("68%");
+    expect(fullText).not.toContain("1m 55s");
+    expect(fullText).not.toContain("7.2/10");
+    expect(fullText).not.toContain("82%");
+    expect(fullText).not.toContain("Atenção no SLA");
+
+    // Auto-heal dispara quando o vínculo de pipeline do setor muda no rascunho
+    expect(
+      reportRowNeedsHeal(
+        {
+          stage: "rascunho",
+          reportData: {
+            builderVersion: REPORT_BUILDER_VERSION,
+            kpis: { volume: 15 },
+            reportProfile: "pos_venda",
+            linkedPipelineIds: [],
+          },
+        },
+        "sectors:sec-posvenda",
+        "pos_venda",
+        ["pipe-suporte"],
+      ),
+    ).toBe(true);
+    expect(
+      reportRowNeedsHeal(
+        {
+          stage: "rascunho",
+          reportData: {
+            builderVersion: REPORT_BUILDER_VERSION,
+            kpis: { volume: 15 },
+            reportProfile: "pos_venda",
+            linkedPipelineIds: ["pipe-suporte"],
+          },
+        },
+        "sectors:sec-posvenda",
+        "pos_venda",
+        ["pipe-suporte"],
+      ),
+    ).toBe(false);
+  });
+
+  test("migração 0080_sector_pipelines está registrada, é idempotente no PostgreSQL e auto-vincula funis reais ignorando testes", async () => {
+    const runnerPath = resolve(import.meta.dir, "../scripts/apply-platform-access-migration.mjs");
+    const migrationPath = resolve(
+      import.meta.dir,
+      "../src/db/migrations/0080_sector_pipelines.sql",
+    );
+    const runnerContent = readFileSync(runnerPath, "utf8");
+    const sqlContent = readFileSync(migrationPath, "utf8");
+
+    expect(runnerContent).toContain('name: "0080_sector_pipelines"');
+    expect(runnerContent).toContain("../src/db/migrations/0080_sector_pipelines.sql");
+
+    const pg = new PGlite();
+    try {
+      await pg.exec(`
+        CREATE TABLE sectors (
+          id TEXT PRIMARY KEY,
+          tenant_id TEXT NOT NULL,
+          name TEXT NOT NULL,
+          operator_ids JSONB NOT NULL DEFAULT '[]'::jsonb
+        );
+        CREATE TABLE crm_pipelines (
+          id TEXT PRIMARY KEY,
+          tenant_id TEXT NOT NULL,
+          name TEXT NOT NULL,
+          order_index INTEGER NOT NULL DEFAULT 0
+        );
+        INSERT INTO crm_pipelines (id, tenant_id, name, order_index) VALUES
+          ('p-maq', 't1', 'FUNIL MÁQUINAS', 0),
+          ('p-pers', 't1', 'FUNIL PERSONNALITÉ', 1),
+          ('p-sdr', 't1', 'FUNIL SDR', 2),
+          ('p-pec', 't1', 'FUNIL PEÇAS', 3),
+          ('p-proj', 't1', 'FUNIL PROJETOS', 4),
+          ('p-sup', 't1', 'FUNIL SUPORTE TÉCNICO', 5),
+          ('p-fin', 't1', 'FUNIL FINANCEIRO', 6),
+          ('p-test1', 't1', 'FUNIL DE TESTE', 7),
+          ('p-test2', 't1', 'FUNIL DE TESTES', 8),
+          ('p-t2-com', 't2', 'Funil Comercial', 0);
+        INSERT INTO sectors (id, tenant_id, name) VALUES
+          ('s-adm', 't1', 'Administradores'),
+          ('s-fin', 't1', 'Financeiro'),
+          ('s-maq', 't1', 'Máquinas'),
+          ('s-pec', 't1', 'Peças'),
+          ('s-pers', 't1', 'Personnalité'),
+          ('s-pos', 't1', 'Pós venda'),
+          ('s-proj', 't1', 'Projetos'),
+          ('s-sdr', 't1', 'Sdr'),
+          ('s-sup', 't1', 'Suporte Técnico'),
+          ('s-t2-com', 't2', 'Comercial');
+      `);
+      // Executa 2x para provar idempotência
+      await pg.exec(sqlContent);
+      await pg.exec(sqlContent);
+
+      const rows = await pg.query<{ id: string; pipeline_ids: string[] }>(
+        `SELECT id, pipeline_ids FROM sectors ORDER BY id`,
+      );
+      expect(rows.rows).toEqual([
+        { id: "s-adm", pipeline_ids: [] },
+        { id: "s-fin", pipeline_ids: ["p-fin"] },
+        { id: "s-maq", pipeline_ids: ["p-maq"] },
+        { id: "s-pec", pipeline_ids: ["p-pec"] },
+        { id: "s-pers", pipeline_ids: ["p-pers"] },
+        { id: "s-pos", pipeline_ids: ["p-sup"] },
+        { id: "s-proj", pipeline_ids: ["p-proj"] },
+        { id: "s-sdr", pipeline_ids: ["p-sdr"] },
+        { id: "s-sup", pipeline_ids: ["p-sup"] },
+        { id: "s-t2-com", pipeline_ids: ["p-t2-com"] },
+      ]);
+    } finally {
+      await pg.close();
+    }
   });
 });

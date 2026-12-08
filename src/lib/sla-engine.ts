@@ -489,6 +489,7 @@ export class SlaEngine {
               scopeLabel: sc.scopeLabel,
               sectorIds: sc.sectorIds,
               operatorIds: sc.operatorIds,
+              pipelineIds: sc.pipelineIds,
               includeUnassigned: false,
               reportProfile: sc.reportProfile,
             },

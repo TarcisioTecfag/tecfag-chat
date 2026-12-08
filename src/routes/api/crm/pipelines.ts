@@ -40,6 +40,7 @@ export const Route = createFileRoute("/api/crm/pipelines")({
           const canManageGroupsOrPipelines =
             session.operator.role === "admin" ||
             Boolean(session.permissions?.security?.canManageAccessGroups) ||
+            Boolean(session.permissions?.security?.canManageSectors) ||
             Boolean(session.permissions?.crm?.canManagePipelines);
 
           if (!forPermissions || !canManageGroupsOrPipelines) {

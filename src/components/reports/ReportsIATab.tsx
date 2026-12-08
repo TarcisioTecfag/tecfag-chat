@@ -78,6 +78,7 @@ export function ReportsIATab({
   scopeLabel,
   scopeInitialized = true,
   reportProfile = "comercial",
+  linkedPipelineNames = [],
 }: {
   tenant: string;
   refreshTrigger?: number;
@@ -86,6 +87,7 @@ export function ReportsIATab({
   scopeLabel?: string;
   scopeInitialized?: boolean;
   reportProfile?: ScopeReportProfile;
+  linkedPipelineNames?: string[];
 }) {
   const activeTenant = tenant && tenant !== "undefined" && tenant !== "null" ? tenant : "valem";
   const persona = getAiPersona(activeTenant);
@@ -673,6 +675,11 @@ export function ReportsIATab({
                   <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-primary/10 text-primary border border-primary/20">
                     {REPORT_PROFILE_META[report.reportProfile ?? reportProfile]?.badge ?? "Funil Comercial"}
                   </span>
+                  {linkedPipelineNames.length > 0 && (
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-secondary text-foreground border border-border">
+                      {linkedPipelineNames.length === 1 ? "Funil:" : "Funis:"} {linkedPipelineNames.join(", ")}
+                    </span>
+                  )}
                 </div>
                 <span className="text-[11px] text-muted-foreground">
                   {REPORT_PROFILE_META[report.reportProfile ?? reportProfile]?.description}
@@ -973,23 +980,34 @@ export function ReportsIATab({
                     <SectionFeedback {...sectionProps("sentimento", "Sentimento do cliente")} />
                   </div>
                   <div className="mt-4 space-y-3">
-                    {report.sentiment.map((s) => (
-                      <div key={s.label}>
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="flex items-center gap-2 text-muted-foreground">
-                            <span className={cn("size-2 rounded-full", signalStyles[s.signal].dot)} />
-                            {s.label}
-                          </span>
-                          <span className="font-mono text-foreground">{s.value}%</span>
-                        </div>
-                        <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-secondary">
-                          <div
-                            className={cn("h-full rounded-full", signalStyles[s.signal].bar)}
-                            style={{ width: `${s.value}%` }}
-                          />
-                        </div>
+                    {report.sentiment.every((s) => s.value === 0) ? (
+                      <div className="rounded-xl border border-dashed border-border bg-secondary/25 px-3.5 py-5 text-center">
+                        <p className="text-xs font-medium text-muted-foreground">
+                          Sem avaliações de sentimento auditadas neste período.
+                        </p>
+                        <p className="mt-1 text-[11px] text-muted-foreground/80">
+                          Os percentuais aparecem assim que houver interações auditadas pela IA nesta janela.
+                        </p>
                       </div>
-                    ))}
+                    ) : (
+                      report.sentiment.map((s) => (
+                        <div key={s.label}>
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="flex items-center gap-2 text-muted-foreground">
+                              <span className={cn("size-2 rounded-full", signalStyles[s.signal].dot)} />
+                              {s.label}
+                            </span>
+                            <span className="font-mono text-foreground">{s.value}%</span>
+                          </div>
+                          <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-secondary">
+                            <div
+                              className={cn("h-full rounded-full", signalStyles[s.signal].bar)}
+                              style={{ width: `${s.value}%` }}
+                            />
+                          </div>
+                        </div>
+                      ))
+                    )}
                   </div>
                 </div>
               </section>
@@ -1032,8 +1050,11 @@ export function ReportsIATab({
                   </div>
                 </div>
                 <p className="mt-2 text-sm text-muted-foreground">
-                  Recomendações priorizadas por impacto estimado sobre o SLA e a conversão comercial
-                  do próximo ciclo.
+                  {(report.reportProfile ?? reportProfile) === "pos_venda"
+                    ? "Recomendações priorizadas por impacto estimado sobre o SLA, a resolução de chamados e a satisfação do cliente no próximo ciclo."
+                    : (report.reportProfile ?? reportProfile) === "financeiro"
+                    ? "Recomendações priorizadas por impacto estimado sobre o SLA, a regularização de pendências financeiras e a satisfação do cliente."
+                    : "Recomendações priorizadas por impacto estimado sobre o SLA e a conversão comercial do próximo ciclo."}
                 </p>
                 <div className="mt-4 grid gap-3 lg:grid-cols-2 2xl:grid-cols-3">
                   {report.actions.map((action, i) => (

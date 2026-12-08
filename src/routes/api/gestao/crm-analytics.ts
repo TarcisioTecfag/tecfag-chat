@@ -182,6 +182,8 @@ export const Route = createFileRoute("/api/gestao/crm-analytics")({
             filterSource,
             "sc",
             gestaoScope.scopeKey,
+            "lp",
+            gestaoScope.linkedPipelineIds.join(","),
             "ap",
             allowedPipelinesKey,
             "own",
@@ -387,11 +389,23 @@ export const Route = createFileRoute("/api/gestao/crm-analytics")({
             ),
           ]);
 
-          // 2. Apply RBAC visibility filters on pipelines, stages, and deals
-          const visiblePipelines = rawPipelines.filter(
-            (p) => allowedPipelines === null || allowedPipelines.includes(p.id)
-          );
+          // 2. Apply RBAC visibility filters + vínculo híbrido Setor ↔ Funis do CRM
+          const visiblePipelines = rawPipelines.filter((p) => {
+            if (allowedPipelines !== null && !allowedPipelines.includes(p.id)) return false;
+            if (
+              (gestaoScope.isFiltered || gestaoScope.isLocked) &&
+              gestaoScope.linkedPipelineIdSet.size > 0 &&
+              !gestaoScope.linkedPipelineIdSet.has(p.id)
+            ) {
+              return false;
+            }
+            return true;
+          });
           const visiblePipelineIds = new Set(visiblePipelines.map((p) => p.id));
+          const effectiveFilterPipelineId =
+            filterPipelineId !== "all" && visiblePipelineIds.has(filterPipelineId)
+              ? filterPipelineId
+              : "all";
 
           const visibleStages = rawStages.filter(
             (s) =>
@@ -476,7 +490,7 @@ export const Route = createFileRoute("/api/gestao/crm-analytics")({
 
           // Apply user-selected filters (pipelineId, operatorId, source)
           const scopedDeals = accessibleDeals.filter((d) => {
-            if (filterPipelineId !== "all" && d.pipelineId !== filterPipelineId) return false;
+            if (effectiveFilterPipelineId !== "all" && d.pipelineId !== effectiveFilterPipelineId) return false;
             if (filterOperatorId !== "all") {
               if (filterOperatorId === "unassigned") {
                 if (d.operatorId) return false;
@@ -1063,7 +1077,7 @@ export const Route = createFileRoute("/api/gestao/crm-analytics")({
 
           // 7. Stage-by-Stage Kanban Breakdown (`stagesBreakdown`)
           const stagesForBreakdown = visibleStages
-            .filter((s) => filterPipelineId === "all" || s.pipelineId === filterPipelineId)
+            .filter((s) => effectiveFilterPipelineId === "all" || s.pipelineId === effectiveFilterPipelineId)
             .sort((a, b) => {
               const pA = pipelineById.get(a.pipelineId)?.orderIndex ?? 0;
               const pB = pipelineById.get(b.pipelineId)?.orderIndex ?? 0;
@@ -1657,7 +1671,7 @@ export const Route = createFileRoute("/api/gestao/crm-analytics")({
                 selected: {
                   period: periodKey,
                   periodLabel: periodRange.label,
-                  pipelineId: filterPipelineId,
+                  pipelineId: effectiveFilterPipelineId,
                   operatorId: filterOperatorId,
                   source: filterSource,
                 },

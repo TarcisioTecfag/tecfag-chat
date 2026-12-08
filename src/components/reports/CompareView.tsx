@@ -74,7 +74,9 @@ export function CompareView({
                       >
                         <span className="font-mono">{c.code}</span>
                         <span className="truncate ml-2 text-[10px] text-muted-foreground">
-                          SLA {c.kpis.sla.toFixed(1)}%
+                          {c.kpis.sla === 0 && c.kpis.volume === 0
+                            ? "Sem amostra"
+                            : `SLA ${c.kpis.sla.toFixed(1)}%`}
                         </span>
                       </button>
                     ))}
@@ -104,16 +106,23 @@ export function CompareView({
                 const meta = trendMeta[k];
                 const a = effectivePrevious.kpis[k];
                 const b = current.kpis[k];
-                const delta = a ? ((b - a) / a) * 100 : 0;
-                const good = meta.goodWhen === "up" ? delta >= 0 : delta <= 0;
+                const aEmpty = k !== "volume" && a === 0;
+                const bEmpty = k !== "volume" && b === 0;
+                const canCompare = !aEmpty && !bEmpty && a > 0;
+                const delta = canCompare ? ((b - a) / a) * 100 : null;
+                const good = delta === null ? null : meta.goodWhen === "up" ? delta >= 0 : delta <= 0;
                 return (
                   <tr key={k} className="border-t border-border/70">
                     <td className="py-2.5 text-muted-foreground">{meta.label}</td>
-                    <td className="py-2.5 font-mono text-foreground/70">{meta.format(a)}</td>
-                    <td className="py-2.5 font-mono font-semibold text-foreground">{meta.format(b)}</td>
-                    <td className={cn("py-2.5 font-mono", good ? "text-positive" : "text-critical")}>
-                      {delta >= 0 ? "+" : ""}
-                      {delta.toFixed(1)}%
+                    <td className="py-2.5 font-mono text-foreground/70">{aEmpty ? "–" : meta.format(a)}</td>
+                    <td className="py-2.5 font-mono font-semibold text-foreground">{bEmpty ? "–" : meta.format(b)}</td>
+                    <td
+                      className={cn(
+                        "py-2.5 font-mono",
+                        delta === null ? "text-muted-foreground" : good ? "text-positive" : "text-critical",
+                      )}
+                    >
+                      {delta === null ? "–" : `${delta >= 0 ? "+" : ""}${delta.toFixed(1)}%`}
                     </td>
                   </tr>
                 );

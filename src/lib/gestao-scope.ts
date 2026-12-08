@@ -28,7 +28,7 @@
 
 import { asc, eq } from "drizzle-orm";
 import { db } from "../db";
-import { operators, sectors } from "../db/schema";
+import { crmPipelines, operators, sectors } from "../db/schema";
 import { computeOperatorPresenceSnapshot } from "./operator-presence";
 import type { AuthSessionContext } from "./auth-session";
 
@@ -99,6 +99,7 @@ export interface RawScopeSector {
   name: string;
   operatorIds: string[];
   managerIds: string[];
+  pipelineIds?: string[];
   reportProfile?: SectorReportProfile | string | null;
 }
 
@@ -144,6 +145,8 @@ export interface ScopedSectorSummary {
   name: string;
   operatorIds: string[];
   managerIds: string[];
+  pipelineIds: string[];
+  pipelineNames?: string[];
   reportProfile: SectorReportProfile;
   totalOperators: number;
   onlineOperators: number;
@@ -189,6 +192,10 @@ export interface ResolvedGestaoScope {
   scopeLabel: string;
   /** Perfil analítico predominante dos setores selecionados ('comercial' | 'pos_venda' | 'financeiro' | 'misto') */
   scopeReportProfile: ScopeReportProfile;
+  /** Funis CRM vinculados aos setores selecionados (interseção híbrida Funil ∩ Equipe do Setor) */
+  linkedPipelineIds: string[];
+  linkedPipelineIdSet: Set<string>;
+  linkedPipelineNames: string[];
 
   /** Retrocompatibilidade para tenants sem gestores cadastrados que possuem setor "Comercial" */
   tenantHasAnyManagers: boolean;
@@ -207,6 +214,7 @@ export interface ResolveGestaoScopeInput {
   viewerRestrictFlag?: boolean;
   sectors: RawScopeSector[];
   operators: RawScopeOperator[];
+  pipelines?: Array<{ id: string; name: string }>;
   searchParams?: URLSearchParams | Record<string, string | null | undefined> | null;
   /** Quando true, respeita fallback legado de setor "Comercial" caso o tenant não tenha gestores configurados e não haja filtro explícito */
   allowLegacyComercialFallback?: boolean;
@@ -270,8 +278,11 @@ export function resolveGestaoScopeFromData(input: ResolveGestaoScopeInput): Reso
   } = input;
 
   const validOpMap = new Map(input.operators.map((op) => [op.id, op]));
+  const validPipelineMap = Array.isArray(input.pipelines)
+    ? new Map(input.pipelines.map((p) => [p.id, p.name]))
+    : null;
 
-  const cleanSectors: RawScopeSector[] = input.sectors
+  const cleanSectors: Array<RawScopeSector & { pipelineIds: string[] }> = input.sectors
     .map((sec) => ({
       id: sec.id,
       name: sec.name,
@@ -285,6 +296,16 @@ export function resolveGestaoScopeFromData(input: ResolveGestaoScopeInput): Reso
       managerIds: Array.from(
         new Set(
           (Array.isArray(sec.managerIds) ? sec.managerIds : []).filter((id) => validOpMap.has(id)),
+        ),
+      ),
+      pipelineIds: Array.from(
+        new Set(
+          (Array.isArray(sec.pipelineIds) ? sec.pipelineIds : []).filter(
+            (id): id is string =>
+              typeof id === "string" &&
+              id.trim().length > 0 &&
+              (!validPipelineMap || validPipelineMap.has(id)),
+          ),
         ),
       ),
       reportProfile: inferSectorReportProfile(sec.name, sec.reportProfile),
@@ -523,6 +544,10 @@ export function resolveGestaoScopeFromData(input: ResolveGestaoScopeInput): Reso
     name: s.name,
     operatorIds: s.operatorIds,
     managerIds: s.managerIds,
+    pipelineIds: s.pipelineIds,
+    pipelineNames: validPipelineMap
+      ? s.pipelineIds.map((pid) => validPipelineMap.get(pid)).filter((n): n is string => Boolean(n))
+      : undefined,
     reportProfile: inferSectorReportProfile(s.name, s.reportProfile),
     totalOperators: s.operatorIds.length,
     onlineOperators: s.operatorIds.filter((id) => validOpMap.get(id)?.isOnline).length,
@@ -556,6 +581,23 @@ export function resolveGestaoScopeFromData(input: ResolveGestaoScopeInput): Reso
   const scopeLabel = buildScopeLabel(cleanSectors, selectedSectorIds, presetMgrName);
   const scopeReportProfile = resolveScopeReportProfile(cleanSectors, selectedSectorIds);
 
+  const linkedPipelineIdSet = new Set<string>();
+  if (isFiltered) {
+    for (const secId of selectedSectorIds) {
+      const sec = validSectorMap.get(secId);
+      if (!sec) continue;
+      for (const pid of sec.pipelineIds) {
+        linkedPipelineIdSet.add(pid);
+      }
+    }
+  }
+  const linkedPipelineIds = Array.from(linkedPipelineIdSet).sort();
+  const linkedPipelineNames = validPipelineMap
+    ? linkedPipelineIds
+        .map((pid) => validPipelineMap.get(pid))
+        .filter((n): n is string => Boolean(n))
+    : [];
+
   return {
     tenantId,
     viewerOperatorId,
@@ -576,6 +618,9 @@ export function resolveGestaoScopeFromData(input: ResolveGestaoScopeInput): Reso
     scopeKey,
     scopeLabel,
     scopeReportProfile,
+    linkedPipelineIds,
+    linkedPipelineIdSet,
+    linkedPipelineNames,
     tenantHasAnyManagers,
     legacyComercialOperatorIds,
     visibleSectors,
@@ -593,13 +638,14 @@ export async function resolveGestaoScope(
   options?: { allowLegacyComercialFallback?: boolean },
 ): Promise<ResolvedGestaoScope> {
   const tenantId = session.tenantId;
-  const [sectorRows, operatorRows] = await Promise.all([
+  const [sectorRows, operatorRows, pipelineRows] = await Promise.all([
     db
       .select({
         id: sectors.id,
         name: sectors.name,
         operatorIds: sectors.operatorIds,
         managerIds: sectors.managerIds,
+        pipelineIds: sectors.pipelineIds,
         reportProfile: sectors.reportProfile,
       })
       .from(sectors)
@@ -622,6 +668,14 @@ export async function resolveGestaoScope(
       })
       .from(operators)
       .where(eq(operators.tenantId, tenantId)),
+    db
+      .select({
+        id: crmPipelines.id,
+        name: crmPipelines.name,
+      })
+      .from(crmPipelines)
+      .where(eq(crmPipelines.tenantId, tenantId))
+      .orderBy(asc(crmPipelines.orderIndex)),
   ]);
 
   const enrichedOperators: RawScopeOperator[] = operatorRows.map((op) => {
@@ -642,9 +696,11 @@ export async function resolveGestaoScope(
       name: s.name,
       operatorIds: Array.isArray(s.operatorIds) ? s.operatorIds : [],
       managerIds: Array.isArray(s.managerIds) ? s.managerIds : [],
+      pipelineIds: Array.isArray(s.pipelineIds) ? s.pipelineIds : [],
       reportProfile: inferSectorReportProfile(s.name, s.reportProfile),
     })),
     operators: enrichedOperators,
+    pipelines: pipelineRows,
     searchParams,
     allowLegacyComercialFallback: options?.allowLegacyComercialFallback,
   });
@@ -734,9 +790,21 @@ export function matchesScopedDealOrTask(
     assignedOperatorIds?: string[] | null;
     creatorOperatorId?: string | null;
     sectorId?: string | null;
+    pipelineId?: string | null;
   },
 ): boolean {
   if (scope.effectiveOperatorIds === null && !scope.isFiltered) return true;
+
+  // Modelo híbrido: quando o(s) setor(es) possuem funil(is) CRM vinculado(s) e o registro possui pipelineId,
+  // exige interseção (card precisa pertencer ao funil vinculado E à equipe do setor).
+  if (
+    entity.pipelineId &&
+    scope.isFiltered &&
+    scope.linkedPipelineIdSet.size > 0 &&
+    !scope.linkedPipelineIdSet.has(entity.pipelineId)
+  ) {
+    return false;
+  }
 
   const candidateOpIds: string[] = [];
   if (Array.isArray(entity.assignedOperatorIds)) {
@@ -772,6 +840,7 @@ export async function getUniqueManagementScopesForTenant(tenantId: string): Prom
     sectorIds: string[];
     operatorIds: string[];
     managerIds: string[];
+    pipelineIds: string[];
     reportProfile: ScopeReportProfile;
   }>
 > {
@@ -782,6 +851,7 @@ export async function getUniqueManagementScopesForTenant(tenantId: string): Prom
         name: sectors.name,
         operatorIds: sectors.operatorIds,
         managerIds: sectors.managerIds,
+        pipelineIds: sectors.pipelineIds,
         reportProfile: sectors.reportProfile,
       })
       .from(sectors)
@@ -814,6 +884,7 @@ export async function getUniqueManagementScopesForTenant(tenantId: string): Prom
       sectorIds: string[];
       operatorIds: Set<string>;
       managerIds: Set<string>;
+      pipelineIds: Set<string>;
     }
   >();
 
@@ -822,10 +893,12 @@ export async function getUniqueManagementScopesForTenant(tenantId: string): Prom
     const scopeKey = buildScopeKey(secIds);
     const existing = dedupedByKey.get(scopeKey);
     const opIds = mgrSectors.flatMap((s) => (Array.isArray(s.operatorIds) ? s.operatorIds : []));
+    const pipeIds = mgrSectors.flatMap((s) => (Array.isArray(s.pipelineIds) ? s.pipelineIds : []));
     if (existing) {
       existing.managerIds.add(mgrId);
       existing.operatorIds.add(mgrId);
       for (const oid of opIds) existing.operatorIds.add(oid);
+      for (const pid of pipeIds) existing.pipelineIds.add(pid);
     } else {
       const opSet = new Set<string>([...opIds, mgrId]);
       dedupedByKey.set(scopeKey, {
@@ -834,6 +907,7 @@ export async function getUniqueManagementScopesForTenant(tenantId: string): Prom
         sectorIds: secIds,
         operatorIds: opSet,
         managerIds: new Set([mgrId]),
+        pipelineIds: new Set<string>(pipeIds),
       });
     }
   }
@@ -844,6 +918,7 @@ export async function getUniqueManagementScopesForTenant(tenantId: string): Prom
     sectorIds: entry.sectorIds,
     operatorIds: Array.from(entry.operatorIds),
     managerIds: Array.from(entry.managerIds),
+    pipelineIds: Array.from(entry.pipelineIds).sort(),
     reportProfile: resolveScopeReportProfile(sectorRows, entry.sectorIds),
   }));
 }
@@ -862,5 +937,7 @@ export function serializeGestaoScopeMeta(scope: ResolvedGestaoScope) {
     scopeKey: scope.scopeKey,
     scopeLabel: scope.scopeLabel,
     scopeReportProfile: scope.scopeReportProfile,
+    linkedPipelineIds: scope.linkedPipelineIds,
+    linkedPipelineNames: scope.linkedPipelineNames,
   };
 }

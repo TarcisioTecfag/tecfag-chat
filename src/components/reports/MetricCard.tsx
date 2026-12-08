@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 
 export function MetricCard({ metric }: { metric: Metric }) {
   const delta = metric.delta;
+  const isNoSample = metric.value === "–" || metric.value === "—";
   const good =
     delta === undefined
       ? null
@@ -17,7 +18,14 @@ export function MetricCard({ metric }: { metric: Metric }) {
         {metric.label}
       </p>
       <div className="mt-2 flex items-baseline gap-1">
-        <span className="font-display text-3xl font-semibold text-foreground">{metric.value}</span>
+        <span
+          className={cn(
+            "font-display text-3xl font-semibold",
+            isNoSample ? "text-muted-foreground/70" : "text-foreground",
+          )}
+        >
+          {metric.value}
+        </span>
         {metric.unit ? (
           <span className="text-sm font-medium text-muted-foreground">{metric.unit}</span>
         ) : null}
@@ -25,21 +33,32 @@ export function MetricCard({ metric }: { metric: Metric }) {
 
       <div className="mt-3 flex items-center gap-2 text-xs">
         {delta === undefined ? (
-          <span className="flex items-center gap-1 text-muted-foreground">
-            <Minus className="size-3" /> estável
-          </span>
+          isNoSample ? (
+            <span className="truncate text-muted-foreground">
+              {metric.deltaLabel ?? "Sem amostra no período"}
+            </span>
+          ) : (
+            <>
+              <span className="flex items-center gap-1 text-muted-foreground">
+                <Minus className="size-3" />
+              </span>
+              <span className="truncate text-muted-foreground">{metric.deltaLabel ?? metric.target ?? "estável"}</span>
+            </>
+          )
         ) : (
-          <span
-            className={cn(
-              "flex items-center gap-1 rounded-full border px-2 py-0.5 font-medium",
-              good ? "border-positive/30 bg-positive/10 text-positive" : "border-critical/30 bg-critical/10 text-critical",
-            )}
-          >
-            {delta >= 0 ? <ArrowUpRight className="size-3" /> : <ArrowDownRight className="size-3" />}
-            {Math.abs(delta).toLocaleString("pt-BR")}%
-          </span>
+          <>
+            <span
+              className={cn(
+                "flex items-center gap-1 rounded-full border px-2 py-0.5 font-medium",
+                good ? "border-positive/30 bg-positive/10 text-positive" : "border-critical/30 bg-critical/10 text-critical",
+              )}
+            >
+              {delta >= 0 ? <ArrowUpRight className="size-3" /> : <ArrowDownRight className="size-3" />}
+              {Math.abs(delta).toLocaleString("pt-BR")}%
+            </span>
+            <span className="truncate text-muted-foreground">{metric.deltaLabel ?? metric.target}</span>
+          </>
         )}
-        <span className="truncate text-muted-foreground">{metric.deltaLabel ?? metric.target}</span>
       </div>
 
       {metric.progress !== undefined ? (

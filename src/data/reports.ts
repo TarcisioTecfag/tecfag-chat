@@ -100,6 +100,7 @@ export type StoredReport = Report & {
   scopeKey?: string;
   scopeLabel?: string | null;
   reportProfile?: "comercial" | "pos_venda" | "financeiro" | "misto";
+  linkedPipelineIds?: string[];
   kpis: ReportKpis;
   themes: string[];
   feedbackSummary: { up: number; down: number; comments: number };
@@ -267,7 +268,9 @@ export function periodAverage(key: TrendKey, from: number, to: number) {
     slice = dailyReports.slice(mid);
   }
   if (!slice.length) return 0;
-  return slice.reduce((sum, r) => sum + r.kpis[key], 0) / slice.length;
+  const effectiveSlice = key === "volume" ? slice : slice.filter((r) => r.kpis[key] > 0);
+  if (!effectiveSlice.length) return 0;
+  return effectiveSlice.reduce((sum, r) => sum + r.kpis[key], 0) / effectiveSlice.length;
 }
 
 /**

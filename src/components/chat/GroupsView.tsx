@@ -1,6 +1,7 @@
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger, SystemTooltip } from "@/components/ui/tooltip";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Switch } from "@/components/ui/switch";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   Select,
   SelectContent,
@@ -790,6 +791,33 @@ export function GroupsView() {
   const [showSectorForm, setShowSectorForm] = useState(false);
   const [sectorFormName, setSectorFormName] = useState("");
   const [selectedSectorId, setSelectedSectorId] = useState<string>("");
+  const [sectorPipelinesOpen, setSectorPipelinesOpen] = useState(false);
+  const [tenantCrmPipelines, setTenantCrmPipelines] = useState<
+    Array<{ id: string; name: string; color?: string | null }>
+  >([]);
+
+  React.useEffect(() => {
+    if (!tenant) return;
+    let active = true;
+    fetch("/api/crm/pipelines?forPermissions=true", { credentials: "include" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data || !Array.isArray(data.pipelines)) return;
+        setTenantCrmPipelines(
+          data.pipelines.map((p: any) => ({
+            id: String(p.id),
+            name: String(p.name || p.id),
+            color: p.color || null,
+          })),
+        );
+      })
+      .catch(() => {
+        // Ignora caso usuário não tenha CRM habilitado
+      });
+    return () => {
+      active = false;
+    };
+  }, [tenant]);
 
   // Initialize selectedSectorId on load or default
   React.useEffect(() => {
@@ -3958,6 +3986,146 @@ export function GroupsView() {
                           </Select>
                         </div>
                       </div>
+
+                      {/* Funis do CRM vinculados (Modelo Híbrido: Funil ∩ Equipe do Setor) */}
+                      {(() => {
+                        const validPipeIdsSet = new Set(tenantCrmPipelines.map((p) => p.id));
+                        const cleanLinkedPipeIds = Array.from(
+                          new Set(
+                            (selectedSectorObj.pipelineIds || []).filter((id) =>
+                              validPipeIdsSet.has(id),
+                            ),
+                          ),
+                        );
+                        const linkedPipes = tenantCrmPipelines.filter((p) =>
+                          cleanLinkedPipeIds.includes(p.id),
+                        );
+                        return (
+                          <div className="rounded-2xl border border-primary/20 bg-primary/[0.03] p-4 sm:p-5 space-y-3">
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                              <div className="space-y-1">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <Filter className="h-4 w-4 text-primary" />
+                                  <h5 className="text-xs font-black text-foreground uppercase tracking-wide">
+                                    Funis do CRM vinculados (Relatórios IA &amp; CRM Analytics)
+                                  </h5>
+                                  <span className="inline-flex items-center rounded-full bg-primary/10 border border-primary/25 px-2.5 py-0.5 text-[10px] font-extrabold text-primary">
+                                    {linkedPipes.length > 0
+                                      ? `${linkedPipes.length} funil(is)`
+                                      : "Automático pelo perfil"}
+                                  </span>
+                                </div>
+                                <p className="text-[11px] text-muted-foreground">
+                                  Modelo híbrido: cruza os cards deste(s) funil(is) com os operadores de{" "}
+                                  <strong>{selectedSectorObj.name}</strong> — evitando mistura com cards
+                                  comerciais/antigos de outros funis mesmo quando dois setores compartilham o mesmo
+                                  funil (ex.: Suporte Técnico e Pós-Venda).
+                                </p>
+                              </div>
+
+                              <Popover open={sectorPipelinesOpen} onOpenChange={setSectorPipelinesOpen}>
+                                <PopoverTrigger asChild>
+                                  <button
+                                    type="button"
+                                    className="inline-flex items-center justify-between gap-2 h-9 px-3.5 rounded-xl bg-background border border-border text-xs font-bold text-foreground hover:border-primary/40 transition cursor-pointer shrink-0 min-w-[210px]"
+                                  >
+                                    <span className="truncate">
+                                      {linkedPipes.length > 0
+                                        ? `${linkedPipes.length} funil(is) selecionado(s)`
+                                        : "Vincular funis do CRM..."}
+                                    </span>
+                                    <ChevronDown className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                                  </button>
+                                </PopoverTrigger>
+                                <PopoverContent align="end" className="w-72 p-2.5 space-y-1.5">
+                                  <p className="px-1.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground">
+                                    Funis disponíveis neste tenant
+                                  </p>
+                                  <div className="max-h-60 overflow-y-auto scrollbar-thin space-y-1">
+                                    {tenantCrmPipelines.length > 0 ? (
+                                      tenantCrmPipelines.map((pipe) => {
+                                        const isChecked = cleanLinkedPipeIds.includes(pipe.id);
+                                        const isTestPipe = /funil\s+de\s+test|testes?\b/i.test(pipe.name);
+                                        return (
+                                          <label
+                                            key={pipe.id}
+                                            className="flex items-center gap-2.5 px-2 py-1.5 rounded-lg hover:bg-muted/70 cursor-pointer text-xs"
+                                          >
+                                            <Checkbox
+                                              checked={isChecked}
+                                              onCheckedChange={(checked) => {
+                                                const nextPipeIds = checked
+                                                  ? Array.from(new Set([...cleanLinkedPipeIds, pipe.id]))
+                                                  : cleanLinkedPipeIds.filter((id) => id !== pipe.id);
+                                                void updateSector(selectedSectorObj.id, {
+                                                  pipelineIds: nextPipeIds,
+                                                });
+                                              }}
+                                            />
+                                            <span
+                                              className="h-2.5 w-2.5 rounded-full shrink-0"
+                                              style={{ backgroundColor: pipe.color || "#6366f1" }}
+                                            />
+                                            <span className="truncate font-semibold text-foreground flex-1">
+                                              {pipe.name}
+                                            </span>
+                                            {isTestPipe && (
+                                              <span className="text-[9px] uppercase font-bold px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
+                                                Teste
+                                              </span>
+                                            )}
+                                          </label>
+                                        );
+                                      })
+                                    ) : (
+                                      <p className="text-xs text-muted-foreground px-2 py-3 text-center">
+                                        Nenhum funil CRM encontrado.
+                                      </p>
+                                    )}
+                                  </div>
+                                </PopoverContent>
+                              </Popover>
+                            </div>
+
+                            {linkedPipes.length > 0 ? (
+                              <div className="flex flex-wrap gap-2">
+                                {linkedPipes.map((pipe) => (
+                                  <span
+                                    key={pipe.id}
+                                    className="inline-flex items-center gap-2 rounded-xl border border-primary/30 bg-card px-2.5 py-1 text-xs font-bold text-foreground"
+                                  >
+                                    <span
+                                      className="h-2 w-2 rounded-full shrink-0"
+                                      style={{ backgroundColor: pipe.color || "#6366f1" }}
+                                    />
+                                    <span>{pipe.name}</span>
+                                    <SystemTooltip content={`Desvincular ${pipe.name}`}>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          const nextPipeIds = cleanLinkedPipeIds.filter(
+                                            (id) => id !== pipe.id,
+                                          );
+                                          void updateSector(selectedSectorObj.id, {
+                                            pipelineIds: nextPipeIds,
+                                          });
+                                        }}
+                                        className="grid h-4 w-4 place-items-center rounded-full hover:bg-destructive/20 text-muted-foreground hover:text-destructive transition cursor-pointer"
+                                      >
+                                        <X className="h-3 w-3" />
+                                      </button>
+                                    </SystemTooltip>
+                                  </span>
+                                ))}
+                              </div>
+                            ) : (
+                              <p className="text-[11px] text-muted-foreground italic">
+                                Sem funil fixado — usa classificação automática pelo perfil do setor.
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })()}
 
                       {/* Gestores do Setor (Monitoramento & Estatísticas) */}
                       <div className="rounded-2xl border border-amber-500/25 bg-amber-500/[0.04] p-4 sm:p-5 space-y-4">
