@@ -35,6 +35,7 @@ import { requireSession, type AuthSessionContext } from "../../../lib/auth-sessi
 import { conversationReadCondition } from "../../../lib/access-control/conversation-access";
 import { resolveGestaoScope, serializeGestaoScopeMeta } from "../../../lib/gestao-scope";
 import {
+  classifyNpsBand,
   computeNpsSummary,
   computeSafeDeltaPct,
   getBrtDateParts,
@@ -46,6 +47,11 @@ import {
 } from "../../../lib/gestao-response-cache";
 import { ensureDefaultRecurrenceCategories } from "../../../lib/recurrence-taxonomy";
 import { AuditService } from "../../../lib/audit-service";
+import {
+  parseAuditManagerAck,
+  resolveAuditTrendDate,
+  type AuditManagerAck,
+} from "../../../lib/audit-cycle-policy";
 
 const qualityCache = getGestaoResponseCache<string>("gestao:quality-analytics", {
   ttlMs: 25_000,
@@ -139,6 +145,11 @@ export const Route = createFileRoute("/api/gestao/quality-analytics")({
         const rawPeriod = url.searchParams.get("period") || "30d";
         const filterCategoryKey = (url.searchParams.get("categoryKey") || "").trim() || null;
         const filterMachineModel = (url.searchParams.get("machineModel") || "").trim() || null;
+        const rawNpsBand = (url.searchParams.get("npsBand") || "").trim().toLowerCase();
+        const npsBandFilter: "promoter" | "passive" | "detractor" | null =
+          rawNpsBand === "promoter" || rawNpsBand === "passive" || rawNpsBand === "detractor"
+            ? rawNpsBand
+            : null;
         const bypassCache =
           url.searchParams.get("fresh") === "1" || url.searchParams.get("refresh") === "1";
 
@@ -156,6 +167,7 @@ export const Route = createFileRoute("/api/gestao/quality-analytics")({
             period.periodKey,
             filterCategoryKey ?? "allcat",
             filterMachineModel ?? "allmach",
+            npsBandFilter ?? "dashboard",
           ].join("|");
 
           const { payload, status: cacheStatus } = await qualityCache.getOrCompute(
@@ -177,6 +189,15 @@ export const Route = createFileRoute("/api/gestao/quality-analytics")({
                 scopedOpIds.length === 0 &&
                 !gestaoScope.includeUnassigned
               ) {
+                if (npsBandFilter) {
+                  return JSON.stringify({
+                    band: npsBandFilter,
+                    totalCount: 0,
+                    returnedCount: 0,
+                    periodLabel: period.currentLabel,
+                    items: [],
+                  });
+                }
                 return JSON.stringify({
                   period: {
                     periodKey: period.periodKey,
@@ -213,6 +234,7 @@ export const Route = createFileRoute("/api/gestao/quality-analytics")({
                     byOperator: [],
                     bySector: [],
                     detractorCases: [],
+                    detractorSummary: { total: 0, pending: 0, seen: 0 },
                   },
                   recurrences: {
                     totalClassified: 0,
@@ -296,6 +318,11 @@ export const Route = createFileRoute("/api/gestao/quality-analytics")({
                     summary: aiConversationAudits.summary,
                     weaknesses: aiConversationAudits.weaknesses,
                     actionableInsight: aiConversationAudits.actionableInsight,
+                    managerAck: sql<unknown>`CASE WHEN jsonb_typeof(${aiConversationAudits.rawAiResponse}) = 'object' THEN ${aiConversationAudits.rawAiResponse}->'managerAck' ELSE NULL END`,
+                    cycleEndAt: sql<
+                      string | null
+                    >`CASE WHEN jsonb_typeof(${aiConversationAudits.rawAiResponse}) = 'object' THEN ${aiConversationAudits.rawAiResponse}->'cycleMetrics'->>'cycleEndAt' ELSE NULL END`,
+                    conversationLastMessageTime: conversations.lastMessageTime,
                     auditedAt: aiConversationAudits.auditedAt,
                     createdAt: aiConversationAudits.createdAt,
                   })
@@ -311,6 +338,99 @@ export const Route = createFileRoute("/api/gestao/quality-analytics")({
                     ),
                   )
                   .orderBy(desc(auditTimeExpr));
+
+              // Modo drill-down sob demanda para o modal de Promotores / Neutros / Detratores
+              if (npsBandFilter) {
+                const [currentAudits, allOperators, allSectors] = await Promise.all([
+                  fetchAuditWindow(period.currentStart, period.currentEnd),
+                  db
+                    .select({
+                      id: operators.id,
+                      name: operators.name,
+                      avatar: operators.avatar,
+                    })
+                    .from(operators)
+                    .where(eq(operators.tenantId, tenantId)),
+                  db
+                    .select({ id: sectors.id, name: sectors.name })
+                    .from(sectors)
+                    .where(eq(sectors.tenantId, tenantId)),
+                ]);
+
+                const opMap = new Map(allOperators.map((o) => [o.id, o]));
+                const secMap = new Map(allSectors.map((s) => [s.id, s.name]));
+
+                const matched = currentAudits
+                  .filter((a) => classifyNpsBand(getNativeAuditNpsScore(a)) === npsBandFilter)
+                  .map((a) => {
+                    const ack = parseAuditManagerAck(a.managerAck);
+                    const attendanceDate = resolveAuditTrendDate({
+                      cycleEndAt: a.cycleEndAt,
+                      conversationLastMessageTime: a.conversationLastMessageTime,
+                      auditedAt: a.auditedAt,
+                      createdAt: a.createdAt,
+                    });
+                    return {
+                      auditId: a.id,
+                      conversationId: a.conversationId,
+                      contactName: a.contactName || "Cliente",
+                      operatorId: a.operatorId,
+                      operatorName: a.operatorId
+                        ? (opMap.get(a.operatorId)?.name ?? "Operador")
+                        : "Sem operador",
+                      operatorAvatar: a.operatorId
+                        ? (opMap.get(a.operatorId)?.avatar ?? null)
+                        : null,
+                      sectorName:
+                        (a.sectorId ? secMap.get(a.sectorId) : null) ??
+                        (a.operatorId
+                          ? gestaoScope.operatorSectorMap.get(a.operatorId)?.sectorName
+                          : null) ??
+                        "Sem setor",
+                      npsScore: getNativeAuditNpsScore(a),
+                      performanceScore: a.performanceScore,
+                      clientSentiment: a.clientSentiment,
+                      issueResolved: a.issueResolved,
+                      recurrenceCategoryLabel:
+                        a.recurrenceCategoryLabel ||
+                        (a.recurrenceCategoryKey
+                          ? categoryLabelMap.get(a.recurrenceCategoryKey)
+                          : null),
+                      machineModel: a.machineModel,
+                      hadLongResponseGap: a.hadLongResponseGap,
+                      summary: a.summary,
+                      weaknesses: a.weaknesses,
+                      actionableInsight: a.actionableInsight,
+                      attendanceAt: attendanceDate.toISOString(),
+                      auditedAt: (a.auditedAt ?? a.createdAt).toISOString(),
+                      isSeen: Boolean(ack?.seen),
+                      seenAt: ack?.seenAt ?? null,
+                      seenByOperatorId: ack?.seenByOperatorId ?? null,
+                      seenByOperatorName: ack?.seenByOperatorName ?? null,
+                    };
+                  });
+
+                matched.sort((a, b) => {
+                  const aTime = new Date(a.attendanceAt).getTime();
+                  const bTime = new Date(b.attendanceAt).getTime();
+                  if (npsBandFilter === "detractor") {
+                    return (a.npsScore ?? 99) - (b.npsScore ?? 99) || bTime - aTime;
+                  }
+                  if (npsBandFilter === "promoter") {
+                    return (b.npsScore ?? 0) - (a.npsScore ?? 0) || bTime - aTime;
+                  }
+                  return bTime - aTime;
+                });
+
+                const items = matched.slice(0, 500);
+                return JSON.stringify({
+                  band: npsBandFilter,
+                  totalCount: matched.length,
+                  returnedCount: items.length,
+                  periodLabel: period.currentLabel,
+                  items,
+                });
+              }
 
               const [
                 currentAudits,
@@ -437,13 +557,24 @@ export const Route = createFileRoute("/api/gestao/quality-analytics")({
                   .length,
               };
 
-              // Tendência diária/período de NPS (apenas NPS nativo)
+              // Tendência diária/período de NPS (apenas NPS nativo, plotado na data real do atendimento)
+              const periodDaySet = new Set(period.days.map((d) => d.dateStr));
               const npsByDay = new Map<string, number[]>();
               for (const a of nativeCurrentAudits) {
                 const nps = getNativeAuditNpsScore(a);
                 if (nps === null) continue;
-                const ts = a.auditedAt ?? a.createdAt;
-                const dKey = getBrtDateParts(ts instanceof Date ? ts : new Date(ts)).dateStr;
+                const attendanceDate = resolveAuditTrendDate({
+                  cycleEndAt: a.cycleEndAt,
+                  conversationLastMessageTime: a.conversationLastMessageTime,
+                  auditedAt: a.auditedAt,
+                  createdAt: a.createdAt,
+                });
+                const attendanceDayKey = getBrtDateParts(attendanceDate).dateStr;
+                const auditTs = a.auditedAt ?? a.createdAt;
+                const auditDayKey = getBrtDateParts(
+                  auditTs instanceof Date ? auditTs : new Date(auditTs),
+                ).dateStr;
+                const dKey = periodDaySet.has(attendanceDayKey) ? attendanceDayKey : auditDayKey;
                 const list = npsByDay.get(dKey) ?? [];
                 list.push(nps);
                 npsByDay.set(dKey, list);
@@ -570,13 +701,16 @@ export const Route = createFileRoute("/api/gestao/quality-analytics")({
                 .sort((a, b) => b.auditedCount - a.auditedCount);
 
               // Casos detratores / frustrados para ação rápida do gestor (apenas NPS nativo)
-              const detractorCases = nativeCurrentAudits
-                .filter((a) => {
-                  const nps = getNativeAuditNpsScore(a);
-                  return (nps !== null && nps <= 6) || a.clientSentiment === "frustrado";
-                })
-                .slice(0, 30)
-                .map((a) => ({
+              const allDetractorAudits = nativeCurrentAudits.filter((a) => {
+                const nps = getNativeAuditNpsScore(a);
+                return (nps !== null && nps <= 6) || a.clientSentiment === "frustrado";
+              });
+              let detractorSeenTotal = 0;
+              const detractorCases = allDetractorAudits.slice(0, 120).map((a) => {
+                const ack = parseAuditManagerAck(a.managerAck);
+                const isSeen = Boolean(ack?.seen);
+                if (isSeen) detractorSeenTotal++;
+                return {
                   auditId: a.id,
                   conversationId: a.conversationId,
                   contactName: a.contactName || "Cliente",
@@ -605,7 +739,17 @@ export const Route = createFileRoute("/api/gestao/quality-analytics")({
                   weaknesses: a.weaknesses,
                   actionableInsight: a.actionableInsight,
                   auditedAt: (a.auditedAt ?? a.createdAt).toISOString(),
-                }));
+                  isSeen,
+                  seenAt: ack?.seenAt ?? null,
+                  seenByOperatorId: ack?.seenByOperatorId ?? null,
+                  seenByOperatorName: ack?.seenByOperatorName ?? null,
+                };
+              });
+              const detractorSummary = {
+                total: detractorCases.length,
+                pending: detractorCases.length - detractorSeenTotal,
+                seen: detractorSeenTotal,
+              };
 
               // ── 2. Bloco Recorrências (Eixo 1: Categoria | Eixo 2: Máquina × Problema) ──
               const classifiedCur = currentAudits.filter((a) => Boolean(a.recurrenceCategoryKey));
@@ -851,6 +995,7 @@ export const Route = createFileRoute("/api/gestao/quality-analytics")({
                   byOperator,
                   bySector,
                   detractorCases,
+                  detractorSummary,
                 },
                 recurrences: {
                   totalClassified: classifiedCur.length,
@@ -907,6 +1052,115 @@ export const Route = createFileRoute("/api/gestao/quality-analytics")({
         try {
           const body = await request.json().catch(() => ({}));
           const action = String(body?.action || "");
+
+          // ── Ação 1: Marcar / desmarcar atendimento detrator como "Visto" pelo gestor ──
+          if (action === "set_detractor_ack") {
+            const rawIds: string[] = Array.isArray(body?.auditIds)
+              ? body.auditIds
+              : typeof body?.auditId === "string"
+                ? [body.auditId]
+                : [];
+            const requestedIds = Array.from(
+              new Set(
+                rawIds
+                  .filter((id): id is string => typeof id === "string" && id.trim().length > 0)
+                  .map((id) => id.trim()),
+              ),
+            ).slice(0, 60);
+
+            if (requestedIds.length === 0) {
+              return json({ error: "Informe ao menos um auditId válido." }, 400);
+            }
+
+            const seen = body?.seen !== false;
+            const url = new URL(request.url);
+            const gestaoScope = await resolveGestaoScope(session, url.searchParams);
+            const readScope = conversationReadCondition(session);
+            const scopedOpIds = gestaoScope.effectiveOperatorIds
+              ? Array.from(gestaoScope.effectiveOperatorIds)
+              : null;
+
+            const scopeRestrictionCond = (() => {
+              if (!gestaoScope.isLocked) return undefined;
+              const branches: Array<SQL | undefined> = [];
+              if (scopedOpIds && scopedOpIds.length > 0) {
+                branches.push(inArray(aiConversationAudits.operatorId, scopedOpIds));
+              }
+              if (gestaoScope.selectedSectorIds.length > 0) {
+                branches.push(
+                  inArray(aiConversationAudits.sectorId, gestaoScope.selectedSectorIds),
+                );
+              }
+              return branches.length > 0 ? or(...branches) : sql`FALSE`;
+            })();
+
+            const authorizedRows = await db
+              .select({ id: aiConversationAudits.id })
+              .from(aiConversationAudits)
+              .innerJoin(
+                conversations,
+                and(
+                  eq(conversations.id, aiConversationAudits.conversationId),
+                  eq(conversations.tenantId, tenantId),
+                  readScope,
+                ),
+              )
+              .where(
+                and(
+                  eq(aiConversationAudits.tenantId, tenantId),
+                  inArray(aiConversationAudits.id, requestedIds),
+                  scopeRestrictionCond,
+                ),
+              );
+
+            const authorizedIds = authorizedRows.map((r) => r.id);
+            if (authorizedIds.length === 0) {
+              return json({ error: "Nenhuma auditoria encontrada no seu escopo autorizado." }, 404);
+            }
+
+            const ackPayload: AuditManagerAck = {
+              seen: true,
+              seenAt: new Date().toISOString(),
+              seenByOperatorId: session.operator.id,
+              seenByOperatorName: session.operator.name,
+            };
+
+            if (seen) {
+              await db
+                .update(aiConversationAudits)
+                .set({
+                  rawAiResponse: sql`CASE WHEN jsonb_typeof(${aiConversationAudits.rawAiResponse}) = 'object' THEN jsonb_set(${aiConversationAudits.rawAiResponse}, '{managerAck}', ${JSON.stringify(ackPayload)}::jsonb, true) ELSE jsonb_build_object('managerAck', ${JSON.stringify(ackPayload)}::jsonb) END`,
+                })
+                .where(
+                  and(
+                    eq(aiConversationAudits.tenantId, tenantId),
+                    inArray(aiConversationAudits.id, authorizedIds),
+                  ),
+                );
+            } else {
+              await db
+                .update(aiConversationAudits)
+                .set({
+                  rawAiResponse: sql`CASE WHEN jsonb_typeof(${aiConversationAudits.rawAiResponse}) = 'object' THEN ${aiConversationAudits.rawAiResponse} - 'managerAck' ELSE ${aiConversationAudits.rawAiResponse} END`,
+                })
+                .where(
+                  and(
+                    eq(aiConversationAudits.tenantId, tenantId),
+                    inArray(aiConversationAudits.id, authorizedIds),
+                  ),
+                );
+            }
+
+            invalidateAllGestaoCachesForTenant(tenantId);
+
+            return json({
+              success: true,
+              updatedIds: authorizedIds,
+              seen,
+              managerAck: seen ? ackPayload : null,
+            });
+          }
+
           if (action !== "backfill_period") {
             return json({ error: "Ação inválida." }, 400);
           }
@@ -945,7 +1199,7 @@ export const Route = createFileRoute("/api/gestao/quality-analytics")({
           });
         } catch (err: unknown) {
           console.error("[quality-analytics] Erro no POST:", err);
-          return json({ error: "Não foi possível enfileirar as análises do período." }, 500);
+          return json({ error: "Não foi possível concluir a ação solicitada." }, 500);
         }
       },
     },

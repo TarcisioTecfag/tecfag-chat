@@ -5,8 +5,11 @@ import {
   computeBusinessSecondsBetween,
   computeCycleBusinessSlaMetrics,
   isNonExpectingClientCourtesy,
+  parseAuditManagerAck,
+  resolveAuditTrendDate,
   resolveFactualLongResponseGap,
   selectActiveAuditCycleMessages,
+  shouldPreserveManagerAckOnReaudit,
   validateMissingPartSignalFactual,
 } from "../src/lib/audit-cycle-policy";
 import { formatCriticalCaseNpsReason } from "../src/lib/one-on-one-deck-builder";
@@ -485,5 +488,106 @@ describe("Calibração Factual 0082 v2 — Corte de Ciclo, SLA Útil, Peças & N
     const slowSla = computeCycleBusinessSlaMetrics(slowSupportMsgs, [], "pos_venda");
     expect(slowSla.shouldForceLongGap).toBe(true);
     expect(resolveFactualLongResponseGap(false, slowSla, "pos_venda")).toBe(true);
+  });
+
+  test("parseAuditManagerAck e shouldPreserveManagerAckOnReaudit preservam Visto em reauditoria e reabrem se houver nova mensagem", () => {
+    expect(parseAuditManagerAck(null)).toBeNull();
+    expect(parseAuditManagerAck({})).toBeNull();
+    expect(parseAuditManagerAck({ seen: false, seenAt: "2026-12-08T15:00:00.000Z" })).toBeNull();
+    expect(parseAuditManagerAck({ seen: true, seenAt: "" })).toBeNull();
+
+    const validAck = parseAuditManagerAck({
+      seen: true,
+      seenAt: "2026-12-08T15:00:00.000Z",
+      seenByOperatorId: "op-patricia",
+      seenByOperatorName: "Patrícia Silva",
+    });
+    expect(validAck).toEqual({
+      seen: true,
+      seenAt: "2026-12-08T15:00:00.000Z",
+      seenByOperatorId: "op-patricia",
+      seenByOperatorName: "Patrícia Silva",
+    });
+
+    // Reauditoria técnica do mesmo ciclo (última mensagem <= seenAt) PRESERVA o visto
+    expect(shouldPreserveManagerAckOnReaudit(validAck, new Date("2026-12-08T14:55:00.000Z"))).toBe(
+      true,
+    );
+    expect(shouldPreserveManagerAckOnReaudit(validAck, new Date("2026-12-08T15:00:00.000Z"))).toBe(
+      true,
+    );
+
+    // Nova interação do cliente após seenAt REABRE automaticamente para Pendentes
+    expect(shouldPreserveManagerAckOnReaudit(validAck, new Date("2026-12-08T15:05:00.000Z"))).toBe(
+      false,
+    );
+    expect(shouldPreserveManagerAckOnReaudit(null, new Date("2026-12-08T14:00:00.000Z"))).toBe(
+      false,
+    );
+  });
+
+  test("regressão estática: botão Visto de detratores é multi-tenant, validado por escopo e sem controles nativos", () => {
+    const qaRoute = readFileSync(
+      resolve(process.cwd(), "src/routes/api/gestao/quality-analytics.ts"),
+      "utf8",
+    );
+    const uiTab = readFileSync(
+      resolve(process.cwd(), "src/components/chat/QualityAndRecurrencesTab.tsx"),
+      "utf8",
+    );
+    const auditSvc = readFileSync(resolve(process.cwd(), "src/lib/audit-service.ts"), "utf8");
+
+    expect(qaRoute).toContain('action === "set_detractor_ack"');
+    expect(qaRoute).toContain("requireSession");
+    expect(qaRoute).toContain("conversationReadCondition");
+    expect(qaRoute).toContain("jsonb_set");
+    expect(qaRoute).toContain("invalidateAllGestaoCachesForTenant");
+    expect(qaRoute).toContain("detractorSummary");
+    expect(qaRoute).toContain("resolveAuditTrendDate");
+    expect(qaRoute).toContain("classifyNpsBand");
+    expect(qaRoute).toContain('url.searchParams.get("npsBand")');
+    expect(auditSvc).toContain("shouldPreserveManagerAckOnReaudit");
+    expect(uiTab).toContain('action: "set_detractor_ack"');
+    expect(uiTab).toContain("handleOpenNpsBandModal");
+    expect(uiTab).toContain("activeDot=");
+    expect(uiTab).toContain("SystemTooltip");
+    const uiTabWithoutBlockComments = uiTab.replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(uiTabWithoutBlockComments).not.toMatch(/\btitle\s*=\s*["'{]/);
+    expect(uiTabWithoutBlockComments).not.toMatch(/<select[\s>]/);
+  });
+
+  test("resolveAuditTrendDate prioriza data real do atendimento (cycleEndAt -> lastMessageTime -> auditedAt)", () => {
+    const auditedToday = new Date("2026-12-08T18:00:00.000Z");
+    const lastMsgDec05 = new Date("2026-12-05T14:30:00.000Z");
+
+    // 1. cycleEndAt tem prioridade máxima (impede concentrar backfill inteiro no dia da auditoria)
+    expect(
+      resolveAuditTrendDate({
+        cycleEndAt: "2026-12-04T16:10:00.000Z",
+        conversationLastMessageTime: lastMsgDec05,
+        auditedAt: auditedToday,
+        createdAt: auditedToday,
+      }).toISOString(),
+    ).toBe("2026-12-04T16:10:00.000Z");
+
+    // 2. Sem cycleEndAt válido, cai para lastMessageTime da conversa
+    expect(
+      resolveAuditTrendDate({
+        cycleEndAt: "data-invalida",
+        conversationLastMessageTime: lastMsgDec05,
+        auditedAt: auditedToday,
+        createdAt: auditedToday,
+      }).toISOString(),
+    ).toBe("2026-12-05T14:30:00.000Z");
+
+    // 3. Sem cycleEndAt nem lastMessageTime, cai para auditedAt
+    expect(
+      resolveAuditTrendDate({
+        cycleEndAt: null,
+        conversationLastMessageTime: null,
+        auditedAt: auditedToday,
+        createdAt: new Date("2026-12-01T10:00:00.000Z"),
+      }).toISOString(),
+    ).toBe("2026-12-08T18:00:00.000Z");
   });
 });

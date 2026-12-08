@@ -28,8 +28,10 @@ import {
 } from "./audit-playbook";
 import {
   computeCycleBusinessSlaMetrics,
+  parseAuditManagerAck,
   resolveFactualLongResponseGap,
   selectActiveAuditCycleMessages,
+  shouldPreserveManagerAckOnReaudit,
   validateMissingPartSignalFactual,
 } from "./audit-cycle-policy";
 import { getBrtDateKey } from "./operator-presence";
@@ -690,7 +692,9 @@ export class AuditService {
           ),
         )
         .limit(1);
-      const existingDirectorReview = (existingAuditRows[0]?.rawAiResponse as any)?.directorReview ?? null;
+      const existingRaw = (existingAuditRows[0]?.rawAiResponse as any) ?? null;
+      const existingDirectorReview = existingRaw?.directorReview ?? null;
+      const existingManagerAck = parseAuditManagerAck(existingRaw?.managerAck);
 
       const resolved = await this.resolveConversationMetadata(
         tenantId,
@@ -966,6 +970,12 @@ export class AuditService {
       };
       if (existingDirectorReview) {
         enrichedRawResponse.directorReview = existingDirectorReview;
+      }
+      if (
+        existingManagerAck &&
+        shouldPreserveManagerAckOnReaudit(existingManagerAck, cycle.cycleEndAt)
+      ) {
+        enrichedRawResponse.managerAck = existingManagerAck;
       }
 
       // 7. Salva o resultado

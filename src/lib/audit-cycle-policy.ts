@@ -498,3 +498,79 @@ export function validateMissingPartSignalFactual(input: {
 
   return { valid: true, rejectionReason: null };
 }
+
+// ── Revisão / "Visto" do Gestor na fila de Detratores ────────────────────────
+
+export interface AuditManagerAck {
+  seen: boolean;
+  seenAt: string;
+  seenByOperatorId: string | null;
+  seenByOperatorName: string | null;
+}
+
+export function parseAuditManagerAck(raw: unknown): AuditManagerAck | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as Record<string, unknown>;
+  if (obj.seen !== true) return null;
+  const seenAt = typeof obj.seenAt === "string" && obj.seenAt.trim() ? obj.seenAt.trim() : null;
+  if (!seenAt) return null;
+  return {
+    seen: true,
+    seenAt,
+    seenByOperatorId:
+      typeof obj.seenByOperatorId === "string" && obj.seenByOperatorId.trim()
+        ? obj.seenByOperatorId.trim()
+        : null,
+    seenByOperatorName:
+      typeof obj.seenByOperatorName === "string" && obj.seenByOperatorName.trim()
+        ? obj.seenByOperatorName.trim()
+        : null,
+  };
+}
+
+/**
+ * Preserva o status "Visto" do gestor em re-auditorias técnicas do mesmo ciclo,
+ * mas reabre automaticamente para pendente caso cheguem novas mensagens após o `seenAt`.
+ */
+export function shouldPreserveManagerAckOnReaudit(
+  ack: AuditManagerAck | null | undefined,
+  cycleEndAt: Date | string | null | undefined,
+): boolean {
+  if (!ack || !ack.seen) return false;
+  const seenMs = new Date(ack.seenAt).getTime();
+  if (!Number.isFinite(seenMs)) return false;
+  if (!cycleEndAt) return true;
+  const endMs = toDate(cycleEndAt).getTime();
+  if (!Number.isFinite(endMs)) return true;
+  return endMs <= seenMs;
+}
+
+/**
+ * Resolve a data/hora real do atendimento auditado para plotagem diária da
+ * evolução de NPS (evita concentrar todo o backfill no dia em que a IA rodou):
+ *   1º `cycleMetrics.cycleEndAt` (fim do ciclo real analisado pelo motor v2)
+ *   2º `conversationLastMessageTime` (última mensagem da conversa)
+ *   3º `auditedAt ?? createdAt` (fallback seguro)
+ */
+export function resolveAuditTrendDate(params: {
+  cycleEndAt?: unknown;
+  conversationLastMessageTime?: Date | string | null;
+  auditedAt?: Date | string | null;
+  createdAt: Date | string;
+}): Date {
+  const tryParse = (value: unknown): Date | null => {
+    if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
+    if (typeof value === "string" && value.trim()) {
+      const parsed = new Date(value.trim());
+      return Number.isNaN(parsed.getTime()) ? null : parsed;
+    }
+    return null;
+  };
+  return (
+    tryParse(params.cycleEndAt) ??
+    tryParse(params.conversationLastMessageTime) ??
+    tryParse(params.auditedAt) ??
+    tryParse(params.createdAt) ??
+    new Date()
+  );
+}

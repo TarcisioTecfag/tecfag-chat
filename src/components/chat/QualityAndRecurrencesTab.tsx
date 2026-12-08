@@ -19,9 +19,11 @@ import {
   AlertTriangle,
   ArrowDownRight,
   ArrowUpRight,
+  Check,
   CheckCircle2,
   Download,
   ExternalLink,
+  Eye,
   FileSpreadsheet,
   FileText,
   Filter,
@@ -33,6 +35,7 @@ import {
   PackageX,
   Plus,
   RefreshCw,
+  RotateCcw,
   Search,
   Settings2,
   Smile,
@@ -48,6 +51,7 @@ import {
   BarChart,
   Bar,
   Cell,
+  ReferenceLine,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -81,6 +85,70 @@ import {
 import { cn } from "@/lib/utils";
 
 type QualitySubTab = "nps" | "recurrences" | "missing_parts";
+type NpsBandKey = "promoter" | "passive" | "detractor";
+
+interface NpsBandCaseItem {
+  auditId: string;
+  conversationId: string;
+  contactName: string;
+  operatorId: string | null;
+  operatorName: string;
+  operatorAvatar: string | null;
+  sectorName: string;
+  npsScore: number | null;
+  performanceScore: number | null;
+  clientSentiment: string | null;
+  issueResolved: boolean | null;
+  recurrenceCategoryLabel: string | null;
+  machineModel: string | null;
+  hadLongResponseGap: boolean;
+  summary: string | null;
+  weaknesses: string | null;
+  actionableInsight: string | null;
+  attendanceAt: string;
+  auditedAt: string;
+  isSeen: boolean;
+  seenAt: string | null;
+  seenByOperatorId: string | null;
+  seenByOperatorName: string | null;
+}
+
+const NPS_BAND_META: Record<
+  NpsBandKey,
+  {
+    label: string;
+    rangeLabel: string;
+    description: string;
+    badgeClass: string;
+    accentTextClass: string;
+    pillActiveClass: string;
+  }
+> = {
+  promoter: {
+    label: "Promotores",
+    rangeLabel: "Nota 9–10",
+    description: "Atendimentos em que o cliente saiu claramente satisfeito e bem atendido.",
+    badgeClass: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/25",
+    accentTextClass: "text-emerald-700 dark:text-emerald-400",
+    pillActiveClass: "bg-emerald-600 text-white",
+  },
+  passive: {
+    label: "Neutros",
+    rangeLabel: "Nota 7–8",
+    description: "Atendimentos adequados/corretos, mas sem encantamento ou com pequeno atrito.",
+    badgeClass: "bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/25",
+    accentTextClass: "text-amber-700 dark:text-amber-400",
+    pillActiveClass: "bg-amber-500 text-zinc-950",
+  },
+  detractor: {
+    label: "Detratores",
+    rangeLabel: "Nota 0–6",
+    description: "Atendimentos com atrito relevante, demora, frustração ou problema sem solução.",
+    badgeClass: "bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/25",
+    accentTextClass: "text-rose-700 dark:text-rose-400",
+    pillActiveClass: "bg-rose-600 text-white",
+  },
+};
 
 interface RecurrenceCategoryItem {
   id: string;
@@ -166,6 +234,11 @@ interface QualityAnalyticsPayload {
       promotersPct: number;
       detractorsPct: number;
     }>;
+    detractorSummary?: {
+      total: number;
+      pending: number;
+      seen: number;
+    };
     detractorCases: Array<{
       auditId: string;
       conversationId: string;
@@ -184,6 +257,10 @@ interface QualityAnalyticsPayload {
       weaknesses: string | null;
       actionableInsight: string | null;
       auditedAt: string;
+      isSeen?: boolean;
+      seenAt?: string | null;
+      seenByOperatorId?: string | null;
+      seenByOperatorName?: string | null;
     }>;
   };
   recurrences: {
@@ -401,6 +478,24 @@ function DeltaPill({
   return tooltip ? <SystemTooltip content={tooltip}>{content}</SystemTooltip> : content;
 }
 
+function formatShortSeenAt(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function getFirstName(fullName: string | null | undefined): string {
+  const cleaned = (fullName || "").trim();
+  if (!cleaned) return "Gestor";
+  return cleaned.split(/\s+/)[0] || "Gestor";
+}
+
 function QualityOperatorAvatar({
   name,
   avatar,
@@ -490,6 +585,32 @@ export function QualityAndRecurrencesTab({
   const [mpStatusFilter, setMpStatusFilter] = useState<string>("active");
   const [mpSearch, setMpSearch] = useState("");
   const [updatingSignalId, setUpdatingSignalId] = useState<string | null>(null);
+
+  // Fila de revisão de atendimentos detratores (Visto / Pendentes / Todos)
+  const [detractorView, setDetractorView] = useState<"pending" | "seen" | "all">("pending");
+  const [visibleDetractorCount, setVisibleDetractorCount] = useState<number>(15);
+  const [acknowledgingAuditIds, setAcknowledgingAuditIds] = useState<Set<string>>(() => new Set());
+
+  // Métrica exibida no gráfico de evolução do NPS
+  const [trendMetric, setTrendMetric] = useState<"avgNps10" | "npsIndex">("avgNps10");
+
+  // Modal de drill-down dos KPIs Promotores / Neutros / Detratores
+  const [npsModalBand, setNpsModalBand] = useState<NpsBandKey | null>(null);
+  const [npsModalLoading, setNpsModalLoading] = useState(false);
+  const [npsModalError, setNpsModalError] = useState<string | null>(null);
+  const [npsModalItems, setNpsModalItems] = useState<NpsBandCaseItem[]>([]);
+  const [npsModalTotalCount, setNpsModalTotalCount] = useState(0);
+  const [npsModalSearch, setNpsModalSearch] = useState("");
+  const [npsModalOperatorFilter, setNpsModalOperatorFilter] = useState("__all__");
+  const [npsModalVisibleCount, setNpsModalVisibleCount] = useState(30);
+
+  useEffect(() => {
+    setVisibleDetractorCount(15);
+  }, [scopeQueryString, globalPeriod, detractorView]);
+
+  useEffect(() => {
+    setNpsModalVisibleCount(30);
+  }, [npsModalBand, npsModalSearch, npsModalOperatorFilter]);
 
   const fetchQuality = useCallback(
     async (force = false) => {
@@ -722,9 +843,289 @@ export function QualityAndRecurrencesTab({
     }
   };
 
+  const fetchNpsBandCases = useCallback(
+    async (band: NpsBandKey, force = false) => {
+      if (!scopeInitialized) return;
+      setNpsModalLoading(true);
+      setNpsModalError(null);
+      try {
+        const params = new URLSearchParams(scopeQueryString);
+        params.set("tenantId", tenant);
+        params.set("period", globalPeriod);
+        params.set("npsBand", band);
+        if (force) params.set("fresh", "1");
+        const res = await fetch(`/api/gestao/quality-analytics?${params.toString()}`);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data?.error || "Erro ao carregar atendimentos da faixa NPS.");
+        setNpsModalItems(Array.isArray(data?.items) ? data.items : []);
+        setNpsModalTotalCount(
+          typeof data?.totalCount === "number"
+            ? data.totalCount
+            : Array.isArray(data?.items)
+              ? data.items.length
+              : 0,
+        );
+      } catch (err: unknown) {
+        setNpsModalError(err instanceof Error ? err.message : "Falha ao carregar atendimentos.");
+        setNpsModalItems([]);
+        setNpsModalTotalCount(0);
+      } finally {
+        setNpsModalLoading(false);
+      }
+    },
+    [globalPeriod, scopeInitialized, scopeQueryString, tenant],
+  );
+
+  const handleOpenNpsBandModal = (band: NpsBandKey) => {
+    setNpsModalBand(band);
+    setNpsModalSearch("");
+    setNpsModalOperatorFilter("__all__");
+    setNpsModalVisibleCount(30);
+    void fetchNpsBandCases(band);
+  };
+
+  async function handleToggleDetractorAck(auditIds: string[], seen: boolean) {
+    const uniqueIds = Array.from(new Set(auditIds.filter(Boolean)));
+    if (uniqueIds.length === 0) return;
+
+    const idSet = new Set(uniqueIds);
+    const optimisticSeenAt = seen ? new Date().toISOString() : null;
+
+    setAcknowledgingAuditIds((prev) => {
+      const next = new Set(prev);
+      for (const id of uniqueIds) next.add(id);
+      return next;
+    });
+
+    setQualityData((prev) => {
+      if (!prev?.nps?.detractorCases) return prev;
+      const nextCases = prev.nps.detractorCases.map((item) =>
+        idSet.has(item.auditId)
+          ? {
+              ...item,
+              isSeen: seen,
+              seenAt: optimisticSeenAt,
+              seenByOperatorId: seen ? (item.seenByOperatorId ?? null) : null,
+              seenByOperatorName: seen ? (item.seenByOperatorName ?? "Você") : null,
+            }
+          : item,
+      );
+      const seenCount = nextCases.filter((item) => Boolean(item.isSeen)).length;
+      return {
+        ...prev,
+        nps: {
+          ...prev.nps,
+          detractorCases: nextCases,
+          detractorSummary: {
+            total: nextCases.length,
+            pending: nextCases.length - seenCount,
+            seen: seenCount,
+          },
+        },
+      };
+    });
+
+    setNpsModalItems((prev) =>
+      prev.map((item) =>
+        idSet.has(item.auditId)
+          ? {
+              ...item,
+              isSeen: seen,
+              seenAt: optimisticSeenAt,
+              seenByOperatorId: seen ? (item.seenByOperatorId ?? null) : null,
+              seenByOperatorName: seen ? (item.seenByOperatorName ?? "Você") : null,
+            }
+          : item,
+      ),
+    );
+
+    try {
+      const params = new URLSearchParams(scopeQueryString);
+      params.set("tenantId", tenant);
+      const res = await fetch(`/api/gestao/quality-analytics?${params.toString()}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "set_detractor_ack",
+          auditIds: uniqueIds,
+          seen,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || "Falha ao atualizar status de revisão.");
+
+      const updatedIds: string[] =
+        Array.isArray(data?.updatedIds) && data.updatedIds.length > 0 ? data.updatedIds : uniqueIds;
+      const updatedSet = new Set<string>(updatedIds);
+      const serverAck = data?.managerAck as
+        | { seenAt?: string; seenByOperatorId?: string; seenByOperatorName?: string }
+        | null
+        | undefined;
+
+      setQualityData((prev) => {
+        if (!prev?.nps?.detractorCases) return prev;
+        const nextCases = prev.nps.detractorCases.map((item) =>
+          updatedSet.has(item.auditId)
+            ? {
+                ...item,
+                isSeen: seen,
+                seenAt: seen ? (serverAck?.seenAt ?? optimisticSeenAt) : null,
+                seenByOperatorId: seen ? (serverAck?.seenByOperatorId ?? null) : null,
+                seenByOperatorName: seen ? (serverAck?.seenByOperatorName ?? null) : null,
+              }
+            : item,
+        );
+        const seenCount = nextCases.filter((item) => Boolean(item.isSeen)).length;
+        return {
+          ...prev,
+          nps: {
+            ...prev.nps,
+            detractorCases: nextCases,
+            detractorSummary: {
+              total: nextCases.length,
+              pending: nextCases.length - seenCount,
+              seen: seenCount,
+            },
+          },
+        };
+      });
+
+      setNpsModalItems((prev) =>
+        prev.map((item) =>
+          updatedSet.has(item.auditId)
+            ? {
+                ...item,
+                isSeen: seen,
+                seenAt: seen ? (serverAck?.seenAt ?? optimisticSeenAt) : null,
+                seenByOperatorId: seen ? (serverAck?.seenByOperatorId ?? null) : null,
+                seenByOperatorName: seen ? (serverAck?.seenByOperatorName ?? null) : null,
+              }
+            : item,
+        ),
+      );
+
+      clearGestaoClientCacheForTenant(tenant);
+
+      const count = updatedSet.size;
+      toast.success(
+        seen
+          ? count === 1
+            ? "Atendimento marcado como visto."
+            : `${count} atendimentos marcados como vistos.`
+          : count === 1
+            ? "Atendimento devolvido para pendentes."
+            : `${count} atendimentos devolvidos para pendentes.`,
+        {
+          action: {
+            label: "Desfazer",
+            onClick: () => {
+              void handleToggleDetractorAck(updatedIds, !seen);
+            },
+          },
+        },
+      );
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Erro ao salvar marcação.");
+      await fetchQuality(true);
+    } finally {
+      setAcknowledgingAuditIds((prev) => {
+        const next = new Set(prev);
+        for (const id of uniqueIds) next.delete(id);
+        return next;
+      });
+    }
+  }
+
   const npsZone = NPS_ZONE_META[qualityData?.nps?.zone ?? "sem_dados"];
   const pendingInQueue = qualityData?.coverage?.pendingInQueueCount ?? 0;
   const eligiblePending = qualityData?.coverage?.eligiblePendingCount ?? 0;
+
+  const detractorCasesAll = useMemo(
+    () => qualityData?.nps?.detractorCases ?? [],
+    [qualityData?.nps?.detractorCases],
+  );
+
+  const detractorStats = useMemo(() => {
+    const total = detractorCasesAll.length;
+    const seen = detractorCasesAll.filter((item) => Boolean(item.isSeen)).length;
+    return {
+      total,
+      seen,
+      pending: Math.max(0, total - seen),
+    };
+  }, [detractorCasesAll]);
+
+  const filteredDetractorCases = useMemo(() => {
+    if (detractorView === "pending") {
+      return detractorCasesAll.filter((item) => !item.isSeen);
+    }
+    if (detractorView === "seen") {
+      return detractorCasesAll.filter((item) => Boolean(item.isSeen));
+    }
+    return detractorCasesAll;
+  }, [detractorCasesAll, detractorView]);
+
+  const visibleDetractorCases = useMemo(
+    () => filteredDetractorCases.slice(0, visibleDetractorCount),
+    [filteredDetractorCases, visibleDetractorCount],
+  );
+
+  const remainingDetractorCount = Math.max(
+    0,
+    filteredDetractorCases.length - visibleDetractorCases.length,
+  );
+
+  const npsTrendPopulatedDays = useMemo(
+    () => (qualityData?.nps?.trend ?? []).filter((t) => t.sampleCount > 0).length,
+    [qualityData?.nps?.trend],
+  );
+
+  const npsModalOperatorOptions = useMemo(() => {
+    const map = new Map<string, { key: string; name: string; count: number }>();
+    for (const item of npsModalItems) {
+      const key = item.operatorId ?? "__none__";
+      const cur = map.get(key);
+      if (cur) cur.count++;
+      else map.set(key, { key, name: item.operatorName || "Sem operador", count: 1 });
+    }
+    return Array.from(map.values()).sort(
+      (a, b) => b.count - a.count || a.name.localeCompare(b.name),
+    );
+  }, [npsModalItems]);
+
+  const filteredNpsModalItems = useMemo(() => {
+    const q = npsModalSearch.trim().toLowerCase();
+    return npsModalItems.filter((item) => {
+      if (npsModalOperatorFilter !== "__all__") {
+        const opKey = item.operatorId ?? "__none__";
+        if (opKey !== npsModalOperatorFilter) return false;
+      }
+      if (!q) return true;
+      const haystack = [
+        item.contactName,
+        item.operatorName,
+        item.sectorName,
+        item.recurrenceCategoryLabel,
+        item.machineModel,
+        item.summary,
+        item.weaknesses,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [npsModalItems, npsModalOperatorFilter, npsModalSearch]);
+
+  const visibleNpsModalItems = useMemo(
+    () => filteredNpsModalItems.slice(0, npsModalVisibleCount),
+    [filteredNpsModalItems, npsModalVisibleCount],
+  );
+
+  const remainingNpsModalCount = Math.max(
+    0,
+    filteredNpsModalItems.length - visibleNpsModalItems.length,
+  );
 
   const frictionList = useMemo(() => {
     const f = qualityData?.nps?.frictionFactors;
@@ -959,6 +1360,15 @@ export function QualityAndRecurrencesTab({
                       </strong>
                     </span>
                   </div>
+                  <div className="mt-2.5 pt-2 border-t border-line/70 flex items-center justify-between gap-2 text-[10px] text-muted-foreground">
+                    <SystemTooltip content="Fórmula oficial NPS: % Promotores (9–10) menos % Detratores (0–6). Atendimentos Neutros (7–8) entram na Nota Média, mas não pontuam no índice NPS.">
+                      <span className="cursor-help underline decoration-dotted underline-offset-2 tabular-nums">
+                        {qualityData?.nps?.promotersPct ?? 0}% Prom. −{" "}
+                        {qualityData?.nps?.detractorsPct ?? 0}% Detr.
+                      </span>
+                    </SystemTooltip>
+                    <span>Neutros não pontuam</span>
+                  </div>
                 </div>
 
                 {/* Distribuição Promotores / Neutros / Detratores */}
@@ -976,30 +1386,39 @@ export function QualityAndRecurrencesTab({
                   <div className="mt-4 h-4 w-full rounded-full bg-muted overflow-hidden flex">
                     {(qualityData?.nps?.promotersPct ?? 0) > 0 && (
                       <SystemTooltip
-                        content={`Promotores (nota 9–10): ${qualityData?.nps?.promoters} (${qualityData?.nps?.promotersPct}%)`}
+                        content={`Promotores (nota 9–10): ${qualityData?.nps?.promoters} (${qualityData?.nps?.promotersPct}%) — Clique para ver os atendimentos`}
                       >
-                        <div
-                          className="h-full bg-emerald-500 transition-all"
+                        <button
+                          type="button"
+                          onClick={() => handleOpenNpsBandModal("promoter")}
+                          aria-label="Ver atendimentos Promotores"
+                          className="h-full bg-emerald-500 hover:brightness-110 transition-all cursor-pointer"
                           style={{ width: `${qualityData?.nps?.promotersPct ?? 0}%` }}
                         />
                       </SystemTooltip>
                     )}
                     {(qualityData?.nps?.passivesPct ?? 0) > 0 && (
                       <SystemTooltip
-                        content={`Neutros (nota 7–8): ${qualityData?.nps?.passives} (${qualityData?.nps?.passivesPct}%)`}
+                        content={`Neutros (nota 7–8): ${qualityData?.nps?.passives} (${qualityData?.nps?.passivesPct}%) — Clique para ver os atendimentos`}
                       >
-                        <div
-                          className="h-full bg-amber-400 transition-all"
+                        <button
+                          type="button"
+                          onClick={() => handleOpenNpsBandModal("passive")}
+                          aria-label="Ver atendimentos Neutros"
+                          className="h-full bg-amber-400 hover:brightness-110 transition-all cursor-pointer"
                           style={{ width: `${qualityData?.nps?.passivesPct ?? 0}%` }}
                         />
                       </SystemTooltip>
                     )}
                     {(qualityData?.nps?.detractorsPct ?? 0) > 0 && (
                       <SystemTooltip
-                        content={`Detratores (nota 0–6): ${qualityData?.nps?.detractors} (${qualityData?.nps?.detractorsPct}%)`}
+                        content={`Detratores (nota 0–6): ${qualityData?.nps?.detractors} (${qualityData?.nps?.detractorsPct}%) — Clique para ver os atendimentos`}
                       >
-                        <div
-                          className="h-full bg-rose-500 transition-all"
+                        <button
+                          type="button"
+                          onClick={() => handleOpenNpsBandModal("detractor")}
+                          aria-label="Ver atendimentos Detratores"
+                          className="h-full bg-rose-500 hover:brightness-110 transition-all cursor-pointer"
                           style={{ width: `${qualityData?.nps?.detractorsPct ?? 0}%` }}
                         />
                       </SystemTooltip>
@@ -1007,39 +1426,66 @@ export function QualityAndRecurrencesTab({
                   </div>
 
                   <div className="mt-4 grid grid-cols-3 gap-2">
-                    <div className="rounded-xl bg-emerald-500/8 border border-emerald-500/20 p-2.5">
-                      <div className="flex items-center gap-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
-                        <Smile className="h-3.5 w-3.5" /> Promotores (9–10)
-                      </div>
-                      <p className="mt-1 text-lg font-black text-foreground tabular-nums">
-                        {qualityData?.nps?.promotersPct ?? 0}%{" "}
-                        <span className="text-xs font-semibold text-muted-foreground">
-                          ({qualityData?.nps?.promoters ?? 0})
-                        </span>
-                      </p>
-                    </div>
-                    <div className="rounded-xl bg-amber-500/8 border border-amber-500/20 p-2.5">
-                      <div className="flex items-center gap-1 text-[10px] font-bold text-amber-700 dark:text-amber-400">
-                        <Meh className="h-3.5 w-3.5" /> Neutros (7–8)
-                      </div>
-                      <p className="mt-1 text-lg font-black text-foreground tabular-nums">
-                        {qualityData?.nps?.passivesPct ?? 0}%{" "}
-                        <span className="text-xs font-semibold text-muted-foreground">
-                          ({qualityData?.nps?.passives ?? 0})
-                        </span>
-                      </p>
-                    </div>
-                    <div className="rounded-xl bg-rose-500/8 border border-rose-500/20 p-2.5">
-                      <div className="flex items-center gap-1 text-[10px] font-bold text-rose-700 dark:text-rose-400">
-                        <Frown className="h-3.5 w-3.5" /> Detratores (0–6)
-                      </div>
-                      <p className="mt-1 text-lg font-black text-foreground tabular-nums">
-                        {qualityData?.nps?.detractorsPct ?? 0}%{" "}
-                        <span className="text-xs font-semibold text-muted-foreground">
-                          ({qualityData?.nps?.detractors ?? 0})
-                        </span>
-                      </p>
-                    </div>
+                    <SystemTooltip content="Clique para listar todos os atendimentos Promotores (nota 9–10) e seus operadores">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenNpsBandModal("promoter")}
+                        className="group rounded-xl bg-emerald-500/8 hover:bg-emerald-500/14 border border-emerald-500/20 hover:border-emerald-500/45 p-2.5 text-left transition cursor-pointer"
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="flex items-center gap-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
+                            <Smile className="h-3.5 w-3.5" /> Promotores (9–10)
+                          </span>
+                          <ExternalLink className="h-3 w-3 text-emerald-600/60 group-hover:text-emerald-600 dark:text-emerald-400/60 dark:group-hover:text-emerald-400 transition shrink-0" />
+                        </div>
+                        <p className="mt-1 text-lg font-black text-foreground tabular-nums">
+                          {qualityData?.nps?.promotersPct ?? 0}%{" "}
+                          <span className="text-xs font-semibold text-muted-foreground">
+                            ({qualityData?.nps?.promoters ?? 0})
+                          </span>
+                        </p>
+                      </button>
+                    </SystemTooltip>
+                    <SystemTooltip content="Clique para listar todos os atendimentos Neutros (nota 7–8) e seus operadores">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenNpsBandModal("passive")}
+                        className="group rounded-xl bg-amber-500/8 hover:bg-amber-500/14 border border-amber-500/20 hover:border-amber-500/45 p-2.5 text-left transition cursor-pointer"
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="flex items-center gap-1 text-[10px] font-bold text-amber-700 dark:text-amber-400">
+                            <Meh className="h-3.5 w-3.5" /> Neutros (7–8)
+                          </span>
+                          <ExternalLink className="h-3 w-3 text-amber-600/60 group-hover:text-amber-600 dark:text-amber-400/60 dark:group-hover:text-amber-400 transition shrink-0" />
+                        </div>
+                        <p className="mt-1 text-lg font-black text-foreground tabular-nums">
+                          {qualityData?.nps?.passivesPct ?? 0}%{" "}
+                          <span className="text-xs font-semibold text-muted-foreground">
+                            ({qualityData?.nps?.passives ?? 0})
+                          </span>
+                        </p>
+                      </button>
+                    </SystemTooltip>
+                    <SystemTooltip content="Clique para listar todos os atendimentos Detratores (nota 0–6) e seus operadores">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenNpsBandModal("detractor")}
+                        className="group rounded-xl bg-rose-500/8 hover:bg-rose-500/14 border border-rose-500/20 hover:border-rose-500/45 p-2.5 text-left transition cursor-pointer"
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="flex items-center gap-1 text-[10px] font-bold text-rose-700 dark:text-rose-400">
+                            <Frown className="h-3.5 w-3.5" /> Detratores (0–6)
+                          </span>
+                          <ExternalLink className="h-3 w-3 text-rose-600/60 group-hover:text-rose-600 dark:text-rose-400/60 dark:group-hover:text-rose-400 transition shrink-0" />
+                        </div>
+                        <p className="mt-1 text-lg font-black text-foreground tabular-nums">
+                          {qualityData?.nps?.detractorsPct ?? 0}%{" "}
+                          <span className="text-xs font-semibold text-muted-foreground">
+                            ({qualityData?.nps?.detractors ?? 0})
+                          </span>
+                        </p>
+                      </button>
+                    </SystemTooltip>
                   </div>
                 </div>
 
@@ -1059,7 +1505,7 @@ export function QualityAndRecurrencesTab({
                         : "–"}
                     </p>
                     <p className="text-[11px] text-muted-foreground mt-1">
-                      Qualidade técnica média dos atendimentos
+                      Desempenho técnico do operador (separado do NPS do cliente)
                     </p>
                   </div>
                   <div className="mt-3 pt-3 border-t border-line flex items-center justify-between text-xs">
@@ -1077,27 +1523,62 @@ export function QualityAndRecurrencesTab({
               {/* Evolução do NPS + Fatores de Atrito */}
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
                 <div className="lg:col-span-2 rounded-2xl border border-border bg-card p-5 shadow-soft">
-                  <div className="flex items-center justify-between mb-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                     <div>
                       <h3 className="text-sm font-extrabold text-foreground">
                         Evolução do NPS Implícito no Período
                       </h3>
                       <p className="text-[11px] text-muted-foreground">
-                        Acompanhamento diário da nota média (0–10) e volume de avaliações
+                        {trendMetric === "avgNps10"
+                          ? "Acompanhamento diário da nota média (0–10) por data real do atendimento"
+                          : "Acompanhamento diário do índice NPS (-100 a +100) por data real do atendimento"}
                       </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {npsTrendPopulatedDays === 1 && (
+                        <span className="rounded-lg border border-border bg-muted/50 px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                          1 dia com avaliações
+                        </span>
+                      )}
+                      <div className="inline-flex items-center rounded-xl border border-border bg-background/80 p-0.5 gap-0.5">
+                        <button
+                          type="button"
+                          onClick={() => setTrendMetric("avgNps10")}
+                          className={cn(
+                            "rounded-lg px-2.5 py-1 text-[10px] font-bold transition cursor-pointer",
+                            trendMetric === "avgNps10"
+                              ? "bg-foreground text-background"
+                              : "text-muted-foreground hover:text-foreground",
+                          )}
+                        >
+                          Nota 0–10
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setTrendMetric("npsIndex")}
+                          className={cn(
+                            "rounded-lg px-2.5 py-1 text-[10px] font-bold transition cursor-pointer",
+                            trendMetric === "npsIndex"
+                              ? "bg-foreground text-background"
+                              : "text-muted-foreground hover:text-foreground",
+                          )}
+                        >
+                          Índice NPS
+                        </button>
+                      </div>
                     </div>
                   </div>
                   <div className="h-56">
-                    {(qualityData?.nps?.trend?.some((t) => t.sampleCount > 0) ?? false) ? (
+                    {npsTrendPopulatedDays > 0 ? (
                       <ResponsiveContainer width="100%" height="100%">
                         <AreaChart
                           data={qualityData?.nps?.trend || []}
-                          margin={{ top: 8, right: 12, left: -18, bottom: 0 }}
+                          margin={{ top: 10, right: 14, left: -14, bottom: 0 }}
                         >
                           <defs>
                             <linearGradient id="npsAreaGrad" x1="0" y1="0" x2="0" y2="1">
                               <stop offset="5%" stopColor="var(--primary)" stopOpacity={0.35} />
-                              <stop offset="95%" stopColor="var(--primary)" stopOpacity={0.02} />
+                              <stop offset="95%" stopColor="var(--primary)" stopOpacity={0.03} />
                             </linearGradient>
                           </defs>
                           <CartesianGrid
@@ -1112,29 +1593,91 @@ export function QualityAndRecurrencesTab({
                             tickLine={false}
                           />
                           <YAxis
-                            domain={[0, 10]}
+                            domain={trendMetric === "avgNps10" ? [0, 10] : [-100, 100]}
                             stroke="var(--muted-foreground)"
                             fontSize={10}
                             tickLine={false}
                           />
+                          {trendMetric === "npsIndex" && (
+                            <ReferenceLine
+                              y={0}
+                              stroke="var(--muted-foreground)"
+                              strokeDasharray="4 4"
+                              strokeOpacity={0.55}
+                            />
+                          )}
                           <RechartsTooltip
-                            contentStyle={{
-                              backgroundColor: "var(--card)",
-                              borderColor: "var(--border)",
-                              borderRadius: "12px",
-                              fontSize: "11px",
+                            content={({ active, payload }) => {
+                              if (!active || !payload || payload.length === 0) return null;
+                              const row = payload[0]?.payload as
+                                QualityAnalyticsPayload["nps"]["trend"][number] | undefined;
+                              if (!row) return null;
+                              return (
+                                <div className="rounded-xl border border-border bg-card px-3 py-2 shadow-lg text-[11px] space-y-1">
+                                  <p className="font-extrabold text-foreground">
+                                    Dia {row.label}{" "}
+                                    <span className="font-semibold text-muted-foreground">
+                                      ({row.sampleCount} avaliaç
+                                      {row.sampleCount === 1 ? "ão" : "ões"})
+                                    </span>
+                                  </p>
+                                  {row.sampleCount > 0 ? (
+                                    <>
+                                      <div className="flex items-center justify-between gap-4 tabular-nums">
+                                        <span className="text-muted-foreground">Nota Média:</span>
+                                        <strong className="text-foreground">
+                                          {row.avgNps10 !== null ? `${row.avgNps10}/10` : "–"}
+                                        </strong>
+                                      </div>
+                                      <div className="flex items-center justify-between gap-4 tabular-nums">
+                                        <span className="text-muted-foreground">Índice NPS:</span>
+                                        <strong className="text-foreground">
+                                          {row.npsIndex !== null
+                                            ? row.npsIndex > 0
+                                              ? `+${row.npsIndex}`
+                                              : row.npsIndex
+                                            : "–"}
+                                        </strong>
+                                      </div>
+                                      <div className="pt-1 border-t border-line flex items-center gap-2.5 text-[10px] font-bold tabular-nums">
+                                        <span className="text-emerald-600 dark:text-emerald-400">
+                                          {row.promoters} Prom.
+                                        </span>
+                                        <span className="text-amber-600 dark:text-amber-400">
+                                          {row.passives} Neut.
+                                        </span>
+                                        <span className="text-rose-600 dark:text-rose-400">
+                                          {row.detractors} Detr.
+                                        </span>
+                                      </div>
+                                    </>
+                                  ) : (
+                                    <p className="text-muted-foreground">
+                                      Sem avaliações neste dia.
+                                    </p>
+                                  )}
+                                </div>
+                              );
                             }}
-                            formatter={(val: unknown, name: string) => [
-                              name === "avgNps10" ? `${val ?? "–"}/10` : String(val ?? ""),
-                              name === "avgNps10" ? "Nota Média NPS" : "Avaliações",
-                            ]}
                           />
                           <Area
                             type="monotone"
-                            dataKey="avgNps10"
+                            dataKey={trendMetric}
                             stroke="var(--primary)"
                             strokeWidth={2.5}
                             fill="url(#npsAreaGrad)"
+                            dot={{
+                              r: 4,
+                              fill: "var(--primary)",
+                              stroke: "var(--card)",
+                              strokeWidth: 2,
+                            }}
+                            activeDot={{
+                              r: 6,
+                              fill: "var(--primary)",
+                              stroke: "var(--card)",
+                              strokeWidth: 2,
+                            }}
                             connectNulls
                           />
                         </AreaChart>
@@ -1304,83 +1847,280 @@ export function QualityAndRecurrencesTab({
               </div>
 
               {/* Lista de Atendimentos Detratores / Frustrados */}
-              {(qualityData?.nps?.detractorCases?.length ?? 0) > 0 && (
+              {detractorStats.total > 0 && (
                 <div className="rounded-2xl border border-rose-500/25 bg-card shadow-soft overflow-hidden">
-                  <div className="px-5 py-3.5 border-b border-line bg-rose-500/5 flex items-center justify-between">
-                    <div className="flex items-center gap-2">
+                  <div className="px-5 py-3.5 border-b border-line bg-rose-500/5 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-2">
                       <AlertTriangle className="h-4 w-4 text-rose-500" />
                       <h3 className="text-sm font-extrabold text-foreground">
-                        Atendimentos Detratores / Clientes Frustrados (
-                        {qualityData?.nps?.detractorCases.length})
+                        Atendimentos Detratores / Clientes Frustrados
                       </h3>
+                      {detractorStats.pending > 0 ? (
+                        <span className="inline-flex items-center rounded-full bg-rose-500/15 border border-rose-500/25 px-2 py-0.5 text-[10px] font-extrabold text-rose-600 dark:text-rose-400 tabular-nums">
+                          {detractorStats.pending} pendente
+                          {detractorStats.pending === 1 ? "" : "s"}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 border border-emerald-500/25 px-2 py-0.5 text-[10px] font-extrabold text-emerald-700 dark:text-emerald-400">
+                          <Check className="h-3 w-3" />
+                          Tudo visto
+                        </span>
+                      )}
                     </div>
-                  </div>
-                  <div className="divide-y divide-line">
-                    {qualityData?.nps?.detractorCases.slice(0, 15).map((item) => (
-                      <div
-                        key={item.auditId}
-                        className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-muted/30 transition"
-                      >
-                        <div className="min-w-0 flex-1 space-y-1">
-                          <div className="flex flex-wrap items-center gap-2">
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="inline-flex items-center rounded-xl border border-border bg-background/80 p-0.5 gap-0.5">
+                        {(
+                          [
+                            { key: "pending", label: "Pendentes", count: detractorStats.pending },
+                            { key: "seen", label: "Vistos", count: detractorStats.seen },
+                            { key: "all", label: "Todos", count: detractorStats.total },
+                          ] as const
+                        ).map((opt) => (
+                          <button
+                            key={opt.key}
+                            type="button"
+                            onClick={() => setDetractorView(opt.key)}
+                            className={cn(
+                              "inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition cursor-pointer tabular-nums",
+                              detractorView === opt.key
+                                ? "bg-foreground text-background shadow-xs"
+                                : "text-muted-foreground hover:text-foreground",
+                            )}
+                          >
+                            <span>{opt.label}</span>
                             <span
                               className={cn(
-                                "inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-black tabular-nums",
-                                item.npsScore !== null && item.npsScore >= 7
-                                  ? "bg-amber-500/15 text-amber-700 dark:text-amber-400"
-                                  : "bg-rose-500/15 text-rose-600 dark:text-rose-400",
+                                "text-[10px]",
+                                detractorView === opt.key ? "opacity-80" : "opacity-65",
                               )}
                             >
-                              {item.npsScore !== null
-                                ? item.npsScore <= 6
-                                  ? `NPS ${item.npsScore}/10 · Detrator`
-                                  : `NPS ${item.npsScore}/10 · Atrito`
-                                : "Frustrado"}
+                              ({opt.count})
                             </span>
-                            <span className="text-xs font-extrabold text-foreground">
-                              {item.contactName}
-                            </span>
-                            <span className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                              <span>·</span>
-                              <QualityOperatorAvatar
-                                name={item.operatorName}
-                                avatar={item.operatorAvatar}
-                                size="sm"
-                              />
-                              <span>
-                                {item.operatorName} ({item.sectorName})
-                              </span>
-                            </span>
-                            {item.recurrenceCategoryLabel && (
-                              <span className="rounded-md bg-muted px-2 py-0.5 text-[10px] font-semibold text-foreground">
-                                {item.recurrenceCategoryLabel}
-                              </span>
-                            )}
-                            {item.machineModel && (
-                              <span className="rounded-md bg-primary/10 text-primary px-2 py-0.5 text-[10px] font-bold">
-                                {item.machineModel}
-                              </span>
-                            )}
-                          </div>
-                          {item.weaknesses && (
-                            <p className="text-xs text-muted-foreground line-clamp-2">
-                              <strong className="text-foreground">Motivo:</strong> {item.weaknesses}
-                            </p>
-                          )}
-                        </div>
-                        <SystemTooltip content="Abrir esta conversa diretamente no módulo de Chat">
+                          </button>
+                        ))}
+                      </div>
+
+                      {detractorView === "pending" && visibleDetractorCases.length >= 2 && (
+                        <SystemTooltip content="Marca como vistos todos os atendimentos exibidos agora para ocultar da fila de pendentes">
                           <button
                             type="button"
-                            onClick={() => handleOpenConversation(item.conversationId)}
-                            className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background hover:border-primary/40 hover:text-primary px-3 py-1.5 text-[11px] font-bold transition cursor-pointer shrink-0"
+                            disabled={visibleDetractorCases.some((c) =>
+                              acknowledgingAuditIds.has(c.auditId),
+                            )}
+                            onClick={() =>
+                              void handleToggleDetractorAck(
+                                visibleDetractorCases.map((c) => c.auditId),
+                                true,
+                              )
+                            }
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 px-2.5 py-1 text-[11px] font-bold transition cursor-pointer disabled:opacity-50"
                           >
-                            <span>Abrir conversa</span>
-                            <ExternalLink className="h-3 w-3" />
+                            <Check className="h-3.5 w-3.5" />
+                            <span>Marcar {visibleDetractorCases.length} vistos</span>
                           </button>
                         </SystemTooltip>
-                      </div>
-                    ))}
+                      )}
+                    </div>
                   </div>
+
+                  {filteredDetractorCases.length === 0 ? (
+                    <div className="px-5 py-8 text-center flex flex-col items-center gap-2.5">
+                      {detractorView === "pending" ? (
+                        <>
+                          <div className="h-10 w-10 rounded-full bg-emerald-500/12 border border-emerald-500/25 flex items-center justify-center">
+                            <CheckCircle2 className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
+                          </div>
+                          <div className="space-y-1 max-w-md">
+                            <p className="text-sm font-extrabold text-foreground">
+                              Tudo revisado neste período!
+                            </p>
+                            <p className="text-xs text-muted-foreground">
+                              Todos os {detractorStats.total} atendimentos detratores/frustrados já
+                              foram marcados como vistos. Se um cliente enviar novas mensagens após
+                              a revisão, o caso volta automaticamente para Pendentes.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setDetractorView("seen")}
+                            className="mt-1 inline-flex items-center gap-1.5 rounded-xl border border-border bg-background hover:border-primary/40 hover:text-primary px-3 py-1.5 text-xs font-bold transition cursor-pointer"
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                            <span>Ver vistos ({detractorStats.seen})</span>
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <p className="text-xs font-semibold text-muted-foreground">
+                            Nenhum atendimento marcado como visto neste período ainda.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => setDetractorView("pending")}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background hover:border-primary/40 hover:text-primary px-3 py-1.5 text-xs font-bold transition cursor-pointer"
+                          >
+                            <span>Voltar para pendentes ({detractorStats.pending})</span>
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  ) : (
+                    <>
+                      <div className="divide-y divide-line">
+                        {visibleDetractorCases.map((item) => {
+                          const isAckLoading = acknowledgingAuditIds.has(item.auditId);
+                          const isSeen = Boolean(item.isSeen);
+                          const seenDateLabel = formatShortSeenAt(item.seenAt);
+                          return (
+                            <div
+                              key={item.auditId}
+                              className={cn(
+                                "px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-muted/30 transition",
+                                isSeen && "bg-muted/15 opacity-85 hover:opacity-100",
+                              )}
+                            >
+                              <div className="min-w-0 flex-1 space-y-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span
+                                    className={cn(
+                                      "inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-black tabular-nums",
+                                      item.npsScore !== null && item.npsScore >= 7
+                                        ? "bg-amber-500/15 text-amber-700 dark:text-amber-400"
+                                        : "bg-rose-500/15 text-rose-600 dark:text-rose-400",
+                                    )}
+                                  >
+                                    {item.npsScore !== null
+                                      ? item.npsScore <= 6
+                                        ? `NPS ${item.npsScore}/10 · Detrator`
+                                        : `NPS ${item.npsScore}/10 · Atrito`
+                                      : "Frustrado"}
+                                  </span>
+                                  <span className="text-xs font-extrabold text-foreground">
+                                    {item.contactName}
+                                  </span>
+                                  <span className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                                    <span>·</span>
+                                    <QualityOperatorAvatar
+                                      name={item.operatorName}
+                                      avatar={item.operatorAvatar}
+                                      size="sm"
+                                    />
+                                    <span>
+                                      {item.operatorName} ({item.sectorName})
+                                    </span>
+                                  </span>
+                                  {item.recurrenceCategoryLabel && (
+                                    <span className="rounded-md bg-muted px-2 py-0.5 text-[10px] font-semibold text-foreground">
+                                      {item.recurrenceCategoryLabel}
+                                    </span>
+                                  )}
+                                  {item.machineModel && (
+                                    <span className="rounded-md bg-primary/10 text-primary px-2 py-0.5 text-[10px] font-bold">
+                                      {item.machineModel}
+                                    </span>
+                                  )}
+                                  {isSeen && (
+                                    <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/12 border border-emerald-500/25 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
+                                      <Check className="h-3 w-3" />
+                                      <span>
+                                        Visto por {getFirstName(item.seenByOperatorName)}
+                                        {seenDateLabel ? ` · ${seenDateLabel}` : ""}
+                                      </span>
+                                    </span>
+                                  )}
+                                </div>
+                                {item.weaknesses && (
+                                  <p className="text-xs text-muted-foreground line-clamp-2">
+                                    <strong className="text-foreground">Motivo:</strong>{" "}
+                                    {item.weaknesses}
+                                  </p>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                {!isSeen ? (
+                                  <SystemTooltip content="Marcar como visto e ocultar da fila de pendentes">
+                                    <button
+                                      type="button"
+                                      disabled={isAckLoading}
+                                      onClick={() =>
+                                        void handleToggleDetractorAck([item.auditId], true)
+                                      }
+                                      className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 px-3 py-1.5 text-[11px] font-bold transition cursor-pointer disabled:opacity-50"
+                                    >
+                                      {isAckLoading ? (
+                                        <Loader2 className="h-3 w-3 animate-spin" />
+                                      ) : (
+                                        <Check className="h-3.5 w-3.5" />
+                                      )}
+                                      <span>Visto</span>
+                                    </button>
+                                  </SystemTooltip>
+                                ) : (
+                                  <SystemTooltip content="Desmarcar visto e devolver este atendimento para Pendentes">
+                                    <button
+                                      type="button"
+                                      disabled={isAckLoading}
+                                      onClick={() =>
+                                        void handleToggleDetractorAck([item.auditId], false)
+                                      }
+                                      className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background hover:border-amber-500/40 hover:text-amber-600 dark:hover:text-amber-400 px-3 py-1.5 text-[11px] font-bold transition cursor-pointer disabled:opacity-50"
+                                    >
+                                      {isAckLoading ? (
+                                        <Loader2 className="h-3 w-3 animate-spin" />
+                                      ) : (
+                                        <RotateCcw className="h-3 w-3" />
+                                      )}
+                                      <span>Desmarcar</span>
+                                    </button>
+                                  </SystemTooltip>
+                                )}
+                                <SystemTooltip content="Abrir esta conversa diretamente no módulo de Chat">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenConversation(item.conversationId)}
+                                    className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background hover:border-primary/40 hover:text-primary px-3 py-1.5 text-[11px] font-bold transition cursor-pointer"
+                                  >
+                                    <span>Abrir conversa</span>
+                                    <ExternalLink className="h-3 w-3" />
+                                  </button>
+                                </SystemTooltip>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                      {remainingDetractorCount > 0 && (
+                        <div className="px-5 py-3 border-t border-line bg-muted/20 flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[11px] text-muted-foreground tabular-nums">
+                            Exibindo{" "}
+                            <strong className="text-foreground">
+                              {visibleDetractorCases.length}
+                            </strong>{" "}
+                            de{" "}
+                            <strong className="text-foreground">
+                              {filteredDetractorCases.length}
+                            </strong>{" "}
+                            {detractorView === "pending"
+                              ? "pendentes"
+                              : detractorView === "seen"
+                                ? "vistos"
+                                : "atendimentos"}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setVisibleDetractorCount((prev) => prev + 15)}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background hover:border-primary/40 hover:text-primary px-3.5 py-1.5 text-[11px] font-bold transition cursor-pointer"
+                          >
+                            <span>
+                              Mostrar mais (+{Math.min(15, remainingDetractorCount)} de{" "}
+                              {remainingDetractorCount} restantes)
+                            </span>
+                          </button>
+                        </div>
+                      )}
+                    </>
+                  )}
                 </div>
               )}
             </>
@@ -2031,6 +2771,384 @@ export function QualityAndRecurrencesTab({
           )}
         </div>
       )}
+
+      {/* Modal de Drill-Down: Atendimentos por Faixa NPS (Promotores / Neutros / Detratores) */}
+      <Dialog
+        open={npsModalBand !== null}
+        onOpenChange={(open) => {
+          if (!open) setNpsModalBand(null);
+        }}
+      >
+        <DialogContent className="max-w-4xl max-h-[86vh] flex flex-col overflow-hidden p-0 gap-0">
+          {npsModalBand && (
+            <>
+              <div className="px-6 pt-5 pb-4 border-b border-line bg-muted/20 space-y-3">
+                <DialogHeader>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pr-6">
+                    <DialogTitle className="text-base font-extrabold flex items-center gap-2">
+                      {npsModalBand === "promoter" && (
+                        <Smile className="h-4.5 w-4.5 text-emerald-600 dark:text-emerald-400" />
+                      )}
+                      {npsModalBand === "passive" && (
+                        <Meh className="h-4.5 w-4.5 text-amber-600 dark:text-amber-400" />
+                      )}
+                      {npsModalBand === "detractor" && (
+                        <Frown className="h-4.5 w-4.5 text-rose-600 dark:text-rose-400" />
+                      )}
+                      <span>
+                        Atendimentos {NPS_BAND_META[npsModalBand].label} (
+                        {NPS_BAND_META[npsModalBand].rangeLabel})
+                      </span>
+                      <span
+                        className={cn(
+                          "inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-black tabular-nums",
+                          NPS_BAND_META[npsModalBand].badgeClass,
+                        )}
+                      >
+                        {npsModalLoading ? "..." : npsModalTotalCount}
+                      </span>
+                    </DialogTitle>
+                    {qualityData?.period?.currentLabel && (
+                      <span className="rounded-lg border border-border bg-background px-2.5 py-1 text-[10px] font-bold text-muted-foreground">
+                        {qualityData.period.currentLabel}
+                      </span>
+                    )}
+                  </div>
+                  <DialogDescription className="text-xs">
+                    {NPS_BAND_META[npsModalBand].description}
+                  </DialogDescription>
+                </DialogHeader>
+
+                {/* Troca rápida entre Promotores / Neutros / Detratores */}
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="inline-flex items-center rounded-xl border border-border bg-background p-0.5 gap-0.5">
+                    {(
+                      [
+                        {
+                          key: "promoter" as NpsBandKey,
+                          label: "Promotores",
+                          count: qualityData?.nps?.promoters ?? 0,
+                        },
+                        {
+                          key: "passive" as NpsBandKey,
+                          label: "Neutros",
+                          count: qualityData?.nps?.passives ?? 0,
+                        },
+                        {
+                          key: "detractor" as NpsBandKey,
+                          label: "Detratores",
+                          count: qualityData?.nps?.detractors ?? 0,
+                        },
+                      ] as const
+                    ).map((tab) => (
+                      <button
+                        key={tab.key}
+                        type="button"
+                        onClick={() => handleOpenNpsBandModal(tab.key)}
+                        className={cn(
+                          "inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition cursor-pointer tabular-nums",
+                          npsModalBand === tab.key
+                            ? NPS_BAND_META[tab.key].pillActiveClass
+                            : "text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        <span>{tab.label}</span>
+                        <span className="opacity-80">({tab.count})</span>
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 flex-1 justify-end min-w-[260px]">
+                    <div className="relative flex-1 min-w-[180px] max-w-xs">
+                      <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={npsModalSearch}
+                        onChange={(e) => setNpsModalSearch(e.target.value)}
+                        placeholder="Buscar cliente, operador, máquina..."
+                        className="w-full h-8 pl-8 pr-7 rounded-xl border border-border bg-background text-xs focus:outline-none focus:ring-2 focus:ring-primary/30"
+                      />
+                      {npsModalSearch && (
+                        <button
+                          type="button"
+                          onClick={() => setNpsModalSearch("")}
+                          aria-label="Limpar busca"
+                          className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="w-52">
+                      <Select
+                        value={npsModalOperatorFilter}
+                        onValueChange={setNpsModalOperatorFilter}
+                      >
+                        <SelectTrigger className="h-8 rounded-xl text-[11px] font-bold">
+                          <SelectValue placeholder="Filtrar operador" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="__all__" className="text-xs">
+                            Todos os operadores ({npsModalItems.length})
+                          </SelectItem>
+                          {npsModalOperatorOptions.map((op) => (
+                            <SelectItem key={op.key} value={op.key} className="text-xs">
+                              {op.name} ({op.count})
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex-1 overflow-y-auto min-h-[260px]">
+                {npsModalLoading ? (
+                  <div className="py-16 flex flex-col items-center justify-center gap-2.5 text-muted-foreground">
+                    <Loader2 className="h-6 w-6 animate-spin text-primary" />
+                    <span className="text-xs font-medium">
+                      Carregando atendimentos {NPS_BAND_META[npsModalBand].label.toLowerCase()}...
+                    </span>
+                  </div>
+                ) : npsModalError ? (
+                  <div className="py-12 px-6 text-center space-y-2">
+                    <p className="text-xs font-bold text-rose-600 dark:text-rose-400">
+                      {npsModalError}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => void fetchNpsBandCases(npsModalBand, true)}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-1.5 text-xs font-bold hover:border-primary/40 cursor-pointer"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      <span>Tentar novamente</span>
+                    </button>
+                  </div>
+                ) : filteredNpsModalItems.length === 0 ? (
+                  <div className="py-14 px-6 text-center text-muted-foreground space-y-2">
+                    <p className="text-xs font-semibold">
+                      Nenhum atendimento encontrado para este filtro.
+                    </p>
+                    {(npsModalSearch || npsModalOperatorFilter !== "__all__") && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNpsModalSearch("");
+                          setNpsModalOperatorFilter("__all__");
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-1.5 text-xs font-bold text-foreground hover:border-primary/40 cursor-pointer"
+                      >
+                        <span>Limpar filtros</span>
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <>
+                    <div className="divide-y divide-line">
+                      {visibleNpsModalItems.map((item) => {
+                        const isAckLoading = acknowledgingAuditIds.has(item.auditId);
+                        const attendanceLabel = formatShortSeenAt(item.attendanceAt);
+                        const seenDateLabel = formatShortSeenAt(item.seenAt);
+                        return (
+                          <div
+                            key={item.auditId}
+                            className={cn(
+                              "px-6 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-muted/25 transition",
+                              item.isSeen &&
+                                npsModalBand === "detractor" &&
+                                "bg-muted/15 opacity-85",
+                            )}
+                          >
+                            <div className="min-w-0 flex-1 space-y-1.5">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span
+                                  className={cn(
+                                    "inline-flex items-center rounded-md border px-2 py-0.5 text-[10px] font-black tabular-nums",
+                                    NPS_BAND_META[npsModalBand].badgeClass,
+                                  )}
+                                >
+                                  NPS {item.npsScore ?? "–"}/10
+                                </span>
+                                {item.performanceScore !== null && (
+                                  <span className="inline-flex items-center rounded-md bg-muted px-2 py-0.5 text-[10px] font-bold text-muted-foreground tabular-nums">
+                                    QA {item.performanceScore}/100
+                                  </span>
+                                )}
+                                <span className="text-xs font-extrabold text-foreground">
+                                  {item.contactName}
+                                </span>
+                                <span className="inline-flex items-center gap-1.5 rounded-full bg-muted/60 border border-border/70 px-2 py-0.5 text-[11px] font-semibold text-foreground">
+                                  <QualityOperatorAvatar
+                                    name={item.operatorName}
+                                    avatar={item.operatorAvatar}
+                                    size="sm"
+                                  />
+                                  <span>{item.operatorName}</span>
+                                  <span className="text-[10px] font-medium text-muted-foreground">
+                                    ({item.sectorName})
+                                  </span>
+                                </span>
+                                {attendanceLabel && (
+                                  <span className="text-[10px] font-medium text-muted-foreground tabular-nums">
+                                    {attendanceLabel}
+                                  </span>
+                                )}
+                                {item.recurrenceCategoryLabel && (
+                                  <span className="rounded-md bg-muted px-2 py-0.5 text-[10px] font-semibold text-foreground">
+                                    {item.recurrenceCategoryLabel}
+                                  </span>
+                                )}
+                                {item.machineModel && (
+                                  <span className="rounded-md bg-primary/10 text-primary px-2 py-0.5 text-[10px] font-bold">
+                                    {item.machineModel}
+                                  </span>
+                                )}
+                                {item.isSeen && (
+                                  <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/12 border border-emerald-500/25 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
+                                    <Check className="h-3 w-3" />
+                                    <span>
+                                      Visto por {getFirstName(item.seenByOperatorName)}
+                                      {seenDateLabel ? ` · ${seenDateLabel}` : ""}
+                                    </span>
+                                  </span>
+                                )}
+                              </div>
+
+                              {npsModalBand === "detractor" ? (
+                                (item.weaknesses || item.summary) && (
+                                  <p className="text-xs text-muted-foreground line-clamp-2">
+                                    <strong className="text-foreground">Motivo:</strong>{" "}
+                                    {item.weaknesses || item.summary}
+                                  </p>
+                                )
+                              ) : (
+                                <>
+                                  {item.summary && (
+                                    <p className="text-xs text-muted-foreground line-clamp-2">
+                                      <strong className="text-foreground">Resumo:</strong>{" "}
+                                      {item.summary}
+                                    </p>
+                                  )}
+                                  {npsModalBand === "passive" && item.weaknesses && (
+                                    <p className="text-[11px] text-amber-700/90 dark:text-amber-400/90 line-clamp-1">
+                                      <strong>Ponto de atenção:</strong> {item.weaknesses}
+                                    </p>
+                                  )}
+                                </>
+                              )}
+                            </div>
+
+                            <div className="flex items-center gap-2 shrink-0">
+                              {npsModalBand === "detractor" &&
+                                (!item.isSeen ? (
+                                  <SystemTooltip content="Marcar como visto e ocultar da fila de pendentes">
+                                    <button
+                                      type="button"
+                                      disabled={isAckLoading}
+                                      onClick={() =>
+                                        void handleToggleDetractorAck([item.auditId], true)
+                                      }
+                                      className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 px-2.5 py-1.5 text-[11px] font-bold transition cursor-pointer disabled:opacity-50"
+                                    >
+                                      {isAckLoading ? (
+                                        <Loader2 className="h-3 w-3 animate-spin" />
+                                      ) : (
+                                        <Check className="h-3.5 w-3.5" />
+                                      )}
+                                      <span>Visto</span>
+                                    </button>
+                                  </SystemTooltip>
+                                ) : (
+                                  <SystemTooltip content="Desmarcar visto e devolver para Pendentes">
+                                    <button
+                                      type="button"
+                                      disabled={isAckLoading}
+                                      onClick={() =>
+                                        void handleToggleDetractorAck([item.auditId], false)
+                                      }
+                                      className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background hover:border-amber-500/40 hover:text-amber-600 dark:hover:text-amber-400 px-2.5 py-1.5 text-[11px] font-bold transition cursor-pointer disabled:opacity-50"
+                                    >
+                                      {isAckLoading ? (
+                                        <Loader2 className="h-3 w-3 animate-spin" />
+                                      ) : (
+                                        <RotateCcw className="h-3 w-3" />
+                                      )}
+                                      <span>Desmarcar</span>
+                                    </button>
+                                  </SystemTooltip>
+                                ))}
+
+                              <SystemTooltip content="Abrir esta conversa diretamente no módulo de Chat">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setNpsModalBand(null);
+                                    handleOpenConversation(item.conversationId);
+                                  }}
+                                  className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background hover:border-primary/40 hover:text-primary px-3 py-1.5 text-[11px] font-bold transition cursor-pointer"
+                                >
+                                  <span>Abrir conversa</span>
+                                  <ExternalLink className="h-3 w-3" />
+                                </button>
+                              </SystemTooltip>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {remainingNpsModalCount > 0 && (
+                      <div className="px-6 py-3 border-t border-line bg-muted/20 flex items-center justify-between gap-2">
+                        <span className="text-[11px] text-muted-foreground tabular-nums">
+                          Exibindo{" "}
+                          <strong className="text-foreground">{visibleNpsModalItems.length}</strong>{" "}
+                          de{" "}
+                          <strong className="text-foreground">
+                            {filteredNpsModalItems.length}
+                          </strong>{" "}
+                          atendimentos
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setNpsModalVisibleCount((prev) => prev + 30)}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background hover:border-primary/40 hover:text-primary px-3.5 py-1.5 text-[11px] font-bold transition cursor-pointer"
+                        >
+                          <span>
+                            Mostrar mais (+{Math.min(30, remainingNpsModalCount)} de{" "}
+                            {remainingNpsModalCount} restantes)
+                          </span>
+                        </button>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+
+              <div className="px-6 py-3 border-t border-line bg-muted/20 flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                <span className="tabular-nums">
+                  {filteredNpsModalItems.length} de {npsModalTotalCount} atendimento
+                  {npsModalTotalCount === 1 ? "" : "s"} na faixa{" "}
+                  <strong className={NPS_BAND_META[npsModalBand].accentTextClass}>
+                    {NPS_BAND_META[npsModalBand].label}
+                  </strong>
+                  {npsModalTotalCount > npsModalItems.length
+                    ? ` (exibindo os ${npsModalItems.length} principais)`
+                    : ""}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setNpsModalBand(null)}
+                  className="rounded-xl border border-border bg-background hover:bg-muted px-3 py-1.5 text-xs font-bold text-foreground transition cursor-pointer"
+                >
+                  Fechar
+                </button>
+              </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
 
       {/* Modal de Gerenciamento da Taxonomia de Recorrências */}
       <Dialog open={categoriesModalOpen} onOpenChange={setCategoriesModalOpen}>
