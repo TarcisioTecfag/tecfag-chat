@@ -2146,11 +2146,8 @@ export function DealDetailModal({
   );
   const servicePriorityMeta = isServiceMode ? getServicePriorityMeta(deal?.servicePriority) : null;
   const serviceSlaSnapshot = React.useMemo(
-    () =>
-      isServiceMode && deal
-        ? computeServiceSlaSnapshot(deal, { fallbackSlaHours: serviceConfig.defaultSlaHours })
-        : null,
-    [isServiceMode, deal, serviceConfig.defaultSlaHours],
+    () => (isServiceMode && deal ? computeServiceSlaSnapshot(deal) : null),
+    [isServiceMode, deal],
   );
   const commercialTargetPipelines = React.useMemo(() => {
     const list = availablePipelines.filter(

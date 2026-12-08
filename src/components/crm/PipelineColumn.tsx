@@ -149,9 +149,7 @@ export const PipelineColumn = React.memo(function PipelineColumn({
     criticalPriorityCount = 0;
     for (const d of deals) {
       if (d.status === "open") {
-        const snap = computeServiceSlaSnapshot(d, {
-          fallbackSlaHours: serviceConfig?.defaultSlaHours,
-        });
+        const snap = computeServiceSlaSnapshot(d);
         if (snap.state === "breached") overdueSlaCount += 1;
         if (d.servicePriority === "critica") criticalPriorityCount += 1;
       }

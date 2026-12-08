@@ -37,7 +37,6 @@ import {
   computeServiceSlaSnapshot,
   isRetentionOutcome,
   normalizePipelineMode,
-  normalizeServiceConfig,
 } from "./crm/service-pipeline-policy";
 
 // ── Tipos compatíveis com o frontend (importados de @/data/reports no front) ──
@@ -766,8 +765,7 @@ async function aggregateKpis(
         serviceResHoursSum += effSec / 3600;
         serviceResHoursCount += 1;
       }
-      const svcCfg = normalizeServiceConfig(pipelineById.get(d.pipelineId)?.serviceConfig);
-      const slaSnap = computeServiceSlaSnapshot(d, { fallbackSlaHours: svcCfg.defaultSlaHours, now: end });
+      const slaSnap = computeServiceSlaSnapshot(d, { now: end });
       if (slaSnap.state === "met") serviceSlaMet += 1;
       else if (slaSnap.state === "missed") serviceSlaMissed += 1;
     }
@@ -780,8 +778,7 @@ async function aggregateKpis(
   for (const d of openDeals) {
     const stageInfo = d.stageId ? stageById.get(d.stageId) : undefined;
     if (stageInfo?.isResolvedStage) continue;
-    const svcCfg = normalizeServiceConfig(pipelineById.get(d.pipelineId)?.serviceConfig);
-    const slaSnap = computeServiceSlaSnapshot(d, { fallbackSlaHours: svcCfg.defaultSlaHours, now: end });
+    const slaSnap = computeServiceSlaSnapshot(d, { now: end });
     if (slaSnap.state === "breached") serviceOverdueOpenCount += 1;
   }
   const serviceReopenedCount = allTenantDeals.filter(

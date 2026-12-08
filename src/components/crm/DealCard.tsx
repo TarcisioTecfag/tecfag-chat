@@ -361,11 +361,8 @@ export const DealCard = React.memo(function DealCard({
 
   // Metadados de Serviço / Pós-Venda (calculados apenas quando pipelineMode === "service")
   const priorityMeta = isServiceMode ? getServicePriorityMeta(deal.servicePriority) : null;
-  const slaSnapshot = isServiceMode
-    ? computeServiceSlaSnapshot(deal, {
-        fallbackSlaHours: serviceConfig?.defaultSlaHours,
-      })
-    : null;
+  // Somente chamados com prazo sla_due_at definido entram na medição de SLA (sem retroativo em cards legados)
+  const slaSnapshot = isServiceMode ? computeServiceSlaSnapshot(deal) : null;
   const slaBadgeClass =
     slaSnapshot?.state === "breached" || slaSnapshot?.state === "missed"
       ? "bg-primary/12 text-primary border-primary/30"

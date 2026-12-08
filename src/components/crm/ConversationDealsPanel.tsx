@@ -42,7 +42,6 @@ import {
   computeServiceSlaSnapshot,
   getServicePriorityMeta,
   normalizePipelineMode,
-  normalizeServiceConfig,
   type PipelineMode,
 } from "@/lib/crm/service-pipeline-policy";
 import {
@@ -791,16 +790,11 @@ export function ConversationDealsPanel({
             const dealPipelineObj = pipelines.find((p) => p.id === deal.pipelineId);
             const dealPipelineMode = normalizePipelineMode(deal.pipelineMode || dealPipelineObj?.mode);
             const isServiceDeal = dealPipelineMode === "service";
-            const dealServiceConfig = isServiceDeal
-              ? normalizeServiceConfig(dealPipelineObj?.serviceConfig)
-              : undefined;
             const dealPriorityMeta = isServiceDeal
               ? getServicePriorityMeta(deal.servicePriority)
               : null;
             const dealSlaSnapshot = isServiceDeal
-              ? computeServiceSlaSnapshot(deal, {
-                  fallbackSlaHours: dealServiceConfig?.defaultSlaHours,
-                })
+              ? computeServiceSlaSnapshot(deal)
               : null;
 
             const currentEditPipeline = pipelines.find((p) => p.id === editForm.pipelineId);
@@ -1384,7 +1378,7 @@ export function ConversationDealsPanel({
                                   ? "text-primary"
                                   : dealSlaSnapshot?.state === "warning"
                                     ? "text-amber-600 dark:text-amber-400"
-                                    : dealSlaSnapshot?.state === "paused"
+                                    : !dealSlaSnapshot || dealSlaSnapshot.state === "paused" || dealSlaSnapshot.state === "none"
                                       ? "text-muted-foreground"
                                       : "text-foreground"
                               }`}

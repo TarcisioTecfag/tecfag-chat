@@ -1818,13 +1818,10 @@ export const Route = createFileRoute("/api/gestao/crm-analytics")({
             for (const d of scopedDeals) {
               const pipe = pipelineById.get(d.pipelineId);
               const stage = stageById.get(d.stageId);
-              const svcCfg = normalizeServiceConfig(pipe?.serviceConfig);
               const createdAt = new Date(d.createdAt);
               const isHistoricalBackfill = d.resolutionOutcome === "Finalizado (histórico)";
-              const slaSnap = computeServiceSlaSnapshot(d, {
-                fallbackSlaHours: svcCfg.defaultSlaHours,
-                now,
-              });
+              // Mede SLA estritamente nos chamados que possuem sla_due_at definido (sem retroativo em legados)
+              const slaSnap = computeServiceSlaSnapshot(d, { now });
               const tech = ensureTech(d.operatorId || null);
 
               if (isPeriodAll || createdAt >= periodRange.start) {

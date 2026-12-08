@@ -386,9 +386,7 @@ export function DealList({
                   const statusMeta = getDealStatusMeta(deal.status, pipelineMode);
                   const StatusIcon = statusMeta.icon;
                   const priorityMeta = isServiceMode ? getServicePriorityMeta(deal.servicePriority) : null;
-                  const slaSnapshot = isServiceMode
-                    ? computeServiceSlaSnapshot(deal, { fallbackSlaHours: serviceConfig?.defaultSlaHours })
-                    : null;
+                  const slaSnapshot = isServiceMode ? computeServiceSlaSnapshot(deal) : null;
                   const formattedCreatedAt = new Date(deal.createdAt).toLocaleDateString("pt-BR", {
                     day: "2-digit",
                     month: "2-digit",
@@ -664,9 +662,7 @@ export function DealList({
                     icon: <StatusIcon className={`h-4 w-4 ${statusMeta.iconColor}`} />,
                   };
                   const priorityMeta = isServiceMode ? getServicePriorityMeta(deal.servicePriority) : null;
-                  const slaSnapshot = isServiceMode
-                    ? computeServiceSlaSnapshot(deal, { fallbackSlaHours: serviceConfig?.defaultSlaHours })
-                    : null;
+                  const slaSnapshot = isServiceMode ? computeServiceSlaSnapshot(deal) : null;
 
                   const formattedCreatedAt = new Date(deal.createdAt).toLocaleDateString("pt-BR", {
                     day: "2-digit",

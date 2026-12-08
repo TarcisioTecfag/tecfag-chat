@@ -758,7 +758,7 @@ export function buildDealFilterConditions(tenantId: string, filters: CrmDealFilt
       );
     } else if (st === "ok") {
       conditions.push(
-        sql`${crmDeals.status} = 'open' AND (${crmDeals.slaDueAt} IS NULL OR ${crmDeals.slaDueAt} > NOW() + INTERVAL '6 hours')`,
+        sql`${crmDeals.status} = 'open' AND ${crmDeals.slaDueAt} IS NOT NULL AND ${crmDeals.slaDueAt} > NOW() + INTERVAL '6 hours'`,
       );
     } else if (st === "paused") {
       conditions.push(eq(crmDeals.status, "paused"));

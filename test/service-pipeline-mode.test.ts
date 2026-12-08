@@ -350,6 +350,19 @@ describe("service-pipeline-policy (SLA, protocolos, prioridades e retenção)", 
       }).state,
     ).toBe("missed");
 
+    // Card legado sem slaDueAt não dispara atraso retroativo
+    const legacySnap = computeServiceSlaSnapshot(
+      {
+        status: "open",
+        createdAt: new Date("2026-11-01T00:00:00.000Z"),
+        slaDueAt: null,
+      },
+      { now: new Date("2026-12-08T00:00:00.000Z") },
+    );
+    expect(legacySnap.state).toBe("none");
+    expect(legacySnap.isOverdue).toBe(false);
+    expect(legacySnap.shortLabel).toBe("Sem SLA");
+
     expect(formatSlaCompactDuration(3 * 3600)).toBe("3h");
     expect(isRetentionOutcome("Devolução revertida (cliente retido)")).toBe(true);
     expect(isRetentionOutcome("Resolvido remotamente")).toBe(false);
