@@ -11,6 +11,7 @@ import { db } from "../db";
 import crypto from "node:crypto";
 import {
   aiConversationAudits,
+  aiMissingPartsSignals,
   messages,
   conversations,
   contacts,
@@ -21,8 +22,22 @@ import {
 } from "../db/schema";
 import { eq, and, isNotNull, sql, or, isNull, lte } from "drizzle-orm";
 import { isSdrTenant } from "./ai-persona";
-import { getAuditPlaybook, AUDIT_JSON_SCHEMA } from "./audit-playbook";
+import {
+  getAuditPlaybookForProfile,
+  buildAuditJsonSchema,
+} from "./audit-playbook";
 import { getBrtDateKey } from "./operator-presence";
+import {
+  resolveConversationAuditProfile,
+  type SectorReportProfile,
+} from "./gestao-scope";
+import { classifyNpsBand } from "./gestao-period";
+import {
+  listActiveRecurrenceCategories,
+  formatRecurrencePromptBlock,
+  normalizeMachineModelForTenant,
+  normalizePartName,
+} from "./recurrence-taxonomy";
 
 export type AuditPillarScores = {
   agility: number;
@@ -31,8 +46,25 @@ export type AuditPillarScores = {
   closingNextStep: number;
 };
 
+export type AuditRecurrencePayload = {
+  categoryKey: string | null;
+  subtheme: string | null;
+  machineModel: string | null;
+  issueResolved: boolean | null;
+};
+
+export type AuditMissingPartPayload = {
+  partName: string;
+  partType?: "peca" | "insumo" | "equipamento" | string;
+  machineModel?: string | null;
+  evidenceQuote: string;
+  confidence?: number;
+};
+
 export type AuditResult = {
   performanceScore: number;
+  npsScore?: number | null;
+  npsReason?: string | null;
   clientSentiment: "satisfeito" | "neutro" | "frustrado";
   hadLongResponseGap: boolean;
   hadMissedObjection: boolean;
@@ -41,6 +73,8 @@ export type AuditResult = {
   pillarScores?: AuditPillarScores;
   detectedStage?: string;
   commercialRiskLevel?: "baixo" | "medio" | "alto" | "critico";
+  recurrence?: AuditRecurrencePayload | null;
+  missingParts?: AuditMissingPartPayload[] | null;
   summary: string;
   strengths: string;
   weaknesses: string;
@@ -88,8 +122,10 @@ export function computeFallbackPillarScores(params: {
 export class AuditService {
   private static instance: AuditService;
   private jobInterval: ReturnType<typeof setInterval> | null = null;
+  private inactiveScanInterval: ReturnType<typeof setInterval> | null = null;
   private isRunning = false;
   private isProcessing = false;
+  private isInactiveScanning = false;
   private pendingImmediateRun = false;
   private initialAutoScanDoneByTenant = new Set<string>();
 
@@ -139,12 +175,108 @@ export class AuditService {
       3 * 60 * 1000,
     );
 
-    console.log("[AuditService] ✓ Job iniciado.");
+    // Varredura automática de conversas inativas há >= 24h (últimos 7 dias) a cada 15 min
+    // Garante cobertura de Pós-Venda, Suporte e Peças mesmo sem clique manual em "Finalizar".
+    this.inactiveScanInterval = setInterval(
+      () => {
+        this.runInactiveAutoScan().catch((e) =>
+          console.error("[AuditService] Erro no auto-scan 24h:", e),
+        );
+      },
+      15 * 60 * 1000,
+    );
+
+    console.log("[AuditService] ✓ Job iniciado (batch 3min + auto-scan 24h a cada 15min).");
   }
 
   stop() {
     if (this.jobInterval) clearInterval(this.jobInterval);
+    if (this.inactiveScanInterval) clearInterval(this.inactiveScanInterval);
+    this.jobInterval = null;
+    this.inactiveScanInterval = null;
     this.isRunning = false;
+  }
+
+  /**
+   * Varredura automática controlada de conversas inativas há >= 24h nos últimos 7 dias.
+   * Prioriza setores de Pós-Venda, Suporte Técnico e Peças e limita a 15 novas por tenant/ciclo
+   * para manter o custo Vertex AI previsível e constante.
+   */
+  async runInactiveAutoScan(): Promise<void> {
+    if (this.isInactiveScanning) return;
+    this.isInactiveScanning = true;
+    try {
+      const companies = await db.select({ id: tenants.id }).from(tenants);
+      for (const { id: tenantId } of companies.filter((c) => isSdrTenant(c.id))) {
+        const res = await db.execute(sql`
+          WITH recent_conv_stats AS (
+            SELECT
+              m.conversation_id,
+              COUNT(*) FILTER (WHERE m.is_internal_note = false AND m.sender_type IN ('client', 'agent'))::int AS visible_cnt,
+              COUNT(*) FILTER (WHERE m.is_internal_note = false AND m.sender_type = 'client')::int AS client_cnt,
+              COUNT(*) FILTER (WHERE m.is_internal_note = false AND m.sender_type = 'agent')::int AS agent_cnt,
+              MAX(m.sent_at) FILTER (WHERE m.is_internal_note = false AND m.sender_type IN ('client', 'agent')) AS last_msg_at
+            FROM messages m
+            WHERE m.tenant_id = ${tenantId}
+              AND m.sent_at >= NOW() - INTERVAL '7 days'
+            GROUP BY m.conversation_id
+            HAVING COUNT(*) FILTER (WHERE m.is_internal_note = false AND m.sender_type IN ('client', 'agent')) >= 3
+               AND COUNT(*) FILTER (WHERE m.is_internal_note = false AND m.sender_type = 'client') >= 1
+               AND COUNT(*) FILTER (WHERE m.is_internal_note = false AND m.sender_type = 'agent') >= 1
+               AND MAX(m.sent_at) FILTER (WHERE m.is_internal_note = false AND m.sender_type IN ('client', 'agent')) <= NOW() - INTERVAL '24 hours'
+          )
+          SELECT
+            c.id AS conversation_id,
+            c.operator_id,
+            ct.name AS contact_name,
+            COALESCE(s.report_profile, 'comercial') AS sector_profile
+          FROM recent_conv_stats rcs
+          JOIN conversations c
+            ON c.id = rcs.conversation_id AND c.tenant_id = ${tenantId}
+          LEFT JOIN contacts ct
+            ON ct.id = c.contact_id AND ct.tenant_id = c.tenant_id
+          LEFT JOIN sectors s
+            ON s.id = c.sector_id AND s.tenant_id = c.tenant_id
+          LEFT JOIN ai_conversation_audits a
+            ON a.conversation_id = c.id AND a.tenant_id = c.tenant_id
+          WHERE COALESCE(a.status, '') != 'dismissed_test'
+            AND LOWER(TRIM(COALESCE(ct.name, ''))) NOT IN ('teste', 'test', 'contato teste')
+            AND NOT (c.id LIKE 'conv-rdc-%' AND c.queue_state = 'finalizados')
+            AND (
+              a.id IS NULL
+              OR (
+                a.status = 'done'
+                AND a.audited_at IS NOT NULL
+                AND rcs.last_msg_at > a.audited_at + INTERVAL '30 minutes'
+              )
+            )
+          ORDER BY
+            CASE WHEN COALESCE(s.report_profile, 'comercial') IN ('pos_venda', 'pecas') THEN 0 ELSE 1 END,
+            rcs.last_msg_at DESC
+          LIMIT 15
+        `);
+
+        const rows = extractRows<{
+          conversation_id: string;
+          operator_id: string | null;
+          contact_name: string | null;
+        }>(res);
+
+        for (const row of rows) {
+          await this.enqueueAudit({
+            tenantId,
+            conversationId: row.conversation_id,
+            operatorId: row.operator_id,
+            contactName: row.contact_name,
+            force: false,
+          });
+        }
+      }
+    } catch (e: any) {
+      console.warn("[AuditService] Aviso no runInactiveAutoScan:", e?.message);
+    } finally {
+      this.isInactiveScanning = false;
+    }
   }
 
   /** Dispara um ciclo de processamento imediatamente em background sem bloquear a requisição. */
@@ -285,18 +417,25 @@ export class AuditService {
     conversationId: string,
     currentOperatorId: string | null,
     currentContactName: string | null,
-  ): Promise<{ operatorId: string | null; contactName: string | null; contactId: string | null }> {
+  ): Promise<{
+    operatorId: string | null;
+    contactName: string | null;
+    contactId: string | null;
+    sectorId: string | null;
+  }> {
     let operatorId = currentOperatorId;
     let contactName =
       currentContactName && currentContactName.trim() !== "" && currentContactName !== "Desconhecido"
         ? currentContactName.trim()
         : null;
     let contactId: string | null = null;
+    let sectorId: string | null = null;
 
     try {
       const metaRes = await db.execute(sql`
         SELECT
           c.operator_id AS conv_operator_id,
+          c.sector_id AS conv_sector_id,
           c.contact_id AS contact_id,
           ct.name AS contact_name,
           ct.wallet_operator_id AS wallet_operator_id
@@ -309,6 +448,7 @@ export class AuditService {
       `);
       const row = extractRows<{
         conv_operator_id: string | null;
+        conv_sector_id: string | null;
         contact_id: string | null;
         contact_name: string | null;
         wallet_operator_id: string | null;
@@ -316,6 +456,7 @@ export class AuditService {
 
       if (row) {
         contactId = row.contact_id ?? null;
+        sectorId = row.conv_sector_id ?? null;
         if (!contactName && row.contact_name) {
           contactName = row.contact_name;
         }
@@ -349,7 +490,7 @@ export class AuditService {
       console.warn("[AuditService] Erro ao resolver metadata da conversa:", e?.message);
     }
 
-    return { operatorId, contactName, contactId };
+    return { operatorId, contactName, contactId, sectorId };
   }
 
   /**
@@ -650,9 +791,11 @@ export class AuditService {
             `Respostas acima do SLA de 15min: ${overdueCount}.`
           : "Métricas de SLA baseadas nos horários das mensagens da transcrição.";
 
-      const [crmContext, learnedCalibrationContext] = await Promise.all([
+      const [crmContext, learnedCalibrationContext, profileMeta, activeCategories] = await Promise.all([
         this.buildCrmContextForPrompt(tenantId, conversationId, resolved.contactId),
         this.buildLearnedCalibrationContext(tenantId),
+        resolveConversationAuditProfile(tenantId, operatorId, resolved.sectorId),
+        listActiveRecurrenceCategories(tenantId).catch(() => []),
       ]);
 
       const specificDirectorInstruction =
@@ -667,13 +810,20 @@ export class AuditService {
             ` Refaça o diagnóstico absorvendo fielmente o apontamento do Diretor.\n`
           : "";
 
-      // 5. Monta o prompt completo parametrizado por tenant + memória de calibração
+      // 5. Monta o prompt completo parametrizado por tenant + perfil do setor + taxonomia de recorrência
+      const categoriesBlock =
+        activeCategories.length > 0 ? formatRecurrencePromptBlock(activeCategories) : undefined;
       const prompt = buildAuditPrompt(
         tenantId,
         transcript,
         slaContext,
         crmContext,
         learnedCalibrationContext + specificDirectorInstruction,
+        {
+          auditProfile: profileMeta.auditProfile,
+          sectorName: profileMeta.sectorName,
+          categoriesBlock,
+        },
       );
 
       // 6. Chama o Gemini passando o contexto de custo correto para o painel financeiro
@@ -685,6 +835,77 @@ export class AuditService {
         existingDirectorReview?.adjustedScore !== undefined
           ? clampScore(existingDirectorReview.adjustedScore, result.performanceScore)
           : result.performanceScore;
+
+      // NPS Implícito IA (0..10) + faixa (promoter / passive / detractor)
+      const fallbackNps = Math.max(0, Math.min(10, Math.round(finalPerformanceScore / 10)));
+      const finalNpsScore =
+        typeof result.npsScore === "number" && Number.isFinite(result.npsScore)
+          ? Math.max(0, Math.min(10, Math.round(result.npsScore)))
+          : fallbackNps;
+      const finalNpsBand = classifyNpsBand(finalNpsScore);
+
+      // Recorrência estruturada (Categoria validada contra taxonomia do tenant + Máquina normalizada)
+      const rawCatKey =
+        typeof result.recurrence?.categoryKey === "string"
+          ? result.recurrence.categoryKey.trim().toLowerCase()
+          : null;
+      const matchedCategory = rawCatKey
+        ? activeCategories.find((c) => c.key.toLowerCase() === rawCatKey) ?? null
+        : null;
+      const recurrenceCategoryKey = matchedCategory ? matchedCategory.key : null;
+      const recurrenceCategoryLabel = matchedCategory ? matchedCategory.label : null;
+      const recurrenceSubtheme =
+        typeof result.recurrence?.subtheme === "string" && result.recurrence.subtheme.trim().length > 0
+          ? result.recurrence.subtheme.trim().slice(0, 140)
+          : null;
+      const normalizedMachineModel = await normalizeMachineModelForTenant(
+        tenantId,
+        result.recurrence?.machineModel ?? null,
+      );
+      const issueResolved =
+        typeof result.recurrence?.issueResolved === "boolean"
+          ? result.recurrence.issueResolved
+          : null;
+
+      // Peças / Insumos Faltantes detectados com evidência literal do operador
+      const rawMissingParts = Array.isArray(result.missingParts) ? result.missingParts : [];
+      const validatedMissingParts: Array<{
+        partNameRaw: string;
+        partNameNormalized: string;
+        partType: "peca" | "insumo" | "equipamento";
+        machineModel: string | null;
+        evidenceQuote: string;
+        confidence: number;
+      }> = [];
+      const seenPartKeys = new Set<string>();
+      for (const mp of rawMissingParts) {
+        if (!mp || typeof mp !== "object") continue;
+        const partNameRaw = typeof mp.partName === "string" ? mp.partName.trim().slice(0, 140) : "";
+        const evidenceQuote =
+          typeof mp.evidenceQuote === "string" ? mp.evidenceQuote.trim().slice(0, 280) : "";
+        const confidence =
+          typeof mp.confidence === "number" && Number.isFinite(mp.confidence)
+            ? Math.max(0, Math.min(1, mp.confidence))
+            : 0.8;
+        if (partNameRaw.length < 2 || evidenceQuote.length < 5 || confidence < 0.65) continue;
+        const partNameNormalized = normalizePartName(partNameRaw);
+        if (!partNameNormalized || seenPartKeys.has(partNameNormalized)) continue;
+        seenPartKeys.add(partNameNormalized);
+        const rawType = (mp.partType || "peca").toString().toLowerCase().trim();
+        const partType: "peca" | "insumo" | "equipamento" =
+          rawType === "insumo" ? "insumo" : rawType === "equipamento" ? "equipamento" : "peca";
+        const mpMachine =
+          (await normalizeMachineModelForTenant(tenantId, mp.machineModel ?? null)) ??
+          normalizedMachineModel;
+        validatedMissingParts.push({
+          partNameRaw,
+          partNameNormalized,
+          partType,
+          machineModel: mpMachine,
+          evidenceQuote,
+          confidence,
+        });
+      }
 
       const hadLongGap = Boolean(result.hadLongResponseGap || overdueCount > 0);
       const pillarScores = computeFallbackPillarScores({
@@ -698,6 +919,19 @@ export class AuditService {
 
       const enrichedRawResponse: Record<string, any> = {
         ...result,
+        npsScore: finalNpsScore,
+        npsBand: finalNpsBand,
+        auditProfile: profileMeta.auditProfile,
+        sectorId: profileMeta.sectorId,
+        sectorName: profileMeta.sectorName,
+        recurrence: {
+          categoryKey: recurrenceCategoryKey,
+          categoryLabel: recurrenceCategoryLabel,
+          subtheme: recurrenceSubtheme,
+          machineModel: normalizedMachineModel,
+          issueResolved,
+        },
+        missingParts: validatedMissingParts,
         pillarScores,
       };
       if (existingDirectorReview) {
@@ -710,11 +944,21 @@ export class AuditService {
         .set({
           operatorId,
           contactName,
+          sectorId: profileMeta.sectorId,
+          auditProfile: profileMeta.auditProfile,
           leaseToken: null,
           leaseUntil: null,
           status: "done",
           errorMessage: null,
           performanceScore: finalPerformanceScore,
+          npsScore: finalNpsScore,
+          npsBand: finalNpsBand,
+          recurrenceCategoryKey,
+          recurrenceCategoryLabel,
+          recurrenceSubtheme,
+          machineModel: normalizedMachineModel,
+          issueResolved,
+          hasMissingPartSignal: validatedMissingParts.length > 0,
           clientSentiment: result.clientSentiment,
           hadLongResponseGap: hadLongGap,
           hadMissedObjection: Boolean(result.hadMissedObjection),
@@ -736,6 +980,60 @@ export class AuditService {
         )
         .returning({ id: aiConversationAudits.id });
       if (!completed.length) return;
+
+      // 7b. Persiste sinais de Peças/Insumos Faltantes preservando status manual de tratativa
+      if (validatedMissingParts.length > 0) {
+        const lastMsgAt = visibleMsgs[visibleMsgs.length - 1]?.sentAt ?? new Date();
+        for (const mp of validatedMissingParts) {
+          const signalId = `mp-${tenantId}-${crypto
+            .createHash("sha256")
+            .update(`${conversationId}:${mp.partNameNormalized}`)
+            .digest("hex")
+            .slice(0, 16)}`;
+          await db
+            .insert(aiMissingPartsSignals)
+            .values({
+              id: signalId,
+              tenantId,
+              conversationId,
+              auditId,
+              operatorId,
+              sectorId: profileMeta.sectorId,
+              contactId: resolved.contactId,
+              contactName,
+              partNameRaw: mp.partNameRaw,
+              partNameNormalized: mp.partNameNormalized,
+              partType: mp.partType,
+              machineModel: mp.machineModel,
+              evidenceQuote: mp.evidenceQuote,
+              confidence: mp.confidence,
+              status: "open",
+              detectedAt: lastMsgAt instanceof Date ? lastMsgAt : new Date(lastMsgAt),
+              createdAt: new Date(),
+            })
+            .onConflictDoUpdate({
+              target: [
+                aiMissingPartsSignals.tenantId,
+                aiMissingPartsSignals.conversationId,
+                aiMissingPartsSignals.partNameNormalized,
+              ],
+              set: {
+                auditId,
+                operatorId,
+                sectorId: profileMeta.sectorId,
+                contactName,
+                partNameRaw: mp.partNameRaw,
+                partType: mp.partType,
+                machineModel: mp.machineModel,
+                evidenceQuote: mp.evidenceQuote,
+                confidence: mp.confidence,
+              },
+            })
+            .catch((mpErr: any) =>
+              console.warn(`[AuditService] Aviso ao salvar sinal de peça faltante:`, mpErr?.message),
+            );
+        }
+      }
 
       console.log(
         `[AuditService] ✓ Auditoria ${auditId} (${tenantId}) concluída — Score: ${finalPerformanceScore}/100`,
@@ -1129,7 +1427,15 @@ export class AuditService {
    */
   async scanAndEnqueueEligibleConversations(
     tenantId: string,
-    options?: { limit?: number; operatorId?: string | null; force?: boolean },
+    options?: {
+      limit?: number;
+      operatorId?: string | null;
+      operatorIds?: string[] | null;
+      startDate?: Date | null;
+      endDate?: Date | null;
+      includeLegacyWithoutNps?: boolean;
+      force?: boolean;
+    },
   ): Promise<{ enqueuedCount: number; pendingTotal: number }> {
     if (!isSdrTenant(tenantId)) {
       return { enqueuedCount: 0, pendingTotal: 0 };
@@ -1138,6 +1444,20 @@ export class AuditService {
     const limit = Math.min(Math.max(options?.limit ?? 15, 1), 40);
     const operatorFilterSql = options?.operatorId
       ? sql`AND c.operator_id = ${options.operatorId}`
+      : Array.isArray(options?.operatorIds) && options.operatorIds.length > 0
+        ? sql`AND c.operator_id IN (${sql.join(
+            options.operatorIds.map((id) => sql`${id}`),
+            sql`, `,
+          )})`
+        : sql``;
+
+    const msgWindowSql =
+      options?.startDate && options?.endDate
+        ? sql`AND m.sent_at >= ${options.startDate.toISOString()}::timestamptz AND m.sent_at <= ${options.endDate.toISOString()}::timestamptz`
+        : sql``;
+
+    const legacyWithoutNpsSql = options?.includeLegacyWithoutNps
+      ? sql`OR (a.status = 'done' AND a.nps_score IS NULL)`
       : sql``;
 
     const candidatesRes = await db.execute(sql`
@@ -1150,6 +1470,7 @@ export class AuditService {
           MAX(m.sent_at) FILTER (WHERE m.is_internal_note = false AND m.sender_type IN ('client', 'agent')) AS last_msg_at
         FROM messages m
         WHERE m.tenant_id = ${tenantId}
+          ${msgWindowSql}
         GROUP BY m.conversation_id
         HAVING COUNT(*) FILTER (WHERE m.is_internal_note = false AND m.sender_type IN ('client', 'agent')) >= 3
            AND COUNT(*) FILTER (WHERE m.is_internal_note = false AND m.sender_type = 'client') >= 1
@@ -1174,10 +1495,12 @@ export class AuditService {
         ${operatorFilterSql}
         AND COALESCE(a.status, '') != 'dismissed_test'
         AND LOWER(TRIM(COALESCE(ct.name, ''))) NOT IN ('teste', 'test', 'contato teste')
+        AND NOT (c.id LIKE 'conv-rdc-%' AND c.queue_state = 'finalizados')
         AND (
           a.id IS NULL
           OR a.status = 'error'
           OR (${Boolean(options?.force)} = true AND a.status = 'done')
+          ${legacyWithoutNpsSql}
           OR (a.status = 'done' AND a.audited_at IS NOT NULL AND cms.last_msg_at > a.audited_at + INTERVAL '10 minutes')
         )
       ORDER BY
@@ -1227,16 +1550,38 @@ function buildAuditPrompt(
   slaContext: string,
   crmContext: string,
   calibrationContext = "",
+  options?: {
+    auditProfile?: SectorReportProfile;
+    sectorName?: string | null;
+    categoriesBlock?: string;
+  },
 ): string {
-  const playbook = getAuditPlaybook(tenantId);
-  return `Você é um Diretor de Qualidade Comercial (QA) e Especialista em Vendas B2B.
-Sua missão é auditar com rigor técnico, justiça e visão executiva o atendimento comercial abaixo realizado via WhatsApp.
+  const auditProfile = options?.auditProfile ?? "comercial";
+  const playbook = getAuditPlaybookForProfile(tenantId, auditProfile);
+  const jsonSchema = buildAuditJsonSchema({
+    auditProfile,
+    categoriesBlock: options?.categoriesBlock,
+    detectMissingParts:
+      auditProfile === "pecas" || auditProfile === "pos_venda" || auditProfile === "geral",
+  });
+  const roleTitle =
+    auditProfile === "pos_venda"
+      ? "Diretor de Qualidade de Pós-Venda & Suporte Técnico (QA & CX)"
+      : auditProfile === "pecas"
+        ? "Diretor de Qualidade de Peças de Reposição & Estoque (QA & CX)"
+        : auditProfile === "financeiro"
+          ? "Diretor de Qualidade de Atendimento Financeiro (QA & CX)"
+          : "Diretor de Qualidade Comercial (QA) e Especialista em Vendas B2B";
+  const sectorHeader = options?.sectorName ? ` (Setor: ${options.sectorName})` : "";
+
+  return `Você é um ${roleTitle}.
+Sua missão é auditar com rigor técnico, justiça e visão executiva o atendimento abaixo realizado via WhatsApp${sectorHeader}.
 
 ${playbook}
 ${calibrationContext}
 ## DADOS DO ATENDIMENTO A ANALISAR
 
-### Contexto da Negociação no CRM
+### Contexto no CRM / Funil
 ${crmContext}
 
 ### Métricas de Tempo de Resposta (SLA)
@@ -1246,12 +1591,13 @@ ${slaContext}
 ${transcript}
 
 ## INSTRUÇÃO EXECUTIVA
-Analise o atendimento acima com base no Playbook da empresa, nas regras aprendidas com o feedback da Diretoria (se presentes acima), no contexto da negociação no CRM e nas métricas de SLA.
+Analise o atendimento acima com base no Playbook do setor, nas regras aprendidas com o feedback da Gestão (se presentes acima), no contexto do CRM e nas métricas de SLA.
 - Seja específico: cite comportamentos, perguntas, acertos ou omissões concretas da conversa ao apontar Pontos Fortes e Falhas.
-- Seja justo: avalie tanto a postura e técnica comercial do consultor quanto a receptividade do cliente.
-- Gere um "actionableInsight" direto para a Diretoria e uma "coachingMessageSuggestion" construtiva pronta para ser enviada como orientação interna ao consultor.
+- Gere uma nota NPS implícita (0 a 10) fiel à experiência percebida pelo cliente (agilidade, empatia, clareza e resolução).
+- Classifique a recorrência (categoria + subtema + máquina/modelo se houver) e detecte com rigor qualquer declaração explícita do operador de falta de peça/insumo em pronta entrega.
+- Gere um "actionableInsight" direto para a Gestão e uma "coachingMessageSuggestion" construtiva pronta para ser enviada como orientação interna ao operador.
 
-${AUDIT_JSON_SCHEMA}`;
+${jsonSchema}`;
 }
 
 export const auditService = AuditService.getInstance();

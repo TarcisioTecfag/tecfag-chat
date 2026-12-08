@@ -681,6 +681,70 @@ export async function verifyDatabaseCompatibility(): Promise<void> {
         ON conversation_alert_assessments (tenant_id, conversation_id);
       CREATE INDEX IF NOT EXISTS idx_conv_alert_assess_tenant_msg
         ON conversation_alert_assessments (tenant_id, conversation_id, last_client_message_id);
+      ALTER TABLE ai_conversation_audits ADD COLUMN IF NOT EXISTS sector_id TEXT;
+      ALTER TABLE ai_conversation_audits ADD COLUMN IF NOT EXISTS audit_profile TEXT NOT NULL DEFAULT 'comercial';
+      ALTER TABLE ai_conversation_audits ADD COLUMN IF NOT EXISTS nps_score INTEGER;
+      ALTER TABLE ai_conversation_audits ADD COLUMN IF NOT EXISTS nps_band TEXT;
+      ALTER TABLE ai_conversation_audits ADD COLUMN IF NOT EXISTS recurrence_category_key TEXT;
+      ALTER TABLE ai_conversation_audits ADD COLUMN IF NOT EXISTS recurrence_category_label TEXT;
+      ALTER TABLE ai_conversation_audits ADD COLUMN IF NOT EXISTS recurrence_subtheme TEXT;
+      ALTER TABLE ai_conversation_audits ADD COLUMN IF NOT EXISTS machine_model TEXT;
+      ALTER TABLE ai_conversation_audits ADD COLUMN IF NOT EXISTS issue_resolved BOOLEAN;
+      ALTER TABLE ai_conversation_audits ADD COLUMN IF NOT EXISTS has_missing_part_signal BOOLEAN NOT NULL DEFAULT FALSE;
+      CREATE TABLE IF NOT EXISTS recurrence_categories (
+        id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL,
+        key TEXT NOT NULL,
+        label TEXT NOT NULL,
+        description TEXT DEFAULT '',
+        applies_to_profiles JSONB NOT NULL DEFAULT '["pos_venda","pecas","geral"]'::jsonb,
+        color TEXT DEFAULT '#2563eb',
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+        created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_recurrence_categories_tenant_key
+        ON recurrence_categories (tenant_id, key);
+      CREATE TABLE IF NOT EXISTS ai_missing_parts_signals (
+        id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL,
+        conversation_id TEXT NOT NULL,
+        audit_id TEXT,
+        operator_id TEXT,
+        sector_id TEXT,
+        contact_id TEXT,
+        contact_name TEXT,
+        part_name_raw TEXT NOT NULL,
+        part_name_normalized TEXT NOT NULL,
+        part_type TEXT NOT NULL DEFAULT 'peca',
+        machine_model TEXT,
+        evidence_quote TEXT NOT NULL,
+        confidence REAL NOT NULL DEFAULT 0.8,
+        status TEXT NOT NULL DEFAULT 'open',
+        status_note TEXT,
+        status_updated_by TEXT,
+        status_updated_at TIMESTAMP,
+        detected_at TIMESTAMP NOT NULL DEFAULT NOW(),
+        created_at TIMESTAMP NOT NULL DEFAULT NOW()
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_missing_parts_tenant_conv_part
+        ON ai_missing_parts_signals (tenant_id, conversation_id, part_name_normalized);
+      CREATE TABLE IF NOT EXISTS one_on_one_decks (
+        id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL,
+        scope_key TEXT NOT NULL,
+        period_key TEXT NOT NULL,
+        mode TEXT NOT NULL DEFAULT 'team',
+        target_operator_id TEXT,
+        payload_json JSONB NOT NULL,
+        edited_overrides JSONB NOT NULL DEFAULT '{}'::jsonb,
+        created_by TEXT,
+        created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_one_on_one_decks_unique
+        ON one_on_one_decks (tenant_id, scope_key, period_key, mode, COALESCE(target_operator_id, '__all__'));
       ALTER TABLE operators ADD COLUMN IF NOT EXISTS seen_feature_announcements JSONB NOT NULL DEFAULT '{}'::jsonb;
     `);
     console.log("[db] ✓ Compatibilidade do schema verificada com sucesso.");

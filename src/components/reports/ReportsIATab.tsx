@@ -79,6 +79,7 @@ export function ReportsIATab({
   scopeInitialized = true,
   reportProfile = "comercial",
   linkedPipelineNames = [],
+  onOpenOneOnOneDeck,
 }: {
   tenant: string;
   refreshTrigger?: number;
@@ -88,6 +89,7 @@ export function ReportsIATab({
   scopeInitialized?: boolean;
   reportProfile?: ScopeReportProfile;
   linkedPipelineNames?: string[];
+  onOpenOneOnOneDeck?: (operatorId?: string | null) => void;
 }) {
   const activeTenant = tenant && tenant !== "undefined" && tenant !== "null" ? tenant : "valem";
   const persona = getAiPersona(activeTenant);
@@ -688,21 +690,35 @@ export function ReportsIATab({
             )}
 
             {/* Tabs de modo */}
-            <div className="flex gap-1 rounded-xl border border-border bg-card/60 p-1">
-              {(["panorama", "relatorio", "comparar"] as const).map((m) => (
-                <button
-                  key={m}
-                  onClick={() => setMode(m)}
-                  className={cn(
-                    "flex-1 rounded-lg px-3 py-2 text-sm font-medium capitalize transition-colors",
-                    mode === m
-                      ? "bg-primary/12 text-primary"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  {m === "relatorio" ? "Relatório" : m === "comparar" ? "Comparar" : "Panorama"}
-                </button>
-              ))}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-1 min-w-[240px] gap-1 rounded-xl border border-border bg-card/60 p-1">
+                {(["panorama", "relatorio", "comparar"] as const).map((m) => (
+                  <button
+                    key={m}
+                    onClick={() => setMode(m)}
+                    className={cn(
+                      "flex-1 rounded-lg px-3 py-2 text-sm font-medium capitalize transition-colors",
+                      mode === m
+                        ? "bg-primary/12 text-primary"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {m === "relatorio" ? "Relatório" : m === "comparar" ? "Comparar" : "Panorama"}
+                  </button>
+                ))}
+              </div>
+              {onOpenOneOnOneDeck && (
+                <SystemTooltip content="Gerar apresentação executiva em PDF 16:9 com resumo mensal e fichas individuais One-on-One">
+                  <button
+                    type="button"
+                    onClick={() => onOpenOneOnOneDeck(null)}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-primary text-primary-foreground hover:opacity-90 px-3.5 py-2.5 text-xs font-bold shadow-soft transition cursor-pointer shrink-0"
+                  >
+                    <Download className="size-3.5" />
+                    <span>PDF Apresentação / 1:1</span>
+                  </button>
+                </SystemTooltip>
+              )}
             </div>
 
             {/* Panorama */}

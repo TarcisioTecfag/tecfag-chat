@@ -5,13 +5,14 @@ import {
   responseTimeLogs,
   conversations
 } from "../../../db/schema";
-import { eq, and, count, avg, isNotNull, inArray, gte, sql } from "drizzle-orm";
+import { eq, and, count, avg, isNotNull, inArray, gte, lte, sql } from "drizzle-orm";
 import { requireSession } from "../../../lib/auth-session";
 import {
   resolveGestaoScope,
   matchesScopedOperator,
   serializeGestaoScopeMeta,
 } from "../../../lib/gestao-scope";
+import { computeMedianSeconds, resolveGestaoPeriod } from "../../../lib/gestao-period";
 import { conversationReadCondition } from "../../../lib/access-control/conversation-access";
 import { conversationReadRules } from "../../../lib/access-control/conversation-policy";
 import { buildConsultantAvatarResolver } from "../../../lib/commercial/avatar-matcher";
@@ -79,27 +80,9 @@ export const Route = createFileRoute("/api/gestao/sla")({
 
         const rawPeriod = (url.searchParams.get("period") || "all").toLowerCase();
         const bypassCache = url.searchParams.get("fresh") === "1";
-        const periodSinceDate = (() => {
-          const now = Date.now();
-          if (rawPeriod === "today" || rawPeriod === "1d") {
-            const brt = new Date(now - 3 * 3600_000);
-            const y = brt.getUTCFullYear();
-            const m = String(brt.getUTCMonth() + 1).padStart(2, "0");
-            const d = String(brt.getUTCDate()).padStart(2, "0");
-            return new Date(`${y}-${m}-${d}T00:00:00.000-03:00`);
-          }
-          if (rawPeriod === "7d") return new Date(now - 7 * 86400_000);
-          if (rawPeriod === "15d") return new Date(now - 15 * 86400_000);
-          if (rawPeriod === "30d") return new Date(now - 30 * 86400_000);
-          if (rawPeriod === "90d") return new Date(now - 90 * 86400_000);
-          if (rawPeriod === "month") {
-            const brt = new Date(now - 3 * 3600_000);
-            const y = brt.getUTCFullYear();
-            const m = String(brt.getUTCMonth() + 1).padStart(2, "0");
-            return new Date(`${y}-${m}-01T00:00:00.000-03:00`);
-          }
-          return null;
-        })();
+        const resolvedPeriod = resolveGestaoPeriod(rawPeriod);
+        const periodSinceDate = resolvedPeriod.isAllTime ? null : resolvedPeriod.currentStart;
+        const periodUntilDate = resolvedPeriod.isAllTime ? null : resolvedPeriod.currentEnd;
 
         try {
           const gestaoScope = await resolveGestaoScope(session, url.searchParams);
@@ -133,6 +116,7 @@ export const Route = createFileRoute("/api/gestao/sla")({
                 readScope,
                 slaOpScopeCondition,
                 periodSinceDate ? gte(responseTimeLogs.clientMessageAt, periodSinceDate) : undefined,
+                periodUntilDate ? lte(responseTimeLogs.clientMessageAt, periodUntilDate) : undefined,
               ),
             );
 
@@ -146,6 +130,7 @@ export const Route = createFileRoute("/api/gestao/sla")({
             .map((l) => l.responseTimeSeconds)
             .filter((v): v is number => typeof v === "number" && v > 0);
           const overallAvgResponseSeconds = computeOperationalAvgSeconds(allValidTimes);
+          const overallMedianResponseSeconds = computeMedianSeconds(allValidTimes);
 
           // ── 2. Ranking de SLA por Operador (escopado) ──────────────────────
           const allTenantOperators = await db
@@ -175,6 +160,7 @@ export const Route = createFileRoute("/api/gestao/sla")({
                       readScope,
                       eq(conversations.operatorId, op.id),
                       periodSinceDate ? gte(conversations.lastMessageTime, periodSinceDate) : undefined,
+                      periodUntilDate ? lte(conversations.lastMessageTime, periodUntilDate) : undefined,
                     )
                   ),
                 db
@@ -190,6 +176,7 @@ export const Route = createFileRoute("/api/gestao/sla")({
                       readScope,
                       eq(responseTimeLogs.operatorId, op.id),
                       periodSinceDate ? gte(responseTimeLogs.clientMessageAt, periodSinceDate) : undefined,
+                      periodUntilDate ? lte(responseTimeLogs.clientMessageAt, periodUntilDate) : undefined,
                     )
                   ),
               ]);
@@ -197,6 +184,7 @@ export const Route = createFileRoute("/api/gestao/sla")({
               const chats = Number(chatsRes[0]?.count ?? 0);
               const validTimes = logsRes.map((l) => l.responseTimeSeconds).filter(Boolean) as number[];
               const avgResponseSeconds = computeOperationalAvgSeconds(validTimes);
+              const medianResponseSeconds = computeMedianSeconds(validTimes);
 
               const opTotal = logsRes.length;
               const opOverdue = logsRes.filter((l) => l.isOverdue).length;
@@ -212,6 +200,7 @@ export const Route = createFileRoute("/api/gestao/sla")({
                 sectorName: secInfo?.sectorName ?? null,
                 chats,
                 avgResponseSeconds,
+                medianResponseSeconds,
                 slaPct,
                 slaSampleCount: opTotal,
                 overdueCount: opOverdue,
@@ -235,6 +224,8 @@ export const Route = createFileRoute("/api/gestao/sla")({
             totalSlaCount,
             withinSlaCount,
             overallAvgResponseSeconds,
+            overallMedianResponseSeconds,
+            periodLabel: resolvedPeriod.currentLabel,
             operators: operatorSlaMetrics,
             scopeMeta: serializeGestaoScopeMeta(gestaoScope),
           });

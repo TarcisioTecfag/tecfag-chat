@@ -398,6 +398,15 @@ export type AuditItem = {
   sectorId?: string | null;
   sectorName?: string | null;
   performanceScore: number | null;
+  npsScore?: number | null;
+  npsBand?: "promoter" | "passive" | "detractor" | null;
+  auditProfile?: string | null;
+  recurrenceCategoryKey?: string | null;
+  recurrenceCategoryLabel?: string | null;
+  recurrenceSubtheme?: string | null;
+  machineModel?: string | null;
+  issueResolved?: boolean | null;
+  hasMissingPartSignal?: boolean;
   clientSentiment: string | null;
   hadLongResponseGap: boolean;
   hadMissedObjection: boolean;

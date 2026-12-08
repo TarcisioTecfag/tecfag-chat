@@ -411,6 +411,13 @@ const migrations = [
       import.meta.url,
     ),
   },
+  {
+    name: "0082_quality_nps_recurrences_missing_parts",
+    url: new URL(
+      "../src/db/migrations/0082_quality_nps_recurrences_missing_parts.sql",
+      import.meta.url,
+    ),
+  },
 ];
 const databaseUrl = process.env.DATABASE_URL;
 

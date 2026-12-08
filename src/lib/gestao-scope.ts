@@ -33,7 +33,7 @@ import { computeOperatorPresenceSnapshot } from "./operator-presence";
 import type { AuthSessionContext } from "./auth-session";
 
 export type GestaoScopeMode = "managed" | "sectors" | "all";
-export type SectorReportProfile = "comercial" | "pos_venda" | "financeiro" | "geral";
+export type SectorReportProfile = "comercial" | "pos_venda" | "pecas" | "financeiro" | "geral";
 export type ScopeReportProfile = "comercial" | "pos_venda" | "financeiro" | "misto";
 
 export function inferSectorReportProfile(
@@ -43,12 +43,16 @@ export function inferSectorReportProfile(
   if (
     explicit === "comercial" ||
     explicit === "pos_venda" ||
+    explicit === "pecas" ||
     explicit === "financeiro" ||
     explicit === "geral"
   ) {
     return explicit;
   }
   const n = (sectorName || "").toLowerCase();
+  if (/(pe[cç]as|reposi[cç][aã]o|insumos?)/.test(n)) {
+    return "pecas";
+  }
   if (
     /(suporte|p[oó]s[\s-]*venda|assist[eê]ncia|atendimento\s+t[eé]cnico|recep[cç][aã]o|administrativo)/.test(
       n,
@@ -76,12 +80,12 @@ export function resolveScopeReportProfile(
 
   for (const s of target) {
     const p = inferSectorReportProfile(s.name, s.reportProfile);
-    if (p === "pos_venda") posVendaCount++;
+    if (p === "pos_venda" || p === "pecas") posVendaCount++;
     else if (p === "financeiro") financeiroCount++;
     else if (p === "comercial") comercialCount++;
   }
 
-  // Maioria estrita prevalece (ex.: Gestão Patrícia com Suporte + Pós-Venda + Peças = 2 pos_venda vs 1 comercial -> pos_venda)
+  // Maioria estrita prevalece (ex.: Gestão Patrícia com Suporte + Pós-Venda + Administrativo/Peças -> pos_venda)
   if (posVendaCount > 0 && posVendaCount > comercialCount && posVendaCount >= financeiroCount) {
     return "pos_venda";
   }
@@ -940,4 +944,54 @@ export function serializeGestaoScopeMeta(scope: ResolvedGestaoScope) {
     linkedPipelineIds: scope.linkedPipelineIds,
     linkedPipelineNames: scope.linkedPipelineNames,
   };
+}
+
+/**
+ * Resolve o setor e perfil de auditoria/NPS IA para uma conversa/operador dentro do tenant.
+ * Nunca mistura tenants e preserva fallback "comercial" para retrocompatibilidade.
+ */
+export async function resolveConversationAuditProfile(
+  tenantId: string,
+  operatorId: string | null,
+  conversationSectorId: string | null,
+): Promise<{
+  sectorId: string | null;
+  sectorName: string | null;
+  auditProfile: SectorReportProfile;
+}> {
+  const sectorRows = await db
+    .select({
+      id: sectors.id,
+      name: sectors.name,
+      operatorIds: sectors.operatorIds,
+      reportProfile: sectors.reportProfile,
+    })
+    .from(sectors)
+    .where(eq(sectors.tenantId, tenantId));
+
+  if (conversationSectorId) {
+    const byConv = sectorRows.find((s) => s.id === conversationSectorId);
+    if (byConv) {
+      return {
+        sectorId: byConv.id,
+        sectorName: byConv.name,
+        auditProfile: inferSectorReportProfile(byConv.name, byConv.reportProfile),
+      };
+    }
+  }
+
+  if (operatorId) {
+    const byOp = sectorRows.find(
+      (s) => Array.isArray(s.operatorIds) && s.operatorIds.includes(operatorId),
+    );
+    if (byOp) {
+      return {
+        sectorId: byOp.id,
+        sectorName: byOp.name,
+        auditProfile: inferSectorReportProfile(byOp.name, byOp.reportProfile),
+      };
+    }
+  }
+
+  return { sectorId: null, sectorName: null, auditProfile: "comercial" };
 }

@@ -866,6 +866,18 @@ export const aiConversationAudits = pgTable("ai_conversation_audits", {
   weaknesses: text("weaknesses"), // O que o vendedor errou (com ref. à mensagem)
   actionableInsight: text("actionable_insight"), // 1 frase direta para o gestor agir
 
+  // ── Evolução Qualidade, NPS Implícito IA, Recorrências & Peças Faltantes (0082) ──
+  sectorId: text("sector_id").references(() => sectors.id, { onDelete: "set null" }),
+  auditProfile: text("audit_profile").default("comercial").notNull(), // 'comercial' | 'pos_venda' | 'pecas' | 'financeiro' | 'geral'
+  npsScore: integer("nps_score"), // 0..10 (Promotor 9-10, Neutro 7-8, Detrator 0-6)
+  npsBand: text("nps_band"), // 'promoter' | 'passive' | 'detractor'
+  recurrenceCategoryKey: text("recurrence_category_key"),
+  recurrenceCategoryLabel: text("recurrence_category_label"),
+  recurrenceSubtheme: text("recurrence_subtheme"),
+  machineModel: text("machine_model"),
+  issueResolved: boolean("issue_resolved"),
+  hasMissingPartSignal: boolean("has_missing_part_signal").default(false).notNull(),
+
   rawAiResponse: jsonb("raw_ai_response"), // JSON bruto para auditoria futura
 
   // ── Controle de processamento ──
@@ -994,6 +1006,94 @@ export const conversationAlertAssessments = pgTable(
     ),
   }),
 );
+
+// ─── 12e. CATEGORIAS DE RECORRÊNCIA CONFIGURÁVEIS POR TENANT (0082) ──────────
+export const recurrenceCategories = pgTable(
+  "recurrence_categories",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id")
+      .references(() => tenants.id, { onDelete: "cascade" })
+      .notNull(),
+    key: text("key").notNull(),
+    label: text("label").notNull(),
+    description: text("description").default(""),
+    appliesToProfiles: jsonb("applies_to_profiles")
+      .$type<string[]>()
+      .default(["pos_venda", "pecas", "geral"])
+      .notNull(),
+    color: text("color").default("#2563eb"),
+    sortOrder: integer("sort_order").default(0).notNull(),
+    isActive: boolean("is_active").default(true).notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => ({
+    tenantKeyUniqIdx: uniqueIndex("idx_recurrence_categories_tenant_key").on(
+      table.tenantId,
+      table.key,
+    ),
+  }),
+);
+
+// ─── 12f. SINAIS DE PEÇAS & INSUMOS FALTANTES DETECTADOS POR I.A. (0082) ─────
+export const aiMissingPartsSignals = pgTable(
+  "ai_missing_parts_signals",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id")
+      .references(() => tenants.id, { onDelete: "cascade" })
+      .notNull(),
+    conversationId: text("conversation_id")
+      .references(() => conversations.id, { onDelete: "cascade" })
+      .notNull(),
+    auditId: text("audit_id").references(() => aiConversationAudits.id, {
+      onDelete: "set null",
+    }),
+    operatorId: text("operator_id").references(() => operators.id, { onDelete: "set null" }),
+    sectorId: text("sector_id").references(() => sectors.id, { onDelete: "set null" }),
+    contactId: text("contact_id").references(() => contacts.id, { onDelete: "set null" }),
+    contactName: text("contact_name"),
+    partNameRaw: text("part_name_raw").notNull(),
+    partNameNormalized: text("part_name_normalized").notNull(),
+    partType: text("part_type").default("peca").notNull(), // 'peca' | 'insumo' | 'equipamento'
+    machineModel: text("machine_model"),
+    evidenceQuote: text("evidence_quote").notNull(),
+    confidence: real("confidence").default(0.8).notNull(),
+    status: text("status").default("open").notNull(), // 'open' | 'sent_to_purchasing' | 'restocked' | 'false_positive'
+    statusNote: text("status_note"),
+    statusUpdatedBy: text("status_updated_by").references(() => operators.id, {
+      onDelete: "set null",
+    }),
+    statusUpdatedAt: timestamp("status_updated_at"),
+    detectedAt: timestamp("detected_at").defaultNow().notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => ({
+    tenantConvPartUniqIdx: uniqueIndex("idx_missing_parts_tenant_conv_part").on(
+      table.tenantId,
+      table.conversationId,
+      table.partNameNormalized,
+    ),
+  }),
+);
+
+// ─── 12g. DECKS DE APRESENTAÇÃO / ONE-ON-ONE (CACHE & EDIÇÕES 0082) ──────────
+export const oneOnOneDecks = pgTable("one_on_one_decks", {
+  id: text("id").primaryKey(),
+  tenantId: text("tenant_id")
+    .references(() => tenants.id, { onDelete: "cascade" })
+    .notNull(),
+  scopeKey: text("scope_key").notNull(),
+  periodKey: text("period_key").notNull(),
+  mode: text("mode").default("team").notNull(), // 'team' | 'individual'
+  targetOperatorId: text("target_operator_id"),
+  payloadJson: jsonb("payload_json").notNull(),
+  editedOverrides: jsonb("edited_overrides").default({}).notNull(),
+  createdBy: text("created_by").references(() => operators.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
 
 // ─── 13. TEMPLATES INDIVIDUAIS DOS OPERADORES ───────────────────────────────
 export const operatorTemplates = pgTable("operator_templates", {

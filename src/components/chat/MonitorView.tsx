@@ -5217,6 +5217,36 @@ function AuditsTab({
                           </span>
                         )}
                         {renderAuditSentimentBadge(selected.clientSentiment)}
+                        {typeof selected.npsScore === "number" && (
+                          <SystemTooltip content="Nota NPS Implícita estimada pela IA (0–10) sob a ótica do cliente">
+                            <span
+                              className={`inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-md border tabular-nums ${
+                                selected.npsScore >= 9
+                                  ? "bg-emerald-500/12 text-emerald-700 dark:text-emerald-400 border-emerald-500/30"
+                                  : selected.npsScore >= 7
+                                    ? "bg-amber-500/12 text-amber-700 dark:text-amber-400 border-amber-500/30"
+                                    : "bg-rose-500/12 text-rose-700 dark:text-rose-400 border-rose-500/30"
+                              }`}
+                            >
+                              NPS {selected.npsScore}/10
+                            </span>
+                          </SystemTooltip>
+                        )}
+                        {selected.recurrenceCategoryLabel && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md bg-muted text-foreground border border-border">
+                            {selected.recurrenceCategoryLabel}
+                          </span>
+                        )}
+                        {selected.machineModel && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md bg-primary/10 text-primary border border-primary/25">
+                            {selected.machineModel}
+                          </span>
+                        )}
+                        {selected.hasMissingPartSignal && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30">
+                            Peça em falta
+                          </span>
+                        )}
                         {renderDirectorReviewBadge(selected.directorReview)}
                       </div>
                       <div className="flex items-center flex-wrap gap-2 text-xs text-muted-foreground mt-1">

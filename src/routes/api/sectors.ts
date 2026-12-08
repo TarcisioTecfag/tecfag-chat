@@ -45,12 +45,18 @@ async function ensureSectorCopilotColumns() {
  * 1. Remove IDs de operadores órfãos/excluídos/legados (ex.: op-tf-*) que não existem mais na tabela `operators` do tenant.
  * 2. Deduplica IDs repetidos dentro do mesmo setor.
  */
-const VALID_REPORT_PROFILES = new Set(["comercial", "pos_venda", "financeiro", "geral"]);
-function sanitizeReportProfile(raw: unknown, sectorName?: string): "comercial" | "pos_venda" | "financeiro" | "geral" {
+const VALID_REPORT_PROFILES = new Set(["comercial", "pos_venda", "pecas", "financeiro", "geral"]);
+function sanitizeReportProfile(
+  raw: unknown,
+  sectorName?: string,
+): "comercial" | "pos_venda" | "pecas" | "financeiro" | "geral" {
   if (typeof raw === "string" && VALID_REPORT_PROFILES.has(raw.trim())) {
-    return raw.trim() as "comercial" | "pos_venda" | "financeiro" | "geral";
+    return raw.trim() as "comercial" | "pos_venda" | "pecas" | "financeiro" | "geral";
   }
   const n = (sectorName || "").toLowerCase();
+  if (/(pe[cç]as|reposi[cç][aã]o|insumos?)/.test(n)) {
+    return "pecas";
+  }
   if (/(suporte|p[oó]s[\s-]*venda|assist[eê]ncia|atendimento\s+t[eé]cnico|recep[cç][aã]o|administrativo)/.test(n)) {
     return "pos_venda";
   }

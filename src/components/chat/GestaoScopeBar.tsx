@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/select";
 import { SystemTooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { buildRecentMonthOptions, resolveGestaoPeriod } from "@/lib/gestao-period";
 import type { GestaoAnalyticsPeriod, UseGestaoScopeReturn } from "@/hooks/useGestaoScope";
 
 interface GestaoScopeBarProps {
@@ -44,10 +45,12 @@ interface GestaoScopeBarProps {
 
 const DEFAULT_PERIOD_OPTIONS: Array<{ value: GestaoAnalyticsPeriod; label: string }> = [
   { value: "today", label: "Hoje" },
+  { value: "this_week", label: "Esta semana" },
+  { value: "last_week", label: "Semana passada" },
   { value: "7d", label: "Últimos 7 dias" },
   { value: "15d", label: "Últimos 15 dias" },
   { value: "30d", label: "Últimos 30 dias" },
-  { value: "month", label: "Este mês" },
+  { value: "month", label: "Este mês (MTD)" },
   { value: "90d", label: "Últimos 90 dias" },
   { value: "all", label: "Todo o histórico" },
 ];
@@ -81,6 +84,20 @@ export const GestaoScopeBar: React.FC<GestaoScopeBarProps> = ({
   const [operatorPopoverOpen, setOperatorPopoverOpen] = useState(false);
   const [operatorSearch, setOperatorSearch] = useState("");
   const [presetsPopoverOpen, setPresetsPopoverOpen] = useState(false);
+  const [periodPopoverOpen, setPeriodPopoverOpen] = useState(false);
+
+  const recentMonths = useMemo(() => buildRecentMonthOptions(12), []);
+  const resolvedPeriodMeta = useMemo(
+    () => resolveGestaoPeriod(selection.period),
+    [selection.period],
+  );
+  const activePeriodLabel = useMemo(() => {
+    const preset = periodOptions.find((o) => o.value === selection.period);
+    if (preset) return preset.label;
+    const monthMatch = recentMonths.find((m) => m.value === selection.period);
+    if (monthMatch) return monthMatch.shortLabel;
+    return resolvedPeriodMeta.currentLabel;
+  }, [periodOptions, recentMonths, selection.period, resolvedPeriodMeta.currentLabel]);
 
   const managedSectors = useMemo(() => {
     if (!catalog || !catalog.isManager) return [];
@@ -623,24 +640,106 @@ export const GestaoScopeBar: React.FC<GestaoScopeBarProps> = ({
       {/* Bloco direito: Período Global + Toggles rápidos + Lock Badge + Slot extra */}
       <div className="flex flex-wrap items-center gap-1.5 shrink-0">
         {showPeriod && (
-          <Select
-            value={selection.period}
-            onValueChange={(v) => setPeriod(v as GestaoAnalyticsPeriod)}
-          >
-            <SystemTooltip content="Período compartilhado entre as abas de Estatísticas">
-              <SelectTrigger className="h-7 w-auto min-w-[132px] rounded-lg px-2.5 text-[11px] font-bold bg-card border-border gap-1.5">
-                <Calendar className="h-3 w-3 text-primary shrink-0" />
-                <SelectValue placeholder="Período" />
-              </SelectTrigger>
+          <Popover open={periodPopoverOpen} onOpenChange={setPeriodPopoverOpen}>
+            <SystemTooltip
+              content={
+                resolvedPeriodMeta.previousLabel
+                  ? `Período ativo: ${resolvedPeriodMeta.currentLabel} · Comparando automaticamente com ${resolvedPeriodMeta.previousLabel}`
+                  : `Período compartilhado entre as abas de Estatísticas: ${resolvedPeriodMeta.currentLabel}`
+              }
+            >
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-bold bg-card border border-border hover:border-primary/40 text-foreground transition cursor-pointer"
+                >
+                  <Calendar className="h-3 w-3 text-primary shrink-0" />
+                  <span>{activePeriodLabel}</span>
+                  {resolvedPeriodMeta.comparisonBadge && (
+                    <span className="hidden lg:inline text-[9px] font-semibold px-1.5 py-0.2 rounded bg-muted text-muted-foreground">
+                      {resolvedPeriodMeta.comparisonBadge}
+                    </span>
+                  )}
+                  <ChevronDown className="h-3 w-3 text-muted-foreground opacity-70 shrink-0" />
+                </button>
+              </PopoverTrigger>
             </SystemTooltip>
-            <SelectContent>
-              {periodOptions.map((opt) => (
-                <SelectItem key={opt.value} value={opt.value} className="text-xs">
-                  {opt.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+            <PopoverContent
+              align="end"
+              className="w-[340px] sm:w-[390px] p-2.5 border-border bg-popover shadow-xl"
+            >
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="space-y-1">
+                  <p className="px-2 py-1 text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground">
+                    Períodos Rápidos
+                  </p>
+                  <div className="space-y-0.5">
+                    {periodOptions.map((opt) => {
+                      const active = selection.period === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => {
+                            setPeriod(opt.value);
+                            setPeriodPopoverOpen(false);
+                          }}
+                          className={cn(
+                            "w-full flex items-center justify-between rounded-lg px-2 py-1.5 text-xs transition cursor-pointer text-left",
+                            active
+                              ? "bg-primary/12 text-primary font-bold"
+                              : "text-foreground hover:bg-muted/60",
+                          )}
+                        >
+                          <span className="truncate">{opt.label}</span>
+                          {active && <Check className="h-3 w-3 shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-1 border-l border-border/60 pl-2.5">
+                  <p className="px-2 py-1 text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground">
+                    Mês Fechado (vs. Anterior)
+                  </p>
+                  <div className="max-h-[250px] overflow-y-auto scrollbar-thin space-y-0.5 pr-0.5">
+                    {recentMonths.map((m) => {
+                      const active = selection.period === m.value;
+                      return (
+                        <button
+                          key={m.value}
+                          type="button"
+                          onClick={() => {
+                            setPeriod(m.value);
+                            setPeriodPopoverOpen(false);
+                          }}
+                          className={cn(
+                            "w-full flex items-center justify-between rounded-lg px-2 py-1.5 text-xs transition cursor-pointer text-left",
+                            active
+                              ? "bg-primary/12 text-primary font-bold"
+                              : "text-foreground hover:bg-muted/60",
+                          )}
+                        >
+                          <span className="truncate">
+                            {m.shortLabel}
+                            {m.isCurrent ? " (atual)" : ""}
+                          </span>
+                          {active && <Check className="h-3 w-3 shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+              {resolvedPeriodMeta.previousLabel && (
+                <div className="mt-2 pt-2 border-t border-border/60 px-1 flex items-center justify-between text-[10px] text-muted-foreground">
+                  <span>Comparação macro ativa:</span>
+                  <strong className="text-foreground">{resolvedPeriodMeta.previousLabel}</strong>
+                </div>
+              )}
+            </PopoverContent>
+          </Popover>
         )}
 
         {showUnassignedToggle && isFiltered && !catalog.isLocked && (

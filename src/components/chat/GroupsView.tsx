@@ -3962,7 +3962,7 @@ export function GroupsView() {
                             value={selectedSectorObj.reportProfile || "comercial"}
                             onValueChange={(val) => {
                               void updateSector(selectedSectorObj.id, {
-                                reportProfile: val as "comercial" | "pos_venda" | "financeiro" | "geral",
+                                reportProfile: val as "comercial" | "pos_venda" | "pecas" | "financeiro" | "geral",
                               });
                             }}
                           >
@@ -3975,6 +3975,9 @@ export function GroupsView() {
                               </SelectItem>
                               <SelectItem value="pos_venda" className="text-xs">
                                 Pós-Venda / Suporte Técnico (Atendimentos)
+                              </SelectItem>
+                              <SelectItem value="pecas" className="text-xs">
+                                Peças &amp; Insumos (Reposição &amp; Estoque)
                               </SelectItem>
                               <SelectItem value="financeiro" className="text-xs">
                                 Financeiro (Cobranças &amp; Pendências)

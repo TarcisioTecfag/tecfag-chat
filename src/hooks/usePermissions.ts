@@ -78,6 +78,7 @@ export function usePermissions() {
     switch (tabId) {
       case "overview": return a.canAccessOverview;
       case "performance": return a.canAccessPerformance;
+      case "quality": return a.canAccessQuality ?? (a.canAccessPerformance || a.canAccessOverview || a.canAccessAiReports);
       case "sla": return a.canAccessSla;
       case "contacts": return a.canAccessContacts;
       case "crm": return a.canAccessCrm !== false;

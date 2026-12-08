@@ -3,9 +3,19 @@ import { useChat } from "@/hooks/useChatState";
 
 export type GestaoScopeMode = "managed" | "sectors" | "all";
 
-export type GestaoAnalyticsPeriod = "today" | "7d" | "15d" | "30d" | "month" | "90d" | "all";
+export type GestaoAnalyticsPeriod =
+  | "today"
+  | "this_week"
+  | "last_week"
+  | "7d"
+  | "15d"
+  | "30d"
+  | "month"
+  | "90d"
+  | "all"
+  | `month:${string}`;
 
-export type SectorReportProfile = "comercial" | "pos_venda" | "financeiro" | "geral";
+export type SectorReportProfile = "comercial" | "pos_venda" | "pecas" | "financeiro" | "geral";
 export type ScopeReportProfile = "comercial" | "pos_venda" | "financeiro" | "misto";
 
 export interface GestaoManagerPreset {
@@ -89,6 +99,7 @@ function inferClientSectorProfile(sec: ScopedSectorSummary): SectorReportProfile
   if (
     sec.reportProfile === "comercial" ||
     sec.reportProfile === "pos_venda" ||
+    sec.reportProfile === "pecas" ||
     sec.reportProfile === "financeiro" ||
     sec.reportProfile === "geral"
   ) {
@@ -98,6 +109,9 @@ function inferClientSectorProfile(sec: ScopedSectorSummary): SectorReportProfile
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase();
+  if (/(pecas|reposicao|insumos?)/.test(normalized)) {
+    return "pecas";
+  }
   if (
     /(suporte|pos[\s-]?venda|assistencia|tecnic|recepcao|administrativ|manutencao)/.test(normalized)
   ) {
@@ -125,7 +139,7 @@ function resolveClientScopeReportProfile(
   let comercialCount = 0;
   for (const s of selectedSectors) {
     const p = inferClientSectorProfile(s);
-    if (p === "pos_venda") posVendaCount++;
+    if (p === "pos_venda" || p === "pecas") posVendaCount++;
     else if (p === "financeiro") financeiroCount++;
     else if (p === "comercial") comercialCount++;
   }

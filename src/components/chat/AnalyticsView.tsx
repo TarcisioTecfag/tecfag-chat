@@ -21,14 +21,21 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ReportsIATab } from "@/components/reports/ReportsIATab";
+import { OneOnOneDeckModal } from "@/components/reports/OneOnOneDeckModal";
+import { QualityAndRecurrencesTab } from "@/components/chat/QualityAndRecurrencesTab";
 import {
   ContactsAnalyticsTab,
   type ContactsAnalyticsPayload,
 } from "@/components/chat/ContactsAnalyticsTab";
 import { CrmAnalyticsTab } from "@/components/chat/CrmAnalyticsTab";
 import { usePermissions } from "@/hooks/usePermissions";
-import { useGestaoScope } from "@/hooks/useGestaoScope";
+import {
+  useGestaoScope,
+  type GestaoAnalyticsPeriod,
+  type ScopeReportProfile,
+} from "@/hooks/useGestaoScope";
 import { GestaoScopeBar } from "@/components/chat/GestaoScopeBar";
 import { readGestaoClientCache, writeGestaoClientCache } from "@/lib/gestao-client-cache";
 import { buildAppRoutePath, getInitialTabFromUrl, useSyncModuleTabWithUrl } from "@/lib/app-routes";
@@ -41,9 +48,17 @@ import {
 } from "recharts";
 
 // ── Tipos ───────────────────────────────────────────────────────────────────
-type AnalyticsTab = "overview" | "performance" | "sla" | "contacts" | "crm" | "reports" | "costs";
+type AnalyticsTab =
+  | "overview"
+  | "performance"
+  | "quality"
+  | "sla"
+  | "contacts"
+  | "crm"
+  | "reports"
+  | "costs";
 
-type PerformancePeriod = "today" | "7d" | "15d" | "30d" | "month";
+type PerformancePeriod = GestaoAnalyticsPeriod;
 type PerformanceChannelFilter = "all" | "meta_official" | "baileys_linked";
 
 type HistoricalVolume = {
@@ -121,12 +136,18 @@ type PerformanceKpis = {
   totalMessagesInPeriod: number;
   messagesDeltaPct: number | null;
   avgResponseSeconds: number;
+  medianResponseSeconds?: number | null;
   overallSlaPct: number;
   withinSlaCount: number;
   overdueSlaCount: number;
   avgFirstPickupAfterTriageSeconds: number | null;
   avgQaScore: number | null;
   qaAuditedCount: number;
+  npsIndex?: number | null;
+  avgNps10?: number | null;
+  periodLabel?: string;
+  previousPeriodLabel?: string | null;
+  comparisonBadge?: string | null;
   totalCallsInPeriod: number;
   answeredCallsInPeriod: number;
   missedCallsInPeriod: number;
@@ -171,6 +192,10 @@ type ConsultantProductivityItem = {
   divisionLabel: string;
   activeChatsNow: number;
   handledInPeriod: number;
+  handledPrevPeriod?: number;
+  handledDelta?: number | null;
+  handledDeltaPct?: number | null;
+  sharePct?: number;
   completedInPeriod: number;
   messagesSent: number;
   messagesReceived: number;
@@ -180,9 +205,14 @@ type ConsultantProductivityItem = {
   tasksCompleted: number;
   tasksOpen: number;
   avgResponseSeconds: number;
+  medianResponseSeconds?: number | null;
+  over24hCount?: number;
   slaPct: number | null;
   overdueSlaCount: number;
   avgQaScore: number | null;
+  npsIndex?: number | null;
+  avgNps10?: number | null;
+  auditedCount?: number;
   dealsOpen: number;
   pipelineValue: number;
   dealsWon: number;
@@ -207,6 +237,62 @@ type PerformanceFilterOptions = {
   channels: { id: string; name: string }[];
 };
 
+type MonthlyHighlightsData = {
+  minConversationsCutoff: number;
+  minAuditsCutoff: number;
+  speedCutoffRelaxed?: boolean;
+  qualityCutoffRelaxed?: boolean;
+  periodLabel?: string;
+  previousPeriodLabel?: string | null;
+  topVolume?: {
+    operatorId: string;
+    name: string;
+    avatar: string | null;
+    sectorName: string;
+    value: number;
+    prevValue?: number;
+    delta?: number | null;
+    sharePct?: number;
+  } | null;
+  topCompleted?: {
+    operatorId: string;
+    name: string;
+    avatar: string | null;
+    sectorName: string;
+    value: number;
+    handledInPeriod?: number;
+  } | null;
+  topQuality?: {
+    operatorId: string;
+    name: string;
+    avatar: string | null;
+    sectorName: string;
+    npsIndex: number | null;
+    avgNps10: number | null;
+    avgQaScore: number | null;
+    auditedCount: number;
+  } | null;
+  fastestResponse?: {
+    operatorId: string;
+    name: string;
+    avatar: string | null;
+    sectorName: string;
+    medianSeconds: number | null;
+    avgSeconds: number;
+    slaPct: number | null;
+    handledInPeriod: number;
+  } | null;
+  topGrowth?: {
+    operatorId: string;
+    name: string;
+    avatar: string | null;
+    sectorName: string;
+    delta: number | null;
+    currentValue: number;
+    prevValue: number;
+  } | null;
+};
+
 type PerformancePayload = {
   period?: PerformancePeriod;
   periodDays?: number;
@@ -218,6 +304,7 @@ type PerformancePayload = {
   operationalFunnel?: OperationalFunnel;
   hourlyDemand?: HourlyDemandPoint[];
   consultantProductivity?: ConsultantProductivityItem[];
+  monthlyHighlights?: MonthlyHighlightsData;
   triageSummary?: TriageSummaryData;
   filterOptions?: PerformanceFilterOptions;
 };
@@ -606,6 +693,11 @@ function PerformanceTab({
   channelFilter,
   onChangeChannelFilter,
   loading,
+  reportProfile = "comercial",
+  minConvsCutoff = 10,
+  minAuditsCutoff = 5,
+  onChangeCutoffs,
+  onOpenOneOnOneDeck,
 }: {
   tenant: string;
   data: PerformancePayload;
@@ -616,6 +708,11 @@ function PerformanceTab({
   channelFilter: PerformanceChannelFilter;
   onChangeChannelFilter: (c: PerformanceChannelFilter) => void;
   loading?: boolean;
+  reportProfile?: ScopeReportProfile;
+  minConvsCutoff?: number;
+  minAuditsCutoff?: number;
+  onChangeCutoffs?: (nextMinConvs: number, nextMinAudits: number) => void;
+  onOpenOneOnOneDeck?: (operatorId?: string | null) => void;
 }) {
   const {
     volumes = [],
@@ -626,9 +723,11 @@ function PerformanceTab({
     operationalFunnel,
     hourlyDemand = [],
     consultantProductivity = [],
+    monthlyHighlights,
     triageSummary,
     filterOptions,
   } = data;
+  const isServiceProfile = reportProfile === "pos_venda" || reportProfile === "financeiro";
 
   const persona = useMemo(() => getAiPersona(tenant), [tenant]);
 
@@ -1929,6 +2028,237 @@ function PerformanceTab({
         </div>
       </div>
 
+      {/* ── 1b. RANKING DE DESTAQUES DO PERÍODO (PÓDIO + CORTE MÍNIMO + PDF 1:1) ─ */}
+      {monthlyHighlights &&
+        (monthlyHighlights.topVolume ||
+          monthlyHighlights.topCompleted ||
+          monthlyHighlights.topQuality ||
+          monthlyHighlights.fastestResponse) && (
+          <div className="bg-card rounded-2xl border border-border shadow-soft p-4 flex flex-col gap-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="h-8 w-8 rounded-xl bg-amber-500/12 border border-amber-500/25 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                  <Award className="h-4 w-4" />
+                </div>
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-xs font-extrabold text-foreground">
+                      Destaques do Período — {monthlyHighlights.periodLabel || kpis?.periodLabel || "Recorte Atual"}
+                    </h3>
+                    {kpis?.comparisonBadge && (
+                      <span className="rounded-md bg-muted px-2 py-0.5 text-[10px] font-bold text-muted-foreground">
+                        {kpis.comparisonBadge}
+                      </span>
+                    )}
+                    {kpis?.medianResponseSeconds !== null && kpis?.medianResponseSeconds !== undefined && (
+                      <span className="rounded-md bg-primary/10 text-primary px-2 py-0.5 text-[10px] font-bold">
+                        Mediana Equipe: {formatDurationHuman(kpis.medianResponseSeconds)}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[10px] text-muted-foreground">
+                    Reconhecimento automático por volume, finalizações, nota NPS/QA e velocidade (corte mínimo: ≥{monthlyHighlights.minConversationsCutoff} atend. / ≥{monthlyHighlights.minAuditsCutoff} aval.)
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                {onChangeCutoffs && (
+                  <Popover>
+                    <SystemTooltip content="Ajustar o volume mínimo exigido para concorrer aos troféus de Melhor Nota e Mais Rápido">
+                      <PopoverTrigger asChild>
+                        <button
+                          type="button"
+                          className="inline-flex items-center gap-1 rounded-xl border border-border bg-muted/40 hover:border-primary/40 px-2.5 py-1.5 text-[11px] font-bold text-muted-foreground hover:text-foreground transition cursor-pointer"
+                        >
+                          <Filter className="h-3 w-3" />
+                          <span>Corte ({minConvsCutoff}/{minAuditsCutoff})</span>
+                        </button>
+                      </PopoverTrigger>
+                    </SystemTooltip>
+                    <PopoverContent align="end" className="w-64 p-3 space-y-3">
+                      <p className="text-[11px] font-extrabold text-foreground">
+                        Elegibilidade dos Destaques
+                      </p>
+                      <div className="space-y-1.5">
+                        <label className="text-[10px] font-bold text-muted-foreground block">
+                          Mín. de atendimentos (Mais Rápido): {minConvsCutoff}
+                        </label>
+                        <div className="flex gap-1">
+                          {[3, 5, 10, 20, 30].map((v) => (
+                            <button
+                              key={v}
+                              type="button"
+                              onClick={() => onChangeCutoffs(v, minAuditsCutoff)}
+                              className={`flex-1 py-1 rounded-lg text-[10px] font-bold border cursor-pointer ${
+                                minConvsCutoff === v
+                                  ? "bg-primary text-primary-foreground border-primary"
+                                  : "bg-muted/40 text-foreground border-border"
+                              }`}
+                            >
+                              {v}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="space-y-1.5">
+                        <label className="text-[10px] font-bold text-muted-foreground block">
+                          Mín. de auditorias IA (Melhor Nota): {minAuditsCutoff}
+                        </label>
+                        <div className="flex gap-1">
+                          {[1, 3, 5, 10].map((v) => (
+                            <button
+                              key={v}
+                              type="button"
+                              onClick={() => onChangeCutoffs(minConvsCutoff, v)}
+                              className={`flex-1 py-1 rounded-lg text-[10px] font-bold border cursor-pointer ${
+                                minAuditsCutoff === v
+                                  ? "bg-primary text-primary-foreground border-primary"
+                                  : "bg-muted/40 text-foreground border-border"
+                              }`}
+                            >
+                              {v}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </PopoverContent>
+                  </Popover>
+                )}
+
+                {onOpenOneOnOneDeck && (
+                  <SystemTooltip content="Gerar apresentação PDF 16:9 com o fechamento e feedback 1:1 deste período">
+                    <button
+                      type="button"
+                      onClick={() => onOpenOneOnOneDeck(null)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-primary text-primary-foreground hover:opacity-90 px-3 py-1.5 text-[11px] font-bold transition cursor-pointer shadow-soft"
+                    >
+                      <FileText className="h-3.5 w-3.5" />
+                      <span>Gerar PDF 1:1</span>
+                    </button>
+                  </SystemTooltip>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+              {/* Troféu 1: Maior Volume */}
+              <div className="rounded-xl border border-border bg-muted/25 p-3.5 flex items-center gap-3">
+                <OperatorAvatarBadge
+                  name={monthlyHighlights.topVolume?.name || "–"}
+                  avatar={monthlyHighlights.topVolume?.avatar}
+                  highlight
+                />
+                <div className="min-w-0 flex-1">
+                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-600 dark:text-amber-400">
+                    Maior Volume Atendido
+                  </span>
+                  <p className="text-xs font-black text-foreground truncate">
+                    {monthlyHighlights.topVolume?.name || "Sem amostra"}
+                  </p>
+                  {monthlyHighlights.topVolume && (
+                    <p className="text-[11px] text-muted-foreground tabular-nums">
+                      <strong className="text-foreground">{monthlyHighlights.topVolume.value}</strong> atend.
+                      {monthlyHighlights.topVolume.delta !== null &&
+                        monthlyHighlights.topVolume.delta !== undefined && (
+                          <span className="ml-1 font-bold text-primary">
+                            ({monthlyHighlights.topVolume.delta >= 0 ? "+" : ""}
+                            {monthlyHighlights.topVolume.delta} vs. ant.)
+                          </span>
+                        )}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {/* Troféu 2: Mais Finalizações */}
+              <div className="rounded-xl border border-border bg-muted/25 p-3.5 flex items-center gap-3">
+                <OperatorAvatarBadge
+                  name={monthlyHighlights.topCompleted?.name || "–"}
+                  avatar={monthlyHighlights.topCompleted?.avatar}
+                  highlight
+                />
+                <div className="min-w-0 flex-1">
+                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+                    Mais Finalizações
+                  </span>
+                  <p className="text-xs font-black text-foreground truncate">
+                    {monthlyHighlights.topCompleted?.name || "Sem amostra"}
+                  </p>
+                  {monthlyHighlights.topCompleted && (
+                    <p className="text-[11px] text-muted-foreground tabular-nums">
+                      <strong className="text-foreground">{monthlyHighlights.topCompleted.value}</strong> finalizados
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {/* Troféu 3: Melhor Nota / NPS IA */}
+              <div className="rounded-xl border border-border bg-muted/25 p-3.5 flex items-center gap-3">
+                <OperatorAvatarBadge
+                  name={monthlyHighlights.topQuality?.name || "–"}
+                  avatar={monthlyHighlights.topQuality?.avatar}
+                  highlight
+                />
+                <div className="min-w-0 flex-1">
+                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-primary">
+                    Melhor Nota / NPS IA
+                  </span>
+                  <p className="text-xs font-black text-foreground truncate">
+                    {monthlyHighlights.topQuality?.name || "Sem auditorias"}
+                  </p>
+                  {monthlyHighlights.topQuality && (
+                    <p className="text-[11px] text-muted-foreground tabular-nums">
+                      {monthlyHighlights.topQuality.avgNps10 !== null ? (
+                        <>
+                          NPS <strong className="text-foreground">{monthlyHighlights.topQuality.npsIndex ?? "–"}</strong> ·{" "}
+                          {monthlyHighlights.topQuality.avgNps10}/10
+                        </>
+                      ) : (
+                        <>
+                          Score <strong className="text-foreground">{monthlyHighlights.topQuality.avgQaScore}/100</strong>
+                        </>
+                      )}{" "}
+                      ({monthlyHighlights.topQuality.auditedCount} aval.)
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {/* Troféu 4: Resposta Mais Rápida (Mediana) */}
+              <div className="rounded-xl border border-border bg-muted/25 p-3.5 flex items-center gap-3">
+                <OperatorAvatarBadge
+                  name={monthlyHighlights.fastestResponse?.name || "–"}
+                  avatar={monthlyHighlights.fastestResponse?.avatar}
+                  highlight
+                />
+                <div className="min-w-0 flex-1">
+                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-blue-600 dark:text-blue-400">
+                    Resposta Mais Rápida
+                  </span>
+                  <p className="text-xs font-black text-foreground truncate">
+                    {monthlyHighlights.fastestResponse?.name || "Sem amostra"}
+                  </p>
+                  {monthlyHighlights.fastestResponse && (
+                    <p className="text-[11px] text-muted-foreground tabular-nums">
+                      Mediana{" "}
+                      <strong className="text-foreground">
+                        {formatDurationHuman(
+                          monthlyHighlights.fastestResponse.medianSeconds ??
+                            monthlyHighlights.fastestResponse.avgSeconds,
+                        )}
+                      </strong>
+                      {monthlyHighlights.fastestResponse.slaPct !== null && (
+                        <span> · SLA {monthlyHighlights.fastestResponse.slaPct}%</span>
+                      )}
+                    </p>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
       {/* ── 7. MATRIZ DE PRODUTIVIDADE & CONVERSÃO POR CONSULTOR ──────────────── */}
       <div className="bg-card rounded-2xl border border-border shadow-soft overflow-hidden">
         <div className="px-5 py-4 border-b border-line flex flex-wrap items-center justify-between gap-3">
@@ -1938,10 +2268,14 @@ function PerformanceTab({
             </div>
             <div>
               <h3 className="text-xs font-extrabold text-foreground">
-                Matriz Individual de Produtividade & Conversão Comercial
+                {isServiceProfile
+                  ? "Matriz Individual de Produtividade, Tempos & Qualidade (NPS IA)"
+                  : "Matriz Individual de Produtividade & Conversão Comercial"}
               </h3>
               <p className="text-[10px] text-muted-foreground">
-                Cruzamento por consultor: conversas atendidas, mensagens, ligações, tarefas, TME, SLA, nota QA e vendas ganhas
+                {isServiceProfile
+                  ? "Comparativo macro por operador: atendidos vs. período anterior, finalizações, média/mediana de resposta, SLA e NPS IA"
+                  : "Cruzamento por consultor: conversas atendidas, mensagens, ligações, tarefas, média/mediana TME, SLA, QA/NPS e vendas"}
               </p>
             </div>
           </div>
@@ -2033,14 +2367,15 @@ function PerformanceTab({
             <table className="w-full text-left text-xs border-collapse">
               <thead>
                 <tr className="bg-muted/40 text-muted-foreground font-semibold border-b border-line">
-                  <th className="px-4 py-3">Consultor / Setor</th>
-                  <th className="px-3 py-3 text-center">Carteira / Período</th>
+                  <th className="px-4 py-3">{isServiceProfile ? "Operador / Setor" : "Consultor / Setor"}</th>
+                  <th className="px-3 py-3 text-center">Atendidos / Δ Ant.</th>
                   <th className="px-3 py-3 text-center">Esforço (Msgs / Voz / Tarefas)</th>
-                  <th className="px-3 py-3">TME Resposta</th>
+                  <th className="px-3 py-3">Média / Mediana</th>
                   <th className="px-3 py-3">SLA Cumprido</th>
-                  <th className="px-3 py-3 text-center">Nota QA</th>
-                  <th className="px-3 py-3 text-right">Pipeline Aberto</th>
-                  <th className="px-4 py-3 text-right">Vendas Ganhas & Conversão</th>
+                  <th className="px-3 py-3 text-center">NPS IA / QA</th>
+                  {!isServiceProfile && <th className="px-3 py-3 text-right">Pipeline Aberto</th>}
+                  {!isServiceProfile && <th className="px-4 py-3 text-right">Vendas Ganhas &amp; Conversão</th>}
+                  {onOpenOneOnOneDeck && <th className="px-3 py-3 text-right">1:1</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
@@ -2070,13 +2405,30 @@ function PerformanceTab({
                     </td>
 
                     <td className="px-3 py-3 text-center tabular-nums">
-                      <span className="font-extrabold text-foreground">{op.handledInPeriod}</span>
-                      <span className="text-muted-foreground text-[10px]">
-                        {" "}
-                        atend. ({op.completedInPeriod} concl.)
-                      </span>
+                      <div className="flex items-center justify-center gap-1.5">
+                        <span className="font-extrabold text-foreground">{op.handledInPeriod}</span>
+                        <span className="text-muted-foreground text-[10px]">
+                          ({op.completedInPeriod} concl.)
+                        </span>
+                        {op.handledDelta !== null && op.handledDelta !== undefined && (
+                          <span
+                            className={`text-[9px] font-extrabold px-1.5 py-0.2 rounded ${
+                              op.handledDelta > 0
+                                ? "bg-emerald-500/12 text-emerald-700 dark:text-emerald-400"
+                                : op.handledDelta < 0
+                                  ? "bg-rose-500/12 text-rose-700 dark:text-rose-400"
+                                  : "bg-muted text-muted-foreground"
+                            }`}
+                          >
+                            {op.handledDelta >= 0 ? `+${op.handledDelta}` : op.handledDelta}
+                          </span>
+                        )}
+                      </div>
                       <p className="text-[10px] text-muted-foreground">
-                        Ativos agora: <strong className="text-foreground">{op.activeChatsNow}</strong>
+                        {typeof op.handledPrevPeriod === "number"
+                          ? `Ant.: ${op.handledPrevPeriod}`
+                          : `Ativos agora: ${op.activeChatsNow}`}
+                        {typeof op.sharePct === "number" && op.sharePct > 0 ? ` · ${op.sharePct}%` : ""}
                       </p>
                     </td>
 
@@ -2109,8 +2461,16 @@ function PerformanceTab({
                     </td>
 
                     <td className="px-3 py-3 tabular-nums text-foreground font-semibold">
-                      {op.avgResponseSeconds > 0 ? (
-                        formatDurationHuman(op.avgResponseSeconds)
+                      {op.avgResponseSeconds > 0 || (op.medianResponseSeconds ?? 0) > 0 ? (
+                        <div>
+                          <p className="font-bold text-foreground">
+                            {formatDurationHuman(op.medianResponseSeconds ?? op.avgResponseSeconds)}
+                            <span className="text-[9px] font-semibold text-muted-foreground ml-1">med.</span>
+                          </p>
+                          <p className="text-[10px] text-muted-foreground">
+                            Média: {formatDurationHuman(op.avgResponseSeconds)}
+                          </p>
+                        </div>
                       ) : (
                         <span className="text-muted-foreground">–</span>
                       )}
@@ -2140,53 +2500,81 @@ function PerformanceTab({
                     </td>
 
                     <td className="px-3 py-3 text-center tabular-nums">
-                      {op.avgQaScore !== null ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-primary/10 text-primary border border-primary/20 text-[10px] font-extrabold">
-                          <Star className="h-2.5 w-2.5" />
-                          {op.avgQaScore}
-                        </span>
-                      ) : (
-                        <span className="text-muted-foreground">–</span>
-                      )}
-                    </td>
-
-                    <td className="px-3 py-3 text-right tabular-nums">
-                      {op.dealsOpen > 0 ? (
-                        <div>
-                          <p className="font-bold text-foreground">
-                            {formatCurrencyBRL(op.pipelineValue, true)}
-                          </p>
-                          <p className="text-[10px] text-muted-foreground">
-                            {op.dealsOpen} {op.dealsOpen === 1 ? "negócio" : "negócios"}
-                          </p>
-                        </div>
-                      ) : (
-                        <span className="text-muted-foreground">–</span>
-                      )}
-                    </td>
-
-                    <td className="px-4 py-3 text-right tabular-nums">
-                      {op.dealsWon > 0 || op.wonValue > 0 ? (
-                        <div>
-                          <p className="font-extrabold text-primary">
-                            {formatCurrencyBRL(op.wonValue, true)}
-                          </p>
-                          <p className="text-[10px] text-muted-foreground">
-                            {op.dealsWon} ganhas •{" "}
-                            <strong className="text-foreground">{op.conversionRatePct}% conv.</strong>
-                          </p>
-                        </div>
-                      ) : (
-                        <div>
-                          <span className="text-muted-foreground font-semibold">R$ 0</span>
-                          {op.dealsLost > 0 && (
-                            <p className="text-[10px] text-muted-foreground">
-                              {op.dealsLost} perd.
-                            </p>
+                      {op.avgQaScore !== null || op.avgNps10 !== null ? (
+                        <div className="inline-flex flex-col items-center gap-0.5">
+                          {op.npsIndex !== null && op.npsIndex !== undefined && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-500/12 text-emerald-700 dark:text-emerald-400 border border-emerald-500/25 text-[10px] font-extrabold">
+                              NPS {op.npsIndex}
+                            </span>
+                          )}
+                          {op.avgQaScore !== null && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-primary/10 text-primary border border-primary/20 text-[10px] font-extrabold">
+                              <Star className="h-2.5 w-2.5" />
+                              {op.avgQaScore}
+                            </span>
                           )}
                         </div>
+                      ) : (
+                        <span className="text-muted-foreground">–</span>
                       )}
                     </td>
+
+                    {!isServiceProfile && (
+                      <td className="px-3 py-3 text-right tabular-nums">
+                        {op.dealsOpen > 0 ? (
+                          <div>
+                            <p className="font-bold text-foreground">
+                              {formatCurrencyBRL(op.pipelineValue, true)}
+                            </p>
+                            <p className="text-[10px] text-muted-foreground">
+                              {op.dealsOpen} {op.dealsOpen === 1 ? "negócio" : "negócios"}
+                            </p>
+                          </div>
+                        ) : (
+                          <span className="text-muted-foreground">–</span>
+                        )}
+                      </td>
+                    )}
+
+                    {!isServiceProfile && (
+                      <td className="px-4 py-3 text-right tabular-nums">
+                        {op.dealsWon > 0 || op.wonValue > 0 ? (
+                          <div>
+                            <p className="font-extrabold text-primary">
+                              {formatCurrencyBRL(op.wonValue, true)}
+                            </p>
+                            <p className="text-[10px] text-muted-foreground">
+                              {op.dealsWon} ganhas •{" "}
+                              <strong className="text-foreground">{op.conversionRatePct}% conv.</strong>
+                            </p>
+                          </div>
+                        ) : (
+                          <div>
+                            <span className="text-muted-foreground font-semibold">R$ 0</span>
+                            {op.dealsLost > 0 && (
+                              <p className="text-[10px] text-muted-foreground">
+                                {op.dealsLost} perd.
+                              </p>
+                            )}
+                          </div>
+                        )}
+                      </td>
+                    )}
+
+                    {onOpenOneOnOneDeck && (
+                      <td className="px-3 py-3 text-right">
+                        <SystemTooltip content={`Gerar PDF Individual 1:1 de ${op.name}`}>
+                          <button
+                            type="button"
+                            onClick={() => onOpenOneOnOneDeck(op.id)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-border bg-muted/40 hover:border-primary/40 hover:text-primary px-2 py-1 text-[10px] font-bold transition cursor-pointer"
+                          >
+                            <FileText className="h-3 w-3" />
+                            <span>1:1</span>
+                          </button>
+                        </SystemTooltip>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -3029,7 +3417,7 @@ function ReportsTab({ reports, loading }: { reports: AiReportData[]; loading: bo
 }
 
 function mapScopePeriodToPerfPeriod(p: string): PerformancePeriod {
-  return p === "today" || p === "7d" || p === "15d" || p === "30d" || p === "month" ? p : "30d";
+  return (p || "7d") as PerformancePeriod;
 }
 
 // ── Componente Principal ─────────────────────────────────────────────────────
@@ -3040,15 +3428,25 @@ export function AnalyticsView() {
   const [loading, setLoading] = useState(false);
   const [lastRefresh, setLastRefresh] = useState(new Date());
   const [performanceError, setPerformanceError] = useState<string | null>(null);
+  const [minConvsCutoff, setMinConvsCutoff] = useState<number>(10);
+  const [minAuditsCutoff, setMinAuditsCutoff] = useState<number>(5);
+  const [oneOnOneModalOpen, setOneOnOneModalOpen] = useState(false);
+  const [oneOnOneTargetOpId, setOneOnOneTargetOpId] = useState<string | null>(null);
+
+  const openOneOnOneDeckModal = useCallback((operatorId?: string | null) => {
+    setOneOnOneTargetOpId(operatorId ?? null);
+    setOneOnOneModalOpen(true);
+  }, []);
 
   const allTabs: { id: AnalyticsTab; label: string; icon: React.ElementType }[] = [
-    { id: "overview",     label: "Visão Geral",   icon: Eye },
-    { id: "performance",  label: "Desempenho",     icon: BarChart2 },
-    { id: "sla",          label: "SLA & Tempos",   icon: Clock },
-    { id: "contacts",     label: "Clientes",       icon: Users },
-    { id: "crm",          label: "CRM & Funis",    icon: Briefcase },
-    { id: "reports",      label: "Relatórios IA",  icon: FileText },
-    { id: "costs",        label: "Custos",         icon: Coins },
+    { id: "overview",     label: "Visão Geral",              icon: Eye },
+    { id: "performance",  label: "Desempenho",               icon: BarChart2 },
+    { id: "quality",      label: "Qualidade & Recorrências", icon: Sparkles },
+    { id: "sla",          label: "SLA & Tempos",             icon: Clock },
+    { id: "contacts",     label: "Clientes",                 icon: Users },
+    { id: "crm",          label: "CRM & Funis",              icon: Briefcase },
+    { id: "reports",      label: "Relatórios IA",            icon: FileText },
+    { id: "costs",        label: "Custos",                   icon: Coins },
   ];
 
   const allowedTabs = allTabs.filter((t) => canAccessAnalyticsTab(t.id));
@@ -3141,6 +3539,7 @@ export function AnalyticsView() {
 
       // Abas autônomas fazem seu próprio fetch sob demanda (evita 4–5 APIs desperdiçadas no mount)
       if (
+        activeTab === "quality" ||
         activeTab === "contacts" ||
         activeTab === "crm" ||
         activeTab === "reports" ||
@@ -3222,6 +3621,8 @@ export function AnalyticsView() {
       if (activeTab === "performance") {
         const perfParams = new URLSearchParams(baseScopeParams);
         perfParams.set("period", perfPeriod);
+        perfParams.set("minConvs", String(minConvsCutoff));
+        perfParams.set("minAudits", String(minAuditsCutoff));
         if (perfSectorFilter && perfSectorFilter !== "all") {
           perfParams.set("sectorId", perfSectorFilter);
         }
@@ -3328,6 +3729,8 @@ export function AnalyticsView() {
       perfPeriod,
       perfSectorFilter,
       perfChannelFilter,
+      minConvsCutoff,
+      minAuditsCutoff,
       gestaoScope.initialized,
       gestaoScope.queryString,
       gestaoScope.selection.period,
@@ -3474,6 +3877,7 @@ export function AnalyticsView() {
           scopeInitialized={gestaoScope.initialized}
           reportProfile={gestaoScope.activeReportProfile}
           linkedPipelineNames={gestaoScope.activeLinkedPipelineNames}
+          onOpenOneOnOneDeck={openOneOnOneDeckModal}
         />
       ) : (
         <div className="flex-1 overflow-y-auto scrollbar-thin px-3 md:px-5 py-4 flex flex-col">
@@ -3533,14 +3937,35 @@ export function AnalyticsView() {
                 tenant={String(tenant || "tecfag")}
                 data={performanceData}
                 period={perfPeriod}
-                onChangePeriod={(nextPeriod) => setPerfPeriod(nextPeriod)}
+                onChangePeriod={(nextPeriod) => {
+                  setPerfPeriod(nextPeriod);
+                  gestaoScope.setPeriod(nextPeriod);
+                }}
                 sectorFilter={perfSectorFilter}
                 onChangeSectorFilter={(nextSector) => setPerfSectorFilter(nextSector)}
                 channelFilter={perfChannelFilter}
                 onChangeChannelFilter={(nextChannel) => setPerfChannelFilter(nextChannel)}
                 loading={loading || perfLoading}
+                reportProfile={gestaoScope.activeReportProfile}
+                minConvsCutoff={minConvsCutoff}
+                minAuditsCutoff={minAuditsCutoff}
+                onChangeCutoffs={(nextConvs, nextAudits) => {
+                  setMinConvsCutoff(nextConvs);
+                  setMinAuditsCutoff(nextAudits);
+                }}
+                onOpenOneOnOneDeck={openOneOnOneDeckModal}
               />
             )
+          )}
+          {activeTab === "quality" && (
+            <QualityAndRecurrencesTab
+              tenant={tenant}
+              scopeQueryString={gestaoScope.queryString}
+              globalPeriod={gestaoScope.selection.period}
+              scopeInitialized={gestaoScope.initialized}
+              refreshTrigger={lastRefresh.getTime()}
+              onOpenOneOnOneDeck={openOneOnOneDeckModal}
+            />
           )}
           {activeTab === "sla" && (
             <SlaTab
@@ -3579,6 +4004,14 @@ export function AnalyticsView() {
           )}
         </div>
       )}
+      <OneOnOneDeckModal
+        open={oneOnOneModalOpen}
+        onOpenChange={setOneOnOneModalOpen}
+        tenant={tenant}
+        scopeQueryString={gestaoScope.queryString}
+        defaultPeriod={gestaoScope.selection.period}
+        initialOperatorId={oneOnOneTargetOpId}
+      />
     </div>
   );
 }

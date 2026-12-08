@@ -33,6 +33,11 @@ import {
   matchesScopedOperator,
   serializeGestaoScopeMeta,
 } from "../../../lib/gestao-scope";
+import {
+  computeMedianSeconds,
+  computeNpsSummary,
+  resolveGestaoPeriod,
+} from "../../../lib/gestao-period";
 
 const performanceCache = getGestaoResponseCache("performance", {
   ttlMs: 30_000,
@@ -132,62 +137,44 @@ export const Route = createFileRoute("/api/gestao/performance")({
         const periodParam = (url.searchParams.get("period") || "7d").toLowerCase();
         const sectorFilterParam = url.searchParams.get("sectorId") || "all";
         const channelFilterParam = url.searchParams.get("channel") || "all";
+        const minConvsCutoff = Math.max(
+          1,
+          Math.min(500, Number(url.searchParams.get("minConvs")) || 10),
+        );
+        const minAuditsCutoff = Math.max(
+          1,
+          Math.min(200, Number(url.searchParams.get("minAudits")) || 5),
+        );
         const bypassCache = url.searchParams.get("fresh") === "1";
 
         try {
           const rules = conversationReadRules(session);
           const isRestrictedReader = rules.ownOnly || !rules.others;
           const gestaoScope = await resolveGestaoScope(session, url.searchParams);
-          const cacheKey = `${isRestrictedReader ? session.operator.id : "shared"}:${gestaoScope.isLocked ? session.operator.id : "U"}:${gestaoScope.scopeKey}:${gestaoScope.requestedOperatorId ?? "all"}:${gestaoScope.includeUnassigned ? "u1" : "u0"}:${periodParam}:${sectorFilterParam}:${channelFilterParam}`;
+          const cacheKey = `${isRestrictedReader ? session.operator.id : "shared"}:${gestaoScope.isLocked ? session.operator.id : "U"}:${gestaoScope.scopeKey}:${gestaoScope.requestedOperatorId ?? "all"}:${gestaoScope.includeUnassigned ? "u1" : "u0"}:${periodParam}:${sectorFilterParam}:${channelFilterParam}:mc${minConvsCutoff}:ma${minAuditsCutoff}`;
 
           const { payload, status: cacheStatus } = await performanceCache.getOrCompute(
             tenantId,
             cacheKey,
             async () => {
           const now = new Date();
-          const todayBrt = getBrtDateKey(now);
+          const resolvedPeriod = resolveGestaoPeriod(periodParam, now);
+          const periodDaysCount = resolvedPeriod.daysCount;
+          const periodDays = resolvedPeriod.days.map((d) => ({
+            dateStr: d.dateStr,
+            name: d.weekdayLabel,
+            shortDate: d.shortDateLabel,
+            displayLabel: d.displayLabel,
+            start: d.start,
+            end: d.end,
+          }));
 
-          // Determinar número de dias da janela conforme o filtro de período
-          let periodDaysCount = 7;
-          if (periodParam === "today" || periodParam === "1d") {
-            periodDaysCount = 1;
-          } else if (periodParam === "15d") {
-            periodDaysCount = 15;
-          } else if (periodParam === "30d") {
-            periodDaysCount = 30;
-          } else if (periodParam === "month") {
-            const [, , dayOfMonth] = todayBrt.split("-").map(Number);
-            periodDaysCount = Math.max(1, dayOfMonth || 1);
-          }
-
-          // Construir lista de dias do período no fuso America/Sao_Paulo
-          const periodDays: {
-            dateStr: string;
-            name: string;
-            shortDate: string;
-            displayLabel: string;
-            start: Date;
-            end: Date;
-          }[] = [];
-
-          for (let i = periodDaysCount - 1; i >= 0; i--) {
-            const d = new Date(now.getTime() - i * 24 * 60 * 60 * 1000);
-            const dateStr = getBrtDateKey(d);
-            const { start, end, weekdayLabel, shortDateLabel } = getBrtDayBounds(dateStr);
-            periodDays.push({
-              dateStr,
-              name: weekdayLabel,
-              shortDate: shortDateLabel,
-              displayLabel: periodDaysCount <= 7 ? `${weekdayLabel} (${shortDateLabel})` : shortDateLabel,
-              start,
-              end,
-            });
-          }
-
-          const periodStart = periodDays[0]?.start ?? new Date(now.getTime() - 7 * 86400_000);
-          const periodEnd = periodDays[periodDays.length - 1]?.end ?? now;
-          const prevPeriodStart = new Date(periodStart.getTime() - periodDaysCount * 86400_000);
-          const prevPeriodEnd = new Date(periodStart.getTime() - 1);
+          const periodStart = resolvedPeriod.currentStart;
+          const periodEnd = resolvedPeriod.currentEnd;
+          const prevPeriodStart =
+            resolvedPeriod.previousStart ?? new Date(periodStart.getTime() - periodDaysCount * 86400_000);
+          const prevPeriodEnd =
+            resolvedPeriod.previousEnd ?? new Date(periodStart.getTime() - 1);
 
           // ── 1-3. Volumetria Base, Contagem Total e Métricas de Setor via GROUP BY SQL (elimina N+1 de ~110 queries) ──
           const [
@@ -482,6 +469,9 @@ export const Route = createFileRoute("/api/gestao/performance")({
               .select({
                 conversationId: messages.conversationId,
                 senderType: messages.senderType,
+                senderName: messages.senderName,
+                convOperatorId: conversations.operatorId,
+                convQueueState: conversations.queueState,
               })
               .from(messages)
               .innerJoin(
@@ -561,6 +551,7 @@ export const Route = createFileRoute("/api/gestao/performance")({
                 conversationId: aiConversationAudits.conversationId,
                 operatorId: aiConversationAudits.operatorId,
                 performanceScore: aiConversationAudits.performanceScore,
+                npsScore: aiConversationAudits.npsScore,
                 clientSentiment: aiConversationAudits.clientSentiment,
                 status: aiConversationAudits.status,
                 auditedAt: aiConversationAudits.auditedAt,
@@ -1036,11 +1027,12 @@ export const Route = createFileRoute("/api/gestao/performance")({
                 ? 100
                 : 0;
 
-          // SLA e TME global
+          // SLA e TME global (Média + Mediana)
           const validSlaTimes = periodSlaLogsRows
             .filter((l) => filteredConvIds.has(l.conversationId) && typeof l.responseTimeSeconds === "number" && l.responseTimeSeconds > 0)
             .map((l) => Number(l.responseTimeSeconds));
           const overallAvgResponseSeconds = computeOperationalAvgSeconds(validSlaTimes);
+          const overallMedianResponseSeconds = computeMedianSeconds(validSlaTimes);
           const totalSlaSamples = periodSlaLogsRows.filter((l) => filteredConvIds.has(l.conversationId)).length;
           const totalSlaOverdue = periodSlaLogsRows.filter(
             (l) => filteredConvIds.has(l.conversationId) && l.isOverdue
@@ -1051,14 +1043,37 @@ export const Route = createFileRoute("/api/gestao/performance")({
           const overallSlaPct =
             totalSlaSamples > 0 ? Math.round(((totalSlaSamples - totalSlaOverdue) / totalSlaSamples) * 100) : null;
 
-          // Nota média QA global
-          const validQaScoresGlobal = auditsRows
-            .filter((a) => filteredConvIds.has(a.conversationId) && typeof a.performanceScore === "number")
+          // Auditorias no período atual (para QA & NPS IA consistentes com o período)
+          const periodAuditsRows = auditsRows.filter((a) => {
+            if (!a.auditedAt) return true;
+            const d = new Date(a.auditedAt);
+            return d >= periodStart && d <= periodEnd;
+          });
+          const effectiveAuditsForPeriod =
+            periodAuditsRows.length > 0 || resolvedPeriod.isClosedMonth
+              ? periodAuditsRows
+              : auditsRows;
+
+          // Nota média QA e NPS IA global
+          const scopedGlobalAudits = effectiveAuditsForPeriod.filter((a) =>
+            filteredConvIds.has(a.conversationId),
+          );
+          const validQaScoresGlobal = scopedGlobalAudits
+            .filter((a) => typeof a.performanceScore === "number")
             .map((a) => Number(a.performanceScore));
           const overallAvgQaScore =
             validQaScoresGlobal.length > 0
               ? Math.round(validQaScoresGlobal.reduce((a, b) => a + b, 0) / validQaScoresGlobal.length)
               : null;
+          const globalNpsSummary = computeNpsSummary(
+            scopedGlobalAudits.map((a) =>
+              typeof a.npsScore === "number"
+                ? a.npsScore
+                : typeof a.performanceScore === "number"
+                  ? Math.round(a.performanceScore / 10)
+                  : null,
+            ),
+          );
 
           // Tempo de assunção pós-transferência SDR
           const respondedTransfers = transferEventsRows.filter(
@@ -1147,6 +1162,7 @@ export const Route = createFileRoute("/api/gestao/performance")({
             missedCallsInPeriod,
             totalCallDurationSeconds,
             avgResponseSeconds: overallAvgResponseSeconds ?? 0,
+            medianResponseSeconds: overallMedianResponseSeconds,
             overallSlaPct: overallSlaPct ?? 100,
             withinSlaCount: Math.max(0, totalSlaSamples - totalSlaOverdue),
             overdueSlaCount: totalSlaOverdue,
@@ -1156,6 +1172,11 @@ export const Route = createFileRoute("/api/gestao/performance")({
             transferPickupCount: respondedTransfers.length,
             avgQaScore: overallAvgQaScore,
             qaAuditedCount: validQaScoresGlobal.length,
+            npsIndex: globalNpsSummary.npsIndex,
+            avgNps10: globalNpsSummary.avgNps10,
+            periodLabel: resolvedPeriod.currentLabel,
+            previousPeriodLabel: resolvedPeriod.previousLabel,
+            comparisonBadge: resolvedPeriod.comparisonBadge,
             crmDealsCreatedInPeriod: dealsCreatedInPeriod.length,
             crmDealsDeltaPct: calcDeltaPct(dealsCreatedInPeriod.length, prevDealsCreatedCount),
             crmDealsCreatedDeltaPct: calcDeltaPct(dealsCreatedInPeriod.length, prevDealsCreatedCount),
@@ -1362,17 +1383,46 @@ export const Route = createFileRoute("/api/gestao/performance")({
 
           const avatarResolver = buildConsultantAvatarResolver([allOperatorsRows]);
 
+          // Mapeia atendimentos por operador no período anterior para comparação macro
+          const prevHandledByOperator = new Map<string, Set<string>>();
+          for (const pm of prevPeriodMessagesCountRes) {
+            let opId = pm.convOperatorId || null;
+            if (!opId && pm.senderType === "agent" && pm.senderName) {
+              opId = operatorIdByName.get(pm.senderName.trim().toLowerCase()) ?? null;
+            }
+            if (!opId) continue;
+            const set = prevHandledByOperator.get(opId) ?? new Set<string>();
+            set.add(pm.conversationId);
+            prevHandledByOperator.set(opId, set);
+          }
+
           const scopedOperatorsRows = hasGestaoDealScope
             ? allOperatorsRows.filter((op) => matchesScopedOperator(gestaoScope, op.id))
             : allOperatorsRows;
 
-          const consultantProductivity = scopedOperatorsRows
+          const consultantProductivityRaw = scopedOperatorsRows
             .map((op) => {
               const opConvs = visibleConvs.filter((c) => c.operatorId === op.id);
               const activeChatsNow = opConvs.filter((c) => c.queueState === "meus").length;
-              const completedInPeriod = opConvs.filter((c) => c.queueState === "finalizados").length;
+              const completedInPeriod = opConvs.filter(
+                (c) =>
+                  c.queueState === "finalizados" &&
+                  (!resolvedPeriod.isClosedMonth ||
+                    (c.lastMessageTime &&
+                      new Date(c.lastMessageTime) >= periodStart &&
+                      new Date(c.lastMessageTime) <= periodEnd)),
+              ).length;
               const handledSet = handledConvsByOperator.get(op.id);
-              const handledInPeriod = Math.max(handledSet?.size ?? 0, activeChatsNow + completedInPeriod);
+              const handledInPeriod = resolvedPeriod.isClosedMonth
+                ? Math.max(handledSet?.size ?? 0, completedInPeriod)
+                : Math.max(handledSet?.size ?? 0, activeChatsNow + completedInPeriod);
+              const handledPrevPeriod = prevHandledByOperator.get(op.id)?.size ?? 0;
+              const handledDelta = resolvedPeriod.previousStart
+                ? handledInPeriod - handledPrevPeriod
+                : null;
+              const handledDeltaPct = resolvedPeriod.previousStart
+                ? calcDeltaPct(handledInPeriod, handledPrevPeriod)
+                : null;
               const messagesSent = messagesSentByOperator.get(op.id) ?? 0;
 
               const opSlaLogs = periodSlaLogsRows.filter((l) => l.operatorId === op.id);
@@ -1380,18 +1430,29 @@ export const Route = createFileRoute("/api/gestao/performance")({
                 .map((l) => l.responseTimeSeconds)
                 .filter((v): v is number => typeof v === "number" && v > 0);
               const avgResponseSeconds = computeOperationalAvgSeconds(opValidTimes);
+              const medianResponseSeconds = computeMedianSeconds(opValidTimes);
+              const over24hCount = opValidTimes.filter((v) => v > 86400).length;
               const opOverdue = opSlaLogs.filter((l) => l.isOverdue).length;
               const slaPct =
                 opSlaLogs.length > 0
                   ? Math.round(((opSlaLogs.length - opOverdue) / opSlaLogs.length) * 100)
                   : null;
 
-              const opAudits = auditsRows.filter((a) => a.operatorId === op.id);
+              const opAudits = effectiveAuditsForPeriod.filter((a) => a.operatorId === op.id);
               const opScores = opAudits
                 .map((a) => a.performanceScore)
                 .filter((s): s is number => typeof s === "number");
               const qaScore =
                 opScores.length > 0 ? Math.round(opScores.reduce((a, b) => a + b, 0) / opScores.length) : null;
+              const opNpsSummary = computeNpsSummary(
+                opAudits.map((a) =>
+                  typeof a.npsScore === "number"
+                    ? a.npsScore
+                    : typeof a.performanceScore === "number"
+                      ? Math.round(a.performanceScore / 10)
+                      : null,
+                ),
+              );
 
               // Atividades, ligações e tarefas do consultor
               const opActivities = dealActivitiesRows.filter(
@@ -1471,6 +1532,9 @@ export const Route = createFileRoute("/api/gestao/performance")({
                 isOnline: op.isOnline !== false,
                 activeChatsNow,
                 handledInPeriod,
+                handledPrevPeriod,
+                handledDelta,
+                handledDeltaPct,
                 completedInPeriod,
                 messagesSent,
                 messagesReceived: 0,
@@ -1482,10 +1546,15 @@ export const Route = createFileRoute("/api/gestao/performance")({
                 tasksOpen,
                 tasksOverdue,
                 avgResponseSeconds: avgResponseSeconds ?? 0,
+                medianResponseSeconds,
+                over24hCount,
                 slaPct,
                 overdueSlaCount: opOverdue,
                 qaScore,
                 avgQaScore: qaScore,
+                npsIndex: opNpsSummary.npsIndex,
+                avgNps10: opNpsSummary.avgNps10,
+                auditedCount: opAudits.length,
                 openDealsCount: opOpenDeals.length,
                 dealsOpen: opOpenDeals.length,
                 openPipelineValue,
@@ -1497,13 +1566,138 @@ export const Route = createFileRoute("/api/gestao/performance")({
                 dealsLost: opLostDeals.length,
                 conversionRatePct,
               };
-            })
+            });
+
+          const totalHandledAllOps = consultantProductivityRaw.reduce(
+            (sum, op) => sum + op.handledInPeriod,
+            0,
+          );
+          const consultantProductivity = consultantProductivityRaw
+            .map((op) => ({
+              ...op,
+              sharePct:
+                totalHandledAllOps > 0
+                  ? Math.round((op.handledInPeriod / totalHandledAllOps) * 1000) / 10
+                  : 0,
+            }))
             .sort((a, b) => {
+              if (gestaoScope.scopeReportProfile === "pos_venda" || gestaoScope.scopeReportProfile === "financeiro") {
+                if (b.handledInPeriod !== a.handledInPeriod) return b.handledInPeriod - a.handledInPeriod;
+                if (b.completedInPeriod !== a.completedInPeriod) return b.completedInPeriod - a.completedInPeriod;
+                return a.name.localeCompare(b.name, "pt-BR");
+              }
               if (b.wonValue !== a.wonValue) return b.wonValue - a.wonValue;
               if (b.handledInPeriod !== a.handledInPeriod) return b.handledInPeriod - a.handledInPeriod;
               if (b.messagesSent !== a.messagesSent) return b.messagesSent - a.messagesSent;
               return a.name.localeCompare(b.name, "pt-BR");
             });
+
+          // ── 10b. Ranking de Destaques do Período (com corte mínimo configurável) ──
+          const activeOps = consultantProductivity.filter((op) => op.handledInPeriod > 0);
+          const eligibleByVolume = activeOps.filter((op) => op.handledInPeriod >= minConvsCutoff);
+          const speedPool = eligibleByVolume.length > 0 ? eligibleByVolume : activeOps;
+          const eligibleByAudits = activeOps.filter((op) => op.auditedCount >= minAuditsCutoff);
+          const qualityPool =
+            eligibleByAudits.length > 0
+              ? eligibleByAudits
+              : activeOps.filter((op) => op.auditedCount > 0 || op.avgQaScore !== null);
+
+          const topVolumeOp = [...activeOps].sort((a, b) => b.handledInPeriod - a.handledInPeriod)[0] ?? null;
+          const topCompletedOp =
+            [...activeOps]
+              .filter((op) => op.completedInPeriod > 0)
+              .sort((a, b) => b.completedInPeriod - a.completedInPeriod)[0] ?? null;
+          const topQualityOp =
+            [...qualityPool]
+              .filter((op) => op.avgNps10 !== null || op.avgQaScore !== null)
+              .sort((a, b) => {
+                const aScore = a.npsIndex ?? (a.avgQaScore !== null ? a.avgQaScore - 50 : -999);
+                const bScore = b.npsIndex ?? (b.avgQaScore !== null ? b.avgQaScore - 50 : -999);
+                if (bScore !== aScore) return bScore - aScore;
+                return (b.avgQaScore ?? 0) - (a.avgQaScore ?? 0);
+              })[0] ?? null;
+          const fastestOp =
+            [...speedPool]
+              .filter(
+                (op) =>
+                  (op.medianResponseSeconds !== null && op.medianResponseSeconds > 0) ||
+                  op.avgResponseSeconds > 0,
+              )
+              .sort((a, b) => {
+                const aTime = a.medianResponseSeconds ?? a.avgResponseSeconds;
+                const bTime = b.medianResponseSeconds ?? b.avgResponseSeconds;
+                return aTime - bTime;
+              })[0] ?? null;
+          const topGrowthOp =
+            [...activeOps]
+              .filter((op) => op.handledDelta !== null && op.handledDelta > 0)
+              .sort((a, b) => (b.handledDelta ?? 0) - (a.handledDelta ?? 0))[0] ?? null;
+
+          const monthlyHighlights = {
+            minConversationsCutoff: minConvsCutoff,
+            minAuditsCutoff: minAuditsCutoff,
+            speedCutoffRelaxed: eligibleByVolume.length === 0 && activeOps.length > 0,
+            qualityCutoffRelaxed: eligibleByAudits.length === 0 && qualityPool.length > 0,
+            periodLabel: resolvedPeriod.currentLabel,
+            previousPeriodLabel: resolvedPeriod.previousLabel,
+            topVolume: topVolumeOp
+              ? {
+                  operatorId: topVolumeOp.id,
+                  name: topVolumeOp.name,
+                  avatar: topVolumeOp.avatar,
+                  sectorName: topVolumeOp.sectorName,
+                  value: topVolumeOp.handledInPeriod,
+                  prevValue: topVolumeOp.handledPrevPeriod,
+                  delta: topVolumeOp.handledDelta,
+                  sharePct: topVolumeOp.sharePct,
+                }
+              : null,
+            topCompleted: topCompletedOp
+              ? {
+                  operatorId: topCompletedOp.id,
+                  name: topCompletedOp.name,
+                  avatar: topCompletedOp.avatar,
+                  sectorName: topCompletedOp.sectorName,
+                  value: topCompletedOp.completedInPeriod,
+                  handledInPeriod: topCompletedOp.handledInPeriod,
+                }
+              : null,
+            topQuality: topQualityOp
+              ? {
+                  operatorId: topQualityOp.id,
+                  name: topQualityOp.name,
+                  avatar: topQualityOp.avatar,
+                  sectorName: topQualityOp.sectorName,
+                  npsIndex: topQualityOp.npsIndex,
+                  avgNps10: topQualityOp.avgNps10,
+                  avgQaScore: topQualityOp.avgQaScore,
+                  auditedCount: topQualityOp.auditedCount,
+                }
+              : null,
+            fastestResponse: fastestOp
+              ? {
+                  operatorId: fastestOp.id,
+                  name: fastestOp.name,
+                  avatar: fastestOp.avatar,
+                  sectorName: fastestOp.sectorName,
+                  medianSeconds: fastestOp.medianResponseSeconds,
+                  avgSeconds: fastestOp.avgResponseSeconds,
+                  slaPct: fastestOp.slaPct,
+                  handledInPeriod: fastestOp.handledInPeriod,
+                }
+              : null,
+            topGrowth: topGrowthOp
+              ? {
+                  operatorId: topGrowthOp.id,
+                  name: topGrowthOp.name,
+                  avatar: topGrowthOp.avatar,
+                  sectorName: topGrowthOp.sectorName,
+                  delta: topGrowthOp.handledDelta,
+                  currentValue: topGrowthOp.handledInPeriod,
+                  prevValue: topGrowthOp.handledPrevPeriod,
+                }
+              : null,
+          };
 
           // ── 11. Eficiência da Triagem IA (Fagner / Valentina) ──────────────
           const aiPersonaName = getAiPersona(tenantId).name;
@@ -1568,6 +1762,7 @@ export const Route = createFileRoute("/api/gestao/performance")({
             operationalFunnel,
             hourlyDemand,
             consultantProductivity,
+            monthlyHighlights,
             triageSummary,
             filterOptions,
             scopeMeta: serializeGestaoScopeMeta(gestaoScope),

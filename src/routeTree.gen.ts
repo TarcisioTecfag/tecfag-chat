@@ -94,10 +94,14 @@ import { Route as ApiGestaoScopeRouteImport } from './routes/api/gestao/scope'
 import { Route as ApiGestaoReportsV2RouteImport } from './routes/api/gestao/reports-v2'
 import { Route as ApiGestaoReportsRouteImport } from './routes/api/gestao/reports'
 import { Route as ApiGestaoReportWorkflowRouteImport } from './routes/api/gestao/report-workflow'
+import { Route as ApiGestaoRecurrenceCategoriesRouteImport } from './routes/api/gestao/recurrence-categories'
+import { Route as ApiGestaoQualityAnalyticsRouteImport } from './routes/api/gestao/quality-analytics'
 import { Route as ApiGestaoPerformanceRouteImport } from './routes/api/gestao/performance'
 import { Route as ApiGestaoOverviewRouteImport } from './routes/api/gestao/overview'
 import { Route as ApiGestaoOperatorHistoryRouteImport } from './routes/api/gestao/operator-history'
+import { Route as ApiGestaoOneOnOneDeckRouteImport } from './routes/api/gestao/one-on-one-deck'
 import { Route as ApiGestaoMyMetricsRouteImport } from './routes/api/gestao/my-metrics'
+import { Route as ApiGestaoMissingPartsRouteImport } from './routes/api/gestao/missing-parts'
 import { Route as ApiGestaoMetaCostsRouteImport } from './routes/api/gestao/meta-costs'
 import { Route as ApiGestaoMessagesRouteImport } from './routes/api/gestao/messages'
 import { Route as ApiGestaoLiveRouteImport } from './routes/api/gestao/live'
@@ -182,6 +186,7 @@ import { Route as ApiSettingsRdCrmFieldsRouteImport } from './routes/api/setting
 import { Route as ApiSettingsRdCrmCallbackRouteImport } from './routes/api/settings/rd-crm/callback'
 import { Route as ApiSettingsMcpDocsExportRouteImport } from './routes/api/settings/mcp-docs/export'
 import { Route as ApiLivechatVisitorVisitorIdRouteImport } from './routes/api/livechat/visitor/$visitorId'
+import { Route as ApiGestaoOneOnOneDeckExportRouteImport } from './routes/api/gestao/one-on-one-deck/export'
 import { Route as ApiGestaoMarketingAuditSettingsRouteImport } from './routes/api/gestao/marketing-audit/settings'
 import { Route as ApiGestaoMarketingAuditOverviewRouteImport } from './routes/api/gestao/marketing-audit/overview'
 import { Route as ApiGestaoMarketingAuditInspectRouteImport } from './routes/api/gestao/marketing-audit/inspect'
@@ -670,6 +675,18 @@ const ApiGestaoReportWorkflowRoute = ApiGestaoReportWorkflowRouteImport.update({
   path: '/api/gestao/report-workflow',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiGestaoRecurrenceCategoriesRoute =
+  ApiGestaoRecurrenceCategoriesRouteImport.update({
+    id: '/api/gestao/recurrence-categories',
+    path: '/api/gestao/recurrence-categories',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiGestaoQualityAnalyticsRoute =
+  ApiGestaoQualityAnalyticsRouteImport.update({
+    id: '/api/gestao/quality-analytics',
+    path: '/api/gestao/quality-analytics',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiGestaoPerformanceRoute = ApiGestaoPerformanceRouteImport.update({
   id: '/api/gestao/performance',
   path: '/api/gestao/performance',
@@ -686,9 +703,19 @@ const ApiGestaoOperatorHistoryRoute =
     path: '/api/gestao/operator-history',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiGestaoOneOnOneDeckRoute = ApiGestaoOneOnOneDeckRouteImport.update({
+  id: '/api/gestao/one-on-one-deck',
+  path: '/api/gestao/one-on-one-deck',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiGestaoMyMetricsRoute = ApiGestaoMyMetricsRouteImport.update({
   id: '/api/gestao/my-metrics',
   path: '/api/gestao/my-metrics',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiGestaoMissingPartsRoute = ApiGestaoMissingPartsRouteImport.update({
+  id: '/api/gestao/missing-parts',
+  path: '/api/gestao/missing-parts',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiGestaoMetaCostsRoute = ApiGestaoMetaCostsRouteImport.update({
@@ -1138,6 +1165,12 @@ const ApiLivechatVisitorVisitorIdRoute =
     path: '/api/livechat/visitor/$visitorId',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiGestaoOneOnOneDeckExportRoute =
+  ApiGestaoOneOnOneDeckExportRouteImport.update({
+    id: '/export',
+    path: '/export',
+    getParentRoute: () => ApiGestaoOneOnOneDeckRoute,
+  } as any)
 const ApiGestaoMarketingAuditSettingsRoute =
   ApiGestaoMarketingAuditSettingsRouteImport.update({
     id: '/api/gestao/marketing-audit/settings',
@@ -1530,10 +1563,14 @@ export interface FileRoutesByFullPath {
   '/api/gestao/live': typeof ApiGestaoLiveRoute
   '/api/gestao/messages': typeof ApiGestaoMessagesRoute
   '/api/gestao/meta-costs': typeof ApiGestaoMetaCostsRoute
+  '/api/gestao/missing-parts': typeof ApiGestaoMissingPartsRoute
   '/api/gestao/my-metrics': typeof ApiGestaoMyMetricsRoute
+  '/api/gestao/one-on-one-deck': typeof ApiGestaoOneOnOneDeckRouteWithChildren
   '/api/gestao/operator-history': typeof ApiGestaoOperatorHistoryRoute
   '/api/gestao/overview': typeof ApiGestaoOverviewRoute
   '/api/gestao/performance': typeof ApiGestaoPerformanceRoute
+  '/api/gestao/quality-analytics': typeof ApiGestaoQualityAnalyticsRoute
+  '/api/gestao/recurrence-categories': typeof ApiGestaoRecurrenceCategoriesRoute
   '/api/gestao/report-workflow': typeof ApiGestaoReportWorkflowRoute
   '/api/gestao/reports': typeof ApiGestaoReportsRoute
   '/api/gestao/reports-v2': typeof ApiGestaoReportsV2Route
@@ -1611,6 +1648,7 @@ export interface FileRoutesByFullPath {
   '/api/gestao/marketing-audit/inspect': typeof ApiGestaoMarketingAuditInspectRoute
   '/api/gestao/marketing-audit/overview': typeof ApiGestaoMarketingAuditOverviewRoute
   '/api/gestao/marketing-audit/settings': typeof ApiGestaoMarketingAuditSettingsRoute
+  '/api/gestao/one-on-one-deck/export': typeof ApiGestaoOneOnOneDeckExportRoute
   '/api/livechat/visitor/$visitorId': typeof ApiLivechatVisitorVisitorIdRoute
   '/api/settings/mcp-docs/export': typeof ApiSettingsMcpDocsExportRoute
   '/api/settings/rd-crm/callback': typeof ApiSettingsRdCrmCallbackRoute
@@ -1757,10 +1795,14 @@ export interface FileRoutesByTo {
   '/api/gestao/live': typeof ApiGestaoLiveRoute
   '/api/gestao/messages': typeof ApiGestaoMessagesRoute
   '/api/gestao/meta-costs': typeof ApiGestaoMetaCostsRoute
+  '/api/gestao/missing-parts': typeof ApiGestaoMissingPartsRoute
   '/api/gestao/my-metrics': typeof ApiGestaoMyMetricsRoute
+  '/api/gestao/one-on-one-deck': typeof ApiGestaoOneOnOneDeckRouteWithChildren
   '/api/gestao/operator-history': typeof ApiGestaoOperatorHistoryRoute
   '/api/gestao/overview': typeof ApiGestaoOverviewRoute
   '/api/gestao/performance': typeof ApiGestaoPerformanceRoute
+  '/api/gestao/quality-analytics': typeof ApiGestaoQualityAnalyticsRoute
+  '/api/gestao/recurrence-categories': typeof ApiGestaoRecurrenceCategoriesRoute
   '/api/gestao/report-workflow': typeof ApiGestaoReportWorkflowRoute
   '/api/gestao/reports': typeof ApiGestaoReportsRoute
   '/api/gestao/reports-v2': typeof ApiGestaoReportsV2Route
@@ -1838,6 +1880,7 @@ export interface FileRoutesByTo {
   '/api/gestao/marketing-audit/inspect': typeof ApiGestaoMarketingAuditInspectRoute
   '/api/gestao/marketing-audit/overview': typeof ApiGestaoMarketingAuditOverviewRoute
   '/api/gestao/marketing-audit/settings': typeof ApiGestaoMarketingAuditSettingsRoute
+  '/api/gestao/one-on-one-deck/export': typeof ApiGestaoOneOnOneDeckExportRoute
   '/api/livechat/visitor/$visitorId': typeof ApiLivechatVisitorVisitorIdRoute
   '/api/settings/mcp-docs/export': typeof ApiSettingsMcpDocsExportRoute
   '/api/settings/rd-crm/callback': typeof ApiSettingsRdCrmCallbackRoute
@@ -1985,10 +2028,14 @@ export interface FileRoutesById {
   '/api/gestao/live': typeof ApiGestaoLiveRoute
   '/api/gestao/messages': typeof ApiGestaoMessagesRoute
   '/api/gestao/meta-costs': typeof ApiGestaoMetaCostsRoute
+  '/api/gestao/missing-parts': typeof ApiGestaoMissingPartsRoute
   '/api/gestao/my-metrics': typeof ApiGestaoMyMetricsRoute
+  '/api/gestao/one-on-one-deck': typeof ApiGestaoOneOnOneDeckRouteWithChildren
   '/api/gestao/operator-history': typeof ApiGestaoOperatorHistoryRoute
   '/api/gestao/overview': typeof ApiGestaoOverviewRoute
   '/api/gestao/performance': typeof ApiGestaoPerformanceRoute
+  '/api/gestao/quality-analytics': typeof ApiGestaoQualityAnalyticsRoute
+  '/api/gestao/recurrence-categories': typeof ApiGestaoRecurrenceCategoriesRoute
   '/api/gestao/report-workflow': typeof ApiGestaoReportWorkflowRoute
   '/api/gestao/reports': typeof ApiGestaoReportsRoute
   '/api/gestao/reports-v2': typeof ApiGestaoReportsV2Route
@@ -2066,6 +2113,7 @@ export interface FileRoutesById {
   '/api/gestao/marketing-audit/inspect': typeof ApiGestaoMarketingAuditInspectRoute
   '/api/gestao/marketing-audit/overview': typeof ApiGestaoMarketingAuditOverviewRoute
   '/api/gestao/marketing-audit/settings': typeof ApiGestaoMarketingAuditSettingsRoute
+  '/api/gestao/one-on-one-deck/export': typeof ApiGestaoOneOnOneDeckExportRoute
   '/api/livechat/visitor/$visitorId': typeof ApiLivechatVisitorVisitorIdRoute
   '/api/settings/mcp-docs/export': typeof ApiSettingsMcpDocsExportRoute
   '/api/settings/rd-crm/callback': typeof ApiSettingsRdCrmCallbackRoute
@@ -2214,10 +2262,14 @@ export interface FileRouteTypes {
     | '/api/gestao/live'
     | '/api/gestao/messages'
     | '/api/gestao/meta-costs'
+    | '/api/gestao/missing-parts'
     | '/api/gestao/my-metrics'
+    | '/api/gestao/one-on-one-deck'
     | '/api/gestao/operator-history'
     | '/api/gestao/overview'
     | '/api/gestao/performance'
+    | '/api/gestao/quality-analytics'
+    | '/api/gestao/recurrence-categories'
     | '/api/gestao/report-workflow'
     | '/api/gestao/reports'
     | '/api/gestao/reports-v2'
@@ -2295,6 +2347,7 @@ export interface FileRouteTypes {
     | '/api/gestao/marketing-audit/inspect'
     | '/api/gestao/marketing-audit/overview'
     | '/api/gestao/marketing-audit/settings'
+    | '/api/gestao/one-on-one-deck/export'
     | '/api/livechat/visitor/$visitorId'
     | '/api/settings/mcp-docs/export'
     | '/api/settings/rd-crm/callback'
@@ -2441,10 +2494,14 @@ export interface FileRouteTypes {
     | '/api/gestao/live'
     | '/api/gestao/messages'
     | '/api/gestao/meta-costs'
+    | '/api/gestao/missing-parts'
     | '/api/gestao/my-metrics'
+    | '/api/gestao/one-on-one-deck'
     | '/api/gestao/operator-history'
     | '/api/gestao/overview'
     | '/api/gestao/performance'
+    | '/api/gestao/quality-analytics'
+    | '/api/gestao/recurrence-categories'
     | '/api/gestao/report-workflow'
     | '/api/gestao/reports'
     | '/api/gestao/reports-v2'
@@ -2522,6 +2579,7 @@ export interface FileRouteTypes {
     | '/api/gestao/marketing-audit/inspect'
     | '/api/gestao/marketing-audit/overview'
     | '/api/gestao/marketing-audit/settings'
+    | '/api/gestao/one-on-one-deck/export'
     | '/api/livechat/visitor/$visitorId'
     | '/api/settings/mcp-docs/export'
     | '/api/settings/rd-crm/callback'
@@ -2668,10 +2726,14 @@ export interface FileRouteTypes {
     | '/api/gestao/live'
     | '/api/gestao/messages'
     | '/api/gestao/meta-costs'
+    | '/api/gestao/missing-parts'
     | '/api/gestao/my-metrics'
+    | '/api/gestao/one-on-one-deck'
     | '/api/gestao/operator-history'
     | '/api/gestao/overview'
     | '/api/gestao/performance'
+    | '/api/gestao/quality-analytics'
+    | '/api/gestao/recurrence-categories'
     | '/api/gestao/report-workflow'
     | '/api/gestao/reports'
     | '/api/gestao/reports-v2'
@@ -2749,6 +2811,7 @@ export interface FileRouteTypes {
     | '/api/gestao/marketing-audit/inspect'
     | '/api/gestao/marketing-audit/overview'
     | '/api/gestao/marketing-audit/settings'
+    | '/api/gestao/one-on-one-deck/export'
     | '/api/livechat/visitor/$visitorId'
     | '/api/settings/mcp-docs/export'
     | '/api/settings/rd-crm/callback'
@@ -2887,10 +2950,14 @@ export interface RootRouteChildren {
   ApiGestaoLiveRoute: typeof ApiGestaoLiveRoute
   ApiGestaoMessagesRoute: typeof ApiGestaoMessagesRoute
   ApiGestaoMetaCostsRoute: typeof ApiGestaoMetaCostsRoute
+  ApiGestaoMissingPartsRoute: typeof ApiGestaoMissingPartsRoute
   ApiGestaoMyMetricsRoute: typeof ApiGestaoMyMetricsRoute
+  ApiGestaoOneOnOneDeckRoute: typeof ApiGestaoOneOnOneDeckRouteWithChildren
   ApiGestaoOperatorHistoryRoute: typeof ApiGestaoOperatorHistoryRoute
   ApiGestaoOverviewRoute: typeof ApiGestaoOverviewRoute
   ApiGestaoPerformanceRoute: typeof ApiGestaoPerformanceRoute
+  ApiGestaoQualityAnalyticsRoute: typeof ApiGestaoQualityAnalyticsRoute
+  ApiGestaoRecurrenceCategoriesRoute: typeof ApiGestaoRecurrenceCategoriesRoute
   ApiGestaoReportWorkflowRoute: typeof ApiGestaoReportWorkflowRoute
   ApiGestaoReportsRoute: typeof ApiGestaoReportsRoute
   ApiGestaoReportsV2Route: typeof ApiGestaoReportsV2Route
@@ -3571,6 +3638,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiGestaoReportWorkflowRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/gestao/recurrence-categories': {
+      id: '/api/gestao/recurrence-categories'
+      path: '/api/gestao/recurrence-categories'
+      fullPath: '/api/gestao/recurrence-categories'
+      preLoaderRoute: typeof ApiGestaoRecurrenceCategoriesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/gestao/quality-analytics': {
+      id: '/api/gestao/quality-analytics'
+      path: '/api/gestao/quality-analytics'
+      fullPath: '/api/gestao/quality-analytics'
+      preLoaderRoute: typeof ApiGestaoQualityAnalyticsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/gestao/performance': {
       id: '/api/gestao/performance'
       path: '/api/gestao/performance'
@@ -3592,11 +3673,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiGestaoOperatorHistoryRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/gestao/one-on-one-deck': {
+      id: '/api/gestao/one-on-one-deck'
+      path: '/api/gestao/one-on-one-deck'
+      fullPath: '/api/gestao/one-on-one-deck'
+      preLoaderRoute: typeof ApiGestaoOneOnOneDeckRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/gestao/my-metrics': {
       id: '/api/gestao/my-metrics'
       path: '/api/gestao/my-metrics'
       fullPath: '/api/gestao/my-metrics'
       preLoaderRoute: typeof ApiGestaoMyMetricsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/gestao/missing-parts': {
+      id: '/api/gestao/missing-parts'
+      path: '/api/gestao/missing-parts'
+      fullPath: '/api/gestao/missing-parts'
+      preLoaderRoute: typeof ApiGestaoMissingPartsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/gestao/meta-costs': {
@@ -4186,6 +4281,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/api/livechat/visitor/$visitorId'
       preLoaderRoute: typeof ApiLivechatVisitorVisitorIdRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/api/gestao/one-on-one-deck/export': {
+      id: '/api/gestao/one-on-one-deck/export'
+      path: '/export'
+      fullPath: '/api/gestao/one-on-one-deck/export'
+      preLoaderRoute: typeof ApiGestaoOneOnOneDeckExportRouteImport
+      parentRoute: typeof ApiGestaoOneOnOneDeckRoute
     }
     '/api/gestao/marketing-audit/settings': {
       id: '/api/gestao/marketing-audit/settings'
@@ -4859,6 +4961,19 @@ const ApiCrmProductsRouteWithChildren = ApiCrmProductsRoute._addFileChildren(
   ApiCrmProductsRouteChildren,
 )
 
+interface ApiGestaoOneOnOneDeckRouteChildren {
+  ApiGestaoOneOnOneDeckExportRoute: typeof ApiGestaoOneOnOneDeckExportRoute
+}
+
+const ApiGestaoOneOnOneDeckRouteChildren: ApiGestaoOneOnOneDeckRouteChildren = {
+  ApiGestaoOneOnOneDeckExportRoute: ApiGestaoOneOnOneDeckExportRoute,
+}
+
+const ApiGestaoOneOnOneDeckRouteWithChildren =
+  ApiGestaoOneOnOneDeckRoute._addFileChildren(
+    ApiGestaoOneOnOneDeckRouteChildren,
+  )
+
 interface ApiSettingsRdCrmRouteChildren {
   ApiSettingsRdCrmCallbackRoute: typeof ApiSettingsRdCrmCallbackRoute
   ApiSettingsRdCrmFieldsRoute: typeof ApiSettingsRdCrmFieldsRoute
@@ -4993,10 +5108,14 @@ const rootRouteChildren: RootRouteChildren = {
   ApiGestaoLiveRoute: ApiGestaoLiveRoute,
   ApiGestaoMessagesRoute: ApiGestaoMessagesRoute,
   ApiGestaoMetaCostsRoute: ApiGestaoMetaCostsRoute,
+  ApiGestaoMissingPartsRoute: ApiGestaoMissingPartsRoute,
   ApiGestaoMyMetricsRoute: ApiGestaoMyMetricsRoute,
+  ApiGestaoOneOnOneDeckRoute: ApiGestaoOneOnOneDeckRouteWithChildren,
   ApiGestaoOperatorHistoryRoute: ApiGestaoOperatorHistoryRoute,
   ApiGestaoOverviewRoute: ApiGestaoOverviewRoute,
   ApiGestaoPerformanceRoute: ApiGestaoPerformanceRoute,
+  ApiGestaoQualityAnalyticsRoute: ApiGestaoQualityAnalyticsRoute,
+  ApiGestaoRecurrenceCategoriesRoute: ApiGestaoRecurrenceCategoriesRoute,
   ApiGestaoReportWorkflowRoute: ApiGestaoReportWorkflowRoute,
   ApiGestaoReportsRoute: ApiGestaoReportsRoute,
   ApiGestaoReportsV2Route: ApiGestaoReportsV2Route,

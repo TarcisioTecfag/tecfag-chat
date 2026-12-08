@@ -1,10 +1,12 @@
 import { getAiPersona } from "./ai-persona";
+import type { SectorReportProfile } from "./gestao-scope";
 
 /**
- * PLAYBOOKS DE AUDITORIA DE ATENDIMENTO COMERCIAL POR TENANT
+ * PLAYBOOKS DE AUDITORIA, NPS IMPLÍCITO, RECORRÊNCIAS E PEÇAS FALTANTES POR TENANT E SETOR
  *
- * Define os critérios de Quality Assurance (QA) comercial e técnico utilizados
- * pela IA (Vertex AI Gemini) para auditar conversas de cada empresa.
+ * Define os critérios de Quality Assurance (QA), NPS implícito (0-10),
+ * classificação de recorrências e detecção de falta de peças/insumos utilizados
+ * pela IA (Google Vertex AI Gemini) para auditar conversas sem misturar tenants.
  */
 
 export const TECFAG_PLAYBOOK = `
@@ -12,7 +14,7 @@ export const TECFAG_PLAYBOOK = `
 O **Grupo Tecfag** é referência nacional no fornecimento de **máquinas industriais de embalagem, envasadoras, dosadoras, seladoras, datadores, empacotadoras, encapsuladoras, contadoras, rotuladoras, projetos industriais da linha Personnalité, peças de reposição e assistência técnica**.
 Os operadores avaliados são consultores técnico-comerciais B2B que atendem empresas e indústrias via WhatsApp com foco em diagnóstico produtivo, especificação correta do equipamento, demonstração técnica e fechamento de negócios.
 
-## PILARES E FLUXO IDEAL DE ATENDIMENTO (GRUPO TECFAG)
+## PILARES E FLUXO IDEAL DE ATENDIMENTO (COMERCIAL)
 
 1. AGILIDADE E ACOLHIMENTO EXECUTIVO (Pilar: Agilidade / SLA)
    - Atender prontamente (idealmente em até 5 minutos; tolerância máxima de SLA de 15 minutos em horário comercial).
@@ -28,11 +30,11 @@ Os operadores avaliados são consultores técnico-comerciais B2B que atendem emp
 3. APRESENTAÇÃO TÉCNICO-COMERCIAL E VALOR (Pilar: Qualificação & Clareza)
    - Explicar de forma clara e consultiva como a máquina resolve o gargalo produtivo do cliente.
    - Utilizar materiais de apoio quando pertinente (vídeos da máquina operando, fotos, ficha técnica, proposta formal).
-   - Respeitar rigorosamente a política comercial da Tecfag (apresentar condições oficiais de pagamento como PIX, parcelamento e entrada + saldo com clareza e segurança).
+   - Respeitar rigorosamente a política comercial da empresa (apresentar condições oficiais de pagamento com clareza e segurança).
 
 4. CONTORNO DE OBJEÇÕES (Pilar: Gestão de Objeções)
    - Nunca ignorar dúvidas ou objeções do cliente (preço, prazo de entrega, frete, garantia, assistência técnica, peças de reposição, diferença entre modelos).
-   - Validar a preocupação do cliente com argumentos técnicos (retorno sobre investimento, produtividade por hora, robustez em inox, suporte técnico nacional da Tecfag).
+   - Validar a preocupação do cliente com argumentos técnicos (retorno sobre investimento, produtividade por hora, robustez, suporte técnico nacional).
 
 5. FECHAMENTO E PRÓXIMO PASSO CLARO (Pilar: Fechamento & Follow-up)
    - Todo atendimento comercial deve terminar com um próximo passo concreto e datado (envio de orçamento formal, ligação técnica, validação de vídeo/amostra, retorno agendado após análise da diretoria/sócio).
@@ -49,7 +51,7 @@ Os operadores avaliados são consultores técnico-comerciais B2B que atendem emp
 ## COMPORTAMENTOS QUE VALORIZAM O SCORE
 - Personalização pelo nome do cliente e leitura atenta do histórico/triagem anterior.
 - Agilidade de resposta (< 5 min) e envio de áudios/mensagens claras e bem estruturadas.
-- Domínio técnico sobre o portfólio de máquinas Tecfag e orientação consultiva segura.
+- Domínio técnico sobre o portfólio de máquinas e orientação consultiva segura.
 - Contorno inteligente de objeções conectando o investimento ao ganho de produção e padronização da embalagem.
 - Definição explícita de próximo passo com data/horário ou chamada para ação clara.
 `;
@@ -95,6 +97,58 @@ Os operadores avaliados são consultores comerciais que atendem clientes B2B via
 - Encerramento forte com próximo passo claro e combinado.
 `;
 
+function buildPosVendaPlaybook(tenantId: string): string {
+  const persona = getAiPersona(tenantId);
+  return `
+## SOBRE O SETOR AUDITADO — PÓS-VENDA, SUPORTE TÉCNICO & ADMINISTRATIVO
+Empresa: **${persona.company}** (${persona.segment}).
+**ATENÇÃO CRÍTICA:** Este atendimento é de **Pós-Venda / Suporte Técnico / Administrativo**, NÃO é uma prospecção comercial de venda nova!
+**NUNCA** penalize o operador por "não tentar vender máquina nova" ou "não perguntar volume comercial". Avalie sob a ótica de **resolução de problemas, suporte técnico, logística/frete, entrega, garantia, documentação e experiência do cliente**.
+
+## PILARES DE QUALIDADE (PÓS-VENDA / SUPORTE / ADMINISTRATIVO)
+1. **Agilidade & Acolhimento (pillarScores.agility):** Responder prontamente em horário comercial, acolher o problema com empatia (especialmente se o cliente estiver com máquina parada ou entrega atrasada) e evitar que o cliente repita informações já enviadas.
+2. **Diagnóstico & Clareza Técnica (pillarScores.qualification):** Identificar corretamente o equipamento/pedido/NF, solicitar foto/vídeo/evidência quando necessário e dar instruções claras e didáticas.
+3. **Empatia & Gestão de Atrito (pillarScores.objectionHandling):** Responder todas as dúvidas/reclamações com transparência (sem se esquivar), mantendo calma e postura profissional mesmo diante de frustração.
+4. **Resolução & Acompanhamento (pillarScores.closingNextStep):** Resolver o chamado de forma efetiva OU dar encaminhamento/prazo concreto e verificável (agendamento de videochamada, rastreio, envio de NF, acionamento de garantia/peça), confirmando se restou alguma pendência.
+
+## COMPORTAMENTOS QUE PENALIZAM O SCORE E O NPS IMPLÍCITO
+- Demora longa sem justificativa ou deixar cliente com urgência/máquina parada sem retorno.
+- Resposta fria, defensiva, impaciente ou que transfere culpa sem oferecer caminho de solução.
+- Encerrar ou silenciar deixando o problema em aberto sem prazo ou próximo passo definido.
+- Pergunta/reclamação do cliente ignorada ou respondida pela metade.
+`;
+}
+
+function buildPecasPlaybook(tenantId: string): string {
+  const persona = getAiPersona(tenantId);
+  return `
+## SOBRE O SETOR AUDITADO — PEÇAS DE REPOSIÇÃO & INSUMOS
+Empresa: **${persona.company}** (${persona.segment}).
+Este atendimento pertence ao setor de **Peças & Insumos de Reposição**. O foco é identificar rapidamente a peça/insumo compatível com a máquina do cliente, checar disponibilidade em estoque/pronta entrega, informar valores/prazos/frete com precisão e agilizar a reposição para manter a operação do cliente rodando.
+
+## PILARES DE QUALIDADE (PEÇAS & INSUMOS)
+1. **Agilidade & Prontidão (pillarScores.agility):** Resposta rápida e objetiva para clientes que frequentemente precisam da peça com urgência.
+2. **Identificação Técnica da Peça (pillarScores.qualification):** Conferir modelo da máquina, voltagem, medida/foto da peça para evitar envio incorreto.
+3. **Transparência de Estoque, Prazo e Frete (pillarScores.objectionHandling):** Informar com clareza se há pronta entrega, prazo de importação/reposição, opções de envio e alternativas compatíveis quando faltar estoque.
+4. **Encaminhamento / Fechamento do Pedido (pillarScores.closingNextStep):** Confirmar dados, enviar orçamento/link ou orientar próximo passo claro caso a peça esteja em falta.
+`;
+}
+
+function buildFinanceiroPlaybook(tenantId: string): string {
+  const persona = getAiPersona(tenantId);
+  return `
+## SOBRE O SETOR AUDITADO — FINANCEIRO / COBRANÇA / FATURAMENTO
+Empresa: **${persona.company}**.
+Este atendimento pertence ao setor **Financeiro** (boletos, notas fiscais, comprovantes, prorrogação, baixas e dúvidas de faturamento). Não penalize por ausência de discurso comercial.
+
+## PILARES DE QUALIDADE (FINANCEIRO)
+1. **Agilidade & Cordialidade (pillarScores.agility):** Responder no prazo com tom educado e profissional.
+2. **Precisão & Clareza Documental (pillarScores.qualification):** Validar CNPJ/NF/parcela corretamente e explicar valores/vencimentos sem ambiguidade.
+3. **Contorno de Dúvidas / Negociação Respeitosa (pillarScores.objectionHandling):** Tratar contestações ou pedidos de prorrogação com respeito e clareza das políticas.
+4. **Resolução da Pendência (pillarScores.closingNextStep):** Enviar o boleto/NF/comprovante ou definir data e confirmação clara de baixa/retorno.
+`;
+}
+
 export function getAuditPlaybook(tenantId: string): string {
   if (tenantId === "tecfag") {
     return TECFAG_PLAYBOOK;
@@ -110,39 +164,103 @@ ${TECFAG_PLAYBOOK}
 `;
 }
 
-export const AUDIT_JSON_SCHEMA = `
-## CRITÉRIOS DE PONTUAÇÃO E SENTIMENTO
-- Avalie o atendimento de forma justa e analítica (0 a 100), considerando tanto a postura técnica/comercial do consultor quanto o contexto do cliente.
-- Faixas de Score Geral:
-  * 80 a 100 = Excelente (atendimento consultivo exemplar, ágil e direcionado ao fechamento)
-  * 60 a 79  = Regular / Atenção (atendeu, mas deixou lacunas de sondagem, tempo de resposta ou próximo passo)
-  * 0 a 59   = Crítico (falhas graves de SLA, objeção ignorada, abandono ou cliente frustrado)
-- Critério de Sentimento do Cliente ("clientSentiment"):
-  * "satisfeito": Cliente demonstra aprovação, agradece, avança na negociação ou confirma interesse.
-  * "neutro": Interação objetiva/transacional sem sinais claros de entusiasmo ou insatisfação.
-  * "frustrado": Cliente demonstra impaciência, reclama de demora/atendimento, contesta sem retorno ou desiste por falha de condução.
+export function getAuditPlaybookForProfile(
+  tenantId: string,
+  profile: SectorReportProfile,
+): string {
+  if (profile === "pos_venda") return buildPosVendaPlaybook(tenantId);
+  if (profile === "pecas") return buildPecasPlaybook(tenantId);
+  if (profile === "financeiro") return buildFinanceiroPlaybook(tenantId);
+  return getAuditPlaybook(tenantId);
+}
+
+export function buildAuditJsonSchema(options?: {
+  auditProfile?: SectorReportProfile;
+  categoriesBlock?: string;
+  detectMissingParts?: boolean;
+}): string {
+  const profile = options?.auditProfile ?? "comercial";
+  const detectMissingParts =
+    options?.detectMissingParts ?? (profile === "pecas" || profile === "pos_venda" || profile === "geral");
+
+  const recurrenceInstruction = options?.categoriesBlock
+    ? `
+## CLASSIFICAÇÃO DE RECORRÊNCIA (OBRIGATÓRIA)
+Classifique o assunto principal deste atendimento escolhendo EXATAMENTE uma chave ("categoryKey") da lista abaixo:
+${options.categoriesBlock}
+- Em "subtheme", descreva o problema/demanda específica em 3 a 8 palavras (ex.: "Resistência queimada sem aquecer", "Atraso de transportadora no rastreio", "Cotação de frete para SP").
+- Em "machineModel", extraia o código ou modelo da máquina/equipamento mencionado na conversa (ex.: "DZ-600", "TDM100P", "FQL-450A", "Seladora Contínua FR-900") ou null se nenhuma máquina/equipamento foi citado.
+- Em "issueResolved", retorne true se a solicitação/problema foi resolvida ou claramente encaminhada com solução aceita, false se ficou em aberto/sem resolução, ou null se não aplicável.`
+    : "";
+
+  const missingPartsInstruction = detectMissingParts
+    ? `
+## DETECÇÃO RIGOROSA DE PEÇAS / INSUMOS FALTANTES (DEMANDA SEM ESTOQUE)
+Analise se **o OPERADOR/ATENDENTE** informou explicitamente que a empresa **NÃO possui uma peça, insumo, componente ou item em pronta entrega / em estoque / disponível para venda imediata / fora de linha / aguardando importação**.
+- **REGRA ANTI-FALSO-POSITIVO:** Só preencha "missingParts" quando houver **evidência explícita na fala do operador** (ex.: "infelizmente não temos essa peça em pronta entrega", "estamos sem estoque dessa resistência no momento", "esse insumo acabou / não trabalhamos / só sob encomenda de 45 dias").
+- **NÃO** preencha se o cliente apenas perguntou se tem e o operador respondeu que TEM disponível, ou se o atendimento for sobre máquina nova comercial padrão sem falta de peça/insumo.
+- Se não houver falta explícita, retorne \`"missingParts": []\`.
+- Para cada item em falta detectado, cite em "evidenceQuote" o trecho literal curto (até 200 caracteres) da mensagem do operador que comprova a falta.`
+    : `
+## PEÇAS FALTANTES
+Se não houver declaração explícita de falta de peça/insumo em pronta entrega pelo operador, retorne \`"missingParts": []\`.`;
+
+  return `
+## CRITÉRIOS DE PONTUAÇÃO, NPS IMPLÍCITO E SENTIMENTO
+- Avalie o atendimento de forma justa e analítica:
+  1. **performanceScore (0 a 100):** qualidade técnica/operacional da condução do operador:
+     * 80 a 100 = Excelente (atendimento ágil, empático, claro e resolutivo)
+     * 60 a 79  = Regular / Atenção (atendeu, mas deixou lacunas de tempo, clareza ou encaminhamento)
+     * 0 a 59   = Crítico (falhas graves de SLA, pergunta ignorada, abandono, grosseria ou cliente frustrado)
+  2. **npsScore (0 a 10 — NPS Implícito IA):** estime com rigor qual nota de 0 a 10 o CLIENTE daria a este atendimento se respondesse a uma pesquisa NPS ao final:
+     * 9 a 10 = Promotor (cliente claramente satisfeito, agradeceu, problema resolvido/bem conduzido com agilidade e ótimo trato)
+     * 7 a 8  = Neutro / Passivo (atendimento funcional/ok, sem encantamento, ou pequena demora/ressalva sem atrito grave)
+     * 0 a 6  = Detrator (cliente frustrado, reclamou de demora/atendimento/recorrência, ficou sem resposta/solução, ou recebeu trato ruim)
+  3. **clientSentiment:** "satisfeito" | "neutro" | "frustrado"
+${recurrenceInstruction}
+${missingPartsInstruction}
 
 Responda APENAS com um objeto JSON válido, sem markdown, sem explicações fora do JSON:
 
 {
   "performanceScore": <número inteiro de 0 a 100>,
+  "npsScore": <número inteiro de 0 a 10>,
+  "npsReason": "<1 frase objetiva justificando a nota NPS implícita 0-10 sob a perspectiva do cliente>",
   "clientSentiment": "<satisfeito | neutro | frustrado>",
-  "hadLongResponseGap": <true se houve demora relevante > 15min sem justificativa, false caso contrário>,
-  "hadMissedObjection": <true se o cliente fez pergunta/objeção que foi ignorada ou mal respondida>,
-  "hadRudeLanguage": <true se houve linguagem ríspida, inadequada ou desatenta>,
-  "hadNoFollowUp": <true se o atendimento parou/encerrou sem definição clara de próximo passo quando cabia>,
+  "hadLongResponseGap": <true se houve demora relevante > 15min em horário comercial sem justificativa, false caso contrário>,
+  "hadMissedObjection": <true se o cliente fez pergunta/reclamação/objeção que foi ignorada ou mal respondida>,
+  "hadRudeLanguage": <true se houve linguagem ríspida, impaciente, inadequada ou desatenta>,
+  "hadNoFollowUp": <true se o atendimento parou/encerrou sem solução nem próximo passo/prazo claro quando cabia>,
   "pillarScores": {
     "agility": <número inteiro de 0 a 100 avaliando tempo de resposta e prontidão>,
-    "qualification": <número inteiro de 0 a 100 avaliando sondagem técnica e clareza na apresentação>,
-    "objectionHandling": <número inteiro de 0 a 100 avaliando respostas às dúvidas e contorno de objeções>,
-    "closingNextStep": <número inteiro de 0 a 100 avaliando condução para fechamento e definição de follow-up>
+    "qualification": <número inteiro de 0 a 100 avaliando diagnóstico técnico/entendimento e clareza>,
+    "objectionHandling": <número inteiro de 0 a 100 avaliando empatia, respostas às dúvidas e gestão de objeções/atritos>,
+    "closingNextStep": <número inteiro de 0 a 100 avaliando resolução, encaminhamento e definição de próximo passo>
   },
-  "detectedStage": "<abordagem | qualificacao | apresentacao | negociacao | fechamento | pos_venda>",
+  "detectedStage": "<abordagem | qualificacao | apresentacao | negociacao | fechamento | pos_venda | suporte | pecas | financeiro>",
   "commercialRiskLevel": "<baixo | medio | alto | critico>",
-  "summary": "<resumo executivo do atendimento em 2 a 3 frases objetivas dizendo o que o cliente buscava, como o consultor conduziu e em que pé parou>",
-  "strengths": "<o que o consultor fez bem de forma específica, citando trechos ou atitudes reais da conversa>",
-  "weaknesses": "<o que o consultor deixou a desejar de forma específica, citando o momento ou lacuna real. Se não houver falhas, escreva 'Nenhuma falha relevante identificada na condução deste atendimento.'>",
-  "actionableInsight": "<UMA recomendação executiva direta para a Diretoria/Gestor agir hoje sobre este atendimento ou consultor>",
-  "coachingMessageSuggestion": "<mensagem curta e construtiva em 1ª pessoa (1 a 2 frases) pronta para o gestor enviar ao consultor via Sussurro Interno orientando a ação prática neste atendimento>"
+  "recurrence": {
+    "categoryKey": "<chave exata da lista de categorias ou null se estritamente prospecção comercial padrão>",
+    "subtheme": "<resumo específico do motivo em 3 a 8 palavras ou null>",
+    "machineModel": "<código/modelo da máquina citada ou null>",
+    "issueResolved": <true | false | null>
+  },
+  "missingParts": [
+    {
+      "partName": "<nome claro da peça ou insumo em falta>",
+      "partType": "<peca | insumo | equipamento>",
+      "machineModel": "<modelo da máquina associada ou null>",
+      "evidenceQuote": "<trecho literal curto da fala do operador confirmando indisponibilidade/sem pronta entrega>",
+      "confidence": <número entre 0.5 e 1.0>
+    }
+  ],
+  "summary": "<resumo executivo do atendimento em 2 a 3 frases objetivas dizendo o que o cliente precisava, como o operador conduziu e o desfecho>",
+  "strengths": "<o que o operador fez bem de forma específica, citando trechos ou atitudes reais da conversa>",
+  "weaknesses": "<o que o operador deixou a desejar de forma específica, citando o momento ou lacuna real. Se não houver falhas, escreva 'Nenhuma falha relevante identificada na condução deste atendimento.'>",
+  "actionableInsight": "<UMA recomendação executiva direta para o Gestor agir hoje sobre este atendimento ou operador>",
+  "coachingMessageSuggestion": "<mensagem curta e construtiva em 1ª pessoa (1 a 2 frases) pronta para o gestor enviar ao operador via Sussurro Interno orientando a ação prática neste atendimento>"
 }
 `;
+}
+
+export const AUDIT_JSON_SCHEMA = buildAuditJsonSchema();
