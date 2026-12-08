@@ -1067,13 +1067,7 @@ export const Route = createFileRoute("/api/gestao/performance")({
               ? Math.round(validQaScoresGlobal.reduce((a, b) => a + b, 0) / validQaScoresGlobal.length)
               : null;
           const globalNpsSummary = computeNpsSummary(
-            scopedGlobalAudits.map((a) =>
-              typeof a.npsScore === "number"
-                ? a.npsScore
-                : typeof a.performanceScore === "number"
-                  ? Math.round(a.performanceScore / 10)
-                  : null,
-            ),
+            scopedGlobalAudits.map((a) => (typeof a.npsScore === "number" ? a.npsScore : null)),
           );
 
           // Tempo de assunção pós-transferência SDR
@@ -1446,13 +1440,7 @@ export const Route = createFileRoute("/api/gestao/performance")({
               const qaScore =
                 opScores.length > 0 ? Math.round(opScores.reduce((a, b) => a + b, 0) / opScores.length) : null;
               const opNpsSummary = computeNpsSummary(
-                opAudits.map((a) =>
-                  typeof a.npsScore === "number"
-                    ? a.npsScore
-                    : typeof a.performanceScore === "number"
-                      ? Math.round(a.performanceScore / 10)
-                      : null,
-                ),
+                opAudits.map((a) => (typeof a.npsScore === "number" ? a.npsScore : null)),
               );
 
               // Atividades, ligações e tarefas do consultor

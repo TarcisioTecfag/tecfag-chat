@@ -652,13 +652,8 @@ export async function buildOneOnOneDeck(params: {
   const seenCriticalKey = new Set<string>();
 
   for (const a of curAudits) {
-    const nps =
-      typeof a.npsScore === "number"
-        ? a.npsScore
-        : typeof a.performanceScore === "number"
-          ? Math.round(a.performanceScore / 10)
-          : null;
-    if ((nps !== null && nps <= 6) || a.clientSentiment === "frustrado") {
+    const nps = typeof a.npsScore === "number" ? a.npsScore : null;
+    if ((nps !== null && nps <= 6) || (nps !== null && a.clientSentiment === "frustrado")) {
       const k = `aud:${a.conversationId}`;
       if (seenCriticalKey.has(k)) continue;
       seenCriticalKey.add(k);
@@ -728,16 +723,12 @@ export async function buildOneOnOneDeck(params: {
         opSla.length > 0 ? Math.round(((opSla.length - opOverdue) / opSla.length) * 100) : null;
 
       const opAudits = curAudits.filter((a) => a.operatorId === opId);
+      const opNativeAudits = opAudits.filter((a) => typeof a.npsScore === "number");
       const npsSummary = computeNpsSummary(
-        opAudits.map((a) =>
-          typeof a.npsScore === "number"
-            ? a.npsScore
-            : typeof a.performanceScore === "number"
-              ? Math.round(a.performanceScore / 10)
-              : null,
-        ),
+        opNativeAudits.map((a) => (typeof a.npsScore === "number" ? a.npsScore : null)),
       );
-      const perfVals = opAudits
+      const perfSource = opNativeAudits.length > 0 ? opNativeAudits : opAudits;
+      const perfVals = perfSource
         .map((a) => a.performanceScore)
         .filter((v): v is number => typeof v === "number");
       const avgQaScore =
@@ -882,22 +873,10 @@ export async function buildOneOnOneDeck(params: {
     totalSlaSamples > 0 ? Math.round((withinSlaCount / totalSlaSamples) * 1000) / 10 : null;
 
   const globalNps = computeNpsSummary(
-    curAudits.map((a) =>
-      typeof a.npsScore === "number"
-        ? a.npsScore
-        : typeof a.performanceScore === "number"
-          ? Math.round(a.performanceScore / 10)
-          : null,
-    ),
+    curAudits.map((a) => (typeof a.npsScore === "number" ? a.npsScore : null)),
   );
   const prevGlobalNps = computeNpsSummary(
-    prevAudits.map((a) =>
-      typeof a.npsScore === "number"
-        ? a.npsScore
-        : typeof a.performanceScore === "number"
-          ? Math.round(a.performanceScore / 10)
-          : null,
-    ),
+    prevAudits.map((a) => (typeof a.npsScore === "number" ? a.npsScore : null)),
   );
   const resolvedAll = curAudits.filter((a) => typeof a.issueResolved === "boolean");
   const resolutionRatePct =
@@ -909,17 +888,27 @@ export async function buildOneOnOneDeck(params: {
 
   const totalHandled = totalCurConvs.size;
   const prevTotalHandled = totalPrevConvs.size;
-  const handledDeltaPct = prevStart ? computeSafeDeltaPct(totalHandled, prevTotalHandled) : null;
+  // Proteção contra distorção "+999%" quando o período anterior é pré-virada (< 20 atendimentos nativos)
+  const hasReliablePrevBaseline = Boolean(prevStart) && (prevTotalHandled >= 20 || totalHandled < 20);
+  const handledDeltaPct = hasReliablePrevBaseline
+    ? computeSafeDeltaPct(totalHandled, prevTotalHandled)
+    : null;
 
   const summaryLine =
     handledDeltaPct !== null
       ? `O volume de atendimentos ${handledDeltaPct >= 0 ? `cresceu ${handledDeltaPct}%` : `variou ${handledDeltaPct}%`} frente a ${period.previousLabel || "o período anterior"}. Mediana de resposta em ${formatDurationShortPt(overallMedianSeconds)}${
           globalNps.npsIndex !== null
-            ? ` e NPS Implícito IA em ${globalNps.npsIndex} (${globalNps.avgNps10}/10).`
+            ? ` e NPS Implícito IA em ${globalNps.npsIndex} (${globalNps.avgNps10}/10 em ${globalNps.sampleCount} aval.).`
             : "."
         }`
-      : `Consolidado de ${totalHandled} atendimentos no período, com mediana de resposta em ${formatDurationShortPt(overallMedianSeconds)}${
-          globalNps.npsIndex !== null ? ` e NPS Implícito IA em ${globalNps.npsIndex}.` : "."
+      : `Consolidado de ${totalHandled} atendimentos no período${
+          prevStart && prevTotalHandled > 0 && prevTotalHandled < 20
+            ? ` (base anterior pré-virada com ${prevTotalHandled} registros)`
+            : ""
+        }, com mediana de resposta em ${formatDurationShortPt(overallMedianSeconds)}${
+          globalNps.npsIndex !== null
+            ? ` e NPS Implícito IA em ${globalNps.npsIndex} (${globalNps.avgNps10}/10).`
+            : "."
         }`;
 
   // ── 6. Destaques do Período (Slide 06) ──

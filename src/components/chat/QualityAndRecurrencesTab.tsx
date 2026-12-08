@@ -101,6 +101,7 @@ interface QualityAnalyticsPayload {
   coverage: {
     auditedCount: number;
     withStructuredNpsCount: number;
+    legacyExcludedCount?: number;
     eligiblePendingCount: number;
     pendingInQueueCount: number;
   };
@@ -877,6 +878,9 @@ export function QualityAndRecurrencesTab({
               <p className="text-[11px] text-muted-foreground">
                 Atendimentos finalizados e conversas inativas há 24h entram automaticamente; clique
                 ao lado para enriquecer o período selecionado agora.
+                {(qualityData?.coverage?.legacyExcludedCount ?? 0) > 0
+                  ? ` (${qualityData?.coverage?.legacyExcludedCount} auditoria(s) comercial(is) antiga(s) pré-NPS ficam de fora do índice para manter a precisão.)`
+                  : ""}
               </p>
             </div>
           </div>

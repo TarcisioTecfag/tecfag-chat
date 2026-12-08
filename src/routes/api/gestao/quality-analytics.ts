@@ -97,15 +97,14 @@ function extractRows<T = Record<string, unknown>>(result: unknown): T[] {
   return [];
 }
 
-function deriveAuditNpsScore(row: {
-  npsScore: number | null;
-  performanceScore: number | null;
-}): number | null {
+/**
+ * Retorna exclusivamente o NPS Implícito IA nativo (0–10) gerado pelo motor 0082.
+ * Auditorias legadas pré-0082 (npsScore === null) NÃO entram no índice NPS oficial
+ * para evitar contaminação de playbooks comerciais antigos em equipes de Suporte/Pós-Venda/Peças.
+ */
+function getNativeAuditNpsScore(row: { npsScore: number | null }): number | null {
   if (typeof row.npsScore === "number" && Number.isFinite(row.npsScore)) {
     return Math.max(0, Math.min(10, Math.round(row.npsScore)));
-  }
-  if (typeof row.performanceScore === "number" && Number.isFinite(row.performanceScore)) {
-    return Math.max(0, Math.min(10, Math.round(row.performanceScore / 10)));
   }
   return null;
 }
@@ -191,6 +190,7 @@ export const Route = createFileRoute("/api/gestao/quality-analytics")({
                   coverage: {
                     auditedCount: 0,
                     withStructuredNpsCount: 0,
+                    legacyExcludedCount: 0,
                     eligiblePendingCount: 0,
                     pendingInQueueCount: 0,
                   },
@@ -398,16 +398,22 @@ export const Route = createFileRoute("/api/gestao/quality-analytics")({
               const opMap = new Map(allOperators.map((o) => [o.id, o]));
               const secMap = new Map(allSectors.map((s) => [s.id, s.name]));
 
-              // ── 1. Bloco NPS Implícito IA ──
-              const currentNpsScores = currentAudits.map(deriveAuditNpsScore);
-              const prevNpsScores = prevAudits.map(deriveAuditNpsScore);
-              const currentNps = computeNpsSummary(currentNpsScores);
-              const prevNps = computeNpsSummary(prevNpsScores);
+              // ── 1. Bloco NPS Implícito IA (estritamente sobre auditorias nativas com nps_score) ──
+              const nativeCurrentAudits = currentAudits.filter(
+                (a) => getNativeAuditNpsScore(a) !== null,
+              );
+              const nativePrevAudits = prevAudits.filter((a) => getNativeAuditNpsScore(a) !== null);
 
-              const validPerfCur = currentAudits
+              const currentNps = computeNpsSummary(nativeCurrentAudits.map(getNativeAuditNpsScore));
+              const prevNps = computeNpsSummary(nativePrevAudits.map(getNativeAuditNpsScore));
+
+              const qaSourceCur =
+                nativeCurrentAudits.length > 0 ? nativeCurrentAudits : currentAudits;
+              const qaSourcePrev = nativePrevAudits.length > 0 ? nativePrevAudits : prevAudits;
+              const validPerfCur = qaSourceCur
                 .map((a) => a.performanceScore)
                 .filter((v): v is number => typeof v === "number" && Number.isFinite(v));
-              const validPerfPrev = prevAudits
+              const validPerfPrev = qaSourcePrev
                 .map((a) => a.performanceScore)
                 .filter((v): v is number => typeof v === "number" && Number.isFinite(v));
               const avgScore100 =
@@ -419,20 +425,22 @@ export const Route = createFileRoute("/api/gestao/quality-analytics")({
                   ? Math.round(validPerfPrev.reduce((s, v) => s + v, 0) / validPerfPrev.length)
                   : null;
 
+              const frictionSource =
+                nativeCurrentAudits.length > 0 ? nativeCurrentAudits : currentAudits;
               const frictionFactors = {
-                longResponseGap: currentAudits.filter((a) => a.hadLongResponseGap).length,
-                missedObjection: currentAudits.filter((a) => a.hadMissedObjection).length,
-                rudeLanguage: currentAudits.filter((a) => a.hadRudeLanguage).length,
-                noFollowUp: currentAudits.filter((a) => a.hadNoFollowUp).length,
-                unresolved: currentAudits.filter((a) => a.issueResolved === false).length,
-                frustratedClient: currentAudits.filter((a) => a.clientSentiment === "frustrado")
+                longResponseGap: frictionSource.filter((a) => a.hadLongResponseGap).length,
+                missedObjection: frictionSource.filter((a) => a.hadMissedObjection).length,
+                rudeLanguage: frictionSource.filter((a) => a.hadRudeLanguage).length,
+                noFollowUp: frictionSource.filter((a) => a.hadNoFollowUp).length,
+                unresolved: frictionSource.filter((a) => a.issueResolved === false).length,
+                frustratedClient: frictionSource.filter((a) => a.clientSentiment === "frustrado")
                   .length,
               };
 
-              // Tendência diária/período de NPS
+              // Tendência diária/período de NPS (apenas NPS nativo)
               const npsByDay = new Map<string, number[]>();
-              for (const a of currentAudits) {
-                const nps = deriveAuditNpsScore(a);
+              for (const a of nativeCurrentAudits) {
+                const nps = getNativeAuditNpsScore(a);
                 if (nps === null) continue;
                 const ts = a.auditedAt ?? a.createdAt;
                 const dKey = getBrtDateParts(ts instanceof Date ? ts : new Date(ts)).dateStr;
@@ -455,17 +463,21 @@ export const Route = createFileRoute("/api/gestao/quality-analytics")({
                 };
               });
 
-              // Ranking NPS por operador (com delta vs. período anterior)
-              const curByOp = new Map<string, typeof currentAudits>();
-              const prevByOp = new Map<string, typeof prevAudits>();
-              for (const a of currentAudits) {
+              // Ranking NPS por operador (com escopo estrito de equipe quando filtrado)
+              const scopedOpSet =
+                gestaoScope.isFiltered && scopedOpIds ? new Set(scopedOpIds) : null;
+              const curByOp = new Map<string, typeof nativeCurrentAudits>();
+              const prevByOp = new Map<string, typeof nativePrevAudits>();
+              for (const a of nativeCurrentAudits) {
                 if (!a.operatorId) continue;
+                if (scopedOpSet && !scopedOpSet.has(a.operatorId)) continue;
                 const arr = curByOp.get(a.operatorId) ?? [];
                 arr.push(a);
                 curByOp.set(a.operatorId, arr);
               }
-              for (const a of prevAudits) {
+              for (const a of nativePrevAudits) {
                 if (!a.operatorId) continue;
+                if (scopedOpSet && !scopedOpSet.has(a.operatorId)) continue;
                 const arr = prevByOp.get(a.operatorId) ?? [];
                 arr.push(a);
                 prevByOp.set(a.operatorId, arr);
@@ -475,9 +487,9 @@ export const Route = createFileRoute("/api/gestao/quality-analytics")({
                 .map(([opId, rows]) => {
                   const op = opMap.get(opId);
                   const secInfo = gestaoScope.operatorSectorMap.get(opId);
-                  const curSummary = computeNpsSummary(rows.map(deriveAuditNpsScore));
+                  const curSummary = computeNpsSummary(rows.map(getNativeAuditNpsScore));
                   const prevSummary = computeNpsSummary(
-                    (prevByOp.get(opId) ?? []).map(deriveAuditNpsScore),
+                    (prevByOp.get(opId) ?? []).map(getNativeAuditNpsScore),
                   );
                   const perfVals = rows
                     .map((r) => r.performanceScore)
@@ -521,22 +533,29 @@ export const Route = createFileRoute("/api/gestao/quality-analytics")({
                     (b.npsIndex ?? -999) - (a.npsIndex ?? -999) || b.auditedCount - a.auditedCount,
                 );
 
-              // NPS por setor
-              const curBySec = new Map<string, typeof currentAudits>();
-              for (const a of currentAudits) {
+              // NPS por setor (apenas NPS nativo; quando filtrado por setores, mantém os setores do escopo)
+              const selectedSectorSet =
+                gestaoScope.isFiltered && gestaoScope.selectedSectorIds.length > 0
+                  ? new Set(gestaoScope.selectedSectorIds)
+                  : null;
+              const curBySec = new Map<string, typeof nativeCurrentAudits>();
+              for (const a of nativeCurrentAudits) {
                 const sid =
                   a.sectorId ||
                   (a.operatorId
                     ? gestaoScope.operatorSectorMap.get(a.operatorId)?.sectorId
                     : null) ||
                   "__unassigned__";
+                if (selectedSectorSet && sid !== "__unassigned__" && !selectedSectorSet.has(sid)) {
+                  continue;
+                }
                 const arr = curBySec.get(sid) ?? [];
                 arr.push(a);
                 curBySec.set(sid, arr);
               }
               const bySector = Array.from(curBySec.entries())
                 .map(([sid, rows]) => {
-                  const summary = computeNpsSummary(rows.map(deriveAuditNpsScore));
+                  const summary = computeNpsSummary(rows.map(getNativeAuditNpsScore));
                   return {
                     sectorId: sid === "__unassigned__" ? null : sid,
                     sectorName:
@@ -550,10 +569,10 @@ export const Route = createFileRoute("/api/gestao/quality-analytics")({
                 })
                 .sort((a, b) => b.auditedCount - a.auditedCount);
 
-              // Casos detratores / frustrados para ação rápida do gestor
-              const detractorCases = currentAudits
+              // Casos detratores / frustrados para ação rápida do gestor (apenas NPS nativo)
+              const detractorCases = nativeCurrentAudits
                 .filter((a) => {
-                  const nps = deriveAuditNpsScore(a);
+                  const nps = getNativeAuditNpsScore(a);
                   return (nps !== null && nps <= 6) || a.clientSentiment === "frustrado";
                 })
                 .slice(0, 30)
@@ -572,7 +591,7 @@ export const Route = createFileRoute("/api/gestao/quality-analytics")({
                       ? gestaoScope.operatorSectorMap.get(a.operatorId)?.sectorName
                       : null) ??
                     "Sem setor",
-                  npsScore: deriveAuditNpsScore(a),
+                  npsScore: getNativeAuditNpsScore(a),
                   performanceScore: a.performanceScore,
                   clientSentiment: a.clientSentiment,
                   recurrenceCategoryLabel:
@@ -609,7 +628,7 @@ export const Route = createFileRoute("/api/gestao/quality-analytics")({
               const byCategory = Array.from(catGroups.entries())
                 .map(([key, rows]) => {
                   const prevCount = prevCatCounts.get(key) ?? 0;
-                  const npsSummary = computeNpsSummary(rows.map(deriveAuditNpsScore));
+                  const npsSummary = computeNpsSummary(rows.map(getNativeAuditNpsScore));
                   const resolvedSample = rows.filter((r) => typeof r.issueResolved === "boolean");
                   const resolvedOk = resolvedSample.filter((r) => r.issueResolved === true).length;
                   return {
@@ -658,7 +677,7 @@ export const Route = createFileRoute("/api/gestao/quality-analytics")({
               const byMachine = Array.from(machineGroups.entries())
                 .map(([model, rows]) => {
                   const prevCount = prevMachineCounts.get(model) ?? 0;
-                  const npsSummary = computeNpsSummary(rows.map(deriveAuditNpsScore));
+                  const npsSummary = computeNpsSummary(rows.map(getNativeAuditNpsScore));
                   const catBreakdownMap = new Map<
                     string,
                     { key: string; label: string; count: number }
@@ -753,7 +772,7 @@ export const Route = createFileRoute("/api/gestao/quality-analytics")({
                 subtheme: a.recurrenceSubtheme,
                 machineModel: a.machineModel,
                 issueResolved: a.issueResolved,
-                npsScore: deriveAuditNpsScore(a),
+                npsScore: getNativeAuditNpsScore(a),
                 performanceScore: a.performanceScore,
                 clientSentiment: a.clientSentiment,
                 summary: a.summary,
@@ -809,7 +828,8 @@ export const Route = createFileRoute("/api/gestao/quality-analytics")({
                 scopeMeta: serializeGestaoScopeMeta(gestaoScope),
                 coverage: {
                   auditedCount: currentAudits.length,
-                  withStructuredNpsCount: currentAudits.filter((a) => a.npsScore !== null).length,
+                  withStructuredNpsCount: nativeCurrentAudits.length,
+                  legacyExcludedCount: currentAudits.length - nativeCurrentAudits.length,
                   eligiblePendingCount,
                   pendingInQueueCount,
                 },

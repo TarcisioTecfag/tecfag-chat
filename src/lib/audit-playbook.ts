@@ -164,10 +164,7 @@ ${TECFAG_PLAYBOOK}
 `;
 }
 
-export function getAuditPlaybookForProfile(
-  tenantId: string,
-  profile: SectorReportProfile,
-): string {
+export function getAuditPlaybookForProfile(tenantId: string, profile: SectorReportProfile): string {
   if (profile === "pos_venda") return buildPosVendaPlaybook(tenantId);
   if (profile === "pecas") return buildPecasPlaybook(tenantId);
   if (profile === "financeiro") return buildFinanceiroPlaybook(tenantId);
@@ -181,7 +178,8 @@ export function buildAuditJsonSchema(options?: {
 }): string {
   const profile = options?.auditProfile ?? "comercial";
   const detectMissingParts =
-    options?.detectMissingParts ?? (profile === "pecas" || profile === "pos_venda" || profile === "geral");
+    options?.detectMissingParts ??
+    (profile === "pecas" || profile === "pos_venda" || profile === "geral");
 
   const recurrenceInstruction = options?.categoriesBlock
     ? `
@@ -189,33 +187,37 @@ export function buildAuditJsonSchema(options?: {
 Classifique o assunto principal deste atendimento escolhendo EXATAMENTE uma chave ("categoryKey") da lista abaixo:
 ${options.categoriesBlock}
 - Em "subtheme", descreva o problema/demanda específica em 3 a 8 palavras (ex.: "Resistência queimada sem aquecer", "Atraso de transportadora no rastreio", "Cotação de frete para SP").
-- Em "machineModel", extraia o código ou modelo da máquina/equipamento mencionado na conversa (ex.: "DZ-600", "TDM100P", "FQL-450A", "Seladora Contínua FR-900") ou null se nenhuma máquina/equipamento foi citado.
-- Em "issueResolved", retorne true se a solicitação/problema foi resolvida ou claramente encaminhada com solução aceita, false se ficou em aberto/sem resolução, ou null se não aplicável.`
+- Em "machineModel", extraia o código/modelo da máquina de forma padronizada e compacta, SEM espaços extras entre letras e números (ex.: "FRD1000", "DGF1000", "DZ280/2SE", "TDM100F", "FQL450A/T", "FX800", "FP100") ou null se nenhuma máquina foi citada. Evite rótulos genéricos como "Seladora" ou "Dosadora" quando o código exato existir na conversa.
+- Em "issueResolved", retorne true se a solicitação/problema foi resolvida ou claramente encaminhada com solução/prazo aceito pelo cliente, false se ficou em aberto/sem resolução, ou null se não aplicável.`
     : "";
 
   const missingPartsInstruction = detectMissingParts
     ? `
 ## DETECÇÃO RIGOROSA DE PEÇAS / INSUMOS FALTANTES (DEMANDA SEM ESTOQUE)
-Analise se **o OPERADOR/ATENDENTE** informou explicitamente que a empresa **NÃO possui uma peça, insumo, componente ou item em pronta entrega / em estoque / disponível para venda imediata / fora de linha / aguardando importação**.
-- **REGRA ANTI-FALSO-POSITIVO:** Só preencha "missingParts" quando houver **evidência explícita na fala do operador** (ex.: "infelizmente não temos essa peça em pronta entrega", "estamos sem estoque dessa resistência no momento", "esse insumo acabou / não trabalhamos / só sob encomenda de 45 dias").
-- **NÃO** preencha se o cliente apenas perguntou se tem e o operador respondeu que TEM disponível, ou se o atendimento for sobre máquina nova comercial padrão sem falta de peça/insumo.
-- Se não houver falta explícita, retorne \`"missingParts": []\`.
+Analise se **o OPERADOR/ATENDENTE** informou explicitamente que a empresa **NÃO possui uma peça de reposição ou insumo em pronta entrega / em estoque / disponível para envio imediato** (ex.: sem estoque, fora de linha, não fornecemos, aguardando importação de 30–90 dias, precisa cotar com compras por falta).
+- **REGRAS ANTI-FALSO-POSITIVO (OBRIGATÓRIAS):**
+  1. Só preencha "missingParts" quando houver **declaração explícita de indisponibilidade/falta na fala do operador** (ex.: "estamos sem estoque dessa resistência", "não temos a pronta entrega, importação 45 dias", "não fornecemos esse item").
+  2. **NUNCA** preencha se o operador disse que **TEM** em estoque, mesmo em pouca quantidade (ex.: "tenho 1 unidade em estoque a pronta entrega", "tenho 5 unidades disponíveis para envio imediato").
+  3. **NUNCA** preencha erro de nota fiscal/expedição onde o item apenas não foi enviado junto na caixa (ex.: "o cartucho não está incluso na nota, vamos enviar separado pelos Correios").
+  4. **NUNCA** preencha máquinas inteiras/equipamentos completos em atraso de entrega comercial — foque estritamente em **peças de reposição e insumos** (\`partType\`: \`"peca"\` ou \`"insumo"\`).
+  5. **NUNCA** use nomes genéricos de índice de orçamento sem o nome real da peça (PROIBIDO: "Item 20", "Item 49", "Item 003", "item 2 (não especificado)"). Extraia o nome técnico real da peça citado na conversa (ex.: "Suporte Baquelite", "Bloco de Ajuste Superior", "Contra Faca", "Anel O-ring", "CLP") — se o nome técnico real da peça não aparecer em nenhum trecho legível da conversa, NÃO invente e omita o item.
+- Se não houver falta explícita real de peça/insumo, retorne \`"missingParts": []\`.
 - Para cada item em falta detectado, cite em "evidenceQuote" o trecho literal curto (até 200 caracteres) da mensagem do operador que comprova a falta.`
     : `
 ## PEÇAS FALTANTES
 Se não houver declaração explícita de falta de peça/insumo em pronta entrega pelo operador, retorne \`"missingParts": []\`.`;
 
   return `
-## CRITÉRIOS DE PONTUAÇÃO, NPS IMPLÍCITO E SENTIMENTO
-- Avalie o atendimento de forma justa e analítica:
-  1. **performanceScore (0 a 100):** qualidade técnica/operacional da condução do operador:
-     * 80 a 100 = Excelente (atendimento ágil, empático, claro e resolutivo)
-     * 60 a 79  = Regular / Atenção (atendeu, mas deixou lacunas de tempo, clareza ou encaminhamento)
-     * 0 a 59   = Crítico (falhas graves de SLA, pergunta ignorada, abandono, grosseria ou cliente frustrado)
-  2. **npsScore (0 a 10 — NPS Implícito IA):** estime com rigor qual nota de 0 a 10 o CLIENTE daria a este atendimento se respondesse a uma pesquisa NPS ao final:
-     * 9 a 10 = Promotor (cliente claramente satisfeito, agradeceu, problema resolvido/bem conduzido com agilidade e ótimo trato)
-     * 7 a 8  = Neutro / Passivo (atendimento funcional/ok, sem encantamento, ou pequena demora/ressalva sem atrito grave)
-     * 0 a 6  = Detrator (cliente frustrado, reclamou de demora/atendimento/recorrência, ficou sem resposta/solução, ou recebeu trato ruim)
+## CRITÉRIOS DE PONTUAÇÃO, NPS IMPLÍCITO E SENTIMENTO (CALIBRAGEM JUSTA)
+- Avalie o atendimento do **consultor humano neste ciclo atual** de forma justa, equilibrada e baseada exclusivamente em evidências reais:
+  1. **performanceScore (0 a 100):** qualidade técnica/operacional da condução do consultor humano:
+     * 80 a 100 = Excelente (atendimento ágil no expediente útil, empático, claro e resolutivo ou bem encaminhado)
+     * 60 a 79  = Regular / Atenção (atendeu, mas deixou lacunas concretas de agilidade útil, clareza ou encaminhamento)
+     * 0 a 59   = Crítico (falhas graves comprovadas: abandono em horário comercial, pergunta ignorada, erro sério, grosseria ou cliente irritado sem tratativa)
+  2. **npsScore (0 a 10 — NPS Implícito IA):** estime com realismo qual nota de 0 a 10 o CLIENTE daria ao atendimento recebido neste ciclo:
+     * **9 a 10 = Promotor:** problema resolvido OU encaminhamento claro com prazo/solução aceita, atendimento cordial/empático sem atrito relevante — especialmente quando o cliente encerra satisfeito ou agradecendo ("obrigado", "maravilha", "fechou", "perfeito").
+     * **7 a 8 = Neutro / Passivo:** atendimento funcional/correto sem encantamento claro, ou com pequena demora/transferência/falta de estoque da empresa bem conduzida pelo operador, sem irritação grave do cliente.
+     * **0 a 6 = Detrator:** SOMENTE quando houver falha concreta que prejudicou a experiência neste ciclo (cliente demonstrou frustração/reclamação explícita, ficou horas sem resposta dentro do expediente 08h–18h sem justificativa, recebeu orçamento/áudio errado ou ficou sem solução/encaminhamento). **NÃO dê 0–6 se o único problema for falta de estoque/importação da empresa conduzida com transparência e empatia pelo consultor.**
   3. **clientSentiment:** "satisfeito" | "neutro" | "frustrado"
 ${recurrenceInstruction}
 ${missingPartsInstruction}
@@ -227,7 +229,7 @@ Responda APENAS com um objeto JSON válido, sem markdown, sem explicações fora
   "npsScore": <número inteiro de 0 a 10>,
   "npsReason": "<1 frase objetiva justificando a nota NPS implícita 0-10 sob a perspectiva do cliente>",
   "clientSentiment": "<satisfeito | neutro | frustrado>",
-  "hadLongResponseGap": <true se houve demora relevante > 15min em horário comercial sem justificativa, false caso contrário>,
+  "hadLongResponseGap": <true SOMENTE se houve demora relevante (>30min ou múltiplas demoras >15min) DENTRO do horário comercial Seg–Sex 08h–18h BRT sem justificativa que prejudicou o cliente; false para esperas noturnas, pré-08h, fins de semana ou pausas combinadas>,
   "hadMissedObjection": <true se o cliente fez pergunta/reclamação/objeção que foi ignorada ou mal respondida>,
   "hadRudeLanguage": <true se houve linguagem ríspida, impaciente, inadequada ou desatenta>,
   "hadNoFollowUp": <true se o atendimento parou/encerrou sem solução nem próximo passo/prazo claro quando cabia>,

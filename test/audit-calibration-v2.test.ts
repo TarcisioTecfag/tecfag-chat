@@ -1,0 +1,319 @@
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import {
+  computeBusinessSecondsBetween,
+  computeCycleBusinessSlaMetrics,
+  selectActiveAuditCycleMessages,
+  validateMissingPartSignalFactual,
+} from "../src/lib/audit-cycle-policy";
+import { normalizeMachineModelForTenant, normalizePartName } from "../src/lib/recurrence-taxonomy";
+
+describe("Calibração Factual 0082 v2 — Corte de Ciclo, SLA Útil, Peças & Normalização", () => {
+  test("bloqueia conversas que só possuem histórico legado rd_conversas (caso Gabriel Navarro OXQuim)", () => {
+    const res = selectActiveAuditCycleMessages([
+      {
+        senderType: "client",
+        senderName: "Gabriel Navarro OXQuim",
+        content: "olá, bom dia é sobre referencia comercial",
+        sentAt: "2026-07-15T12:33:11.000Z",
+        provider: "rd_conversas",
+      },
+      {
+        senderType: "bot",
+        senderName: "Bot RD Conversas",
+        content: "Você foi transferido para o setor SDR",
+        sentAt: "2026-07-15T12:40:00.000Z",
+        provider: "rd_conversas",
+      },
+      {
+        senderType: "agent",
+        senderName: "Cesar Trassatte",
+        content: "Atendimento finalizado.",
+        sentAt: "2026-07-15T19:29:04.000Z",
+        provider: "rd_conversas",
+      },
+    ]);
+
+    expect(res.eligible).toBe(false);
+    expect(res.droppedLegacyCount).toBe(3);
+    expect(res.ineligibleReason).toContain("rd_conversas");
+  });
+
+  test("corta ciclos antigos separados por >14 dias (caso Eduardo França: Agosto não vaza para Dezembro)", () => {
+    const res = selectActiveAuditCycleMessages([
+      {
+        senderType: "client",
+        senderName: "Eduardo França",
+        content: "Preciso de peça",
+        sentAt: "2026-08-03T13:00:00.000Z",
+        provider: "meta",
+      },
+      {
+        senderType: "agent",
+        senderName: "Melissa Bueno",
+        content: "Despachei com rastreio",
+        sentAt: "2026-08-03T14:00:00.000Z",
+        provider: "meta",
+      },
+      // 4 meses depois — novo ciclo com Maria Vitoria
+      {
+        senderType: "client",
+        senderName: "Eduardo França",
+        content: "Minha dosadora TDM 100f não abre o funil",
+        sentAt: "2026-12-02T15:00:00.000Z",
+        provider: "meta",
+      },
+      {
+        senderType: "agent",
+        senderName: "Maria Vitoria",
+        content: "Muda para o médio ali que volta a abrir",
+        sentAt: "2026-12-02T15:05:00.000Z",
+        provider: "meta",
+      },
+      {
+        senderType: "client",
+        senderName: "Eduardo França",
+        content: "Exato Obg pela explicação a máquina está funcionando!",
+        sentAt: "2026-12-02T15:24:04.000Z",
+        provider: "meta",
+      },
+      {
+        senderType: "agent",
+        senderName: "Maria Vitoria",
+        content: "Maravilha, fico feliz! Posso ajudar em algo mais?",
+        sentAt: "2026-12-02T15:31:47.000Z",
+        provider: "meta",
+      },
+    ]);
+
+    expect(res.eligible).toBe(true);
+    expect(res.cycleMessages.length).toBe(4);
+    expect(res.droppedPriorCyclesCount).toBe(2);
+    expect(res.primaryHumanAgentName).toBe("Maria Vitoria");
+    expect(res.humanAgentNamesInCycle).toEqual(["Maria Vitoria"]);
+  });
+
+  test("horário comercial BRT (08h–18h Seg–Sex) zera pré-expediente, pernoite e fim de semana (casos Carlos e Diogo)", () => {
+    // Pernoite: Terça 18:01 BRT -> Quarta 08:00 BRT = 0s úteis
+    expect(
+      computeBusinessSecondsBetween("2026-12-01T18:01:00-03:00", "2026-12-02T08:00:00-03:00"),
+    ).toBe(0);
+
+    // Sexta 18:05 BRT -> Segunda 08:10 BRT = 10 min úteis (600s)
+    expect(
+      computeBusinessSecondsBetween("2026-12-04T18:05:00-03:00", "2026-12-07T08:10:00-03:00"),
+    ).toBe(600);
+
+    // Caso real Carlos: 07:18 cliente -> 08:19 handoff Fagner -> 08:27 Maria Vitoria (7min 41s úteis!)
+    const slaCarlos = computeCycleBusinessSlaMetrics([
+      {
+        senderType: "client",
+        senderName: "Carlos",
+        content: "Fp 100",
+        sentAt: "2026-12-02T07:12:03-03:00",
+        provider: "meta",
+      },
+      {
+        senderType: "bot",
+        senderName: "Fagner (SDR)",
+        content:
+          "Como estamos fora do nosso horário comercial, o time dará continuidade ao seu chamado hoje a partir das 8h.",
+        sentAt: "2026-12-02T07:12:45-03:00",
+        provider: "meta",
+      },
+      {
+        senderType: "client",
+        senderName: "Carlos",
+        content: "Fico no aguardo",
+        sentAt: "2026-12-02T07:18:23-03:00",
+        provider: "meta",
+      },
+      {
+        senderType: "bot",
+        senderName: "Fagner (SDR)",
+        content:
+          "Seu atendimento foi encaminhado para Maria Vitoria. A equipe dará continuidade por aqui.",
+        sentAt: "2026-12-02T08:19:21-03:00",
+        provider: "meta",
+      },
+      {
+        senderType: "agent",
+        senderName: "Maria Vitoria",
+        content: "Olá bom diaa Carlos, tudo bem?",
+        sentAt: "2026-12-02T08:27:02-03:00",
+        provider: "meta",
+      },
+    ]);
+
+    expect(slaCarlos.turnSampleCount).toBe(1);
+    expect(slaCarlos.medianBusinessSeconds).toBe(461); // 7min 41s!
+    expect(slaCarlos.overdueBusiness15mCount).toBe(0);
+    expect(slaCarlos.shouldForceLongGap).toBe(false);
+  });
+
+  test("guarda determinística bloqueia os falsos positivos reais de Peças Faltantes e preserva rupturas reais", () => {
+    // ── Falsos positivos reais da auditoria de 08/12 ──
+    expect(
+      validateMissingPartSignalFactual({
+        partNameRaw: "correia de transporte PAACSLSA035",
+        evidenceQuote: "Tenho 5 unidades disponiveis para envio imediato",
+        partType: "peca",
+      }).valid,
+    ).toBe(false);
+
+    expect(
+      validateMissingPartSignalFactual({
+        partNameRaw: "Cabeçote inferior",
+        evidenceQuote:
+          "Segue proposta, Bruno referente ao cabeço inferior eu tenho 1 unidade apenas em estoque a pronta entrega.",
+        partType: "peca",
+      }).valid,
+    ).toBe(false);
+
+    expect(
+      validateMissingPartSignalFactual({
+        partNameRaw: "cartucho de tinta",
+        evidenceQuote:
+          "o cartucho não esta incluso na nota, vou verificar aqui agora como iremos prosseguir com o envio dos cartuchos e ja te retorno",
+        partType: "insumo",
+      }).valid,
+    ).toBe(false);
+
+    expect(
+      validateMissingPartSignalFactual({
+        partNameRaw: "Item 20",
+        evidenceQuote: "Item 20 e item 49 são itens de importação, não tenho eles a pronta entrega",
+        partType: "peca",
+      }).valid,
+    ).toBe(false);
+
+    expect(
+      validateMissingPartSignalFactual({
+        partNameRaw: "item 2 (não especificado)",
+        evidenceQuote: "segue o orçamento Silvio, apenas o item 2 que não temos em estoque",
+        partType: "peca",
+      }).valid,
+    ).toBe(false);
+
+    expect(
+      validateMissingPartSignalFactual({
+        partNameRaw: "Dosadora com Balança Eletrônica TDM500F",
+        evidenceQuote:
+          "Então na verdade tem uma maquina que ainda não, essa vamos te entregar assim que der entrada em nosso estoque",
+        partType: "equipamento",
+      }).valid,
+    ).toBe(false);
+
+    // ── Rupturas reais da auditoria de 08/12 (DEVEM passar!) ──
+    const realShortages = [
+      {
+        partNameRaw: "BLOCO DE AJUSTE SUPERIOR DO TEFLON",
+        evidenceQuote: "O item 2 bloco de ajuste superior n temos em estoque para envio imediato",
+        partType: "peca",
+      },
+      {
+        partNameRaw: "BLOCO DE AQUECIMENTO INFERIOR P/ SEL. FRD1000/SF150/TERMOPAR",
+        evidenceQuote:
+          "item 1 PAACSLSA012 BLOCO DE AQUECIMENTO INFERIOR P/ SEL. FRD1000/SF150/TERMOPAR estamos sem estoque.",
+        partType: "peca",
+      },
+      {
+        partNameRaw: "Suporte Baquelite",
+        evidenceQuote: "O suporte Baquelite prevista chegar 45 dias uteis",
+        partType: "peca",
+      },
+      {
+        partNameRaw: "Contra Faca",
+        evidenceQuote:
+          "segue orçamento no momento o item 2 contra faca não esta disponível para envio imeditato.",
+        partType: "peca",
+      },
+      {
+        partNameRaw: "placa",
+        evidenceQuote:
+          "A placa eu vou ter que cotar com o setor de compras ta! Assim que obter retorno te aviso",
+        partType: "peca",
+      },
+      {
+        partNameRaw: "bloco do ajuste superior",
+        evidenceQuote:
+          "Referente ao bloco o setor de compras mencioncio que a estimativa é para fim de Dezembro",
+        partType: "peca",
+      },
+      {
+        partNameRaw: "CLP",
+        evidenceQuote:
+          "tentariamos resolver com ela aqui, pois não temos um novo clp em estoque, para a chegada de um novo são 45 dias",
+        partType: "peca",
+      },
+      {
+        partNameRaw: "Graxa atóxica",
+        evidenceQuote: "*Guilherme Bertola - 115:*Não fornecemos esse item",
+        partType: "insumo",
+      },
+    ];
+
+    for (const item of realShortages) {
+      const check = validateMissingPartSignalFactual(item);
+      expect(check.valid).toBe(true);
+    }
+  });
+
+  test("unifica nomes fragmentados de peças e modelos de máquinas sem perder compatibilidade", async () => {
+    // Suporte Baquelite (3 variações reais -> mesma chave)
+    expect(normalizePartName("Suporte Baquelite")).toBe("suporte baquelite");
+    expect(normalizePartName("baquelite")).toBe("suporte baquelite");
+    expect(
+      normalizePartName(
+        "SUPORTE DA RESISTENCIA P/FQL450A/T",
+        "o item dois suporte Baquelite estamos sem em estoque.",
+      ),
+    ).toBe("suporte baquelite");
+
+    // Bloco de ajuste superior (2 variações reais -> mesma chave)
+    expect(normalizePartName("BLOCO DE AJUSTE SUPERIOR DO TEFLON")).toBe(
+      "bloco de ajuste superior",
+    );
+    expect(normalizePartName("bloco do ajuste superior")).toBe("bloco de ajuste superior");
+
+    // Compatibilidade com testes anteriores
+    expect(normalizePartName("Resistência de Selagem 300mm")).toBe(
+      normalizePartName("resistencias de selagem 300 mm"),
+    );
+
+    // Máquinas padronizadas (sem split FRD 1000 vs FRD1000)
+    const frdA = await normalizeMachineModelForTenant("tecfag", "FRD 1000");
+    const frdB = await normalizeMachineModelForTenant("tecfag", "FRD1000");
+    expect(frdA).toBe(frdB);
+
+    const fxA = await normalizeMachineModelForTenant("tecfag", "FX-800");
+    const fxB = await normalizeMachineModelForTenant("tecfag", "FX 800");
+    expect(fxA).toBe(fxB);
+  });
+
+  test("regressão estática: NPS oficial usa apenas npsScore nativo e Deck protege base pré-virada < 20", () => {
+    const qaRoute = readFileSync(
+      resolve(process.cwd(), "src/routes/api/gestao/quality-analytics.ts"),
+      "utf8",
+    );
+    const deckBuilder = readFileSync(
+      resolve(process.cwd(), "src/lib/one-on-one-deck-builder.ts"),
+      "utf8",
+    );
+    const perfRoute = readFileSync(
+      resolve(process.cwd(), "src/routes/api/gestao/performance.ts"),
+      "utf8",
+    );
+    const auditSvc = readFileSync(resolve(process.cwd(), "src/lib/audit-service.ts"), "utf8");
+
+    expect(qaRoute).not.toContain("deriveAuditNpsScore");
+    expect(qaRoute).toContain("getNativeAuditNpsScore");
+    expect(deckBuilder).not.toContain("Math.round(a.performanceScore / 10)");
+    expect(deckBuilder).toContain("hasReliablePrevBaseline");
+    expect(perfRoute).not.toContain("Math.round(a.performanceScore / 10)");
+    expect(auditSvc).toContain("selectActiveAuditCycleMessages");
+    expect(auditSvc).toContain("BOT AUTOMÁTICO");
+    expect(auditSvc).not.toContain("Boolean(result.hadLongResponseGap || overdueCount > 0)");
+  });
+});

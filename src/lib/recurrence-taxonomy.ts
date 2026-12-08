@@ -299,19 +299,51 @@ export async function normalizeMachineModelForTenant(
   }
   if (bestMatch) return bestMatch.canonical;
 
-  // 3. Fallback limpo (preserva código/nome curto legível)
+  // 3. Fallback padronizado: compacta códigos alfanuméricos de modelo
+  //    (ex.: "FRD 1000" -> "FRD1000", "DGF 1000" -> "DGF1000", "FX-800" -> "FX800", "TDM 100f" -> "TDM100F")
+  //    para eliminar fragmentação de espaços/hífens no ranking de máquinas.
+  const modelCodeMatch = cleaned.match(
+    /^([A-Za-z]{1,6})[\s-]+(\d{2,5})(?:[\s-]*([/A-Za-z0-9]{1,8}))?$/,
+  );
+  if (modelCodeMatch) {
+    const [, prefix, digits, suffix] = modelCodeMatch;
+    return `${prefix.toUpperCase()}${digits}${(suffix || "").replace(/\s+/g, "").toUpperCase()}`.slice(
+      0,
+      80,
+    );
+  }
   return cleaned.slice(0, 80);
 }
 
 /**
  * Normaliza nome de peça/insumo para agrupamento fiel em `ai_missing_parts_signals`.
  * Ex.: "Resistência de Selagem 300mm" e "resistencias de selagem 300 mm" → "resistencia de selagem 300mm"
+ * Também unifica variações reais observadas na operação (prefixo "item 1", SKU interno,
+ * sufixos "p/ sel. frd1000...", "suporte baquelite" / "baquelite", "bloco do ajuste superior").
  */
-export function normalizePartName(raw: string): string {
-  const base = (raw || "")
+export function normalizePartName(raw: string, evidenceQuote?: string | null): string {
+  const quoteNorm = (evidenceQuote || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+
+  const cleaned = (raw || "")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
+    // Remove prefixo "item 1", "item 02 -" e códigos internos de SKU tipo PAACSLSA012 / PAACMQSC026
+    .replace(/^\s*item\s*#?\s*\d+\s*[-:–]?\s*/i, "")
+    .replace(/\bpa[a-z]{2,6}\d{2,6}[a-z0-9]*\b/gi, " ")
+    // Remove códigos entre parênteses como "(AS123-05-37)"
+    .replace(/\([^)]*\d[^)]*\)/g, " ")
+    // Remove sufixo de máquina ("p/ sel. frd1000/sf150", "para fql450a/t", "p/fxj")
+    .replace(
+      /\b(?:p\/|para)\s+(?:sel\.?|maquina|equipamento|[a-z]{2,5}\s*\d{2,5}[a-z0-9/-]*).*$/i,
+      " ",
+    )
+    .replace(/\bp\/[a-z0-9/.-]+.*$/i, " ");
+
+  const base = cleaned
     .replace(/(\d)\s+(mm|cm|m|v|w|a|kg|g|ml|l|pol)\b/g, "$1$2")
     .replace(/[^a-z0-9\s./-]/g, " ")
     .replace(/\s+/g, " ")
@@ -320,7 +352,7 @@ export function normalizePartName(raw: string): string {
   if (!base) return "";
 
   // Singularização leve apenas nas palavras-chave mais comuns de peças/insumos
-  return base
+  let normalized = base
     .split(" ")
     .map((word) => {
       if (word.length <= 3) return word;
@@ -334,7 +366,22 @@ export function normalizePartName(raw: string): string {
       return word;
     })
     .join(" ")
-    .slice(0, 120);
+    // Unifica preposições "do/da" em nomes compostos comuns (ex.: "bloco do ajuste superior" -> "bloco de ajuste superior")
+    .replace(/\bbloco\s+d[oa]\s+ajuste\s+superior\b/g, "bloco de ajuste superior")
+    .replace(/\bbloco\s+de\s+ajuste\s+superior\s+d[oe]\s+teflon\b/g, "bloco de ajuste superior")
+    .replace(/\bsuporte\s+(?:de|da|do)\s+baquelite\b/g, "suporte baquelite")
+    .trim();
+
+  // Se a citação explícita fala em "suporte baquelite" ou o nome é "baquelite" / "suporte da resistencia" com baquelite na citação, unifica
+  if (
+    normalized === "baquelite" ||
+    (normalized.includes("suporte") &&
+      (normalized.includes("baquelite") || quoteNorm.includes("baquelite")))
+  ) {
+    normalized = "suporte baquelite";
+  }
+
+  return normalized.slice(0, 120);
 }
 
 export function formatRecurrencePromptBlock(categories: RecurrenceCategoryRow[]): string {

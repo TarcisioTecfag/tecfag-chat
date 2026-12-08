@@ -441,6 +441,13 @@ function extractRows<T = Record<string, unknown>>(result: unknown): T[] {
   return [];
 }
 
+function getNativeAuditNpsScore(row: { npsScore: number | null }): number | null {
+  if (typeof row.npsScore === "number" && Number.isFinite(row.npsScore)) {
+    return Math.max(0, Math.min(10, Math.round(row.npsScore)));
+  }
+  return null;
+}
+
 function deriveAuditNpsScore(row: {
   npsScore: number | null;
   performanceScore: number | null;
@@ -622,7 +629,6 @@ async function resolveQualityMcpScope(
     for (const s of allSectors) {
       if (!sectorIdSet.has(s.id)) continue;
       for (const oid of s.operatorIds) opSet.add(oid);
-      for (const mid of s.managerIds) opSet.add(mid);
     }
     if (matchedManagerOpId) opSet.add(matchedManagerOpId);
     effectiveOperatorIds = Array.from(opSet);
@@ -821,12 +827,15 @@ export async function executeQualityMcpTool(
           ensureDefaultRecurrenceCategories(tenantId),
         ]);
 
-      const curNps = computeNpsSummary(currentAudits.map(deriveAuditNpsScore));
-      const prevNps = computeNpsSummary(prevAudits.map(deriveAuditNpsScore));
-      const nativeNpsCount = currentAudits.filter((a) => typeof a.npsScore === "number").length;
-      const derivedFromScoreCount = currentAudits.length - nativeNpsCount;
+      const nativeCurrentAudits = currentAudits.filter((a) => getNativeAuditNpsScore(a) !== null);
+      const nativePrevAudits = prevAudits.filter((a) => getNativeAuditNpsScore(a) !== null);
+      const curNps = computeNpsSummary(nativeCurrentAudits.map(getNativeAuditNpsScore));
+      const prevNps = computeNpsSummary(nativePrevAudits.map(getNativeAuditNpsScore));
+      const nativeNpsCount = nativeCurrentAudits.length;
+      const legacyExcludedCount = currentAudits.length - nativeNpsCount;
 
-      const validPerfCur = currentAudits
+      const qaSource = nativeCurrentAudits.length > 0 ? nativeCurrentAudits : currentAudits;
+      const validPerfCur = qaSource
         .map((a) => a.performanceScore)
         .filter((v): v is number => typeof v === "number");
       const avgQaScore =
@@ -834,7 +843,9 @@ export async function executeQualityMcpTool(
           ? Math.round(validPerfCur.reduce((s, v) => s + v, 0) / validPerfCur.length)
           : null;
 
-      const resolvedSample = currentAudits.filter((a) => typeof a.issueResolved === "boolean");
+      const resolvedSample = nativeCurrentAudits.filter(
+        (a) => typeof a.issueResolved === "boolean",
+      );
       const resolutionRatePct =
         resolvedSample.length > 0
           ? Math.round(
@@ -844,17 +855,21 @@ export async function executeQualityMcpTool(
             )
           : null;
 
-      // Por operador
-      const curByOp = new Map<string, typeof currentAudits>();
-      const prevByOp = new Map<string, typeof prevAudits>();
-      for (const a of currentAudits) {
+      // Por operador (estritamente no escopo filtrado + apenas NPS nativo)
+      const scopedOpSet =
+        scope.isFiltered && scope.effectiveOperatorIds ? new Set(scope.effectiveOperatorIds) : null;
+      const curByOp = new Map<string, typeof nativeCurrentAudits>();
+      const prevByOp = new Map<string, typeof nativePrevAudits>();
+      for (const a of nativeCurrentAudits) {
         if (!a.operatorId) continue;
+        if (scopedOpSet && !scopedOpSet.has(a.operatorId)) continue;
         const list = curByOp.get(a.operatorId) ?? [];
         list.push(a);
         curByOp.set(a.operatorId, list);
       }
-      for (const a of prevAudits) {
+      for (const a of nativePrevAudits) {
         if (!a.operatorId) continue;
+        if (scopedOpSet && !scopedOpSet.has(a.operatorId)) continue;
         const list = prevByOp.get(a.operatorId) ?? [];
         list.push(a);
         prevByOp.set(a.operatorId, list);
@@ -862,8 +877,10 @@ export async function executeQualityMcpTool(
 
       const byOperator = Array.from(curByOp.entries())
         .map(([opId, rows]) => {
-          const opCurNps = computeNpsSummary(rows.map(deriveAuditNpsScore));
-          const opPrevNps = computeNpsSummary((prevByOp.get(opId) ?? []).map(deriveAuditNpsScore));
+          const opCurNps = computeNpsSummary(rows.map(getNativeAuditNpsScore));
+          const opPrevNps = computeNpsSummary(
+            (prevByOp.get(opId) ?? []).map(getNativeAuditNpsScore),
+          );
           const scores = rows
             .map((r) => r.performanceScore)
             .filter((v): v is number => typeof v === "number");
@@ -876,7 +893,7 @@ export async function executeQualityMcpTool(
                 ? scope.secNameMap.get(rows[0].sectorId) || "Sem setor"
                 : "Sem setor"),
             auditedCount: rows.length,
-            nativeNpsCount: rows.filter((r) => typeof r.npsScore === "number").length,
+            nativeNpsCount: rows.length,
             npsIndex: opCurNps.npsIndex,
             prevNpsIndex: opPrevNps.npsIndex,
             npsDeltaPoints:
@@ -900,23 +917,30 @@ export async function executeQualityMcpTool(
         );
 
       // Por setor e por perfil de auditoria
-      const bySectorMap = new Map<string, typeof currentAudits>();
+      const selectedSectorSet =
+        scope.isFiltered && scope.selectedSectorIds.length > 0
+          ? new Set(scope.selectedSectorIds)
+          : null;
+      const bySectorMap = new Map<string, typeof nativeCurrentAudits>();
       const byProfileMap = new Map<string, number>();
       for (const a of currentAudits) {
+        const prof = a.auditProfile || "comercial";
+        byProfileMap.set(prof, (byProfileMap.get(prof) ?? 0) + 1);
+      }
+      for (const a of nativeCurrentAudits) {
         const sid =
           a.sectorId ||
           (a.operatorId ? scope.opSectorMap.get(a.operatorId)?.sectorId : null) ||
           "__none__";
+        if (selectedSectorSet && sid !== "__none__" && !selectedSectorSet.has(sid)) continue;
         const arr = bySectorMap.get(sid) ?? [];
         arr.push(a);
         bySectorMap.set(sid, arr);
-        const prof = a.auditProfile || "comercial";
-        byProfileMap.set(prof, (byProfileMap.get(prof) ?? 0) + 1);
       }
 
       const bySector = Array.from(bySectorMap.entries())
         .map(([sid, rows]) => {
-          const sNps = computeNpsSummary(rows.map(deriveAuditNpsScore));
+          const sNps = computeNpsSummary(rows.map(getNativeAuditNpsScore));
           return {
             sectorId: sid === "__none__" ? null : sid,
             sectorName: sid === "__none__" ? "Sem setor" : scope.secNameMap.get(sid) || sid,
@@ -983,18 +1007,18 @@ export async function executeQualityMcpTool(
               ? curNps.npsIndex - prevNps.npsIndex
               : null,
           nativeNpsCount,
-          derivedFromLegacyScoreCount: derivedFromScoreCount,
+          legacyExcludedFromNpsCount: legacyExcludedCount,
           avgQaScore100: avgQaScore,
           resolutionRatePct,
           resolutionSampleSize: resolvedSample.length,
         },
         frictionFactors: {
-          longResponseGap: currentAudits.filter((a) => a.hadLongResponseGap).length,
-          missedObjection: currentAudits.filter((a) => a.hadMissedObjection).length,
-          rudeLanguage: currentAudits.filter((a) => a.hadRudeLanguage).length,
-          noFollowUp: currentAudits.filter((a) => a.hadNoFollowUp).length,
-          unresolved: currentAudits.filter((a) => a.issueResolved === false).length,
-          frustratedClient: currentAudits.filter((a) => a.clientSentiment === "frustrado").length,
+          longResponseGap: qaSource.filter((a) => a.hadLongResponseGap).length,
+          missedObjection: qaSource.filter((a) => a.hadMissedObjection).length,
+          rudeLanguage: qaSource.filter((a) => a.hadRudeLanguage).length,
+          noFollowUp: qaSource.filter((a) => a.hadNoFollowUp).length,
+          unresolved: qaSource.filter((a) => a.issueResolved === false).length,
+          frustratedClient: qaSource.filter((a) => a.clientSentiment === "frustrado").length,
         },
         byAuditProfile: Object.fromEntries(byProfileMap.entries()),
         bySector,
@@ -1365,6 +1389,8 @@ export async function executeQualityMcpTool(
             ? scope.secNameMap.get(effectiveSecId) || effectiveSecId
             : "Sem setor",
           aiAssessment: {
+            calibrationVersion: Number(rawObj?.calibrationVersion ?? 1),
+            cycleMetrics: rawObj?.cycleMetrics ?? null,
             npsScore: a.npsScore,
             npsBand: a.npsBand,
             derivedNpsIfLegacy: deriveAuditNpsScore(a),
@@ -1519,7 +1545,7 @@ export async function executeQualityMcpTool(
       const byCategory = Array.from(catGroups.entries())
         .map(([key, rows]) => {
           const prevCount = prevCatCounts.get(key) ?? 0;
-          const nps = computeNpsSummary(rows.map(deriveAuditNpsScore));
+          const nps = computeNpsSummary(rows.map(getNativeAuditNpsScore));
           const resSample = rows.filter((r) => typeof r.issueResolved === "boolean");
           const subCounts = new Map<string, number>();
           for (const r of rows) {
@@ -1572,7 +1598,7 @@ export async function executeQualityMcpTool(
       const byMachine = Array.from(machGroups.entries())
         .map(([machineModel, rows]) => {
           const prevCount = prevMachCounts.get(machineModel) ?? 0;
-          const nps = computeNpsSummary(rows.map(deriveAuditNpsScore));
+          const nps = computeNpsSummary(rows.map(getNativeAuditNpsScore));
           const probMap = new Map<string, { key: string; label: string; count: number }>();
           for (const r of rows) {
             const ck = r.recurrenceCategoryKey || "sem_categoria";
@@ -1628,7 +1654,7 @@ export async function executeQualityMcpTool(
           subtheme: a.recurrenceSubtheme,
           machineModel: a.machineModel,
           issueResolved: a.issueResolved,
-          npsScore: deriveAuditNpsScore(a),
+          npsScore: getNativeAuditNpsScore(a),
           summary: a.summary,
           auditedAtBrt: formatBrtIso(a.auditedAt ?? a.createdAt),
         }));

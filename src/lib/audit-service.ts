@@ -20,12 +20,17 @@ import {
   operatorDailyMetrics,
   tenants,
 } from "../db/schema";
-import { eq, and, isNotNull, sql, or, isNull, lte } from "drizzle-orm";
+import { eq, and, isNotNull, sql, or, isNull, lte, notInArray } from "drizzle-orm";
 import { isSdrTenant } from "./ai-persona";
 import {
   getAuditPlaybookForProfile,
   buildAuditJsonSchema,
 } from "./audit-playbook";
+import {
+  computeCycleBusinessSlaMetrics,
+  selectActiveAuditCycleMessages,
+  validateMissingPartSignalFactual,
+} from "./audit-cycle-policy";
 import { getBrtDateKey } from "./operator-presence";
 import {
   resolveConversationAuditProfile,
@@ -695,7 +700,8 @@ export class AuditService {
       const operatorId = resolved.operatorId;
       const contactName = resolved.contactName;
 
-      // 1. Coleta a transcrição completa
+      // 1. Coleta a transcrição e recorta estritamente para o ciclo ativo nativo
+      //    (exclui legado `rd_conversas` e chamados antigos separados por > 14 dias)
       const msgs = await db
         .select({
           senderType: messages.senderType,
@@ -704,17 +710,15 @@ export class AuditService {
           mediaInterpretation: messages.mediaInterpretation,
           sentAt: messages.sentAt,
           isInternalNote: messages.isInternalNote,
+          provider: messages.provider,
         })
         .from(messages)
         .where(and(eq(messages.tenantId, tenantId), eq(messages.conversationId, conversationId)))
         .orderBy(messages.sentAt);
 
-      // Filtra apenas mensagens visíveis de cliente/operador (sem notas internas e sem eventos de sistema)
-      const visibleMsgs = msgs.filter(
-        (m) => !m.isInternalNote && m.senderType !== "system",
-      );
+      const cycle = selectActiveAuditCycleMessages(msgs);
 
-      if (visibleMsgs.length < 3) {
+      if (!cycle.eligible || !cycle.cycleStartAt) {
         await db
           .update(aiConversationAudits)
           .set({
@@ -723,7 +727,9 @@ export class AuditService {
             leaseToken: null,
             leaseUntil: null,
             status: "error",
-            errorMessage: "Transcrição muito curta para auditoria (menos de 3 mensagens visíveis entre cliente e consultor).",
+            errorMessage:
+              cycle.ineligibleReason ||
+              "Transcrição muito curta para auditoria (menos de 3 mensagens visíveis entre cliente e consultor).",
           })
           .where(
             and(
@@ -735,7 +741,9 @@ export class AuditService {
         return;
       }
 
-      // 2. Coleta métricas de SLA da conversa
+      const visibleMsgs = cycle.cycleMessages;
+
+      // 2. Coleta métricas de SLA estritamente do ciclo ativo + calcula SLA em horário comercial BRT
       const slaLogs = await db
         .select({
           responseTimeSeconds: responseTimeLogs.responseTimeSeconds,
@@ -747,25 +755,21 @@ export class AuditService {
             eq(responseTimeLogs.tenantId, tenantId),
             eq(responseTimeLogs.conversationId, conversationId),
             isNotNull(responseTimeLogs.responseTimeSeconds),
+            sql`${responseTimeLogs.clientMessageAt} >= ${cycle.cycleStartAt.toISOString()}::timestamptz`,
           ),
         );
 
-      const validSlaLogs = slaLogs.filter((l) => (l.responseTimeSeconds ?? 0) > 0);
-      const avgResponseSec =
-        validSlaLogs.length > 0
-          ? Math.floor(
-              validSlaLogs.reduce((s, l) => s + (l.responseTimeSeconds ?? 0), 0) / validSlaLogs.length,
-            )
-          : null;
-      const overdueCount = validSlaLogs.filter((l) => l.isOverdue || (l.responseTimeSeconds ?? 0) > 900).length;
-      const maxResponseSec =
-        validSlaLogs.length > 0 ? Math.max(...validSlaLogs.map((l) => l.responseTimeSeconds ?? 0)) : null;
+      const slaMetrics = computeCycleBusinessSlaMetrics(visibleMsgs, slaLogs);
 
-      // 3. Monta a transcrição formatada (limitada às últimas 80 mensagens para preservar janela de contexto com precisão)
-      const transcriptMsgs = visibleMsgs.slice(-80);
-      const transcript = transcriptMsgs
+      // 3. Monta a transcrição formatada do ciclo ativo distinguindo CLIENTE, BOT AUTOMÁTICO e CONSULTOR
+      const transcript = visibleMsgs
         .map((m) => {
-          const role = m.senderType === "client" ? "CLIENTE" : "CONSULTOR";
+          const role =
+            m.senderType === "client"
+              ? "CLIENTE"
+              : m.senderType === "bot"
+                ? "BOT AUTOMÁTICO"
+                : "CONSULTOR";
           const time = new Date(m.sentAt).toLocaleString("pt-BR", {
             timeZone: "America/Sao_Paulo",
             day: "2-digit",
@@ -783,13 +787,8 @@ export class AuditService {
         })
         .join("\n");
 
-      // 4. Monta as métricas de SLA, Contexto CRM e Memória de Aprendizado da Diretoria
-      const slaContext =
-        avgResponseSec !== null
-          ? `Tempo médio de resposta do consultor: ${Math.floor(avgResponseSec / 60)}min ${avgResponseSec % 60}s. ` +
-            `Maior tempo de espera: ${maxResponseSec ? `${Math.floor(maxResponseSec / 60)}min ${maxResponseSec % 60}s` : "N/A"}. ` +
-            `Respostas acima do SLA de 15min: ${overdueCount}.`
-          : "Métricas de SLA baseadas nos horários das mensagens da transcrição.";
+      // 4. Monta as métricas de SLA (horário comercial), Contexto CRM e Memória de Aprendizado
+      const slaContext = slaMetrics.formattedSlaContext;
 
       const [crmContext, learnedCalibrationContext, profileMeta, activeCategories] = await Promise.all([
         this.buildCrmContextForPrompt(tenantId, conversationId, resolved.contactId),
@@ -823,6 +822,7 @@ export class AuditService {
           auditProfile: profileMeta.auditProfile,
           sectorName: profileMeta.sectorName,
           categoriesBlock,
+          primaryOperatorName: cycle.primaryHumanAgentName,
         },
       );
 
@@ -888,7 +888,13 @@ export class AuditService {
             ? Math.max(0, Math.min(1, mp.confidence))
             : 0.8;
         if (partNameRaw.length < 2 || evidenceQuote.length < 5 || confidence < 0.65) continue;
-        const partNameNormalized = normalizePartName(partNameRaw);
+        const factualCheck = validateMissingPartSignalFactual({
+          partNameRaw,
+          evidenceQuote,
+          partType: mp.partType,
+        });
+        if (!factualCheck.valid) continue;
+        const partNameNormalized = normalizePartName(partNameRaw, evidenceQuote);
         if (!partNameNormalized || seenPartKeys.has(partNameNormalized)) continue;
         seenPartKeys.add(partNameNormalized);
         const rawType = (mp.partType || "peca").toString().toLowerCase().trim();
@@ -907,7 +913,7 @@ export class AuditService {
         });
       }
 
-      const hadLongGap = Boolean(result.hadLongResponseGap || overdueCount > 0);
+      const hadLongGap = Boolean(result.hadLongResponseGap || slaMetrics.shouldForceLongGap);
       const pillarScores = computeFallbackPillarScores({
         performanceScore: finalPerformanceScore,
         hadLongResponseGap: hadLongGap,
@@ -919,6 +925,18 @@ export class AuditService {
 
       const enrichedRawResponse: Record<string, any> = {
         ...result,
+        calibrationVersion: 2,
+        cycleMetrics: {
+          cycleStartAt: cycle.cycleStartAt.toISOString(),
+          cycleEndAt: cycle.cycleEndAt?.toISOString() ?? null,
+          cycleMessageCount: visibleMsgs.length,
+          droppedLegacyCount: cycle.droppedLegacyCount,
+          droppedPriorCyclesCount: cycle.droppedPriorCyclesCount,
+          primaryHumanAgentName: cycle.primaryHumanAgentName,
+          medianBusinessSeconds: slaMetrics.medianBusinessSeconds,
+          overdueBusiness15mCount: slaMetrics.overdueBusiness15mCount,
+          severeBusiness30mCount: slaMetrics.severeBusiness30mCount,
+        },
         npsScore: finalNpsScore,
         npsBand: finalNpsBand,
         auditProfile: profileMeta.auditProfile,
@@ -982,6 +1000,37 @@ export class AuditService {
       if (!completed.length) return;
 
       // 7b. Persiste sinais de Peças/Insumos Faltantes preservando status manual de tratativa
+      //     e remove eventuais sinais 'open' obsoletos (ex.: falsos positivos removidos na re-auditoria)
+      const currentValidPartKeys = validatedMissingParts.map((mp) => mp.partNameNormalized);
+      if (currentValidPartKeys.length === 0) {
+        await db
+          .delete(aiMissingPartsSignals)
+          .where(
+            and(
+              eq(aiMissingPartsSignals.tenantId, tenantId),
+              eq(aiMissingPartsSignals.conversationId, conversationId),
+              eq(aiMissingPartsSignals.status, "open"),
+            ),
+          )
+          .catch((cleanErr: any) =>
+            console.warn(`[AuditService] Aviso ao limpar sinais open obsoletos:`, cleanErr?.message),
+          );
+      } else {
+        await db
+          .delete(aiMissingPartsSignals)
+          .where(
+            and(
+              eq(aiMissingPartsSignals.tenantId, tenantId),
+              eq(aiMissingPartsSignals.conversationId, conversationId),
+              eq(aiMissingPartsSignals.status, "open"),
+              notInArray(aiMissingPartsSignals.partNameNormalized, currentValidPartKeys),
+            ),
+          )
+          .catch((cleanErr: any) =>
+            console.warn(`[AuditService] Aviso ao reconciliar sinais open:`, cleanErr?.message),
+          );
+      }
+
       if (validatedMissingParts.length > 0) {
         const lastMsgAt = visibleMsgs[visibleMsgs.length - 1]?.sentAt ?? new Date();
         for (const mp of validatedMissingParts) {
@@ -1554,6 +1603,7 @@ function buildAuditPrompt(
     auditProfile?: SectorReportProfile;
     sectorName?: string | null;
     categoriesBlock?: string;
+    primaryOperatorName?: string | null;
   },
 ): string {
   const auditProfile = options?.auditProfile ?? "comercial";
@@ -1573,27 +1623,36 @@ function buildAuditPrompt(
           ? "Diretor de Qualidade de Atendimento Financeiro (QA & CX)"
           : "Diretor de Qualidade Comercial (QA) e Especialista em Vendas B2B";
   const sectorHeader = options?.sectorName ? ` (Setor: ${options.sectorName})` : "";
+  const operatorFocusLine = options?.primaryOperatorName
+    ? `\n**Consultor humano principal deste ciclo:** ${options.primaryOperatorName}.`
+    : "";
 
   return `Você é um ${roleTitle}.
-Sua missão é auditar com rigor técnico, justiça e visão executiva o atendimento abaixo realizado via WhatsApp${sectorHeader}.
+Sua missão é auditar com rigor técnico, justiça e visão executiva o atendimento abaixo realizado via WhatsApp${sectorHeader}.${operatorFocusLine}
 
 ${playbook}
 ${calibrationContext}
+## REGRAS FACTUAIS OBRIGATÓRIAS (NUNCA VIOLAR)
+1. **Horário comercial (Seg–Sex 08h00 às 18h00 BRT):** NUNCA penalize nem marque \`hadLongResponseGap = true\` por mensagens enviadas fora do expediente (antes das 08h, após as 18h, madrugada ou fim de semana) nem por pernoites combinados com o cliente.
+2. **Separação BOT AUTOMÁTICO × CONSULTOR HUMANO:** Linhas marcadas como \`BOT AUTOMÁTICO\` pertencem à triagem automática do sistema — NÃO atribua falhas ou perguntas do bot à nota do consultor humano. Avalie o tempo de resposta humano a partir do momento em que o atendimento foi encaminhado ao consultor dentro do horário comercial.
+3. **Separação Estoque/Logística da Empresa × Qualidade do Atendente:** Quando o problema for estrutural da empresa (falta de peça em pronta entrega, prazo de importação de 30–90 dias, atraso de transportadora), mas o operador humano foi transparente, empático, ágil e ofereceu alternativa ou encaminhamento claro, **NÃO rebaixe o operador para Detrator (0–6)** por culpa do estoque — dê nota justa (7–9 conforme a condução) e registre a falta de peça em \`missingParts\`.
+4. **Foco estrito no ciclo atual:** Avalie exclusivamente o que ocorreu na transcrição fornecida abaixo. Não extrapole falhas sem evidência literal.
+
 ## DADOS DO ATENDIMENTO A ANALISAR
 
 ### Contexto no CRM / Funil
 ${crmContext}
 
-### Métricas de Tempo de Resposta (SLA)
+### Métricas de Tempo de Resposta (SLA — Horário Comercial do Ciclo Atual)
 ${slaContext}
 
-### Transcrição Completa do Atendimento
+### Transcrição do Ciclo Atual do Atendimento
 ${transcript}
 
 ## INSTRUÇÃO EXECUTIVA
-Analise o atendimento acima com base no Playbook do setor, nas regras aprendidas com o feedback da Gestão (se presentes acima), no contexto do CRM e nas métricas de SLA.
+Analise o atendimento acima com base no Playbook do setor, nas Regras Factuais Obrigatórias, nas regras aprendidas com o feedback da Gestão (se presentes acima), no contexto do CRM e nas métricas de SLA em horário comercial.
 - Seja específico: cite comportamentos, perguntas, acertos ou omissões concretas da conversa ao apontar Pontos Fortes e Falhas.
-- Gere uma nota NPS implícita (0 a 10) fiel à experiência percebida pelo cliente (agilidade, empatia, clareza e resolução).
+- Gere uma nota NPS implícita (0 a 10) fiel à experiência percebida pelo cliente com o atendimento prestado (agilidade útil, empatia, clareza e resolução).
 - Classifique a recorrência (categoria + subtema + máquina/modelo se houver) e detecte com rigor qualquer declaração explícita do operador de falta de peça/insumo em pronta entrega.
 - Gere um "actionableInsight" direto para a Gestão e uma "coachingMessageSuggestion" construtiva pronta para ser enviada como orientação interna ao operador.
 
