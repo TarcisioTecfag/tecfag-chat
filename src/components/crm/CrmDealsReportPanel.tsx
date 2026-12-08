@@ -685,20 +685,20 @@ export function CrmDealsReportPanel({
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="w-full space-y-5">
       {/* CABEÇALHO DO RELATÓRIO */}
-      <section className="rounded-2xl border border-border bg-card p-5 md:p-6 shadow-soft">
-        <div className="min-w-0 space-y-1.5">
+      <section className="w-full rounded-2xl border border-border bg-card p-4 sm:p-5 lg:p-6 shadow-soft">
+        <div className="min-w-0 space-y-2">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-primary">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/25 bg-primary/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-primary">
               <Briefcase className="h-3 w-3" />
               CRM Completo — Dados & Anexos
             </span>
-            <span className="inline-flex items-center rounded-full bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+            <span className="inline-flex items-center rounded-full border border-border bg-muted px-2.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
               {reportMeta.badge}
             </span>
           </div>
-          <h3 className="text-base md:text-lg font-extrabold text-foreground">
+          <h3 className="text-base sm:text-lg font-extrabold text-foreground">
             {reportMeta.title}
           </h3>
           <p className="text-xs text-muted-foreground leading-relaxed">{reportMeta.description}</p>
@@ -706,38 +706,55 @@ export function CrmDealsReportPanel({
       </section>
 
       {/* 1. FORMATO */}
-      <section className="rounded-2xl border border-border bg-card p-5 md:p-6 shadow-soft space-y-4">
-        <div>
-          <h4 className="text-xs font-extrabold uppercase tracking-wider text-foreground">
-            1. Formato da Exportação
-          </h4>
-          <p className="text-[11px] text-muted-foreground mt-0.5">
-            No formato Excel (<code>.xlsx</code>), cada entidade (Negociações, Anotações, Tarefas,
-            Arquivos, Produtos, Propostas, E-mails, Questionários, Contatos, Conversas e Histórico)
-            é organizada em sua própria aba além de consolidada na aba principal.
+      <section className="w-full rounded-2xl border border-border bg-card p-4 sm:p-5 lg:p-6 shadow-soft space-y-4">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-primary/15 text-[10px] font-extrabold text-primary">
+              1
+            </span>
+            <h4 className="text-xs font-extrabold uppercase tracking-wider text-foreground">
+              Formato da Exportação
+            </h4>
+          </div>
+          <p className="text-[11px] text-muted-foreground leading-relaxed">
+            No formato Excel (
+            <code className="rounded bg-muted px-1 py-0.5 font-mono text-[10px] text-foreground">
+              .xlsx
+            </code>
+            ), cada entidade (Negociações, Anotações, Tarefas, Arquivos, Produtos, Propostas,
+            E-mails, Questionários, Contatos, Conversas e Histórico) é organizada em sua própria aba
+            além de consolidada na aba principal.
           </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
           <button
             type="button"
             onClick={() => setFormat("xlsx")}
-            className={`rounded-xl border p-4 text-left transition-all cursor-pointer ${
+            className={`group flex h-full w-full min-w-0 flex-col justify-between rounded-xl border p-4 text-left transition-all cursor-pointer ${
               format === "xlsx"
-                ? "border-primary bg-primary/5 ring-2 ring-primary/20"
-                : "border-border bg-background/50 hover:bg-muted/40"
+                ? "border-primary/80 bg-primary/[0.07] ring-1 ring-primary/25 shadow-soft"
+                : "border-border bg-background/60 hover:bg-muted/40 hover:border-primary/30"
             }`}
           >
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+            <div className="flex items-center justify-between gap-2.5 min-w-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div
+                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors ${
+                    format === "xlsx"
+                      ? "bg-primary text-primary-foreground"
+                      : "bg-muted text-muted-foreground border border-border group-hover:text-foreground group-hover:border-primary/30"
+                  }`}
+                >
                   <FileSpreadsheet className="h-4 w-4" />
                 </div>
-                <span className="text-xs font-bold text-foreground">Excel Multi-Abas (.xlsx)</span>
+                <span className="text-xs font-bold text-foreground truncate">
+                  Excel Multi-Abas (.xlsx)
+                </span>
               </div>
               {format === "xlsx" && <CheckCircle2 className="h-4 w-4 text-primary shrink-0" />}
             </div>
-            <p className="mt-2 text-[11px] text-muted-foreground leading-relaxed">
+            <p className="mt-2.5 text-[11px] text-muted-foreground leading-relaxed">
               Planilha relacional com até 12 abas (Negociações + Campos Personalizados, Anotações,
               Tarefas, Arquivos, Produtos, Propostas, E-mails, Contatos, Histórico e Resumo). Ideal
               até {xlsxMaxDeals.toLocaleString("pt-BR")} cards.
@@ -747,65 +764,87 @@ export function CrmDealsReportPanel({
           <button
             type="button"
             onClick={() => setFormat("csv")}
-            className={`rounded-xl border p-4 text-left transition-all cursor-pointer ${
+            className={`group flex h-full w-full min-w-0 flex-col justify-between rounded-xl border p-4 text-left transition-all cursor-pointer ${
               format === "csv"
-                ? "border-primary bg-primary/5 ring-2 ring-primary/20"
-                : "border-border bg-background/50 hover:bg-muted/40"
+                ? "border-primary/80 bg-primary/[0.07] ring-1 ring-primary/25 shadow-soft"
+                : "border-border bg-background/60 hover:bg-muted/40 hover:border-primary/30"
             }`}
           >
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-sky-500/10 text-sky-600 dark:text-sky-400">
+            <div className="flex items-center justify-between gap-2.5 min-w-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div
+                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors ${
+                    format === "csv"
+                      ? "bg-primary text-primary-foreground"
+                      : "bg-muted text-muted-foreground border border-border group-hover:text-foreground group-hover:border-primary/30"
+                  }`}
+                >
                   <FileText className="h-4 w-4" />
                 </div>
-                <span className="text-xs font-bold text-foreground">CSV para Excel (.csv)</span>
+                <span className="text-xs font-bold text-foreground truncate">
+                  CSV para Excel (.csv)
+                </span>
               </div>
               {format === "csv" && <CheckCircle2 className="h-4 w-4 text-primary shrink-0" />}
             </div>
-            <p className="mt-2 text-[11px] text-muted-foreground leading-relaxed">
-              <strong>Streaming ilimitado</strong> UTF-8 BOM (<code>;</code>). Uma linha por
-              negociação com todas as colunas de campos personalizados, anotações, tarefas,
-              arquivos, produtos e histórico consolidados.
+            <p className="mt-2.5 text-[11px] text-muted-foreground leading-relaxed">
+              <strong className="text-foreground/90">Streaming ilimitado</strong> UTF-8 BOM (
+              <code className="rounded bg-muted px-1 py-0.5 font-mono text-[10px] text-foreground">
+                ;
+              </code>
+              ). Uma linha por negociação com todas as colunas de campos personalizados, anotações,
+              tarefas, arquivos, produtos e histórico consolidados.
             </p>
           </button>
 
           <button
             type="button"
             onClick={() => setFormat("json")}
-            className={`rounded-xl border p-4 text-left transition-all cursor-pointer ${
+            className={`group flex h-full w-full min-w-0 flex-col justify-between rounded-xl border p-4 text-left transition-all cursor-pointer ${
               format === "json"
-                ? "border-primary bg-primary/5 ring-2 ring-primary/20"
-                : "border-border bg-background/50 hover:bg-muted/40"
+                ? "border-primary/80 bg-primary/[0.07] ring-1 ring-primary/25 shadow-soft"
+                : "border-border bg-background/60 hover:bg-muted/40 hover:border-primary/30"
             }`}
           >
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-violet-500/10 text-violet-600 dark:text-violet-400">
+            <div className="flex items-center justify-between gap-2.5 min-w-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div
+                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors ${
+                    format === "json"
+                      ? "bg-primary text-primary-foreground"
+                      : "bg-muted text-muted-foreground border border-border group-hover:text-foreground group-hover:border-primary/30"
+                  }`}
+                >
                   <FileJson className="h-4 w-4" />
                 </div>
-                <span className="text-xs font-bold text-foreground">JSON Completo (.json)</span>
+                <span className="text-xs font-bold text-foreground truncate">
+                  JSON Completo (.json)
+                </span>
               </div>
               {format === "json" && <CheckCircle2 className="h-4 w-4 text-primary shrink-0" />}
             </div>
-            <p className="mt-2 text-[11px] text-muted-foreground leading-relaxed">
-              <strong>Streaming ilimitado</strong> com a árvore integral de cada negociação (campos
-              personalizados, anotações, atividades, arquivos, produtos, propostas, e-mails e
-              eventos). Ideal para BI e backup completo.
+            <p className="mt-2.5 text-[11px] text-muted-foreground leading-relaxed">
+              <strong className="text-foreground/90">Streaming ilimitado</strong> com a árvore
+              integral de cada negociação (campos personalizados, anotações, atividades, arquivos,
+              produtos, propostas, e-mails e eventos). Ideal para BI e backup completo.
             </p>
           </button>
         </div>
       </section>
 
       {/* 2. FILTROS */}
-      <section className="rounded-2xl border border-border bg-card p-5 md:p-6 shadow-soft space-y-5">
+      <section className="w-full rounded-2xl border border-border bg-card p-4 sm:p-5 lg:p-6 shadow-soft space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Filter className="h-4 w-4 text-primary" />
+            <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-primary/15 text-[10px] font-extrabold text-primary">
+              2
+            </span>
+            <Filter className="h-3.5 w-3.5 text-primary" />
             <h4 className="text-xs font-extrabold uppercase tracking-wider text-foreground">
-              2. Recorte e Filtros das Negociações
+              Recorte e Filtros das Negociações
             </h4>
             {activeFiltersCount > 0 && (
-              <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-bold text-primary">
+              <span className="rounded-full border border-primary/25 bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary">
                 {activeFiltersCount} ativo(s)
               </span>
             )}
@@ -815,7 +854,7 @@ export function CrmDealsReportPanel({
             <button
               type="button"
               onClick={clearAllFilters}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1 text-[11px] font-semibold text-muted-foreground hover:bg-muted hover:text-foreground transition cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 py-1 text-[11px] font-semibold text-muted-foreground hover:bg-muted hover:text-foreground transition cursor-pointer"
             >
               <RotateCcw className="h-3 w-3" />
               Limpar filtros
@@ -823,9 +862,11 @@ export function CrmDealsReportPanel({
           )}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          <div className="space-y-1">
-            <label className="text-[11px] font-semibold text-foreground/80">Funil de vendas</label>
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 min-[1800px]:grid-cols-6 gap-3.5">
+          <div className="min-w-0 space-y-1.5">
+            <label className="block text-[11px] font-semibold text-foreground/80">
+              Funil de vendas
+            </label>
             <Select
               value={pipelineId}
               onValueChange={(val) => {
@@ -833,7 +874,7 @@ export function CrmDealsReportPanel({
                 setStageSelection(ALL_SENTINEL);
               }}
             >
-              <SelectTrigger className="h-9 text-xs">
+              <SelectTrigger className="h-9 text-xs bg-background">
                 <SelectValue placeholder="Todos os funis" />
               </SelectTrigger>
               <SelectContent>
@@ -849,10 +890,12 @@ export function CrmDealsReportPanel({
             </Select>
           </div>
 
-          <div className="space-y-1">
-            <label className="text-[11px] font-semibold text-foreground/80">Etapa do funil</label>
+          <div className="min-w-0 space-y-1.5">
+            <label className="block text-[11px] font-semibold text-foreground/80">
+              Etapa do funil
+            </label>
             <Select value={stageSelection} onValueChange={setStageSelection}>
-              <SelectTrigger className="h-9 text-xs">
+              <SelectTrigger className="h-9 text-xs bg-background">
                 <SelectValue placeholder="Todas as etapas" />
               </SelectTrigger>
               <SelectContent>
@@ -868,10 +911,12 @@ export function CrmDealsReportPanel({
             </Select>
           </div>
 
-          <div className="space-y-1">
-            <label className="text-[11px] font-semibold text-foreground/80">Responsável</label>
+          <div className="min-w-0 space-y-1.5">
+            <label className="block text-[11px] font-semibold text-foreground/80">
+              Responsável
+            </label>
             <Select value={operatorId} onValueChange={setOperatorId}>
-              <SelectTrigger className="h-9 text-xs">
+              <SelectTrigger className="h-9 text-xs bg-background">
                 <SelectValue placeholder="Todos os responsáveis" />
               </SelectTrigger>
               <SelectContent>
@@ -890,10 +935,10 @@ export function CrmDealsReportPanel({
             </Select>
           </div>
 
-          <div className="space-y-1">
-            <label className="text-[11px] font-semibold text-foreground/80">Campanha</label>
+          <div className="min-w-0 space-y-1.5">
+            <label className="block text-[11px] font-semibold text-foreground/80">Campanha</label>
             <Select value={campaign} onValueChange={setCampaign}>
-              <SelectTrigger className="h-9 text-xs">
+              <SelectTrigger className="h-9 text-xs bg-background">
                 <SelectValue placeholder="Todas as campanhas" />
               </SelectTrigger>
               <SelectContent>
@@ -909,10 +954,10 @@ export function CrmDealsReportPanel({
             </Select>
           </div>
 
-          <div className="space-y-1">
-            <label className="text-[11px] font-semibold text-foreground/80">Fonte</label>
+          <div className="min-w-0 space-y-1.5">
+            <label className="block text-[11px] font-semibold text-foreground/80">Fonte</label>
             <Select value={source} onValueChange={setSource}>
-              <SelectTrigger className="h-9 text-xs">
+              <SelectTrigger className="h-9 text-xs bg-background">
                 <SelectValue placeholder="Todas as fontes" />
               </SelectTrigger>
               <SelectContent>
@@ -928,10 +973,12 @@ export function CrmDealsReportPanel({
             </Select>
           </div>
 
-          <div className="space-y-1">
-            <label className="text-[11px] font-semibold text-foreground/80">Motivo de perda</label>
+          <div className="min-w-0 space-y-1.5">
+            <label className="block text-[11px] font-semibold text-foreground/80">
+              Motivo de perda
+            </label>
             <Select value={lossReason} onValueChange={setLossReason}>
-              <SelectTrigger className="h-9 text-xs">
+              <SelectTrigger className="h-9 text-xs bg-background">
                 <SelectValue placeholder="Todos os motivos" />
               </SelectTrigger>
               <SelectContent>
@@ -949,9 +996,9 @@ export function CrmDealsReportPanel({
         </div>
 
         {/* Busca + Período */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <div className="space-y-1">
-            <label className="text-[11px] font-semibold text-foreground/80">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+          <div className="min-w-0 space-y-1.5">
+            <label className="block text-[11px] font-semibold text-foreground/80">
               Buscar negociação / empresa / CNPJ
             </label>
             <div className="relative">
@@ -961,20 +1008,20 @@ export function CrmDealsReportPanel({
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Título, empresa, CNPJ, telefone ou id_rd"
-                className="h-9 w-full rounded-xl border border-border bg-background pl-8 pr-3 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                className="h-9 w-full rounded-xl border border-border bg-background pl-8 pr-3 text-xs text-foreground placeholder:text-muted-foreground hover:border-primary/40 focus:outline-none focus:ring-2 focus:ring-primary/30 transition-colors"
               />
             </div>
           </div>
 
-          <div className="space-y-1">
-            <label className="text-[11px] font-semibold text-foreground/80">
+          <div className="min-w-0 space-y-1.5">
+            <label className="block text-[11px] font-semibold text-foreground/80">
               Aplicar período por
             </label>
             <Select
               value={dateTarget}
               onValueChange={(v) => setDateTarget(v as DealReportDateTarget)}
             >
-              <SelectTrigger className="h-9 text-xs">
+              <SelectTrigger className="h-9 text-xs bg-background">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -994,8 +1041,8 @@ export function CrmDealsReportPanel({
             </Select>
           </div>
 
-          <div className="space-y-1">
-            <label className="text-[11px] font-semibold text-foreground/80">
+          <div className="min-w-0 space-y-1.5">
+            <label className="block text-[11px] font-semibold text-foreground/80">
               Data inicial (BRT)
             </label>
             <CrmDatePicker
@@ -1004,19 +1051,21 @@ export function CrmDealsReportPanel({
               placeholder="Desde o início"
               tooltipText="Selecionar data inicial"
               footerPrefix="Início:"
-              className="h-9 rounded-xl"
+              className="h-9 rounded-xl bg-background"
             />
           </div>
 
-          <div className="space-y-1">
-            <label className="text-[11px] font-semibold text-foreground/80">Data final (BRT)</label>
+          <div className="min-w-0 space-y-1.5">
+            <label className="block text-[11px] font-semibold text-foreground/80">
+              Data final (BRT)
+            </label>
             <CrmDatePicker
               value={dateTo || null}
               onChange={(val) => setDateTo(val || "")}
               placeholder="Até hoje"
               tooltipText="Selecionar data final"
               footerPrefix="Fim:"
-              className="h-9 rounded-xl"
+              className="h-9 rounded-xl bg-background"
             />
           </div>
         </div>
@@ -1052,7 +1101,7 @@ export function CrmDealsReportPanel({
               className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
                 includeLegacy
                   ? "border-primary bg-primary/10 text-primary"
-                  : "border-border bg-background text-muted-foreground hover:bg-muted/50"
+                  : "border-border bg-background text-muted-foreground hover:bg-muted/50 hover:text-foreground"
               }`}
             >
               {includeLegacy && <Check className="h-3.5 w-3.5" />}
@@ -1064,8 +1113,8 @@ export function CrmDealsReportPanel({
               onClick={() => setIncludeTestDeals((v) => !v)}
               className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
                 includeTestDeals
-                  ? "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300"
-                  : "border-border bg-background text-muted-foreground hover:bg-muted/50"
+                  ? "border-primary bg-primary/10 text-primary"
+                  : "border-border bg-background text-muted-foreground hover:bg-muted/50 hover:text-foreground"
               }`}
             >
               {includeTestDeals && <Check className="h-3.5 w-3.5" />}
@@ -1079,11 +1128,11 @@ export function CrmDealsReportPanel({
         {/* SEÇÕES INCLUÍDAS NA EXTRAÇÃO */}
         <div className="space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
+            <div className="min-w-0 flex-1">
               <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
                 Informações e Abas Incluídas na Extração
               </p>
-              <p className="text-[11px] text-muted-foreground mt-0.5">
+              <p className="text-[11px] text-muted-foreground mt-0.5 leading-relaxed">
                 Todas as seções vêm ativadas por padrão para garantir extração 100% completa dos
                 dados da negociação.
               </p>
@@ -1100,7 +1149,7 @@ export function CrmDealsReportPanel({
                 setIncludeContactsAndConversations(true);
                 setIncludeEventsHistory(true);
               }}
-              className="text-[11px] font-bold text-primary hover:underline cursor-pointer"
+              className="shrink-0 text-[11px] font-bold text-primary hover:underline cursor-pointer"
             >
               Marcar todas
             </button>
@@ -1115,7 +1164,7 @@ export function CrmDealsReportPanel({
                   className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
                     sec.checked
                       ? "border-primary bg-primary/10 text-primary"
-                      : "border-border bg-background text-muted-foreground hover:bg-muted/50"
+                      : "border-border bg-background text-muted-foreground hover:bg-muted/50 hover:text-foreground"
                   }`}
                 >
                   {sec.checked && <Check className="h-3.5 w-3.5" />}
@@ -1130,18 +1179,25 @@ export function CrmDealsReportPanel({
 
         {/* CRUZAMENTO COM BASE EXTERNA */}
         <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="min-w-0 flex-1">
               <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
                 Cruzar com Lista / Planilha Externa (Opcional)
               </p>
-              <p className="text-[11px] text-muted-foreground mt-0.5">
-                Importe uma planilha ou cole IDs de negociação (<code>deal-...</code>), IDs do RD (
-                <code>id_rd</code>), CNPJs/CPFs, telefones, IDs de conversa ou e-mails.
+              <p className="text-[11px] text-muted-foreground mt-0.5 leading-relaxed">
+                Importe uma planilha ou cole IDs de negociação (
+                <code className="rounded bg-muted px-1 py-0.5 font-mono text-[10px] text-foreground">
+                  deal-...
+                </code>
+                ), IDs do RD (
+                <code className="rounded bg-muted px-1 py-0.5 font-mono text-[10px] text-foreground">
+                  id_rd
+                </code>
+                ), CNPJs/CPFs, telefones, IDs de conversa ou e-mails.
               </p>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -1154,7 +1210,7 @@ export function CrmDealsReportPanel({
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
                   disabled={parsingFile}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-primary/30 bg-primary/10 px-3 py-1.5 text-xs font-bold text-primary hover:bg-primary/15 transition cursor-pointer disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-primary/35 bg-primary/10 px-3 py-1.5 text-xs font-bold text-primary hover:bg-primary/15 transition cursor-pointer disabled:opacity-50"
                 >
                   {parsingFile ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1167,7 +1223,7 @@ export function CrmDealsReportPanel({
               <button
                 type="button"
                 onClick={() => setShowListSection((v) => !v)}
-                className="inline-flex items-center gap-1 rounded-xl border border-border px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-muted transition cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-xl border border-border bg-background px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-muted transition cursor-pointer"
               >
                 {showListSection ? "Ocultar" : "Colar lista"}
                 {showListSection ? (
@@ -1181,7 +1237,7 @@ export function CrmDealsReportPanel({
 
           {combinedIdentifiers.length > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/25 bg-primary/5 px-3.5 py-2.5 text-xs">
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
                 <CheckCircle2 className="h-4 w-4 text-primary shrink-0" />
                 <span>
                   <strong className="text-foreground">
@@ -1197,7 +1253,7 @@ export function CrmDealsReportPanel({
                   setUploadedSheet(null);
                   setPastedIdentifiersText("");
                 }}
-                className="text-[11px] font-bold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
+                className="text-[11px] font-bold text-destructive hover:underline cursor-pointer shrink-0"
               >
                 Limpar lista
               </button>
@@ -1209,7 +1265,7 @@ export function CrmDealsReportPanel({
               <span className="text-xs font-semibold text-foreground">
                 Coluna da planilha usada para cruzamento:
               </span>
-              <div className="w-64">
+              <div className="w-full sm:w-72 min-w-0">
                 <Select
                   value={String(uploadedSheet.selectedColumnIndex)}
                   onValueChange={(val) =>
@@ -1218,7 +1274,7 @@ export function CrmDealsReportPanel({
                     )
                   }
                 >
-                  <SelectTrigger className="h-8 text-xs">
+                  <SelectTrigger className="h-8 text-xs bg-background">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -1246,7 +1302,7 @@ export function CrmDealsReportPanel({
                 placeholder={
                   "deal-1796044395725-c16250\n6a5e78fd9ff4d2001d8ac4fb\n14.050.364/0001-90"
                 }
-                className="w-full rounded-xl border border-border bg-background p-3 font-mono text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 resize-y"
+                className="w-full rounded-xl border border-border bg-background p-3 font-mono text-xs text-foreground placeholder:text-muted-foreground hover:border-primary/40 focus:outline-none focus:ring-2 focus:ring-primary/30 resize-y transition-colors"
               />
             </div>
           )}
@@ -1254,13 +1310,18 @@ export function CrmDealsReportPanel({
       </section>
 
       {/* 3. PRÉVIA E DOWNLOAD */}
-      <section className="rounded-2xl border border-border bg-card p-5 md:p-6 shadow-soft space-y-4">
+      <section className="w-full rounded-2xl border border-border bg-card p-4 sm:p-5 lg:p-6 shadow-soft space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h4 className="text-xs font-extrabold uppercase tracking-wider text-foreground">
-              3. Prévia, Contagens e Exportação
-            </h4>
-            <p className="text-[11px] text-muted-foreground mt-0.5">
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="flex items-center gap-2">
+              <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-primary/15 text-[10px] font-extrabold text-primary">
+                3
+              </span>
+              <h4 className="text-xs font-extrabold uppercase tracking-wider text-foreground">
+                Prévia, Contagens e Exportação
+              </h4>
+            </div>
+            <p className="text-[11px] text-muted-foreground">
               Veja exatamente quantas negociações, campos personalizados, anotações, arquivos e
               eventos serão extraídos.
             </p>
@@ -1270,7 +1331,7 @@ export function CrmDealsReportPanel({
             type="button"
             onClick={() => void runPreview()}
             disabled={loadingPreview}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold transition cursor-pointer disabled:opacity-50 ${
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold transition cursor-pointer disabled:opacity-50 ${
               previewStale
                 ? "border-primary bg-primary/10 text-primary hover:bg-primary/15"
                 : "border-border bg-background text-foreground hover:bg-muted"
@@ -1286,7 +1347,7 @@ export function CrmDealsReportPanel({
         </div>
 
         {previewError && (
-          <div className="rounded-xl border border-rose-500/25 bg-rose-500/10 p-3 text-xs text-rose-600 dark:text-rose-400 flex items-center gap-2">
+          <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive flex items-center gap-2">
             <AlertTriangle className="h-4 w-4 shrink-0" />
             <span>{previewError}</span>
           </div>
@@ -1294,8 +1355,8 @@ export function CrmDealsReportPanel({
 
         {preview && (
           <div className="space-y-4">
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-              <div className="rounded-xl border border-border bg-background/70 p-3.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+              <div className="min-w-0 rounded-xl border border-border bg-background/70 p-4">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
                   Negociações
                 </span>
@@ -1309,7 +1370,7 @@ export function CrmDealsReportPanel({
                 </span>
               </div>
 
-              <div className="rounded-xl border border-border bg-background/70 p-3.5">
+              <div className="min-w-0 rounded-xl border border-border bg-background/70 p-4">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
                   Valor Total
                 </span>
@@ -1321,7 +1382,7 @@ export function CrmDealsReportPanel({
                 </span>
               </div>
 
-              <div className="rounded-xl border border-border bg-background/70 p-3.5">
+              <div className="min-w-0 rounded-xl border border-border bg-background/70 p-4">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
                   Anotações · Tarefas · Arquivos
                 </span>
@@ -1338,7 +1399,7 @@ export function CrmDealsReportPanel({
                 </span>
               </div>
 
-              <div className="rounded-xl border border-border bg-background/70 p-3.5">
+              <div className="min-w-0 rounded-xl border border-border bg-background/70 p-4">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
                   Produtos · Propostas · Eventos
                 </span>
@@ -1357,14 +1418,14 @@ export function CrmDealsReportPanel({
             </div>
 
             {isXlsxBlockedByPreview && (
-              <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs space-y-2.5">
-                <div className="flex items-start gap-2.5 text-amber-700 dark:text-amber-300">
-                  <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
-                  <div className="space-y-1">
-                    <p className="font-bold">
+              <div className="rounded-xl border border-warning/35 bg-warning/10 p-4 text-xs space-y-2.5">
+                <div className="flex items-start gap-2.5">
+                  <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-warning" />
+                  <div className="min-w-0 space-y-1">
+                    <p className="font-bold text-warning">
                       Volume acima do limite seguro para Excel multi-abas (.xlsx)
                     </p>
-                    <p className="leading-relaxed">
+                    <p className="leading-relaxed text-foreground/90">
                       Este recorte soma{" "}
                       <strong>{preview.totalDeals.toLocaleString("pt-BR")}</strong> negociações e{" "}
                       <strong>{preview.estimatedXlsxTotalRows.toLocaleString("pt-BR")}</strong>{" "}
@@ -1373,7 +1434,11 @@ export function CrmDealsReportPanel({
                       {xlsxMaxTotalRows.toLocaleString("pt-BR")} linhas). Use{" "}
                       <strong>CSV para Excel (.csv)</strong> ou{" "}
                       <strong>JSON Completo (.json)</strong> em streaming ilimitado, ou filtre por
-                      um funil/período específico para baixar em <code>.xlsx</code>.
+                      um funil/período específico para baixar em{" "}
+                      <code className="rounded bg-muted px-1 py-0.5 font-mono text-[10px] text-foreground">
+                        .xlsx
+                      </code>
+                      .
                     </p>
                   </div>
                 </div>
@@ -1397,24 +1462,24 @@ export function CrmDealsReportPanel({
             )}
 
             {preview.sampleRows.length > 0 && (
-              <div className="rounded-xl border border-border bg-background/50 overflow-hidden">
+              <div className="w-full min-w-0 rounded-xl border border-border bg-background/50 overflow-hidden">
                 <button
                   type="button"
                   onClick={() => setShowSampleTable((v) => !v)}
-                  className="flex w-full items-center justify-between px-4 py-2.5 text-xs font-bold text-foreground hover:bg-muted/40 transition cursor-pointer"
+                  className="flex w-full items-center justify-between gap-2 px-4 py-2.5 text-xs font-bold text-foreground hover:bg-muted/40 transition cursor-pointer"
                 >
-                  <span>
+                  <span className="truncate">
                     Amostra das negociações no recorte ({preview.sampleRows.length} mais recentes)
                   </span>
                   {showSampleTable ? (
-                    <ChevronUp className="h-4 w-4 text-muted-foreground" />
+                    <ChevronUp className="h-4 w-4 shrink-0 text-muted-foreground" />
                   ) : (
-                    <ChevronDown className="h-4 w-4 text-muted-foreground" />
+                    <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
                   )}
                 </button>
 
                 {showSampleTable && (
-                  <div className="overflow-x-auto border-t border-border">
+                  <div className="w-full overflow-x-auto border-t border-border">
                     <table className="w-full text-left text-[11px]">
                       <thead className="bg-muted/50 text-muted-foreground uppercase text-[10px]">
                         <tr>
@@ -1430,7 +1495,7 @@ export function CrmDealsReportPanel({
                         {preview.sampleRows.map((row) => (
                           <tr key={row.dealId} className="hover:bg-muted/20">
                             <td className="px-3 py-2">
-                              <div className="font-semibold text-foreground max-w-[220px] truncate">
+                              <div className="font-semibold text-foreground max-w-[220px] lg:max-w-xs xl:max-w-md 2xl:max-w-lg truncate">
                                 {row.title}
                               </div>
                               <div className="font-mono text-[10px] text-muted-foreground">
@@ -1479,11 +1544,11 @@ export function CrmDealsReportPanel({
         )}
 
         {/* RODAPÉ DE EXPORTAÇÃO */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
-          <div className="text-[11px] text-muted-foreground">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-border pt-4">
+          <div className="min-w-0 flex-1 text-[11px] text-muted-foreground leading-relaxed">
             {exporting ? (
               <span className="inline-flex items-center gap-2 font-semibold text-primary">
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
                 Extraindo negociações completas ({format.toUpperCase()})...{" "}
                 {downloadedBytes > 0
                   ? `${formatBytes(downloadedBytes)} recebidos`
@@ -1498,12 +1563,12 @@ export function CrmDealsReportPanel({
             )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
             {exporting && (
               <button
                 type="button"
                 onClick={() => abortControllerRef.current?.abort()}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-500/20 transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-2.5 text-xs font-bold text-destructive hover:bg-destructive/15 transition cursor-pointer"
               >
                 <X className="h-3.5 w-3.5" />
                 Cancelar

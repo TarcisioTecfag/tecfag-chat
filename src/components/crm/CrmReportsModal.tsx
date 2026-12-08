@@ -758,28 +758,30 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
       aria-label="Relatórios do Sistema"
     >
       {/* HEADER NO PADRÃO DAS DEMAIS TELAS DE CONFIGURAÇÕES DO CRM */}
-      <header className="flex shrink-0 items-center justify-between border-b border-border bg-card px-5 py-4">
-        <div className="flex items-center gap-3">
+      <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-card px-4 py-3.5 sm:px-6">
+        <div className="flex min-w-0 items-center gap-3">
           <SystemTooltip content="Voltar às Configurações do CRM">
             <button
               type="button"
               onClick={onClose}
               aria-label="Voltar às Configurações do CRM"
-              className="rounded-lg p-2 text-primary hover:bg-primary/10 transition-colors cursor-pointer"
+              className="shrink-0 rounded-lg p-2 text-primary hover:bg-primary/10 transition-colors cursor-pointer"
             >
               <ArrowLeft className="h-4 w-4" />
             </button>
           </SystemTooltip>
-          <div>
-            <p className="text-[10px] text-muted-foreground font-medium">Configurações do CRM</p>
-            <h2 className="text-lg font-bold text-foreground">Relatórios</h2>
+          <div className="min-w-0">
+            <p className="text-[10px] text-muted-foreground font-medium truncate">
+              Configurações do CRM
+            </p>
+            <h2 className="text-base sm:text-lg font-bold text-foreground truncate">Relatórios</h2>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           {options && (
-            <div className="hidden md:flex items-center gap-2 rounded-xl border border-border bg-muted/40 px-3 py-1.5 text-[11px] text-muted-foreground">
-              <Database className="h-3.5 w-3.5 text-primary" />
+            <div className="hidden lg:flex items-center gap-2 rounded-xl border border-border bg-muted/40 px-3 py-1.5 text-[11px] text-muted-foreground whitespace-nowrap">
+              <Database className="h-3.5 w-3.5 shrink-0 text-primary" />
               <span>
                 Base ativa:{" "}
                 <strong className="text-foreground">
@@ -843,7 +845,7 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
       {/* CORPO COM CATÁLOGO À ESQUERDA + CONFIGURAÇÃO E EXPORTAÇÃO À DIREITA */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {/* SIDEBAR DE CATÁLOGO DE RELATÓRIOS (EXTENSÍVEL) */}
-        <aside className="hidden lg:flex w-72 shrink-0 flex-col border-r border-border bg-card/60 p-4 overflow-y-auto">
+        <aside className="hidden lg:flex lg:w-64 xl:w-72 shrink-0 flex-col border-r border-border bg-surface p-4 overflow-y-auto">
           <div className="mb-3 px-1">
             <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
               Catálogo de Relatórios
@@ -861,16 +863,16 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                   onClick={() => handleSelectReport(report.id)}
                   className={`w-full rounded-xl border p-3.5 text-left transition-all cursor-pointer ${
                     active
-                      ? "border-primary bg-primary/10 shadow-soft"
-                      : "border-border bg-card hover:bg-muted/40"
+                      ? "border-primary/70 bg-primary/10 shadow-soft"
+                      : "border-border bg-card hover:bg-muted/45 hover:border-border"
                   }`}
                 >
                   <div className="flex items-start gap-2.5">
                     <div
-                      className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                      className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors ${
                         active
                           ? "bg-primary text-primary-foreground"
-                          : "bg-muted text-muted-foreground"
+                          : "bg-muted text-muted-foreground border border-border/80"
                       }`}
                     >
                       {isDealsReport ? (
@@ -883,7 +885,13 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                       <p className="text-xs font-bold text-foreground leading-snug">
                         {report.shortTitle}
                       </p>
-                      <span className="mt-1 inline-flex items-center rounded-full bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                      <span
+                        className={`mt-1.5 inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                          active
+                            ? "border-primary/25 bg-background/70 text-primary"
+                            : "border-border bg-muted/70 text-muted-foreground"
+                        }`}
+                      >
                         {report.badge}
                       </span>
                     </div>
@@ -894,7 +902,7 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
           </div>
 
           <div className="mt-auto pt-6">
-            <div className="rounded-xl border border-dashed border-border bg-muted/20 p-3.5 text-[11px] text-muted-foreground leading-relaxed">
+            <div className="rounded-xl border border-dashed border-border bg-muted/25 p-3.5 text-[11px] text-muted-foreground leading-relaxed">
               <div className="flex items-center gap-1.5 font-semibold text-foreground mb-1">
                 <Sparkles className="h-3.5 w-3.5 text-primary" />
                 Central expansível
@@ -906,39 +914,85 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
         </aside>
 
         {/* ÁREA DE CONFIGURAÇÃO DO RELATÓRIO */}
-        <main className="min-h-0 flex-1 overflow-y-auto px-4 py-6 md:px-8">
-          <div className="mx-auto max-w-5xl space-y-6 pb-8">
-            {/* SELETOR RESPONSIVO PARA TELAS MENORES QUE LG */}
-            {catalogReports.length > 1 && (
-              <div className="flex lg:hidden flex-wrap gap-2">
-                {catalogReports.map((report) => {
-                  const active = report.id === selectedReportId;
-                  const isDealsReport = report.id === "deals_full_export";
-                  return (
-                    <button
-                      key={report.id}
-                      type="button"
-                      onClick={() => handleSelectReport(report.id)}
-                      className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-bold transition cursor-pointer ${
-                        active
-                          ? "border-primary bg-primary text-primary-foreground shadow-soft"
-                          : "border-border bg-card text-foreground hover:bg-muted/50"
-                      }`}
-                    >
-                      {isDealsReport ? (
-                        <Briefcase className="h-3.5 w-3.5" />
-                      ) : (
-                        <MessageSquareText className="h-3.5 w-3.5" />
-                      )}
-                      {report.shortTitle}
-                    </button>
-                  );
-                })}
+        <main className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6 lg:px-8">
+          <div className="w-full space-y-5 pb-8">
+            {/* SELETOR RESPONSIVO + BASE ATIVA PARA TELAS MENORES QUE LG */}
+            {(catalogReports.length > 1 || options) && (
+              <div className="flex flex-col gap-3 lg:hidden">
+                {catalogReports.length > 1 && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {catalogReports.map((report) => {
+                      const active = report.id === selectedReportId;
+                      const isDealsReport = report.id === "deals_full_export";
+                      return (
+                        <button
+                          key={report.id}
+                          type="button"
+                          onClick={() => handleSelectReport(report.id)}
+                          className={`flex items-center gap-2.5 rounded-xl border p-3 text-left transition cursor-pointer ${
+                            active
+                              ? "border-primary/70 bg-primary/10 shadow-soft"
+                              : "border-border bg-card text-foreground hover:bg-muted/45"
+                          }`}
+                        >
+                          <div
+                            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                              active
+                                ? "bg-primary text-primary-foreground"
+                                : "bg-muted text-muted-foreground border border-border/80"
+                            }`}
+                          >
+                            {isDealsReport ? (
+                              <Briefcase className="h-4 w-4" />
+                            ) : (
+                              <MessageSquareText className="h-4 w-4" />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-bold text-foreground truncate">
+                              {report.shortTitle}
+                            </p>
+                            <span
+                              className={`mt-0.5 inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                                active
+                                  ? "border-primary/25 bg-background/70 text-primary"
+                                  : "border-border bg-muted/70 text-muted-foreground"
+                              }`}
+                            >
+                              {report.badge}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {options && (
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-border bg-card px-3.5 py-2 text-[11px] text-muted-foreground">
+                    <Database className="h-3.5 w-3.5 shrink-0 text-primary" />
+                    <span>
+                      Base ativa:{" "}
+                      <strong className="text-foreground">
+                        {options.totals.totalDeals.toLocaleString("pt-BR")}
+                      </strong>{" "}
+                      negociações ·{" "}
+                      <strong className="text-foreground">
+                        {options.totals.totalConversations.toLocaleString("pt-BR")}
+                      </strong>{" "}
+                      conversas ·{" "}
+                      <strong className="text-foreground">
+                        {options.totals.totalMessages.toLocaleString("pt-BR")}
+                      </strong>{" "}
+                      mensagens
+                    </span>
+                  </div>
+                )}
               </div>
             )}
 
             {optionsError && (
-              <div className="rounded-xl border border-rose-500/25 bg-rose-500/10 p-3.5 text-xs text-rose-600 dark:text-rose-400 flex items-center gap-2">
+              <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-3.5 text-xs text-destructive flex items-center gap-2">
                 <AlertTriangle className="h-4 w-4 shrink-0" />
                 <span>{optionsError}</span>
               </div>
@@ -953,19 +1007,19 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
             ) : (
               <>
                 {/* CABEÇALHO DO RELATÓRIO SELECIONADO */}
-                <section className="rounded-2xl border border-border bg-card p-5 md:p-6 shadow-soft">
+                <section className="w-full rounded-2xl border border-border bg-card p-4 sm:p-5 lg:p-6 shadow-soft">
                   <div className="flex flex-wrap items-start justify-between gap-4">
-                    <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="min-w-0 flex-1 space-y-2">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-primary">
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/25 bg-primary/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-primary">
                           <Database className="h-3 w-3" />
                           Exportação Direta do Banco
                         </span>
-                        <span className="inline-flex items-center rounded-full bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+                        <span className="inline-flex items-center rounded-full border border-border bg-muted px-2.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
                           {activeReport.badge}
                         </span>
                       </div>
-                      <h3 className="text-base md:text-lg font-extrabold text-foreground">
+                      <h3 className="text-base sm:text-lg font-extrabold text-foreground">
                         {activeReport.title}
                       </h3>
                       <p className="text-xs text-muted-foreground leading-relaxed">
@@ -976,36 +1030,50 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                 </section>
 
                 {/* 1. SELEÇÃO DE FORMATO */}
-                <section className="rounded-2xl border border-border bg-card p-5 md:p-6 shadow-soft space-y-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <div>
-                      <h4 className="text-xs font-extrabold uppercase tracking-wider text-foreground">
-                        1. Formato da Exportação
-                      </h4>
-                      <p className="text-[11px] text-muted-foreground mt-0.5">
-                        Escolha Excel nativo (`.xlsx`) ou streaming ilimitado para bases grandes
-                        (como 11.383+ leads).
+                <section className="w-full rounded-2xl border border-border bg-card p-4 sm:p-5 lg:p-6 shadow-soft space-y-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-primary/15 text-[10px] font-extrabold text-primary">
+                          1
+                        </span>
+                        <h4 className="text-xs font-extrabold uppercase tracking-wider text-foreground">
+                          Formato da Exportação
+                        </h4>
+                      </div>
+                      <p className="text-[11px] text-muted-foreground">
+                        Escolha Excel nativo (
+                        <code className="rounded bg-muted px-1 py-0.5 font-mono text-[10px] text-foreground">
+                          .xlsx
+                        </code>
+                        ) ou streaming ilimitado para bases grandes (como 11.383+ leads).
                       </p>
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
                     {/* XLSX */}
                     <button
                       type="button"
                       onClick={() => setFormat("xlsx")}
-                      className={`rounded-xl border p-4 text-left transition-all cursor-pointer ${
+                      className={`group flex h-full w-full min-w-0 flex-col justify-between rounded-xl border p-4 text-left transition-all cursor-pointer ${
                         format === "xlsx"
-                          ? "border-primary bg-primary/5 ring-2 ring-primary/20"
-                          : "border-border bg-background/50 hover:bg-muted/40"
+                          ? "border-primary/80 bg-primary/[0.07] ring-1 ring-primary/25 shadow-soft"
+                          : "border-border bg-background/60 hover:bg-muted/40 hover:border-primary/30"
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                      <div className="flex items-center justify-between gap-2.5 min-w-0">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div
+                            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors ${
+                              format === "xlsx"
+                                ? "bg-primary text-primary-foreground"
+                                : "bg-muted text-muted-foreground border border-border group-hover:text-foreground group-hover:border-primary/30"
+                            }`}
+                          >
                             <FileSpreadsheet className="h-4 w-4" />
                           </div>
-                          <span className="text-xs font-bold text-foreground">
+                          <span className="text-xs font-bold text-foreground truncate">
                             Planilha Excel (.xlsx)
                           </span>
                         </div>
@@ -1013,10 +1081,11 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                           <CheckCircle2 className="h-4 w-4 text-primary shrink-0" />
                         )}
                       </div>
-                      <p className="mt-2 text-[11px] text-muted-foreground leading-relaxed">
-                        Planilha formatada com abas <strong>Mensagens</strong> +{" "}
-                        <strong>Resumo</strong>. Ideal até {xlsxMaxRows.toLocaleString("pt-BR")}{" "}
-                        mensagens.
+                      <p className="mt-2.5 text-[11px] text-muted-foreground leading-relaxed">
+                        Planilha formatada com abas{" "}
+                        <strong className="text-foreground/90">Mensagens</strong> +{" "}
+                        <strong className="text-foreground/90">Resumo</strong>. Ideal até{" "}
+                        {xlsxMaxRows.toLocaleString("pt-BR")} mensagens.
                       </p>
                     </button>
 
@@ -1024,18 +1093,24 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                     <button
                       type="button"
                       onClick={() => setFormat("csv")}
-                      className={`rounded-xl border p-4 text-left transition-all cursor-pointer ${
+                      className={`group flex h-full w-full min-w-0 flex-col justify-between rounded-xl border p-4 text-left transition-all cursor-pointer ${
                         format === "csv"
-                          ? "border-primary bg-primary/5 ring-2 ring-primary/20"
-                          : "border-border bg-background/50 hover:bg-muted/40"
+                          ? "border-primary/80 bg-primary/[0.07] ring-1 ring-primary/25 shadow-soft"
+                          : "border-border bg-background/60 hover:bg-muted/40 hover:border-primary/30"
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-sky-500/10 text-sky-600 dark:text-sky-400">
+                      <div className="flex items-center justify-between gap-2.5 min-w-0">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div
+                            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors ${
+                              format === "csv"
+                                ? "bg-primary text-primary-foreground"
+                                : "bg-muted text-muted-foreground border border-border group-hover:text-foreground group-hover:border-primary/30"
+                            }`}
+                          >
                             <FileText className="h-4 w-4" />
                           </div>
-                          <span className="text-xs font-bold text-foreground">
+                          <span className="text-xs font-bold text-foreground truncate">
                             CSV para Excel (.csv)
                           </span>
                         </div>
@@ -1043,9 +1118,13 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                           <CheckCircle2 className="h-4 w-4 text-primary shrink-0" />
                         )}
                       </div>
-                      <p className="mt-2 text-[11px] text-muted-foreground leading-relaxed">
-                        <strong>Streaming ilimitado</strong> UTF-8 BOM (separador <code>;</code>).
-                        Abre direto no Excel e suporta centenas de milhares de mensagens.
+                      <p className="mt-2.5 text-[11px] text-muted-foreground leading-relaxed">
+                        <strong className="text-foreground/90">Streaming ilimitado</strong> UTF-8
+                        BOM (separador{" "}
+                        <code className="rounded bg-muted px-1 py-0.5 font-mono text-[10px] text-foreground">
+                          ;
+                        </code>
+                        ). Abre direto no Excel e suporta centenas de milhares de mensagens.
                       </p>
                     </button>
 
@@ -1053,18 +1132,24 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                     <button
                       type="button"
                       onClick={() => setFormat("json")}
-                      className={`rounded-xl border p-4 text-left transition-all cursor-pointer ${
+                      className={`group flex h-full w-full min-w-0 flex-col justify-between rounded-xl border p-4 text-left transition-all cursor-pointer ${
                         format === "json"
-                          ? "border-primary bg-primary/5 ring-2 ring-primary/20"
-                          : "border-border bg-background/50 hover:bg-muted/40"
+                          ? "border-primary/80 bg-primary/[0.07] ring-1 ring-primary/25 shadow-soft"
+                          : "border-border bg-background/60 hover:bg-muted/40 hover:border-primary/30"
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-violet-500/10 text-violet-600 dark:text-violet-400">
+                      <div className="flex items-center justify-between gap-2.5 min-w-0">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div
+                            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors ${
+                              format === "json"
+                                ? "bg-primary text-primary-foreground"
+                                : "bg-muted text-muted-foreground border border-border group-hover:text-foreground group-hover:border-primary/30"
+                            }`}
+                          >
                             <FileJson className="h-4 w-4" />
                           </div>
-                          <span className="text-xs font-bold text-foreground">
+                          <span className="text-xs font-bold text-foreground truncate">
                             JSON Estruturado (.json)
                           </span>
                         </div>
@@ -1072,24 +1157,28 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                           <CheckCircle2 className="h-4 w-4 text-primary shrink-0" />
                         )}
                       </div>
-                      <p className="mt-2 text-[11px] text-muted-foreground leading-relaxed">
-                        <strong>Streaming ilimitado</strong> agrupado por conversa com histórico
-                        completo, telefone, nome e vínculos CRM. Ideal para scripts/BI.
+                      <p className="mt-2.5 text-[11px] text-muted-foreground leading-relaxed">
+                        <strong className="text-foreground/90">Streaming ilimitado</strong> agrupado
+                        por conversa com histórico completo, telefone, nome e vínculos CRM. Ideal
+                        para scripts/BI.
                       </p>
                     </button>
                   </div>
                 </section>
 
                 {/* 2. FILTROS DO RELATÓRIO */}
-                <section className="rounded-2xl border border-border bg-card p-5 md:p-6 shadow-soft space-y-5">
+                <section className="w-full rounded-2xl border border-border bg-card p-4 sm:p-5 lg:p-6 shadow-soft space-y-5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <Filter className="h-4 w-4 text-primary" />
+                      <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-primary/15 text-[10px] font-extrabold text-primary">
+                        2
+                      </span>
+                      <Filter className="h-3.5 w-3.5 text-primary" />
                       <h4 className="text-xs font-extrabold uppercase tracking-wider text-foreground">
-                        2. Recorte e Filtros
+                        Recorte e Filtros
                       </h4>
                       {activeFiltersCount > 0 && (
-                        <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-bold text-primary">
+                        <span className="rounded-full border border-primary/25 bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary">
                           {activeFiltersCount} ativo(s)
                         </span>
                       )}
@@ -1099,7 +1188,7 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                       <button
                         type="button"
                         onClick={clearAllFilters}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1 text-[11px] font-semibold text-muted-foreground hover:bg-muted hover:text-foreground transition cursor-pointer"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 py-1 text-[11px] font-semibold text-muted-foreground hover:bg-muted hover:text-foreground transition cursor-pointer"
                       >
                         <RotateCcw className="h-3 w-3" />
                         Limpar filtros
@@ -1112,13 +1201,13 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                     <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
                       Filtros por Negociação / CRM
                     </p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                      <div className="space-y-1">
-                        <label className="text-[11px] font-semibold text-foreground/80">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 min-[1800px]:grid-cols-6 gap-3.5">
+                      <div className="min-w-0 space-y-1.5">
+                        <label className="block text-[11px] font-semibold text-foreground/80">
                           Funil de vendas
                         </label>
                         <Select value={pipelineId} onValueChange={handlePipelineChange}>
-                          <SelectTrigger className="h-9 text-xs">
+                          <SelectTrigger className="h-9 text-xs bg-background">
                             <SelectValue placeholder="Todos os funis" />
                           </SelectTrigger>
                           <SelectContent>
@@ -1134,12 +1223,12 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                         </Select>
                       </div>
 
-                      <div className="space-y-1">
-                        <label className="text-[11px] font-semibold text-foreground/80">
+                      <div className="min-w-0 space-y-1.5">
+                        <label className="block text-[11px] font-semibold text-foreground/80">
                           Etapa do funil
                         </label>
                         <Select value={stageSelection} onValueChange={setStageSelection}>
-                          <SelectTrigger className="h-9 text-xs">
+                          <SelectTrigger className="h-9 text-xs bg-background">
                             <SelectValue placeholder="Todas as etapas" />
                           </SelectTrigger>
                           <SelectContent>
@@ -1155,8 +1244,8 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                         </Select>
                       </div>
 
-                      <div className="space-y-1">
-                        <label className="text-[11px] font-semibold text-foreground/80">
+                      <div className="min-w-0 space-y-1.5">
+                        <label className="block text-[11px] font-semibold text-foreground/80">
                           Status da negociação
                         </label>
                         <Select
@@ -1165,7 +1254,7 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                             setDealStatus(v as "all" | "open" | "won" | "lost" | "paused")
                           }
                         >
-                          <SelectTrigger className="h-9 text-xs">
+                          <SelectTrigger className="h-9 text-xs bg-background">
                             <SelectValue placeholder="Qualquer status" />
                           </SelectTrigger>
                           <SelectContent>
@@ -1178,12 +1267,12 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                         </Select>
                       </div>
 
-                      <div className="space-y-1">
-                        <label className="text-[11px] font-semibold text-foreground/80">
+                      <div className="min-w-0 space-y-1.5">
+                        <label className="block text-[11px] font-semibold text-foreground/80">
                           Campanha
                         </label>
                         <Select value={campaign} onValueChange={setCampaign}>
-                          <SelectTrigger className="h-9 text-xs">
+                          <SelectTrigger className="h-9 text-xs bg-background">
                             <SelectValue placeholder="Todas as campanhas" />
                           </SelectTrigger>
                           <SelectContent>
@@ -1199,12 +1288,12 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                         </Select>
                       </div>
 
-                      <div className="space-y-1">
-                        <label className="text-[11px] font-semibold text-foreground/80">
+                      <div className="min-w-0 space-y-1.5">
+                        <label className="block text-[11px] font-semibold text-foreground/80">
                           Fonte
                         </label>
                         <Select value={source} onValueChange={setSource}>
-                          <SelectTrigger className="h-9 text-xs">
+                          <SelectTrigger className="h-9 text-xs bg-background">
                             <SelectValue placeholder="Todas as fontes" />
                           </SelectTrigger>
                           <SelectContent>
@@ -1220,8 +1309,8 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                         </Select>
                       </div>
 
-                      <div className="space-y-1">
-                        <label className="text-[11px] font-semibold text-foreground/80">
+                      <div className="min-w-0 space-y-1.5">
+                        <label className="block text-[11px] font-semibold text-foreground/80">
                           Busca em negociação / campanha
                         </label>
                         <div className="relative">
@@ -1231,7 +1320,7 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                             value={dealQuery}
                             onChange={(e) => setDealQuery(e.target.value)}
                             placeholder="Ex: RESGATE"
-                            className="h-9 w-full rounded-xl border border-border bg-background pl-8 pr-3 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                            className="h-9 w-full rounded-xl border border-border bg-background pl-8 pr-3 text-xs text-foreground placeholder:text-muted-foreground hover:border-primary/40 focus:outline-none focus:ring-2 focus:ring-primary/30 transition-colors"
                           />
                         </div>
                       </div>
@@ -1246,16 +1335,16 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                       Filtros de Conversa e Período
                     </p>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                      <div className="space-y-1">
-                        <label className="text-[11px] font-semibold text-foreground/80">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+                      <div className="min-w-0 space-y-1.5">
+                        <label className="block text-[11px] font-semibold text-foreground/80">
                           Canal
                         </label>
                         <Select
                           value={channel}
                           onValueChange={(v) => setChannel(v as ConversationReportChannelFilter)}
                         >
-                          <SelectTrigger className="h-9 text-xs">
+                          <SelectTrigger className="h-9 text-xs bg-background">
                             <SelectValue placeholder="Todos os canais" />
                           </SelectTrigger>
                           <SelectContent>
@@ -1268,12 +1357,12 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                         </Select>
                       </div>
 
-                      <div className="space-y-1">
-                        <label className="text-[11px] font-semibold text-foreground/80">
+                      <div className="min-w-0 space-y-1.5">
+                        <label className="block text-[11px] font-semibold text-foreground/80">
                           Operador atual
                         </label>
                         <Select value={operatorId} onValueChange={setOperatorId}>
-                          <SelectTrigger className="h-9 text-xs">
+                          <SelectTrigger className="h-9 text-xs bg-background">
                             <SelectValue placeholder="Todos os operadores" />
                           </SelectTrigger>
                           <SelectContent>
@@ -1292,12 +1381,12 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                         </Select>
                       </div>
 
-                      <div className="space-y-1">
-                        <label className="text-[11px] font-semibold text-foreground/80">
+                      <div className="min-w-0 space-y-1.5">
+                        <label className="block text-[11px] font-semibold text-foreground/80">
                           Setor
                         </label>
                         <Select value={sectorId} onValueChange={setSectorId}>
-                          <SelectTrigger className="h-9 text-xs">
+                          <SelectTrigger className="h-9 text-xs bg-background">
                             <SelectValue placeholder="Todos os setores" />
                           </SelectTrigger>
                           <SelectContent>
@@ -1316,8 +1405,8 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                         </Select>
                       </div>
 
-                      <div className="space-y-1">
-                        <label className="text-[11px] font-semibold text-foreground/80">
+                      <div className="min-w-0 space-y-1.5">
+                        <label className="block text-[11px] font-semibold text-foreground/80">
                           Buscar lead / telefone / ID
                         </label>
                         <div className="relative">
@@ -1327,23 +1416,23 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                             value={search}
                             onChange={(e) => setSearch(e.target.value)}
                             placeholder="Nome, telefone, CNPJ ou conv-..."
-                            className="h-9 w-full rounded-xl border border-border bg-background pl-8 pr-3 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                            className="h-9 w-full rounded-xl border border-border bg-background pl-8 pr-3 text-xs text-foreground placeholder:text-muted-foreground hover:border-primary/40 focus:outline-none focus:ring-2 focus:ring-primary/30 transition-colors"
                           />
                         </div>
                       </div>
                     </div>
 
                     {/* Período com CrmDatePicker (Design System obrigatório) */}
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
-                      <div className="space-y-1">
-                        <label className="text-[11px] font-semibold text-foreground/80">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3.5 pt-1">
+                      <div className="min-w-0 space-y-1.5">
+                        <label className="block text-[11px] font-semibold text-foreground/80">
                           Aplicar período por
                         </label>
                         <Select
                           value={dateTarget}
                           onValueChange={(v) => setDateTarget(v as ConversationReportDateTarget)}
                         >
-                          <SelectTrigger className="h-9 text-xs">
+                          <SelectTrigger className="h-9 text-xs bg-background">
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
@@ -1357,8 +1446,8 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                         </Select>
                       </div>
 
-                      <div className="space-y-1">
-                        <label className="text-[11px] font-semibold text-foreground/80">
+                      <div className="min-w-0 space-y-1.5">
+                        <label className="block text-[11px] font-semibold text-foreground/80">
                           Data inicial (BRT)
                         </label>
                         <CrmDatePicker
@@ -1367,12 +1456,12 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                           placeholder="Desde o início"
                           tooltipText="Selecionar data inicial do relatório"
                           footerPrefix="Início:"
-                          className="h-9 rounded-xl"
+                          className="h-9 rounded-xl bg-background"
                         />
                       </div>
 
-                      <div className="space-y-1">
-                        <label className="text-[11px] font-semibold text-foreground/80">
+                      <div className="min-w-0 space-y-1.5">
+                        <label className="block text-[11px] font-semibold text-foreground/80">
                           Data final (BRT)
                         </label>
                         <CrmDatePicker
@@ -1381,13 +1470,13 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                           placeholder="Até hoje"
                           tooltipText="Selecionar data final do relatório"
                           footerPrefix="Fim:"
-                          className="h-9 rounded-xl"
+                          className="h-9 rounded-xl bg-background"
                         />
                       </div>
                     </div>
 
                     {/* Fila / Status da Conversa */}
-                    <div className="space-y-1.5 pt-1">
+                    <div className="space-y-2 pt-1">
                       <label className="text-[11px] font-semibold text-foreground/80 block">
                         Fila / Status da conversa (deixe vazio para incluir todas)
                       </label>
@@ -1418,19 +1507,22 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
 
                   {/* BLOCO C: CRUZAR COM LISTA DE LEADS (EX: 11.383 LEADS DO RESGATE) */}
                   <div className="space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="min-w-0 flex-1">
                         <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
                           Cruzar com Base Externa / Lista de Leads (Opcional)
                         </p>
-                        <p className="text-[11px] text-muted-foreground mt-0.5">
+                        <p className="text-[11px] text-muted-foreground mt-0.5 leading-relaxed">
                           Importe uma planilha (.xlsx, .csv, .txt) ou cole telefones, IDs de
-                          conversa (<code>conv-...</code>), IDs do RD ou e-mails para exportar
-                          exatamente os leads da sua base.
+                          conversa (
+                          <code className="rounded bg-muted px-1 py-0.5 font-mono text-[10px] text-foreground">
+                            conv-...
+                          </code>
+                          ), IDs do RD ou e-mails para exportar exatamente os leads da sua base.
                         </p>
                       </div>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
                         <input
                           ref={fileInputRef}
                           type="file"
@@ -1443,7 +1535,7 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                             type="button"
                             onClick={() => fileInputRef.current?.click()}
                             disabled={parsingFile}
-                            className="inline-flex items-center gap-1.5 rounded-xl border border-primary/30 bg-primary/10 px-3 py-1.5 text-xs font-bold text-primary hover:bg-primary/15 transition cursor-pointer disabled:opacity-50"
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-primary/35 bg-primary/10 px-3 py-1.5 text-xs font-bold text-primary hover:bg-primary/15 transition cursor-pointer disabled:opacity-50"
                           >
                             {parsingFile ? (
                               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1456,7 +1548,7 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                         <button
                           type="button"
                           onClick={() => setShowListSection((v) => !v)}
-                          className="inline-flex items-center gap-1 rounded-xl border border-border px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-muted transition cursor-pointer"
+                          className="inline-flex items-center gap-1 rounded-xl border border-border bg-background px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-muted transition cursor-pointer"
                         >
                           {showListSection ? "Ocultar" : "Colar lista"}
                           {showListSection ? (
@@ -1470,7 +1562,7 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
 
                     {combinedIdentifiers.length > 0 && (
                       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/25 bg-primary/5 px-3.5 py-2.5 text-xs">
-                        <div className="flex flex-wrap items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2 min-w-0">
                           <CheckCircle2 className="h-4 w-4 text-primary shrink-0" />
                           <span>
                             <strong className="text-foreground">
@@ -1480,7 +1572,7 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                             {uploadedSheet ? ` (${uploadedSheet.filename})` : ""}.
                           </span>
                           {combinedIdentifiers.length > maxIdentifiersLimit && (
-                            <span className="text-amber-600 dark:text-amber-400 font-semibold">
+                            <span className="text-warning font-semibold">
                               (Limite por consulta: {maxIdentifiersLimit.toLocaleString("pt-BR")})
                             </span>
                           )}
@@ -1491,7 +1583,7 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                             setUploadedSheet(null);
                             setPastedIdentifiersText("");
                           }}
-                          className="text-[11px] font-bold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
+                          className="text-[11px] font-bold text-destructive hover:underline cursor-pointer shrink-0"
                         >
                           Limpar lista
                         </button>
@@ -1503,7 +1595,7 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                         <span className="text-xs font-semibold text-foreground">
                           Coluna da planilha usada para cruzamento:
                         </span>
-                        <div className="w-64">
+                        <div className="w-full sm:w-72 min-w-0">
                           <Select
                             value={String(uploadedSheet.selectedColumnIndex)}
                             onValueChange={(val) =>
@@ -1512,7 +1604,7 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                               )
                             }
                           >
-                            <SelectTrigger className="h-8 text-xs">
+                            <SelectTrigger className="h-8 text-xs bg-background">
                               <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
@@ -1542,7 +1634,7 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                           value={pastedIdentifiersText}
                           onChange={(e) => setPastedIdentifiersText(e.target.value)}
                           placeholder={"5511999998888\n5514981227403\nconv-rdc-551897622258"}
-                          className="w-full rounded-xl border border-border bg-background p-3 font-mono text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 resize-y"
+                          className="w-full rounded-xl border border-border bg-background p-3 font-mono text-xs text-foreground placeholder:text-muted-foreground hover:border-primary/40 focus:outline-none focus:ring-2 focus:ring-primary/30 resize-y transition-colors"
                         />
                       </div>
                     )}
@@ -1574,7 +1666,7 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                             className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
                               active
                                 ? "border-primary bg-primary/10 text-primary"
-                                : "border-border bg-background text-muted-foreground hover:bg-muted/50"
+                                : "border-border bg-background text-muted-foreground hover:bg-muted/50 hover:text-foreground"
                             }`}
                           >
                             {active && <Check className="h-3.5 w-3.5" />}
@@ -1588,8 +1680,8 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                         onClick={() => setIncludeInternalNotes((v) => !v)}
                         className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
                           includeInternalNotes
-                            ? "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300"
-                            : "border-border bg-background text-muted-foreground hover:bg-muted/50"
+                            ? "border-primary bg-primary/10 text-primary"
+                            : "border-border bg-background text-muted-foreground hover:bg-muted/50 hover:text-foreground"
                         }`}
                       >
                         {includeInternalNotes && <Check className="h-3.5 w-3.5" />}
@@ -1602,7 +1694,7 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                         className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
                           onlyWithDeals
                             ? "border-primary bg-primary/10 text-primary"
-                            : "border-border bg-background text-muted-foreground hover:bg-muted/50"
+                            : "border-border bg-background text-muted-foreground hover:bg-muted/50 hover:text-foreground"
                         }`}
                       >
                         {onlyWithDeals && <Check className="h-3.5 w-3.5" />}
@@ -1615,7 +1707,7 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                         className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
                           includeEmptyConversations
                             ? "border-primary bg-primary/10 text-primary"
-                            : "border-border bg-background text-muted-foreground hover:bg-muted/50"
+                            : "border-border bg-background text-muted-foreground hover:bg-muted/50 hover:text-foreground"
                         }`}
                       >
                         {includeEmptyConversations && <Check className="h-3.5 w-3.5" />}
@@ -1626,13 +1718,18 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                 </section>
 
                 {/* 3. PRÉVIA, VOLUME E DOWNLOAD */}
-                <section className="rounded-2xl border border-border bg-card p-5 md:p-6 shadow-soft space-y-4">
+                <section className="w-full rounded-2xl border border-border bg-card p-4 sm:p-5 lg:p-6 shadow-soft space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <h4 className="text-xs font-extrabold uppercase tracking-wider text-foreground">
-                        3. Prévia e Exportação
-                      </h4>
-                      <p className="text-[11px] text-muted-foreground mt-0.5">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-primary/15 text-[10px] font-extrabold text-primary">
+                          3
+                        </span>
+                        <h4 className="text-xs font-extrabold uppercase tracking-wider text-foreground">
+                          Prévia e Exportação
+                        </h4>
+                      </div>
+                      <p className="text-[11px] text-muted-foreground">
                         Confira a quantidade exata de conversas e mensagens que serão baixadas com
                         os filtros atuais.
                       </p>
@@ -1642,7 +1739,7 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                       type="button"
                       onClick={() => void runPreview()}
                       disabled={loadingPreview}
-                      className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold transition cursor-pointer disabled:opacity-50 ${
+                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold transition cursor-pointer disabled:opacity-50 ${
                         previewStale
                           ? "border-primary bg-primary/10 text-primary hover:bg-primary/15"
                           : "border-border bg-background text-foreground hover:bg-muted"
@@ -1658,7 +1755,7 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                   </div>
 
                   {previewError && (
-                    <div className="rounded-xl border border-rose-500/25 bg-rose-500/10 p-3 text-xs text-rose-600 dark:text-rose-400 flex items-center gap-2">
+                    <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive flex items-center gap-2">
                       <AlertTriangle className="h-4 w-4 shrink-0" />
                       <span>{previewError}</span>
                     </div>
@@ -1667,8 +1764,8 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                   {preview && (
                     <div className="space-y-4">
                       {/* KPIs do recorte */}
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                        <div className="rounded-xl border border-border bg-background/70 p-3.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+                        <div className="min-w-0 rounded-xl border border-border bg-background/70 p-4">
                           <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
                             Conversas encontradas
                           </span>
@@ -1681,7 +1778,7 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                           </span>
                         </div>
 
-                        <div className="rounded-xl border border-border bg-background/70 p-3.5">
+                        <div className="min-w-0 rounded-xl border border-border bg-background/70 p-4">
                           <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
                             Total de mensagens
                           </span>
@@ -1693,7 +1790,7 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                           </span>
                         </div>
 
-                        <div className="rounded-xl border border-border bg-background/70 p-3.5">
+                        <div className="min-w-0 rounded-xl border border-border bg-background/70 p-4">
                           <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
                             Lead · Vendedor
                           </span>
@@ -1707,7 +1804,7 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                           </span>
                         </div>
 
-                        <div className="rounded-xl border border-border bg-background/70 p-3.5">
+                        <div className="min-w-0 rounded-xl border border-border bg-background/70 p-4">
                           <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
                             {aiPersonaName} · Sistema
                           </span>
@@ -1725,15 +1822,15 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
 
                       {/* Alerta quando recorte excede o teto seguro do .xlsx */}
                       {isXlsxBlockedByPreview && (
-                        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs space-y-2.5">
-                          <div className="flex items-start gap-2.5 text-amber-700 dark:text-amber-300">
-                            <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
-                            <div className="space-y-1">
-                              <p className="font-bold">
+                        <div className="rounded-xl border border-warning/35 bg-warning/10 p-4 text-xs space-y-2.5">
+                          <div className="flex items-start gap-2.5">
+                            <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-warning" />
+                            <div className="min-w-0 space-y-1">
+                              <p className="font-bold text-warning">
                                 Volume acima do limite seguro para .xlsx (
                                 {xlsxMaxRows.toLocaleString("pt-BR")} linhas)
                               </p>
-                              <p className="leading-relaxed">
+                              <p className="leading-relaxed text-foreground/90">
                                 Este recorte possui{" "}
                                 <strong>{preview.totalExportRows.toLocaleString("pt-BR")}</strong>{" "}
                                 linhas. Para baixar 100% do histórico sem corte e com máxima
@@ -1764,25 +1861,25 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
 
                       {/* Amostra das primeiras linhas */}
                       {preview.sampleRows.length > 0 && (
-                        <div className="rounded-xl border border-border bg-background/50 overflow-hidden">
+                        <div className="w-full min-w-0 rounded-xl border border-border bg-background/50 overflow-hidden">
                           <button
                             type="button"
                             onClick={() => setShowSampleTable((v) => !v)}
-                            className="flex w-full items-center justify-between px-4 py-2.5 text-xs font-bold text-foreground hover:bg-muted/40 transition cursor-pointer"
+                            className="flex w-full items-center justify-between gap-2 px-4 py-2.5 text-xs font-bold text-foreground hover:bg-muted/40 transition cursor-pointer"
                           >
-                            <span>
+                            <span className="truncate">
                               Amostra das colunas exportadas ({preview.sampleRows.length} mensagens
                               recentes do recorte)
                             </span>
                             {showSampleTable ? (
-                              <ChevronUp className="h-4 w-4 text-muted-foreground" />
+                              <ChevronUp className="h-4 w-4 shrink-0 text-muted-foreground" />
                             ) : (
-                              <ChevronDown className="h-4 w-4 text-muted-foreground" />
+                              <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
                             )}
                           </button>
 
                           {showSampleTable && (
-                            <div className="overflow-x-auto border-t border-border">
+                            <div className="w-full overflow-x-auto border-t border-border">
                               <table className="w-full text-left text-[11px]">
                                 <thead className="bg-muted/50 text-muted-foreground uppercase text-[10px]">
                                   <tr>
@@ -1817,12 +1914,12 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                                           {row.senderRoleLabel}
                                         </span>
                                         {row.isInternalNote && (
-                                          <span className="ml-1 rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                                          <span className="ml-1 rounded-md border border-primary/20 bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
                                             Nota
                                           </span>
                                         )}
                                       </td>
-                                      <td className="px-3 py-2 max-w-xs truncate text-muted-foreground">
+                                      <td className="px-3 py-2 max-w-[260px] md:max-w-md xl:max-w-xl 2xl:max-w-3xl truncate text-muted-foreground">
                                         {row.text}
                                       </td>
                                     </tr>
@@ -1837,11 +1934,11 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                   )}
 
                   {/* RODAPÉ DE AÇÃO / DOWNLOAD */}
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
-                    <div className="text-[11px] text-muted-foreground">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-border pt-4">
+                    <div className="min-w-0 flex-1 text-[11px] text-muted-foreground leading-relaxed">
                       {exporting ? (
                         <span className="inline-flex items-center gap-2 font-semibold text-primary">
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
                           Gerando e baixando relatório ({format.toUpperCase()})...{" "}
                           {downloadedBytes > 0
                             ? `${formatBytes(downloadedBytes)} recebidos`
@@ -1856,12 +1953,12 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                       )}
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
                       {exporting && (
                         <button
                           type="button"
                           onClick={handleCancelDownload}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-500/20 transition cursor-pointer"
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-2.5 text-xs font-bold text-destructive hover:bg-destructive/15 transition cursor-pointer"
                         >
                           <X className="h-3.5 w-3.5" />
                           Cancelar

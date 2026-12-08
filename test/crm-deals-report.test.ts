@@ -195,7 +195,7 @@ describe("CRM Deals Report — Helpers Puros, Decodificação, RBAC e Design Sys
     expect(requireAnyCrmReportAccess(denied)?.status).toBe(403);
   });
 
-  it("CrmDealsReportPanel e CrmReportsModal respeitam o Design System (sem controles nativos nem persona hardcoded)", () => {
+  it("CrmDealsReportPanel e CrmReportsModal respeitam o Design System (sem controles nativos, cores fora da paleta nem container restritivo)", () => {
     const files = [
       "src/components/crm/CrmDealsReportPanel.tsx",
       "src/components/crm/CrmReportsModal.tsx",
@@ -208,6 +208,10 @@ describe("CRM Deals Report — Helpers Puros, Decodificação, RBAC e Design Sys
       expect(source).not.toMatch(/\btitle=["']/);
       expect(source).not.toMatch(/\bValentina\b/);
       expect(source).not.toMatch(/\bFagner\b/);
+      expect(source).not.toMatch(
+        /\b(?:bg|text|border|ring)-(?:emerald|sky|blue|violet|purple|indigo|cyan|amber|rose)-/,
+      );
+      expect(source).not.toMatch(/\bmx-auto\s+max-w-(?:4xl|5xl|6xl)\b/);
     }
   });
 });
