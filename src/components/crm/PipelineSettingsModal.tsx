@@ -22,9 +22,21 @@ import {
   Settings2,
   Trash2,
   X,
+  Clock,
+  Headset,
+  CheckCircle2,
+  Star,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useCustomFields } from "./CustomFieldsEditor";
+import {
+  DEFAULT_PIPELINE_SERVICE_CONFIG,
+  normalizePipelineMode,
+  normalizeServiceConfig,
+  type PipelineMode,
+  type PipelineServiceConfig,
+  type SlaDurationUnit,
+} from "@/lib/crm/service-pipeline-policy";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Switch } from "@/components/ui/switch";
 import { SystemTooltip } from "@/components/ui/tooltip";
@@ -66,6 +78,9 @@ interface PipelineItem {
   name: string;
   orderIndex: number;
   isDefault: boolean;
+  mode?: PipelineMode | string | null;
+  serviceConfig?: Partial<PipelineServiceConfig> | null;
+  protocolSequence?: number | null;
   coolingDays: number;
   dealsCount?: number;
   stages: StageItem[];
@@ -78,17 +93,24 @@ interface StageSettings {
   description: string | null;
   coolingEnabled: boolean;
   coolingDays: number;
+  slaEnabled?: boolean;
+  slaDuration?: number;
+  slaUnit?: SlaDurationUnit | string;
 }
 
 interface StageDraft {
   id: string;
   pipelineId: string;
+  pipelineMode: PipelineMode;
   name: string;
   abbreviation: string;
   objective: string;
   description: string;
   coolingEnabled: boolean;
   coolingDays: number;
+  slaEnabled: boolean;
+  slaDuration: number;
+  slaUnit: SlaDurationUnit;
   isWinStage: boolean;
   isLossStage: boolean;
   requiredFields: string[];
@@ -107,6 +129,8 @@ interface CatalogLossReasonItem {
 interface PipelineDraft {
   id: string | null;
   name: string;
+  mode: PipelineMode;
+  serviceConfig: PipelineServiceConfig;
   coolingDays: number;
   isDefault: boolean;
 }
@@ -223,6 +247,11 @@ function PipelineStagesRow({
   const sortedStages = useMemo(
     () => [...pipeline.stages].sort((a, b) => a.orderIndex - b.orderIndex),
     [pipeline.stages],
+  );
+  const isServiceMode = normalizePipelineMode(pipeline.mode) === "service";
+  const resolvedServiceConfig = useMemo(
+    () => normalizeServiceConfig(pipeline.serviceConfig),
+    [pipeline.serviceConfig],
   );
 
   // Ordem local durante o drag-and-drop para preview instantâneo a 60/120fps
@@ -775,6 +804,12 @@ function PipelineStagesRow({
               Padrão
             </span>
           )}
+          {isServiceMode && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-sky-500/30 bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold uppercase text-sky-700 dark:text-sky-400">
+              <Headset className="h-3 w-3" />
+              Pós-Venda / Suporte
+            </span>
+          )}
 
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -826,7 +861,13 @@ function PipelineStagesRow({
           <span className="rounded-full border border-border bg-background/70 px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
             {stages.length} {stages.length === 1 ? "etapa" : "etapas"} ·{" "}
             {pipelineDealsCount.toLocaleString("pt-BR")}{" "}
-            {pipelineDealsCount === 1 ? "negociação" : "negociações"}
+            {isServiceMode
+              ? pipelineDealsCount === 1
+                ? "chamado"
+                : "chamados"
+              : pipelineDealsCount === 1
+                ? "negociação"
+                : "negociações"}
           </span>
 
           {!collapsed && scrollState.hasOverflow && (
@@ -1057,7 +1098,13 @@ function PipelineStagesRow({
                                 <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                                   <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
                                     {dealsCount.toLocaleString("pt-BR")}{" "}
-                                    {dealsCount === 1 ? "negociação" : "negociações"}
+                                    {isServiceMode
+                                      ? dealsCount === 1
+                                        ? "chamado"
+                                        : "chamados"
+                                      : dealsCount === 1
+                                        ? "negociação"
+                                        : "negociações"}
                                   </span>
                                   {settings?.abbreviation && (
                                     <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-foreground/80">
@@ -1066,7 +1113,21 @@ function PipelineStagesRow({
                                   )}
                                   {(stage.isWinStage || stage.isLossStage) && (
                                     <span className="rounded bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
-                                      {stage.isWinStage ? "Ganho" : "Perda"}
+                                      {isServiceMode
+                                        ? stage.isWinStage
+                                          ? "Finalização"
+                                          : "Cancelamento"
+                                        : stage.isWinStage
+                                          ? "Ganho"
+                                          : "Perda"}
+                                    </span>
+                                  )}
+                                  {isServiceMode && !stage.isWinStage && !stage.isLossStage && (
+                                    <span className="inline-flex items-center gap-0.5 rounded border border-sky-500/25 bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700 dark:text-sky-400">
+                                      <Clock className="h-2.5 w-2.5" />
+                                      {settings?.slaEnabled && settings.slaDuration
+                                        ? `SLA ${settings.slaDuration}${settings.slaUnit === "days" ? "d" : "h"}`
+                                        : `SLA ${resolvedServiceConfig.defaultSlaHours}h`}
                                     </span>
                                   )}
                                 </div>
@@ -1394,12 +1455,16 @@ export function PipelineSettingsModal({
     setStageDraft({
       id: stage.id,
       pipelineId: pipeline.id,
+      pipelineMode: normalizePipelineMode(pipeline.mode),
       name: stage.name,
       abbreviation: settings?.abbreviation || "",
       objective: settings?.objective || "",
       description: settings?.description || "",
       coolingEnabled: settings?.coolingEnabled ?? true,
       coolingDays: settings?.coolingDays ?? pipeline.coolingDays,
+      slaEnabled: Boolean(settings?.slaEnabled),
+      slaDuration: Number(settings?.slaDuration) || 24,
+      slaUnit: settings?.slaUnit === "days" ? "days" : "hours",
       isWinStage: stage.isWinStage,
       isLossStage: stage.isLossStage,
       requiredFields: stage.requiredFields || [],
@@ -1411,6 +1476,7 @@ export function PipelineSettingsModal({
     event.preventDefault();
     if (!pipelineDraft?.name.trim()) return;
     const draft = pipelineDraft;
+    const normalizedSvc = normalizeServiceConfig(draft.serviceConfig);
     const success = await run(
       () =>
         draft.id
@@ -1418,6 +1484,8 @@ export function PipelineSettingsModal({
               `/api/crm/pipelines/${draft.id}`,
               jsonRequest("PATCH", {
                 name: draft.name.trim(),
+                mode: draft.mode,
+                serviceConfig: draft.mode === "service" ? normalizedSvc : undefined,
                 coolingDays: draft.coolingDays,
                 isDefault: draft.isDefault,
               }),
@@ -1426,15 +1494,43 @@ export function PipelineSettingsModal({
               "/api/crm/pipelines",
               jsonRequest("POST", {
                 name: draft.name.trim(),
+                mode: draft.mode,
+                serviceConfig: draft.mode === "service" ? normalizedSvc : undefined,
                 orderIndex: pipelines.length,
                 isDefault: pipelines.length === 0 || draft.isDefault,
                 coolingDays: draft.coolingDays,
-                stages: [],
+                ...(draft.mode === "service" ? {} : { stages: [] }),
               }),
             ),
-      draft.id ? "Funil atualizado." : "Funil criado. Adicione a primeira etapa.",
+      draft.id
+        ? "Funil atualizado."
+        : draft.mode === "service"
+          ? "Funil de Pós-Venda / Suporte criado com etapas padrão."
+          : "Funil criado. Adicione a primeira etapa.",
     );
     if (success) setPipelineDraft(null);
+  };
+
+  const regularizeTerminalDeals = async (pipelineId: string) => {
+    setBusy(true);
+    try {
+      const res = await requestJson(
+        `/api/crm/pipelines/${pipelineId}`,
+        jsonRequest("PATCH", { action: "regularize_terminal_deals" }),
+      );
+      const count = Number(res?.regularizedCount) || 0;
+      toast.success(
+        count > 0
+          ? `${count.toLocaleString("pt-BR")} chamado(s) em etapa de finalização foram regularizados como Finalizado.`
+          : "Nenhum chamado aberto pendente de regularização nas etapas de finalização.",
+      );
+      await reload(true);
+      notifyCrmChanged(onPipelinesChanged);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Falha ao regularizar chamados.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   const saveStage = async (event: React.FormEvent) => {
@@ -1451,6 +1547,9 @@ export function PipelineSettingsModal({
           description: draft.description,
           coolingEnabled: draft.coolingEnabled,
           coolingDays: draft.coolingDays,
+          slaEnabled: draft.slaEnabled,
+          slaDuration: draft.slaDuration,
+          slaUnit: draft.slaUnit,
         }),
       );
       await requestJson(
@@ -1462,16 +1561,18 @@ export function PipelineSettingsModal({
           requiredFields: draft.requiredFields,
         }),
       );
-      await requestJson(
-        "/api/crm/catalogs",
-        jsonRequest("PATCH", {
-          action: "set_stage_items",
-          kind: "loss_reason",
-          pipelineId: draft.pipelineId,
-          stageId: draft.id,
-          selectedNames: draft.lossReasonNames,
-        }),
-      );
+      if (draft.pipelineMode !== "service") {
+        await requestJson(
+          "/api/crm/catalogs",
+          jsonRequest("PATCH", {
+            action: "set_stage_items",
+            kind: "loss_reason",
+            pipelineId: draft.pipelineId,
+            stageId: draft.id,
+            selectedNames: draft.lossReasonNames,
+          }),
+        );
+      }
     }, "Etapa atualizada.");
     if (success) setStageDraft(null);
   };
@@ -1969,6 +2070,8 @@ export function PipelineSettingsModal({
               setPipelineDraft({
                 id: null,
                 name: "",
+                mode: "commercial",
+                serviceConfig: { ...DEFAULT_PIPELINE_SERVICE_CONFIG },
                 coolingDays: 10,
                 isDefault: pipelines.length === 0,
               })
@@ -2027,6 +2130,8 @@ export function PipelineSettingsModal({
                   setPipelineDraft({
                     id: pipeline.id,
                     name: pipeline.name,
+                    mode: normalizePipelineMode(pipeline.mode),
+                    serviceConfig: normalizeServiceConfig(pipeline.serviceConfig),
                     coolingDays: pipeline.coolingDays,
                     isDefault: pipeline.isDefault,
                   })
@@ -2076,13 +2181,15 @@ export function PipelineSettingsModal({
             setPipelineDraft({
               id: null,
               name: "",
+              mode: "commercial",
+              serviceConfig: { ...DEFAULT_PIPELINE_SERVICE_CONFIG },
               coolingDays: 10,
               isDefault: pipelines.length === 0,
             })
           }
           className="inline-flex items-center gap-2 rounded-lg bg-primary px-3 py-2 text-xs font-bold text-primary-foreground hover:opacity-90 cursor-pointer"
         >
-          <Plus className="h-4 w-4" /> Adicionar funil de vendas
+          <Plus className="h-4 w-4" /> Adicionar funil
         </button>
       </main>
 
@@ -2091,10 +2198,10 @@ export function PipelineSettingsModal({
         open={pipelineDraft !== null}
         onOpenChange={(open) => !open && setPipelineDraft(null)}
       >
-        <DialogContent className="max-w-md bg-card">
+        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto bg-card">
           <DialogHeader>
             <DialogTitle>
-              {pipelineDraft?.id ? "Configurar funil" : "Adicionar funil de vendas"}
+              {pipelineDraft?.id ? "Configurar funil" : "Adicionar novo funil"}
             </DialogTitle>
           </DialogHeader>
           <form onSubmit={(event) => void savePipeline(event)} className="space-y-4 text-xs">
@@ -2111,63 +2218,362 @@ export function PipelineSettingsModal({
                 className="h-9 w-full rounded-lg border border-input bg-background px-3 font-normal"
               />
             </label>
-            <label className="block space-y-1.5 font-semibold">
-              Alerta padrão de esfriamento (dias)
-              <div className="relative flex items-center">
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  value={pipelineDraft?.coolingDays ?? 10}
-                  onChange={(event) => {
-                    const digits = event.target.value.replace(/\D/g, "");
-                    setPipelineDraft(
-                      (current) =>
-                        current && {
-                          ...current,
-                          coolingDays: digits ? Math.min(365, Math.max(1, Number(digits))) : 1,
-                        },
-                    );
-                  }}
-                  className="h-9 w-full rounded-lg border border-input bg-background px-3 pr-16 font-normal"
-                />
-                <div className="absolute right-1.5 flex items-center gap-1">
-                  <SystemTooltip content="Diminuir dias (-1)">
-                    <button
-                      type="button"
-                      onClick={() =>
+
+            {/* Seletor de Modalidade do Funil (D1) */}
+            <div className="space-y-1.5">
+              <span className="block font-semibold text-foreground">Modalidade do funil</span>
+              <Select
+                value={pipelineDraft?.mode || "commercial"}
+                onValueChange={(val) =>
+                  setPipelineDraft(
+                    (current) =>
+                      current && {
+                        ...current,
+                        mode: val === "service" ? "service" : "commercial",
+                      },
+                  )
+                }
+              >
+                <SelectTrigger className="h-9 text-xs">
+                  <SelectValue placeholder="Selecione a modalidade" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="commercial">
+                    Comercial / Vendas (R$, Propostas, Ganho/Perda)
+                  </SelectItem>
+                  <SelectItem value="service">
+                    Pós-Venda / Suporte Técnico (Protocolo, SLA, Finalização, Retenção, CSAT)
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+              <p className="text-[11px] text-muted-foreground leading-relaxed">
+                {pipelineDraft?.mode === "service"
+                  ? "Adapta o Kanban, cards, ficha do chamado, relatórios e analytics para gestão de atendimento técnico e pós-venda."
+                  : "Fluxo comercial padrão com valores financeiros (R$), propostas, qualificação por estrelas e celebração de vendas."}
+              </p>
+            </div>
+
+            {pipelineDraft?.mode === "service" ? (
+              <div className="space-y-3.5">
+                <div className="space-y-3 rounded-xl border border-sky-500/25 bg-sky-500/[0.04] p-3.5">
+                  <div className="flex items-center gap-2 font-bold text-foreground">
+                    <Headset className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+                    <span>Operação de Pós-Venda / Suporte</span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <label className="block space-y-1 font-semibold">
+                      Prefixo do Protocolo / OS
+                      <input
+                        maxLength={8}
+                        value={pipelineDraft.serviceConfig.protocolPrefix}
+                        onChange={(ev) =>
+                          setPipelineDraft(
+                            (cur) =>
+                              cur && {
+                                ...cur,
+                                serviceConfig: {
+                                  ...cur.serviceConfig,
+                                  protocolPrefix: ev.target.value
+                                    .toUpperCase()
+                                    .replace(/[^A-Z0-9-]/g, ""),
+                                },
+                              },
+                          )
+                        }
+                        placeholder="ATD"
+                        className="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono font-bold uppercase"
+                      />
+                    </label>
+
+                    <label className="block space-y-1 font-semibold">
+                      SLA padrão do funil (horas)
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={pipelineDraft.serviceConfig.defaultSlaHours}
+                        onChange={(ev) => {
+                          const digits = ev.target.value.replace(/\D/g, "");
+                          setPipelineDraft(
+                            (cur) =>
+                              cur && {
+                                ...cur,
+                                serviceConfig: {
+                                  ...cur.serviceConfig,
+                                  defaultSlaHours: digits
+                                    ? Math.min(8760, Math.max(1, Number(digits)))
+                                    : 1,
+                                },
+                              },
+                          );
+                        }}
+                        className="h-9 w-full rounded-lg border border-input bg-background px-3 font-normal"
+                      />
+                    </label>
+                  </div>
+
+                  <label className="flex items-center justify-between gap-3 pt-1 cursor-pointer">
+                    <div>
+                      <span className="font-semibold text-foreground block">
+                        Pausar relógio de SLA em &ldquo;Aguardando&rdquo;
+                      </span>
+                      <span className="text-[10px] text-muted-foreground">
+                        Congela o prazo quando o chamado aguarda retorno do cliente ou envio de peça.
+                      </span>
+                    </div>
+                    <Switch
+                      checked={pipelineDraft.serviceConfig.pauseSlaOnWaiting}
+                      onCheckedChange={(checked) =>
                         setPipelineDraft(
-                          (current) =>
-                            current && {
-                              ...current,
-                              coolingDays: Math.max(1, (current.coolingDays ?? 10) - 1),
+                          (cur) =>
+                            cur && {
+                              ...cur,
+                              serviceConfig: { ...cur.serviceConfig, pauseSlaOnWaiting: checked },
                             },
                         )
                       }
-                      className="flex h-6 w-6 items-center justify-center rounded border border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
-                    >
-                      <ChevronDown className="h-3.5 w-3.5" />
-                    </button>
-                  </SystemTooltip>
-                  <SystemTooltip content="Aumentar dias (+1)">
-                    <button
-                      type="button"
-                      onClick={() =>
+                    />
+                  </label>
+
+                  <label className="flex items-center justify-between gap-3 pt-1 cursor-pointer">
+                    <div>
+                      <span className="font-semibold text-foreground block">
+                        Exigir Desfecho de Resolução ao finalizar
+                      </span>
+                      <span className="text-[10px] text-muted-foreground">
+                        Solicita a classificação técnica (ex.: Resolvido remotamente, Garantia, Retenção).
+                      </span>
+                    </div>
+                    <Switch
+                      checked={pipelineDraft.serviceConfig.requireResolutionOutcome}
+                      onCheckedChange={(checked) =>
                         setPipelineDraft(
-                          (current) =>
-                            current && {
-                              ...current,
-                              coolingDays: Math.min(365, (current.coolingDays ?? 10) + 1),
+                          (cur) =>
+                            cur && {
+                              ...cur,
+                              serviceConfig: {
+                                ...cur.serviceConfig,
+                                requireResolutionOutcome: checked,
+                              },
                             },
                         )
                       }
-                      className="flex h-6 w-6 items-center justify-center rounded border border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
-                    >
-                      <ChevronUp className="h-3.5 w-3.5" />
-                    </button>
-                  </SystemTooltip>
+                    />
+                  </label>
+
+                  {pipelines.some((p) => normalizePipelineMode(p.mode) !== "service") && (
+                    <div className="space-y-1.5 border-t border-border/60 pt-2.5">
+                      <span className="block font-semibold text-foreground">
+                        Funis comerciais preferenciais (botão &ldquo;Gerar oportunidade&rdquo;)
+                      </span>
+                      <div className="max-h-28 space-y-1 overflow-y-auto pr-1">
+                        {pipelines
+                          .filter((p) => normalizePipelineMode(p.mode) !== "service")
+                          .map((commPipe) => {
+                            const checked =
+                              pipelineDraft.serviceConfig.conversionTargetPipelineIds.includes(
+                                commPipe.id,
+                              );
+                            return (
+                              <label
+                                key={commPipe.id}
+                                className="flex items-center gap-2 rounded-md px-1.5 py-1 hover:bg-muted/40 cursor-pointer"
+                              >
+                                <Checkbox
+                                  checked={checked}
+                                  onCheckedChange={(nextChecked) =>
+                                    setPipelineDraft(
+                                      (cur) =>
+                                        cur && {
+                                          ...cur,
+                                          serviceConfig: {
+                                            ...cur.serviceConfig,
+                                            conversionTargetPipelineIds: nextChecked
+                                              ? Array.from(
+                                                  new Set([
+                                                    ...cur.serviceConfig.conversionTargetPipelineIds,
+                                                    commPipe.id,
+                                                  ]),
+                                                )
+                                              : cur.serviceConfig.conversionTargetPipelineIds.filter(
+                                                  (id) => id !== commPipe.id,
+                                                ),
+                                          },
+                                        },
+                                    )
+                                  }
+                                />
+                                <span className="truncate">{commPipe.name}</span>
+                              </label>
+                            );
+                          })}
+                      </div>
+                    </div>
+                  )}
                 </div>
+
+                {/* Onda 3: CSAT WhatsApp (Opt-in desligado por padrão) */}
+                <div className="space-y-2.5 rounded-xl border border-border bg-muted/20 p-3.5">
+                  <label className="flex items-center justify-between gap-3 cursor-pointer">
+                    <div className="flex items-start gap-2">
+                      <Star className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
+                      <div>
+                        <span className="font-semibold text-foreground block">
+                          Pesquisa CSAT (1 a 5) automática via WhatsApp
+                        </span>
+                        <span className="text-[10px] text-muted-foreground">
+                          Envia avaliação cordial ao finalizar chamado (respeita janela 24h Meta, opt-out e cooldown).
+                        </span>
+                      </div>
+                    </div>
+                    <Switch
+                      checked={pipelineDraft.serviceConfig.csatEnabled}
+                      onCheckedChange={(checked) =>
+                        setPipelineDraft(
+                          (cur) =>
+                            cur && {
+                              ...cur,
+                              serviceConfig: { ...cur.serviceConfig, csatEnabled: checked },
+                            },
+                        )
+                      }
+                    />
+                  </label>
+
+                  {pipelineDraft.serviceConfig.csatEnabled && (
+                    <div className="space-y-2.5 border-t border-border/60 pt-2.5">
+                      <label className="block space-y-1 font-semibold">
+                        Intervalo mínimo entre envios para o mesmo contato (horas)
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          value={pipelineDraft.serviceConfig.csatCooldownHours}
+                          onChange={(ev) => {
+                            const digits = ev.target.value.replace(/\D/g, "");
+                            setPipelineDraft(
+                              (cur) =>
+                                cur && {
+                                  ...cur,
+                                  serviceConfig: {
+                                    ...cur.serviceConfig,
+                                    csatCooldownHours: digits
+                                      ? Math.min(720, Math.max(1, Number(digits)))
+                                      : 24,
+                                  },
+                                },
+                            );
+                          }}
+                          className="h-8 w-32 rounded-lg border border-input bg-background px-2.5 font-normal"
+                        />
+                      </label>
+                      <label className="block space-y-1 font-semibold">
+                        Mensagem personalizada (opcional)
+                        <textarea
+                          rows={2}
+                          maxLength={1000}
+                          value={pipelineDraft.serviceConfig.csatMessageTemplate || ""}
+                          onChange={(ev) =>
+                            setPipelineDraft(
+                              (cur) =>
+                                cur && {
+                                  ...cur,
+                                  serviceConfig: {
+                                    ...cur.serviceConfig,
+                                    csatMessageTemplate: ev.target.value || null,
+                                  },
+                                },
+                            )
+                          }
+                          placeholder="Deixe vazio para usar o texto padrão com {{protocolo}} e nota de 1 a 5."
+                          className="w-full resize-none rounded-lg border border-input bg-background p-2 font-normal"
+                        />
+                      </label>
+                    </div>
+                  )}
+                </div>
+
+                {/* D5: Ação sob demanda para regularizar cards abertos em etapas de Finalização */}
+                {pipelineDraft.id && (
+                  <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.04] p-3">
+                    <div>
+                      <p className="font-semibold text-foreground">
+                        Regularizar histórico de finalizados
+                      </p>
+                      <p className="text-[10px] text-muted-foreground">
+                        Marca como Finalizado os chamados ainda em aberto que estão em etapas de finalização.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => pipelineDraft.id && void regularizeTerminalDeals(pipelineDraft.id)}
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      Regularizar
+                    </button>
+                  </div>
+                )}
               </div>
-            </label>
+            ) : (
+              <label className="block space-y-1.5 font-semibold">
+                Alerta padrão de esfriamento (dias)
+                <div className="relative flex items-center">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={pipelineDraft?.coolingDays ?? 10}
+                    onChange={(event) => {
+                      const digits = event.target.value.replace(/\D/g, "");
+                      setPipelineDraft(
+                        (current) =>
+                          current && {
+                            ...current,
+                            coolingDays: digits ? Math.min(365, Math.max(1, Number(digits))) : 1,
+                          },
+                      );
+                    }}
+                    className="h-9 w-full rounded-lg border border-input bg-background px-3 pr-16 font-normal"
+                  />
+                  <div className="absolute right-1.5 flex items-center gap-1">
+                    <SystemTooltip content="Diminuir dias (-1)">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPipelineDraft(
+                            (current) =>
+                              current && {
+                                ...current,
+                                coolingDays: Math.max(1, (current.coolingDays ?? 10) - 1),
+                              },
+                          )
+                        }
+                        className="flex h-6 w-6 items-center justify-center rounded border border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
+                      >
+                        <ChevronDown className="h-3.5 w-3.5" />
+                      </button>
+                    </SystemTooltip>
+                    <SystemTooltip content="Aumentar dias (+1)">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPipelineDraft(
+                            (current) =>
+                              current && {
+                                ...current,
+                                coolingDays: Math.min(365, (current.coolingDays ?? 10) + 1),
+                              },
+                          )
+                        }
+                        className="flex h-6 w-6 items-center justify-center rounded border border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
+                      >
+                        <ChevronUp className="h-3.5 w-3.5" />
+                      </button>
+                    </SystemTooltip>
+                  </div>
+                </div>
+              </label>
+            )}
 
             <label className="flex items-center gap-2 rounded-lg border border-border bg-background/60 px-3 py-2.5 font-medium cursor-pointer">
               <Checkbox
@@ -2588,13 +2994,92 @@ export function PipelineSettingsModal({
                         (current) => current && { ...current, description: event.target.value },
                       )
                     }
-                    placeholder="Orientações para o time de vendas nesta etapa"
+                    placeholder={
+                      stageDraft.pipelineMode === "service"
+                        ? "Orientações para a equipe técnica / pós-venda nesta etapa"
+                        : "Orientações para o time de vendas nesta etapa"
+                    }
                     className="w-full resize-y rounded-lg border border-input bg-background p-3 font-normal"
                   />
                   <span className="block text-[10px] font-normal text-muted-foreground">
                     Até 1.500 caracteres.
                   </span>
                 </label>
+
+                {stageDraft.pipelineMode === "service" && (
+                  <div className="space-y-3 rounded-xl border border-sky-500/25 bg-sky-500/[0.04] p-3">
+                    <label className="flex items-center justify-between gap-3 font-semibold cursor-pointer">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Clock className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+                        SLA específico desta etapa
+                      </span>
+                      <Switch
+                        checked={stageDraft.slaEnabled}
+                        onCheckedChange={(checked) =>
+                          setStageDraft(
+                            (current) => current && { ...current, slaEnabled: checked },
+                          )
+                        }
+                      />
+                    </label>
+                    <p className="text-[11px] font-normal text-muted-foreground">
+                      Quando ativo, chamados que entrarem nesta etapa recebem este prazo de SLA automaticamente. Se desligado, herdam o SLA padrão do funil.
+                    </p>
+                    {stageDraft.slaEnabled && (
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <label className="block space-y-1 font-semibold">
+                          Duração
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            value={stageDraft.slaDuration}
+                            onChange={(ev) => {
+                              const digits = ev.target.value.replace(/\D/g, "");
+                              const maxVal = stageDraft.slaUnit === "days" ? 365 : 8760;
+                              setStageDraft(
+                                (cur) =>
+                                  cur && {
+                                    ...cur,
+                                    slaDuration: digits
+                                      ? Math.min(maxVal, Math.max(1, Number(digits)))
+                                      : 1,
+                                  },
+                              );
+                            }}
+                            className="h-9 w-full rounded-lg border border-input bg-background px-3 font-normal"
+                          />
+                        </label>
+                        <div className="space-y-1">
+                          <span className="block font-semibold">Unidade</span>
+                          <Select
+                            value={stageDraft.slaUnit}
+                            onValueChange={(val) =>
+                              setStageDraft(
+                                (cur) =>
+                                  cur && {
+                                    ...cur,
+                                    slaUnit: val === "days" ? "days" : "hours",
+                                    slaDuration:
+                                      val === "days"
+                                        ? Math.min(365, cur.slaDuration)
+                                        : cur.slaDuration,
+                                  },
+                              )
+                            }
+                          >
+                            <SelectTrigger className="h-9 text-xs">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="hours">Horas</SelectItem>
+                              <SelectItem value="days">Dias</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
                 <div className="space-y-3 rounded-xl border border-border p-3">
                   <label className="flex items-center justify-between gap-3 font-semibold">
                     <span>Destacar negociações esfriando</span>
@@ -2720,7 +3205,9 @@ export function PipelineSettingsModal({
                         )
                       }
                     />{" "}
-                    Etapa de ganho
+                    {stageDraft.pipelineMode === "service"
+                      ? "Etapa de finalização / conclusão"
+                      : "Etapa de ganho"}
                   </label>
                   <label className="flex items-center gap-2 cursor-pointer">
                     <Checkbox
@@ -2736,59 +3223,63 @@ export function PipelineSettingsModal({
                         )
                       }
                     />{" "}
-                    Etapa de perda
+                    {stageDraft.pipelineMode === "service"
+                      ? "Etapa de cancelamento / improcedente"
+                      : "Etapa de perda"}
                   </label>
                 </div>
-                <div className="space-y-2.5 rounded-xl border border-border p-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="font-semibold">Motivos de perda exclusivos desta etapa</p>
-                    {stageDraft.lossReasonNames.length > 0 && (
-                      <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary">
-                        {stageDraft.lossReasonNames.length} selecionado(s)
-                      </span>
+                {stageDraft.pipelineMode !== "service" && (
+                  <div className="space-y-2.5 rounded-xl border border-border p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-semibold">Motivos de perda exclusivos desta etapa</p>
+                      {stageDraft.lossReasonNames.length > 0 && (
+                        <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary">
+                          {stageDraft.lossReasonNames.length} selecionado(s)
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] font-normal text-muted-foreground">
+                      Quando a restrição por etapa estiver ativa em Motivos de Perda, os negócios
+                      nesta etapa exibirão apenas os motivos marcados abaixo (ou os do funil/globais
+                      se nenhum for marcado).
+                    </p>
+                    {lossReasonItems.length === 0 ? (
+                      <p className="text-[11px] font-normal text-muted-foreground">
+                        Nenhum motivo de perda cadastrado.
+                      </p>
+                    ) : (
+                      <div className="max-h-44 space-y-1.5 overflow-y-auto pr-1 pt-1">
+                        {lossReasonItems.map((reason) => {
+                          const checked = stageDraft.lossReasonNames.includes(reason.name);
+                          return (
+                            <label
+                              key={reason.id}
+                              className="flex items-center gap-2 rounded-md px-1.5 py-1 text-xs font-normal hover:bg-muted/40 cursor-pointer"
+                            >
+                              <Checkbox
+                                checked={checked}
+                                onCheckedChange={(nextChecked) =>
+                                  setStageDraft(
+                                    (current) =>
+                                      current && {
+                                        ...current,
+                                        lossReasonNames: nextChecked
+                                          ? Array.from(
+                                              new Set([...current.lossReasonNames, reason.name]),
+                                            )
+                                          : current.lossReasonNames.filter((n) => n !== reason.name),
+                                      },
+                                  )
+                                }
+                              />
+                              <span className="truncate">{reason.name}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
                     )}
                   </div>
-                  <p className="text-[11px] font-normal text-muted-foreground">
-                    Quando a restrição por etapa estiver ativa em Motivos de Perda, os negócios
-                    nesta etapa exibirão apenas os motivos marcados abaixo (ou os do funil/globais
-                    se nenhum for marcado).
-                  </p>
-                  {lossReasonItems.length === 0 ? (
-                    <p className="text-[11px] font-normal text-muted-foreground">
-                      Nenhum motivo de perda cadastrado.
-                    </p>
-                  ) : (
-                    <div className="max-h-44 space-y-1.5 overflow-y-auto pr-1 pt-1">
-                      {lossReasonItems.map((reason) => {
-                        const checked = stageDraft.lossReasonNames.includes(reason.name);
-                        return (
-                          <label
-                            key={reason.id}
-                            className="flex items-center gap-2 rounded-md px-1.5 py-1 text-xs font-normal hover:bg-muted/40 cursor-pointer"
-                          >
-                            <Checkbox
-                              checked={checked}
-                              onCheckedChange={(nextChecked) =>
-                                setStageDraft(
-                                  (current) =>
-                                    current && {
-                                      ...current,
-                                      lossReasonNames: nextChecked
-                                        ? Array.from(
-                                            new Set([...current.lossReasonNames, reason.name]),
-                                          )
-                                        : current.lossReasonNames.filter((n) => n !== reason.name),
-                                    },
-                                )
-                              }
-                            />
-                            <span className="truncate">{reason.name}</span>
-                          </label>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
+                )}
               </div>
               <SheetFooter className="flex items-center justify-between gap-2 border-t border-border px-5 py-4 sm:justify-between">
                 <button

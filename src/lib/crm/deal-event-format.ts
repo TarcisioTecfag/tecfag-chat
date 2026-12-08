@@ -285,12 +285,53 @@ export function formatDealEvent(
     case "status_change": {
       const next = statusLabel(meta.toStatus || meta.status || event.toStatus);
       const previous = statusLabel(meta.fromStatus || event.fromStatus);
+      const outcome = text(meta.resolutionOutcome);
+      const retentionTag = meta.isRetentionSaved === true ? "Cliente retido / devolução revertida" : null;
       return {
-        title: next ? `Status alterado para ${next}` : "Status da negociação alterado",
+        title: next ? `Status alterado para ${next}` : "Status alterado",
         description:
-          [previous ? `Antes: ${previous}` : null, reason ? `Motivo: ${reason}` : null]
+          [
+            previous ? `Antes: ${previous}` : null,
+            outcome ? `Desfecho: ${outcome}` : null,
+            retentionTag,
+            reason ? `Motivo: ${reason}` : null,
+          ]
             .filter(Boolean)
             .join(" · ") || null,
+      };
+    }
+
+    case "deal_reopened": {
+      const count = typeof meta.reopenCount === "number" ? meta.reopenCount : 1;
+      return {
+        title: `Chamado reaberto (${count}ª reabertura)`,
+        description: "SLA reativado automaticamente para novo ciclo de atendimento.",
+      };
+    }
+
+    case "commercial_opportunity_generated": {
+      const targetTitle = text(meta.generatedDealTitle);
+      const targetPipe = text(meta.targetPipelineName);
+      return {
+        title: "Oportunidade comercial gerada a partir do Pós-Venda",
+        description:
+          [targetTitle, targetPipe ? `Funil: ${targetPipe}` : null].filter(Boolean).join(" · ") ||
+          null,
+      };
+    }
+
+    case "csat_sent":
+      return {
+        title: "Pesquisa de satisfação (CSAT) enviada no WhatsApp",
+        description: "Aguardando avaliação (1 a 5) do cliente.",
+      };
+
+    case "csat_responded": {
+      const score = typeof meta.csatScore === "number" ? meta.csatScore : null;
+      const comment = text(meta.csatComment);
+      return {
+        title: score ? `Cliente avaliou o atendimento: ${score}/5` : "Avaliação CSAT recebida",
+        description: comment || null,
       };
     }
 

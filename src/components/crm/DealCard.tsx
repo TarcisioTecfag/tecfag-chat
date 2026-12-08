@@ -19,6 +19,7 @@ import {
   Check,
   X,
   Loader2,
+  RotateCcw,
 } from "lucide-react";
 import { toast } from "sonner";
 import { invalidateDealCache, prefetchDealDetail, seedDealPreview } from "@/lib/crm/deal-prefetch";
@@ -27,6 +28,12 @@ import {
   getNextTaskDisplayMeta,
 } from "@/lib/crm/next-task-display";
 import { getDealStatusMeta } from "./deal-status-config";
+import {
+  computeServiceSlaSnapshot,
+  getServicePriorityMeta,
+  type PipelineMode,
+  type PipelineServiceConfig,
+} from "@/lib/crm/service-pipeline-policy";
 import {
   AppNavLink,
   handleMiddleClickAuxOpen,
@@ -176,6 +183,17 @@ export interface DealCardData {
   lastActivityAt?: string | Date | null;
   createdAt: string | Date;
   updatedAt: string | Date;
+  closedAt?: string | Date | null;
+  protocolNumber?: string | null;
+  servicePriority?: "baixa" | "normal" | "alta" | "critica" | string | null;
+  slaDueAt?: string | Date | null;
+  slaPausedAt?: string | Date | null;
+  slaPausedTotalSeconds?: number | null;
+  resolutionOutcome?: string | null;
+  isRetentionSaved?: boolean | null;
+  originDealId?: string | null;
+  reopenCount?: number | null;
+  csatScore?: number | null;
   account?: {
     id: string;
     name: string;
@@ -207,6 +225,8 @@ export interface DealCardData {
 
 export interface DealCardProps {
   deal: DealCardData;
+  pipelineMode?: PipelineMode;
+  serviceConfig?: PipelineServiceConfig;
   coolingDays?: number;
   coolingEnabled?: boolean;
   operatorName?: string;
@@ -238,6 +258,8 @@ function parseInlineCurrencyInput(raw: string): number | null {
 
 export const DealCard = React.memo(function DealCard({
   deal,
+  pipelineMode = "commercial",
+  serviceConfig,
   coolingDays = 10,
   coolingEnabled = true,
   operatorName,
@@ -252,6 +274,7 @@ export const DealCard = React.memo(function DealCard({
   isOverlay = false,
   onStartDrag,
 }: DealCardProps) {
+  const isServiceMode = pipelineMode === "service";
   const [completingTask, setCompletingTask] = useState(false);
   const completingTaskRef = useRef(false);
   const [completedTaskIds, setCompletedTaskIds] = useState<string[]>([]);
@@ -329,12 +352,30 @@ export const DealCard = React.memo(function DealCard({
   const nextTaskDisplay = effectiveNextTask ? getNextTaskDisplayMeta(effectiveNextTask) : null;
 
   // Status visual padronizado em todo o sistema
-  const statusMeta = getDealStatusMeta(deal.status);
+  const statusMeta = getDealStatusMeta(deal.status, pipelineMode);
   const statusBadge = {
     label: statusMeta.label,
     color: statusMeta.badgeColor,
     icon: statusMeta.icon,
   };
+
+  // Metadados de Serviço / Pós-Venda (calculados apenas quando pipelineMode === "service")
+  const priorityMeta = isServiceMode ? getServicePriorityMeta(deal.servicePriority) : null;
+  const slaSnapshot = isServiceMode
+    ? computeServiceSlaSnapshot(deal, {
+        fallbackSlaHours: serviceConfig?.defaultSlaHours,
+      })
+    : null;
+  const slaBadgeClass =
+    slaSnapshot?.state === "breached" || slaSnapshot?.state === "missed"
+      ? "bg-red-500/15 text-red-700 dark:text-red-400 border-red-500/35"
+      : slaSnapshot?.state === "warning"
+        ? "bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/35"
+        : slaSnapshot?.state === "paused"
+          ? "bg-sky-500/10 text-sky-700 dark:text-sky-400 border-sky-500/30"
+          : slaSnapshot?.state === "met" || slaSnapshot?.state === "ok"
+            ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/30"
+            : "bg-muted text-muted-foreground border-border";
 
   const handleStartEditValue = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -548,7 +589,11 @@ export const DealCard = React.memo(function DealCard({
           ? "border-primary bg-card shadow-xl ring-2 ring-primary/80 cursor-grabbing pointer-events-none transition-none"
           : isDragging
           ? "opacity-25 border-dashed border-2 border-primary/50 bg-primary/[0.04] pointer-events-none"
-          : isCooling
+          : isServiceMode && slaSnapshot?.state === "breached"
+          ? "border-red-500/55 bg-red-500/[0.03] shadow-xs cursor-grab active:cursor-grabbing hover:border-primary/60 transition-colors duration-100"
+          : isServiceMode && slaSnapshot?.state === "warning"
+          ? "border-amber-400/70 dark:border-amber-500/50 bg-amber-500/[0.04] shadow-xs cursor-grab active:cursor-grabbing hover:border-primary/60 transition-colors duration-100"
+          : !isServiceMode && isCooling
           ? "border-amber-400/70 dark:border-amber-500/50 bg-amber-500/[0.04] shadow-xs cursor-grab active:cursor-grabbing hover:border-primary/60 transition-colors duration-100"
           : deal.status === "won"
           ? "border-emerald-500/40 bg-emerald-500/[0.02] shadow-xs cursor-grab active:cursor-grabbing hover:border-primary/60 transition-colors duration-100"
@@ -566,8 +611,15 @@ export const DealCard = React.memo(function DealCard({
         </CardTooltip>
 
         <div className="flex items-center gap-1 shrink-0">
-          {/* Chip compacto de Esfriamento: mesmo tamanho de card sem animação infinita de repaint */}
-          {isCooling && (
+          {/* Chip compacto de Prioridade (Pós-Venda) ou Esfriamento (Comercial) */}
+          {isServiceMode && priorityMeta && (priorityMeta.value === "critica" || priorityMeta.value === "alta") ? (
+            <CardTooltip content={`Prioridade: ${priorityMeta.label}`} disabled={isOverlay}>
+              <span className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-bold shrink-0 ${priorityMeta.badgeClass}`}>
+                <span className={`h-1.5 w-1.5 rounded-full ${priorityMeta.dotClass}`} />
+                <span>{priorityMeta.shortLabel}</span>
+              </span>
+            </CardTooltip>
+          ) : !isServiceMode && isCooling ? (
             <CardTooltip
               content={`Esfriando há ${diffDays} ${diffDays === 1 ? "dia" : "dias"} sem atividade recente`}
               disabled={isOverlay}
@@ -577,14 +629,14 @@ export const DealCard = React.memo(function DealCard({
                 <span>{diffDays}d</span>
               </span>
             </CardTooltip>
-          )}
+          ) : null}
 
           {/* Menu Rápido de Ações */}
           <div ref={quickMenuRef} className="relative">
             <CardTooltip content="Ações rápidas" disabled={isOverlay}>
               <button
                 type="button"
-                aria-label={`Ações da negociação ${deal.title}`}
+                aria-label={`${isServiceMode ? "Ações do chamado" : "Ações da negociação"} ${deal.title}`}
                 onClick={(e) => {
                   e.stopPropagation();
                   setShowQuickMenu(!showQuickMenu);
@@ -609,7 +661,7 @@ export const DealCard = React.memo(function DealCard({
                   className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-accent hover:text-accent-foreground cursor-pointer transition-colors"
                 >
                   <Pencil className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                  <span>Editar Negociação</span>
+                  <span>{isServiceMode ? "Editar Chamado" : "Editar Negociação"}</span>
                 </AppNavLink>
 
                 <button
@@ -634,7 +686,7 @@ export const DealCard = React.memo(function DealCard({
                     className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-accent hover:text-accent-foreground cursor-pointer transition-colors"
                   >
                     <Copy className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                    <span>Duplicar Negociação</span>
+                    <span>{isServiceMode ? "Duplicar Chamado" : "Duplicar Negociação"}</span>
                   </button>
                 )}
 
@@ -678,7 +730,7 @@ export const DealCard = React.memo(function DealCard({
                       className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-destructive hover:bg-destructive/10 cursor-pointer transition-colors font-semibold"
                     >
                       <Trash2 className="h-3.5 w-3.5 shrink-0" />
-                      <span>Excluir Negociação</span>
+                      <span>{isServiceMode ? "Excluir Chamado" : "Excluir Negociação"}</span>
                     </button>
                   </div>
                 )}
@@ -710,10 +762,32 @@ export const DealCard = React.memo(function DealCard({
         )}
       </div>
 
-      {/* ── 3. VALOR COMERCIAL + VENDEDOR / CONVERSAS (altura fixa 20px) ── */}
+      {/* ── 3. PROTOCOLO/PRIORIDADE (Pós-Venda) OU VALOR COMERCIAL + RESPONSÁVEL/CONVERSAS (altura fixa 20px) ── */}
       <div className="mt-1.5 flex items-center justify-between gap-2 text-xs h-5">
-        <div className="min-w-0 shrink-0" data-no-drag>
-          {isEditingValue ? (
+        <div className="min-w-0 shrink-0 flex items-center gap-1.5" data-no-drag>
+          {isServiceMode ? (
+            <>
+              {deal.protocolNumber ? (
+                <CardTooltip content={`Protocolo / OS: ${deal.protocolNumber}`} disabled={isOverlay}>
+                  <span className="inline-flex items-center rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] font-bold text-foreground border border-border/70">
+                    #{deal.protocolNumber}
+                  </span>
+                </CardTooltip>
+              ) : (
+                <span className="inline-flex items-center rounded bg-muted/60 px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground border border-border/50">
+                  #{deal.id.slice(-5).toUpperCase()}
+                </span>
+              )}
+              {priorityMeta && priorityMeta.value !== "critica" && priorityMeta.value !== "alta" && (
+                <CardTooltip content={`Prioridade: ${priorityMeta.label}`} disabled={isOverlay}>
+                  <span className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${priorityMeta.badgeClass}`}>
+                    <span className={`h-1.5 w-1.5 rounded-full ${priorityMeta.dotClass}`} />
+                    {priorityMeta.shortLabel}
+                  </span>
+                </CardTooltip>
+              )}
+            </>
+          ) : isEditingValue ? (
             <div
               data-no-drag
               onClick={(e) => e.stopPropagation()}
@@ -919,29 +993,62 @@ export const DealCard = React.memo(function DealCard({
         </div>
       </div>
 
-      {/* ── 5. RODAPÉ: Status (Sem azul) + Estrelas Vermelhas (Paleta do Sistema) ── */}
-      <div className="mt-1.5 flex items-center justify-between gap-2 h-5">
-        {statusBadge && (
-          <span className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium ${statusBadge.color}`}>
-            <statusBadge.icon className="h-2.5 w-2.5" />
-            {statusBadge.label}
-          </span>
-        )}
-
-        {/* Estrelas vermelhas na cor primária do sistema */}
-        <div aria-label={`Qualificação: ${deal.rating || 0} de 5`} className="flex items-center gap-0.5">
-          {[1, 2, 3, 4, 5].map((star) => (
-            <Star
-              key={star}
-              aria-hidden="true"
-              className={`h-3 w-3 ${
-                (deal.rating || 0) >= star
-                  ? "fill-primary text-primary"
-                  : "text-muted-foreground/25"
-              }`}
-            />
-          ))}
+      {/* ── 5. RODAPÉ: Status + SLA/CSAT (Pós-Venda) ou Estrelas (Comercial) ── */}
+      <div className="mt-1.5 flex items-center justify-between gap-1.5 h-5">
+        <div className="flex items-center gap-1 min-w-0">
+          {statusBadge && (
+            <span className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium shrink-0 ${statusBadge.color}`}>
+              <statusBadge.icon className="h-2.5 w-2.5" />
+              {statusBadge.label}
+            </span>
+          )}
+          {isServiceMode && (deal.reopenCount || 0) > 0 && (
+            <CardTooltip content={`Chamado reaberto ${deal.reopenCount}x`} disabled={isOverlay}>
+              <span className="inline-flex items-center gap-0.5 rounded border border-amber-500/35 bg-amber-500/10 px-1 py-0.5 text-[9px] font-bold text-amber-700 dark:text-amber-400 shrink-0">
+                <RotateCcw className="h-2.5 w-2.5" />
+                {deal.reopenCount}x
+              </span>
+            </CardTooltip>
+          )}
         </div>
+
+        {isServiceMode ? (
+          <div className="flex items-center gap-1 shrink-0">
+            {typeof deal.csatScore === "number" && deal.csatScore >= 1 && (
+              <CardTooltip content={`Avaliação CSAT do cliente: ${deal.csatScore}/5`} disabled={isOverlay}>
+                <span className="inline-flex items-center gap-0.5 rounded border border-amber-500/30 bg-amber-500/10 px-1 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300 tabular-nums">
+                  <Star className="h-2.5 w-2.5 fill-amber-500 text-amber-500" />
+                  {deal.csatScore}
+                </span>
+              </CardTooltip>
+            )}
+            {slaSnapshot && slaSnapshot.state !== "none" && (
+              <CardTooltip content={slaSnapshot.label} disabled={isOverlay}>
+                <span
+                  className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${slaBadgeClass}`}
+                >
+                  <Clock className="h-2.5 w-2.5 shrink-0" />
+                  <span>{slaSnapshot.shortLabel}</span>
+                </span>
+              </CardTooltip>
+            )}
+          </div>
+        ) : (
+          /* Estrelas vermelhas na cor primária do sistema */
+          <div aria-label={`Qualificação: ${deal.rating || 0} de 5`} className="flex items-center gap-0.5">
+            {[1, 2, 3, 4, 5].map((star) => (
+              <Star
+                key={star}
+                aria-hidden="true"
+                className={`h-3 w-3 ${
+                  (deal.rating || 0) >= star
+                    ? "fill-primary text-primary"
+                    : "text-muted-foreground/25"
+                }`}
+              />
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Modal Obrigatório de Confirmação de Conclusão de Tarefa */}
@@ -972,7 +1079,9 @@ export const DealCard = React.memo(function DealCard({
                       Concluir Tarefa?
                     </h3>
                     <p className="text-xs text-muted-foreground">
-                      Confirme a conclusão desta atividade comercial
+                      {isServiceMode
+                        ? "Confirme a conclusão desta atividade técnica"
+                        : "Confirme a conclusão desta atividade comercial"}
                     </p>
                   </div>
                 </div>

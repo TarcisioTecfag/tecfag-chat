@@ -52,6 +52,13 @@ export const Route = createFileRoute("/api/crm/stage-settings")({
         const description = typeof input.description === "string" ? input.description.trim() : "";
         const coolingEnabled = input.coolingEnabled;
         const coolingDays = input.coolingDays;
+        const slaEnabled = typeof input.slaEnabled === "boolean" ? input.slaEnabled : undefined;
+        const slaUnit = input.slaUnit === "days" ? "days" : input.slaUnit === "hours" ? "hours" : undefined;
+        const slaDuration =
+          input.slaDuration === null || input.slaDuration === undefined
+            ? input.slaDuration
+            : Number(input.slaDuration);
+
         if (
           !stageId ||
           abbreviation.length > 12 ||
@@ -61,10 +68,15 @@ export const Route = createFileRoute("/api/crm/stage-settings")({
           typeof coolingDays !== "number" ||
           !Number.isInteger(coolingDays) ||
           coolingDays < 1 ||
-          coolingDays > 365
+          coolingDays > 365 ||
+          (slaEnabled === true &&
+            (typeof slaDuration !== "number" ||
+              !Number.isInteger(slaDuration) ||
+              slaDuration < 1 ||
+              slaDuration > (slaUnit === "days" ? 365 : 8760)))
         ) {
           return Response.json(
-            { error: "Confira os campos da etapa e o prazo de 1 a 365 dias." },
+            { error: "Confira os campos da etapa, o prazo de esfriamento e o SLA." },
             { status: 400 },
           );
         }
@@ -77,7 +89,7 @@ export const Route = createFileRoute("/api/crm/stage-settings")({
             .limit(1);
           if (!stage) return Response.json({ error: "Etapa não encontrada." }, { status: 404 });
 
-          const values = {
+          const values: Record<string, any> = {
             abbreviation: abbreviation || null,
             objective: objective || null,
             description: description || null,
@@ -85,6 +97,9 @@ export const Route = createFileRoute("/api/crm/stage-settings")({
             coolingDays,
             updatedAt: new Date(),
           };
+          if (slaEnabled !== undefined) values.slaEnabled = slaEnabled;
+          if (slaDuration !== undefined) values.slaDuration = slaDuration;
+          if (slaUnit !== undefined) values.slaUnit = slaUnit;
           const [existing] = await db
             .select({ stageId: crmStageSettings.stageId })
             .from(crmStageSettings)

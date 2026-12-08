@@ -37,6 +37,21 @@ const CATALOG_SEARCH_COPY: Record<
     emptyResult: "Nenhum motivo encontrado",
     pluralLabel: "motivos",
   },
+  resolution_outcome: {
+    searchPlaceholder: "Pesquisar desfecho de resolução...",
+    emptyResult: "Nenhum desfecho encontrado",
+    pluralLabel: "desfechos",
+  },
+  cancel_reason: {
+    searchPlaceholder: "Pesquisar motivo de cancelamento...",
+    emptyResult: "Nenhum motivo encontrado",
+    pluralLabel: "motivos",
+  },
+  pause_reason: {
+    searchPlaceholder: "Pesquisar motivo de aguardo...",
+    emptyResult: "Nenhum motivo encontrado",
+    pluralLabel: "motivos",
+  },
 };
 
 export function CatalogSelect({

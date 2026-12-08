@@ -75,11 +75,12 @@ export function useConversationDealContext(conversationId?: string) {
   };
 }
 
-function getHistoricalStatusLabel(status: string, isLinked?: boolean) {
+function getHistoricalStatusLabel(status: string, isLinked?: boolean, pipelineMode?: string | null) {
   if (isLinked === false) return "Desvinculada";
-  if (status === "won") return "Vendido";
-  if (status === "lost") return "Perdido";
-  if (status === "paused") return "Pausado";
+  const isService = pipelineMode === "service";
+  if (status === "won") return isService ? "Finalizado" : "Vendido";
+  if (status === "lost") return isService ? "Cancelado" : "Perdido";
+  if (status === "paused") return isService ? "Aguardando" : "Pausado";
   return "Histórico";
 }
 
@@ -397,7 +398,7 @@ export function ConversationDealContext({
                             <span className="truncate">{deal.title}</span>
                           </div>
                           <span className="rounded-md bg-muted px-1.5 py-0.5 text-[9px] font-bold uppercase shrink-0">
-                            {getHistoricalStatusLabel(deal.status, deal.isLinked)}
+                            {getHistoricalStatusLabel(deal.status, deal.isLinked, (deal as any).pipelineMode)}
                           </span>
                         </div>
                       </SystemTooltip>

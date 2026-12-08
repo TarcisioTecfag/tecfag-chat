@@ -13,11 +13,19 @@ import { PipelineColumn, PipelineStageData, PipelineStageSummary } from "./Pipel
 import { DealCard, DealCardData, hideSharedCardTooltip } from "./DealCard";
 import { StageTerminalConfirmDialog } from "./StageTerminalConfirmDialog";
 import { HiddenStageTransferDialog } from "./HiddenStageTransferDialog";
+import {
+  normalizePipelineMode,
+  normalizeServiceConfig,
+  type PipelineMode,
+  type PipelineServiceConfig,
+} from "@/lib/crm/service-pipeline-policy";
 
 interface PipelineBoardProps {
   pipeline: {
     id: string;
     name: string;
+    mode?: PipelineMode | string | null;
+    serviceConfig?: Partial<PipelineServiceConfig> | null;
     coolingDays?: number;
     stages: PipelineStageData[];
     allStages?: Array<PipelineStageData & { isVisible?: boolean }>;
@@ -35,6 +43,8 @@ interface PipelineBoardProps {
     terminalData?: {
       status?: "won" | "lost";
       lossReason?: string;
+      resolutionOutcome?: string;
+      isRetentionSaved?: boolean;
       value?: string | number | null;
       operatorId?: string | null;
       hiddenTarget?: boolean;
@@ -50,6 +60,8 @@ interface PipelineBoardProps {
 
 interface ActiveDragInfo {
   deal: DealCardData;
+  pipelineMode: PipelineMode;
+  serviceConfig: PipelineServiceConfig;
   originStageId: string;
   cardWidth: number;
   cardHeight: number;
@@ -103,6 +115,8 @@ const DragOverlayPortal = forwardRef<DragOverlayHandle, {}>(function DragOverlay
     >
       <DealCard
         deal={activeDrag.deal}
+        pipelineMode={activeDrag.pipelineMode}
+        serviceConfig={activeDrag.serviceConfig}
         coolingDays={activeDrag.coolingDays}
         coolingEnabled={activeDrag.coolingEnabled}
         operatorName={activeDrag.operatorName}
@@ -130,6 +144,16 @@ export const PipelineBoard = React.memo(function PipelineBoard({
   onLoadMoreStage,
   loadingMoreStages,
 }: PipelineBoardProps) {
+  const pipelineMode = normalizePipelineMode(pipeline.mode);
+  const serviceConfig = useMemo(
+    () => normalizeServiceConfig(pipeline.serviceConfig),
+    [pipeline.serviceConfig],
+  );
+  const pipelineModeRef = useRef(pipelineMode);
+  pipelineModeRef.current = pipelineMode;
+  const serviceConfigRef = useRef(serviceConfig);
+  serviceConfigRef.current = serviceConfig;
+
   // Ordena etapas (Memoizado para manter referências estáveis)
   const sortedStages = useMemo(
     () => [...(pipeline.stages || [])].sort((a, b) => a.orderIndex - b.orderIndex),
@@ -561,6 +585,8 @@ export const PipelineBoard = React.memo(function PipelineBoard({
           // Monta apenas o Portal isolado (ZERO re-renders do PipelineBoard e das PipelineColumns!)
           dragOverlayRef.current?.start({
             deal: candidate.deal,
+            pipelineMode: pipelineModeRef.current,
+            serviceConfig: serviceConfigRef.current,
             originStageId: candidate.originStageId,
             cardWidth: candidate.cardWidth,
             cardHeight: candidate.cardHeight,
@@ -953,6 +979,8 @@ export const PipelineBoard = React.memo(function PipelineBoard({
               stage={stage}
               deals={dealsByStage.get(stage.id) || []}
               summary={stagesSummaryMap?.get(stage.id)}
+              pipelineMode={pipelineMode}
+              serviceConfig={serviceConfig}
               coolingDays={stageSettings?.[stage.id]?.coolingDays ?? pipeline.coolingDays ?? 10}
               coolingEnabled={stageSettings?.[stage.id]?.coolingEnabled ?? true}
               operatorsMap={operatorsMap}
@@ -974,13 +1002,15 @@ export const PipelineBoard = React.memo(function PipelineBoard({
       {/* ── DRAG OVERLAY FLUTUANTE ISOLADO EM 120 FPS (ZERO RE-RENDERS DO QUADRO) ── */}
       <DragOverlayPortal ref={dragOverlayRef} />
 
-      {/* Confirmação explícita de Ganho / Perda em Etapas Terminais */}
+      {/* Confirmação explícita de Ganho/Finalização ou Perda/Cancelamento em Etapas Terminais */}
       {terminalConfirm && (
         <StageTerminalConfirmDialog
           isOpen={true}
           type={terminalConfirm.type}
           stageName={terminalConfirm.targetStageName}
           pipelineId={pipeline.id}
+          pipelineMode={pipelineMode}
+          requireResolutionOutcome={serviceConfig.requireResolutionOutcome}
           stageId={terminalConfirm.targetStageId}
           dealTitle={terminalConfirm.dealTitle}
           currentValue={terminalConfirm.currentValue}

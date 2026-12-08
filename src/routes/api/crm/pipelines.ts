@@ -136,6 +136,8 @@ export const Route = createFileRoute("/api/crm/pipelines")({
 
           const created = await crmService.createPipeline(tenantId, {
             name: body.name,
+            mode: body.mode,
+            serviceConfig: body.serviceConfig,
             orderIndex: body.orderIndex,
             isDefault: body.isDefault,
             color: body.color,

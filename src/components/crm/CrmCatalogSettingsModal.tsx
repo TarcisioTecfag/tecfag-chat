@@ -7,7 +7,7 @@ import { Switch } from "@/components/ui/switch";
 import { SystemTooltip } from "@/components/ui/tooltip";
 import { FunnelStageScopeSelector, type FunnelStageScopeValue } from "./FunnelStageScopeSelector";
 
-export type CatalogScope = "sources_campaigns" | "loss_reasons" | "segments" | "all";
+export type CatalogScope = "sources_campaigns" | "loss_reasons" | "service_outcomes" | "segments" | "all";
 
 type Item = {
   id: string;
@@ -57,13 +57,43 @@ const allTabs: Record<CatalogKind, CatalogTabMeta> = {
     itemLabel: "Motivo de perda",
     itemPlural: "Motivos de perda",
   },
+  resolution_outcome: {
+    kind: "resolution_outcome",
+    label: "Desfechos de resolução",
+    description: "Padronize os desfechos de encerramento nos funis de Pós-Venda e Suporte Técnico.",
+    itemLabel: "Desfecho de resolução",
+    itemPlural: "Desfechos de resolução",
+  },
+  cancel_reason: {
+    kind: "cancel_reason",
+    label: "Motivos de cancelamento",
+    description: "Padronize os motivos ao encerrar um chamado como cancelado ou improcedente.",
+    itemLabel: "Motivo de cancelamento",
+    itemPlural: "Motivos de cancelamento",
+  },
+  pause_reason: {
+    kind: "pause_reason",
+    label: "Motivos de aguardo",
+    description: "Padronize os motivos quando um chamado entra em Aguardando (pausa de SLA).",
+    itemLabel: "Motivo de aguardo",
+    itemPlural: "Motivos de aguardo",
+  },
 };
 
 function getScopeTabs(scope: CatalogScope): CatalogTabMeta[] {
   if (scope === "sources_campaigns") return [allTabs.source, allTabs.campaign];
   if (scope === "segments") return [allTabs.segment];
-  if (scope === "loss_reasons") return [allTabs.loss_reason];
-  return [allTabs.segment, allTabs.source, allTabs.campaign, allTabs.loss_reason];
+  if (scope === "loss_reasons") return [allTabs.loss_reason, allTabs.resolution_outcome, allTabs.cancel_reason, allTabs.pause_reason];
+  if (scope === "service_outcomes") return [allTabs.resolution_outcome, allTabs.cancel_reason, allTabs.pause_reason];
+  return [
+    allTabs.segment,
+    allTabs.source,
+    allTabs.campaign,
+    allTabs.loss_reason,
+    allTabs.resolution_outcome,
+    allTabs.cancel_reason,
+    allTabs.pause_reason,
+  ];
 }
 
 export function CrmCatalogSettingsModal({

@@ -7,6 +7,7 @@ import {
   PauseCircle,
   type LucideIcon,
 } from "lucide-react";
+import type { PipelineMode } from "@/lib/crm/service-pipeline-policy";
 
 export type DealStatus = "open" | "won" | "lost" | "paused";
 export type CrmStatusFilter = "all" | DealStatus;
@@ -63,11 +64,41 @@ export const CRM_STATUS_FILTER_MAP: Record<CrmStatusFilter, DealStatusMeta> = {
   },
 };
 
+export const SERVICE_STATUS_FILTER_MAP: Record<CrmStatusFilter, DealStatusMeta> = {
+  all: {
+    ...CRM_STATUS_FILTER_MAP.all,
+    label: "Todos os status",
+  },
+  open: {
+    ...CRM_STATUS_FILTER_MAP.open,
+    label: "Em atendimento",
+  },
+  won: {
+    ...CRM_STATUS_FILTER_MAP.won,
+    label: "Finalizado",
+  },
+  lost: {
+    ...CRM_STATUS_FILTER_MAP.lost,
+    label: "Cancelado",
+  },
+  paused: {
+    ...CRM_STATUS_FILTER_MAP.paused,
+    label: "Aguardando",
+  },
+};
+
 export const DEAL_STATUS_MAP: Record<DealStatus, DealStatusMeta> = {
   open: CRM_STATUS_FILTER_MAP.open,
   won: CRM_STATUS_FILTER_MAP.won,
   lost: CRM_STATUS_FILTER_MAP.lost,
   paused: CRM_STATUS_FILTER_MAP.paused,
+};
+
+export const SERVICE_DEAL_STATUS_MAP: Record<DealStatus, DealStatusMeta> = {
+  open: SERVICE_STATUS_FILTER_MAP.open,
+  won: SERVICE_STATUS_FILTER_MAP.won,
+  lost: SERVICE_STATUS_FILTER_MAP.lost,
+  paused: SERVICE_STATUS_FILTER_MAP.paused,
 };
 
 export const CRM_STATUS_FILTER_OPTIONS: DealStatusMeta[] = [
@@ -85,28 +116,48 @@ export const DEAL_STATUS_OPTIONS: DealStatusMeta[] = [
   DEAL_STATUS_MAP.paused,
 ];
 
-export function getDealStatusMeta(status?: string | null): DealStatusMeta {
-  if (status && status in DEAL_STATUS_MAP) {
-    return DEAL_STATUS_MAP[status as DealStatus];
-  }
-  return DEAL_STATUS_MAP.open;
+export function getCrmStatusFilterOptions(mode: PipelineMode = "commercial"): DealStatusMeta[] {
+  const map = mode === "service" ? SERVICE_STATUS_FILTER_MAP : CRM_STATUS_FILTER_MAP;
+  return [map.all, map.open, map.paused, map.won, map.lost];
 }
 
-export function getDealStatusFilterMeta(status?: string | null): DealStatusMeta {
-  if (status && status in CRM_STATUS_FILTER_MAP) {
-    return CRM_STATUS_FILTER_MAP[status as CrmStatusFilter];
+export function getDealStatusOptions(mode: PipelineMode = "commercial"): DealStatusMeta[] {
+  const map = mode === "service" ? SERVICE_DEAL_STATUS_MAP : DEAL_STATUS_MAP;
+  return [map.open, map.paused, map.won, map.lost];
+}
+
+export function getDealStatusMeta(
+  status?: string | null,
+  mode: PipelineMode = "commercial",
+): DealStatusMeta {
+  const map = mode === "service" ? SERVICE_DEAL_STATUS_MAP : DEAL_STATUS_MAP;
+  if (status && status in map) {
+    return map[status as DealStatus];
   }
-  return CRM_STATUS_FILTER_MAP.all;
+  return map.open;
+}
+
+export function getDealStatusFilterMeta(
+  status?: string | null,
+  mode: PipelineMode = "commercial",
+): DealStatusMeta {
+  const map = mode === "service" ? SERVICE_STATUS_FILTER_MAP : CRM_STATUS_FILTER_MAP;
+  if (status && status in map) {
+    return map[status as CrmStatusFilter];
+  }
+  return map.all;
 }
 
 export function DealStatusOptionContent({
   status,
+  mode = "commercial",
   iconClassName = "h-3.5 w-3.5",
 }: {
   status: CrmStatusFilter | string;
+  mode?: PipelineMode;
   iconClassName?: string;
 }) {
-  const meta = getDealStatusFilterMeta(status);
+  const meta = getDealStatusFilterMeta(status, mode);
   const Icon = meta.icon;
   return (
     <span className="inline-flex items-center gap-2">
@@ -118,14 +169,16 @@ export function DealStatusOptionContent({
 
 export function DealStatusBadge({
   status,
+  mode = "commercial",
   size = "sm",
   className = "",
 }: {
   status?: string | null;
+  mode?: PipelineMode;
   size?: "xs" | "sm" | "md";
   className?: string;
 }) {
-  const meta = getDealStatusMeta(status);
+  const meta = getDealStatusMeta(status, mode);
   const Icon = meta.icon;
 
   const sizeClasses =

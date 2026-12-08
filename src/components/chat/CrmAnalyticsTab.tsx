@@ -31,6 +31,9 @@ import {
   UserCheck,
   Flame,
   Snowflake,
+  Headset,
+  ShieldCheck,
+  RotateCcw,
 } from "lucide-react";
 import { SystemTooltip } from "@/components/ui/tooltip";
 import {
@@ -102,11 +105,96 @@ function CrmConsultantAvatarBadge({
   );
 }
 
+export interface ServiceAnalyticsMetrics {
+  backlog: {
+    activeCount: number;
+    waitingCount: number;
+    criticalCount: number;
+    highCount: number;
+    overdueSlaCount: number;
+    warningSlaCount: number;
+  };
+  resolution: {
+    openedPeriodCount: number;
+    resolvedPeriodCount: number;
+    canceledPeriodCount: number;
+    resolutionRatePct: number;
+    avgResolutionHours: number | null;
+    medianResolutionHours: number | null;
+    netResolutionSampleCount: number;
+  };
+  sla: {
+    complianceRatePct: number | null;
+    metCount: number;
+    missedCount: number;
+    sampleCount: number;
+    avgOverdueHours: number;
+  };
+  conversionAndRetention: {
+    retentionSavedCount: number;
+    retentionRatePct: number;
+    generatedOpportunitiesCount: number;
+    generatedWonCount: number;
+    generatedWonValue: number;
+  };
+  reopen: {
+    reopenedCount: number;
+    totalReopens: number;
+    reopenRatePct: number;
+    recurrentAccounts: {
+      accountId: string;
+      accountName: string;
+      ticketsCount: number;
+      openCount: number;
+      resolvedCount: number;
+    }[];
+  };
+  csat: {
+    responsesCount: number;
+    avgScore: number | null;
+    positiveRatePct: number | null;
+  };
+  outcomesBreakdown: { outcome: string; count: number; sharePct: number }[];
+  cancelReasonsBreakdown: { reason: string; count: number; sharePct: number }[];
+  stageBottlenecks: {
+    stageId: string;
+    stageName: string;
+    pipelineName: string;
+    openCount: number;
+    waitingCount: number;
+    overdueSlaCount: number;
+    criticalCount: number;
+    avgAgeHours: number;
+    slaLabel: string;
+  }[];
+  technicianRanking: {
+    operatorId: string;
+    name: string;
+    avatar: string;
+    openCount: number;
+    waitingCount: number;
+    resolvedPeriodCount: number;
+    canceledPeriodCount: number;
+    overdueSlaCount: number;
+    slaCompliancePct: number | null;
+    slaSampleCount: number;
+    avgResolutionHours: number | null;
+    retentionSavedCount: number;
+    conversionsGeneratedCount: number;
+    reopenCount: number;
+    csatAvg: number | null;
+    csatCount: number;
+  }[];
+}
+
 export interface CrmAnalyticsPayload {
+  analyticsMode?: "commercial" | "service";
+  serviceMetrics?: ServiceAnalyticsMetrics | null;
   filters: {
     pipelines: {
       id: string;
       name: string;
+      mode?: "commercial" | "service";
       orderIndex: number;
       dealsCount: number;
       openCount: number;
@@ -653,25 +741,48 @@ export function CrmAnalyticsTab({
     ...stagesBreakdown.map((s) => s.openCount)
   );
 
+  const isServiceAnalytics = data.analyticsMode === "service" && Boolean(data.serviceMetrics);
+  const serviceMetrics = data.serviceMetrics ?? null;
+  const maxStageBottleneck = Math.max(
+    1,
+    ...(serviceMetrics?.stageBottlenecks.map((s) => s.openCount + s.waitingCount) || [1]),
+  );
+  const formatHoursCompact = (hours: number | null | undefined): string => {
+    if (hours === null || hours === undefined || !Number.isFinite(hours)) return "Sem amostra";
+    if (hours < 24) return `${hours.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}h`;
+    const days = Math.floor(hours / 24);
+    const rem = Math.round(hours % 24);
+    return rem > 0 ? `${days}d ${rem}h` : `${days}d`;
+  };
+
   return (
     <div className="flex-1 overflow-y-auto space-y-5 pr-1 pb-6">
       {/* ─── BARRA DE FILTROS EXECUTIVOS DO CRM ─────────────────────────────── */}
       <div className="rounded-2xl bg-card border border-border p-3.5 md:p-4 shadow-soft flex flex-col xl:flex-row xl:items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <div className="h-9 w-9 rounded-xl bg-primary/10 border border-primary/20 text-primary grid place-items-center shrink-0">
-            <Briefcase className="h-4.5 w-4.5" />
+          <div className={`h-9 w-9 rounded-xl border grid place-items-center shrink-0 ${isServiceAnalytics ? "bg-sky-500/10 border-sky-500/25 text-sky-600 dark:text-sky-400" : "bg-primary/10 border-primary/20 text-primary"}`}>
+            {isServiceAnalytics ? <Headset className="h-4.5 w-4.5" /> : <Briefcase className="h-4.5 w-4.5" />}
           </div>
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <h2 className="text-sm font-extrabold text-foreground">
-                Inteligência de CRM, Kanban & Funis
+                {isServiceAnalytics
+                  ? "Inteligência de Pós-Venda & Suporte Técnico"
+                  : "Inteligência de CRM, Kanban & Funis"}
               </h2>
+              {isServiceAnalytics && (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/10 text-sky-700 dark:text-sky-400 border border-sky-500/25">
+                  Modo Atendimento / SLA
+                </span>
+              )}
               <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-primary/10 text-primary border border-primary/20">
                 {filters.selected.periodLabel}
               </span>
             </div>
             <p className="text-[11px] text-muted-foreground">
-              Análise ponta a ponta de conversão por funil, retenção em etapas, motivos de perda, esfriamento e disciplina comercial
+              {isServiceAnalytics
+                ? "Análise de backlog por etapa, conformidade de SLA, tempo líquido de resolução (TMA), retenção, conversões comerciais, reincidência e CSAT"
+                : "Análise ponta a ponta de conversão por funil, retenção em etapas, motivos de perda, esfriamento e disciplina comercial"}
             </p>
           </div>
         </div>
@@ -770,6 +881,433 @@ export function CrmAnalyticsTab({
         </div>
       </div>
 
+      {/* ─── CONTEÚDO CONDICIONAL: MODO PÓS-VENDA / SUPORTE vs MODO COMERCIAL ─── */}
+      {isServiceAnalytics && serviceMetrics ? (
+        <div className="space-y-5">
+          {/* 4 KPIs Executivos de Pós-Venda & Suporte */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+            {/* KPI 1: Backlog Ativo & Criticidade */}
+            <div className="rounded-2xl bg-card border border-border p-4 shadow-soft flex flex-col justify-between">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground">
+                  Backlog Ativo
+                </span>
+                <div className="h-7 w-7 rounded-lg bg-sky-500/10 text-sky-600 dark:text-sky-400 grid place-items-center">
+                  <Headset className="h-3.5 w-3.5" />
+                </div>
+              </div>
+              <div className="my-2">
+                <div className="flex items-baseline gap-2">
+                  <span className="text-2xl font-black text-foreground tracking-tight tabular-nums">
+                    {serviceMetrics.backlog.activeCount.toLocaleString("pt-BR")}
+                  </span>
+                  <span className="text-xs font-bold text-muted-foreground">
+                    em atendimento
+                  </span>
+                </div>
+                <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                  {serviceMetrics.backlog.overdueSlaCount > 0 && (
+                    <span className="inline-flex items-center gap-1 rounded bg-red-500/15 border border-red-500/30 px-1.5 py-0.5 text-[10px] font-bold text-red-700 dark:text-red-400 tabular-nums">
+                      <AlertTriangle className="h-2.5 w-2.5" />
+                      {serviceMetrics.backlog.overdueSlaCount} SLA vencido
+                    </span>
+                  )}
+                  {serviceMetrics.backlog.criticalCount > 0 && (
+                    <span className="inline-flex items-center gap-1 rounded bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-400 tabular-nums">
+                      <Flame className="h-2.5 w-2.5" />
+                      {serviceMetrics.backlog.criticalCount} crítico(s)
+                    </span>
+                  )}
+                  {serviceMetrics.backlog.overdueSlaCount === 0 && serviceMetrics.backlog.criticalCount === 0 && (
+                    <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">
+                      Sem alertas críticos abertos
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div className="pt-2 border-t border-border/60 flex items-center justify-between text-[10px] text-muted-foreground">
+                <span>Aguardando (SLA pausado):</span>
+                <strong className="text-foreground tabular-nums">{serviceMetrics.backlog.waitingCount}</strong>
+              </div>
+            </div>
+
+            {/* KPI 2: Resolução & TMA Líquido */}
+            <div className="rounded-2xl bg-card border border-border p-4 shadow-soft flex flex-col justify-between">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground">
+                  Resolvidos & TMA Líquido
+                </span>
+                <div className="h-7 w-7 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 grid place-items-center">
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                </div>
+              </div>
+              <div className="my-2">
+                <div className="flex items-baseline gap-2">
+                  <span className="text-2xl font-black text-emerald-600 dark:text-emerald-400 tracking-tight tabular-nums">
+                    {serviceMetrics.resolution.resolvedPeriodCount.toLocaleString("pt-BR")}
+                  </span>
+                  <span className="text-xs font-bold text-foreground">
+                    finalizados ({serviceMetrics.resolution.resolutionRatePct}%)
+                  </span>
+                </div>
+                <p className="text-[11px] text-muted-foreground mt-1">
+                  TMA líquido:{" "}
+                  <strong className="text-foreground">
+                    {formatHoursCompact(serviceMetrics.resolution.avgResolutionHours)}
+                  </strong>
+                  {serviceMetrics.resolution.medianResolutionHours !== null && (
+                    <span className="ml-1.5 text-[10px]">
+                      (mediana {formatHoursCompact(serviceMetrics.resolution.medianResolutionHours)})
+                    </span>
+                  )}
+                </p>
+              </div>
+              <div className="pt-2 border-t border-border/60 flex items-center justify-between text-[10px] text-muted-foreground">
+                <span>Abertos no período: <strong className="text-foreground">{serviceMetrics.resolution.openedPeriodCount}</strong></span>
+                <span>Cancelados: <strong className="text-foreground">{serviceMetrics.resolution.canceledPeriodCount}</strong></span>
+              </div>
+            </div>
+
+            {/* KPI 3: Conformidade SLA & CSAT */}
+            <div className="rounded-2xl bg-card border border-border p-4 shadow-soft flex flex-col justify-between">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground">
+                  Conformidade SLA & CSAT
+                </span>
+                <div className="h-7 w-7 rounded-lg bg-primary/10 text-primary grid place-items-center">
+                  <Clock className="h-3.5 w-3.5" />
+                </div>
+              </div>
+              <div className="my-2">
+                <div className="flex items-baseline gap-2">
+                  <span className="text-2xl font-black text-foreground tracking-tight tabular-nums">
+                    {serviceMetrics.sla.complianceRatePct !== null
+                      ? `${serviceMetrics.sla.complianceRatePct}%`
+                      : "–"}
+                  </span>
+                  <span className="text-xs font-semibold text-muted-foreground">
+                    {serviceMetrics.sla.sampleCount > 0
+                      ? `${serviceMetrics.sla.metCount}/${serviceMetrics.sla.sampleCount} no prazo`
+                      : "Sem amostra SLA no período"}
+                  </span>
+                </div>
+                <p className="text-[11px] text-muted-foreground mt-1">
+                  CSAT WhatsApp:{" "}
+                  {serviceMetrics.csat.avgScore !== null ? (
+                    <strong className="text-amber-600 dark:text-amber-400">
+                      ★ {serviceMetrics.csat.avgScore}/5 ({serviceMetrics.csat.responsesCount} aval.)
+                    </strong>
+                  ) : (
+                    <span>Sem respostas CSAT no período</span>
+                  )}
+                </p>
+              </div>
+              <div className="pt-2 border-t border-border/60 flex items-center justify-between text-[10px] text-muted-foreground">
+                <span>Reaberturas: <strong className="text-foreground">{serviceMetrics.reopen.reopenedCount} ({serviceMetrics.reopen.reopenRatePct}%)</strong></span>
+                {serviceMetrics.sla.avgOverdueHours > 0 && (
+                  <span>Atraso médio: <strong className="text-red-600 dark:text-red-400">{formatHoursCompact(serviceMetrics.sla.avgOverdueHours)}</strong></span>
+                )}
+              </div>
+            </div>
+
+            {/* KPI 4: Retenção & Conversão p/ Comercial */}
+            <div className="rounded-2xl bg-card border border-border p-4 shadow-soft flex flex-col justify-between">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground">
+                  Retenção & Conversão Comercial
+                </span>
+                <div className="h-7 w-7 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 grid place-items-center">
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                </div>
+              </div>
+              <div className="my-2">
+                <div className="flex items-baseline gap-2">
+                  <span className="text-2xl font-black text-foreground tracking-tight tabular-nums">
+                    {serviceMetrics.conversionAndRetention.retentionSavedCount}
+                  </span>
+                  <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                    retidos / revertidos ({serviceMetrics.conversionAndRetention.retentionRatePct}%)
+                  </span>
+                </div>
+                <p className="text-[11px] text-muted-foreground mt-1">
+                  Oportunidades geradas p/ comercial:{" "}
+                  <strong className="text-foreground">
+                    {serviceMetrics.conversionAndRetention.generatedOpportunitiesCount}
+                  </strong>
+                </p>
+              </div>
+              <div className="pt-2 border-t border-border/60 flex items-center justify-between text-[10px] text-muted-foreground">
+                <span>Convertidas em venda: <strong className="text-foreground">{serviceMetrics.conversionAndRetention.generatedWonCount}</strong></span>
+                {serviceMetrics.conversionAndRetention.generatedWonValue > 0 && (
+                  <strong className="text-emerald-600 dark:text-emerald-400">
+                    {formatBrlCompact(serviceMetrics.conversionAndRetention.generatedWonValue)}
+                  </strong>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Linha 2: Evolução Diária (Abertos vs Finalizados vs Cancelados) + Gargalos por Etapa */}
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+            <div className="xl:col-span-6 rounded-2xl bg-card border border-border p-4 shadow-soft">
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <div>
+                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-foreground">
+                    Fluxo Diário de Chamados
+                  </h3>
+                  <p className="text-[11px] text-muted-foreground">
+                    Abertos vs. Finalizados vs. Cancelados no período
+                  </p>
+                </div>
+              </div>
+              <div className="h-[240px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart data={timeline} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" opacity={0.45} />
+                    <XAxis dataKey="label" tick={{ fontSize: 10 }} stroke="hsl(var(--muted-foreground))" />
+                    <YAxis tick={{ fontSize: 10 }} stroke="hsl(var(--muted-foreground))" allowDecimals={false} />
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: "hsl(var(--card))",
+                        borderColor: "hsl(var(--border))",
+                        borderRadius: "12px",
+                        fontSize: "11px",
+                      }}
+                    />
+                    <Area type="monotone" dataKey="createdCount" name="Abertos" stroke="#0284c7" fill="#0284c7" fillOpacity={0.14} strokeWidth={2} />
+                    <Area type="monotone" dataKey="wonCount" name="Finalizados" stroke="#10b981" fill="#10b981" fillOpacity={0.16} strokeWidth={2} />
+                    <Area type="monotone" dataKey="lostCount" name="Cancelados" stroke="#ef4444" fill="#ef4444" fillOpacity={0.1} strokeWidth={1.5} />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+
+            <div className="xl:col-span-6 rounded-2xl bg-card border border-border p-4 shadow-soft">
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <div>
+                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-foreground">
+                    Gargalos por Etapa (Backlog & SLA)
+                  </h3>
+                  <p className="text-[11px] text-muted-foreground">
+                    Onde os chamados ativos estão acumulados e estourando prazo
+                  </p>
+                </div>
+              </div>
+              {serviceMetrics.stageBottlenecks.length === 0 ? (
+                <p className="py-10 text-center text-xs text-muted-foreground italic">
+                  Nenhuma etapa operacional ativa neste recorte.
+                </p>
+              ) : (
+                <div className="space-y-2.5 max-h-[245px] overflow-y-auto pr-1">
+                  {serviceMetrics.stageBottlenecks.map((st) => {
+                    const totalStage = st.openCount + st.waitingCount;
+                    const pct = Math.max(4, Math.round((totalStage / maxStageBottleneck) * 100));
+                    return (
+                      <div key={st.stageId} className="space-y-1">
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="font-bold text-foreground truncate">{st.stageName}</span>
+                            <span className="rounded bg-muted px-1.5 py-0.5 text-[9px] font-semibold text-muted-foreground shrink-0">
+                              SLA {st.slaLabel}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0 text-[11px] tabular-nums">
+                            {st.overdueSlaCount > 0 && (
+                              <span className="rounded bg-red-500/15 px-1.5 py-0.5 text-[10px] font-bold text-red-600 dark:text-red-400">
+                                {st.overdueSlaCount} venc.
+                              </span>
+                            )}
+                            {st.criticalCount > 0 && (
+                              <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-400">
+                                {st.criticalCount} crít.
+                              </span>
+                            )}
+                            <span className="font-extrabold text-foreground">{st.openCount}</span>
+                            {st.waitingCount > 0 && (
+                              <span className="text-muted-foreground">(+{st.waitingCount} ag.)</span>
+                            )}
+                          </div>
+                        </div>
+                        <div className="h-2 w-full rounded-full bg-muted/60 overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-all ${
+                              st.overdueSlaCount > 0 ? "bg-red-500/80" : "bg-sky-500/80"
+                            }`}
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Linha 3: Desfechos de Resolução + Cancelamentos + Reincidência */}
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <div className="rounded-2xl bg-card border border-border p-4 shadow-soft space-y-3">
+              <h3 className="text-xs font-extrabold uppercase tracking-wider text-foreground">
+                Desfechos de Resolução
+              </h3>
+              {serviceMetrics.outcomesBreakdown.length === 0 ? (
+                <p className="py-6 text-center text-xs text-muted-foreground italic">
+                  Nenhum chamado finalizado no período.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {serviceMetrics.outcomesBreakdown.map((item) => (
+                    <div key={item.outcome} className="space-y-1 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-medium text-foreground truncate">{item.outcome}</span>
+                        <span className="font-bold text-emerald-600 dark:text-emerald-400 tabular-nums shrink-0">
+                          {item.count} ({item.sharePct}%)
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+                        <div className="h-full rounded-full bg-emerald-500" style={{ width: `${Math.max(4, item.sharePct)}%` }} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-2xl bg-card border border-border p-4 shadow-soft space-y-3">
+              <h3 className="text-xs font-extrabold uppercase tracking-wider text-foreground">
+                Motivos de Cancelamento
+              </h3>
+              {serviceMetrics.cancelReasonsBreakdown.length === 0 ? (
+                <p className="py-6 text-center text-xs text-muted-foreground italic">
+                  Nenhum chamado cancelado no período.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {serviceMetrics.cancelReasonsBreakdown.map((item) => (
+                    <div key={item.reason} className="space-y-1 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-medium text-foreground truncate">{item.reason}</span>
+                        <span className="font-bold text-red-600 dark:text-red-400 tabular-nums shrink-0">
+                          {item.count} ({item.sharePct}%)
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+                        <div className="h-full rounded-full bg-red-500/80" style={{ width: `${Math.max(4, item.sharePct)}%` }} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-2xl bg-card border border-border p-4 shadow-soft space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-extrabold uppercase tracking-wider text-foreground flex items-center gap-1.5">
+                  <RotateCcw className="h-3.5 w-3.5 text-amber-500" />
+                  Reincidência & Recorrência
+                </h3>
+                <span className="rounded-full bg-amber-500/10 border border-amber-500/25 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-400">
+                  {serviceMetrics.reopen.reopenedCount} reabertos
+                </span>
+              </div>
+              {serviceMetrics.reopen.recurrentAccounts.length === 0 ? (
+                <p className="py-6 text-center text-xs text-muted-foreground italic">
+                  Nenhuma empresa com múltiplos chamados recorrentes neste recorte.
+                </p>
+              ) : (
+                <div className="space-y-1.5">
+                  {serviceMetrics.reopen.recurrentAccounts.map((acc) => (
+                    <div
+                      key={acc.accountId}
+                      className="flex items-center justify-between gap-2 rounded-lg border border-border/60 bg-muted/20 px-2.5 py-1.5 text-xs"
+                    >
+                      <span className="font-semibold text-foreground truncate">{acc.accountName}</span>
+                      <span className="text-[11px] font-bold text-amber-700 dark:text-amber-400 tabular-nums shrink-0">
+                        {acc.ticketsCount} chamados
+                        {acc.openCount > 0 ? ` (${acc.openCount} ab.)` : ""}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Linha 4: Ranking da Equipe Técnica / Pós-Venda */}
+          <div className="rounded-2xl bg-card border border-border p-4 shadow-soft space-y-3">
+            <div>
+              <h3 className="text-xs font-extrabold uppercase tracking-wider text-foreground">
+                Performance da Equipe Técnica / Pós-Venda
+              </h3>
+              <p className="text-[11px] text-muted-foreground">
+                Comparativo por finalizações, backlog, conformidade de SLA, TMA líquido, retenções, oportunidades geradas e CSAT
+              </p>
+            </div>
+            {serviceMetrics.technicianRanking.length === 0 ? (
+              <p className="py-8 text-center text-xs text-muted-foreground italic">
+                Sem movimentação de técnicos no período selecionado.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="border-b border-border text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground">
+                      <th className="py-2 px-3">Técnico / Analista</th>
+                      <th className="py-2 px-2 text-right">Em Atend.</th>
+                      <th className="py-2 px-2 text-right">Aguard.</th>
+                      <th className="py-2 px-2 text-right">SLA Venc.</th>
+                      <th className="py-2 px-2 text-right">Finalizados</th>
+                      <th className="py-2 px-2 text-right">SLA %</th>
+                      <th className="py-2 px-2 text-right">TMA Líq.</th>
+                      <th className="py-2 px-2 text-right">Retidos</th>
+                      <th className="py-2 px-2 text-right">Conv. Com.</th>
+                      <th className="py-2 px-2 text-right">CSAT</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/50">
+                    {serviceMetrics.technicianRanking.map((tech) => (
+                      <tr key={tech.operatorId} className="hover:bg-muted/30 transition-colors">
+                        <td className="py-2.5 px-3">
+                          <div className="flex items-center gap-2">
+                            <CrmConsultantAvatarBadge name={tech.name} avatar={tech.avatar} />
+                            <span className="font-bold text-foreground">{tech.name}</span>
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-2 text-right font-semibold tabular-nums">{tech.openCount}</td>
+                        <td className="py-2.5 px-2 text-right text-muted-foreground tabular-nums">{tech.waitingCount}</td>
+                        <td className="py-2.5 px-2 text-right tabular-nums">
+                          <span className={tech.overdueSlaCount > 0 ? "font-bold text-red-600 dark:text-red-400" : "text-muted-foreground"}>
+                            {tech.overdueSlaCount}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-2 text-right font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                          {tech.resolvedPeriodCount}
+                        </td>
+                        <td className="py-2.5 px-2 text-right font-bold tabular-nums">
+                          {tech.slaCompliancePct !== null ? `${tech.slaCompliancePct}%` : "–"}
+                        </td>
+                        <td className="py-2.5 px-2 text-right tabular-nums">
+                          {formatHoursCompact(tech.avgResolutionHours)}
+                        </td>
+                        <td className="py-2.5 px-2 text-right font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                          {tech.retentionSavedCount}
+                        </td>
+                        <td className="py-2.5 px-2 text-right font-semibold text-primary tabular-nums">
+                          {tech.conversionsGeneratedCount}
+                        </td>
+                        <td className="py-2.5 px-2 text-right font-bold text-amber-600 dark:text-amber-400 tabular-nums">
+                          {tech.csatAvg !== null ? `★ ${tech.csatAvg}` : "–"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      ) : (
+      <>
       {/* ─── 6 KPIS EXECUTIVOS DE TOPO ──────────────────────────────────────── */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-6 gap-3.5">
         {/* KPI 1: Pipeline Ativo */}
@@ -2138,6 +2676,8 @@ export function CrmAnalyticsTab({
           </div>
         )}
       </div>
+      </>
+      )}
     </div>
   );
 }

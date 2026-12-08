@@ -1,5 +1,10 @@
 import { syncConversationDeals, lockContactDeals } from "../crm/deal-associations";
 import {
+  hasPendingServiceCsatForConversation,
+  parseCsatReply,
+  tryHandleIncomingServiceCsatReply,
+} from "../crm/service-csat-engine";
+import {
   findContactByAnyPhone,
   findConversationForContactPhone,
   resolveOrEnsureContactPhoneRow,
@@ -238,6 +243,30 @@ export class InboundProcessor {
             );
           }
         }
+        let serviceCsatHandled = false;
+        if (
+          msg &&
+          conv &&
+          msg.senderType === "client" &&
+          (msg.metaDetails as any)?.metaMessageType !== "system" &&
+          !inbound.media &&
+          Boolean(inbound.text?.trim())
+        ) {
+          try {
+            const csatRes = await tryHandleIncomingServiceCsatReply({
+              tenantId,
+              conversationId: conv.id,
+              contactId: conv.contactId,
+              messageId: msg.id,
+              text: inbound.text,
+              hasMedia: Boolean(inbound.media),
+              now: msg.sentAt ? new Date(msg.sentAt) : inbound.timestamp,
+            });
+            serviceCsatHandled = csatRes.handled;
+          } catch (csatErr) {
+            console.warn("[Inbound/ServiceCSAT] Aviso ao processar resposta CSAT:", csatErr);
+          }
+        }
         const dedicatedRedirect = (result as any).dedicatedRedirect as
           | RouteMetaInboundToDedicatedResult
           | undefined;
@@ -329,7 +358,7 @@ export class InboundProcessor {
             tenantId,
             url: "/?chatId=" + pushConversationId,
           }).catch(() => {});
-        if (!redirectedDedicatedConv) {
+        if (!redirectedDedicatedConv && !serviceCsatHandled) {
           void checkAndSendOperatorStatusAutoReply({
             tenantId,
             conversationId: conv.id,
@@ -347,7 +376,7 @@ export class InboundProcessor {
             clientMessageAt: msg?.sentAt ? new Date(msg.sentAt) : inbound.timestamp,
             operatorId: redirectedDedicatedConv.operatorId ?? null,
           });
-        } else if (conv.queueState !== "finalizados") {
+        } else if (conv.queueState !== "finalizados" && !serviceCsatHandled) {
           void SlaEngine.getInstance().openClientSlaCycle({
             tenantId,
             conversationId: conv.id,
@@ -438,6 +467,7 @@ export class InboundProcessor {
           isSdrTenant(tenantId) &&
           conv &&
           !redirectedDedicatedConv &&
+          !serviceCsatHandled &&
           !result.templateReplyRouting?.suppressSdr
         ) {
           void this.handleMetaSdrIntegration(inbound, conv, result.messageId, Boolean((result as any).reopened)).catch(
@@ -1315,6 +1345,24 @@ export class InboundProcessor {
               lastStepNorm === "concluído (informativo)" ||
               lastStepNorm === "concluido (informativo)");
           if (wasAutoClosedWithoutTransfer) {
+            skipReopenForPostCloseCourtesy = true;
+          }
+        }
+
+        if (
+          !skipReopenForPostCloseCourtesy &&
+          !pendingTemplateReplyMatch &&
+          !media &&
+          incomingRawText.trim() &&
+          parseCsatReply(incomingRawText)
+        ) {
+          const hasPendingCsat = await hasPendingServiceCsatForConversation(
+            db,
+            tenantId,
+            activeConv.id,
+            timestamp,
+          );
+          if (hasPendingCsat) {
             skipReopenForPostCloseCourtesy = true;
           }
         }

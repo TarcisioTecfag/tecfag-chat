@@ -45,10 +45,15 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
-  CRM_STATUS_FILTER_OPTIONS,
+  getCrmStatusFilterOptions,
   getDealStatusFilterMeta,
   type CrmStatusFilter,
 } from "./deal-status-config";
+import {
+  SERVICE_PRIORITY_OPTIONS,
+  normalizePipelineMode,
+  type PipelineMode,
+} from "@/lib/crm/service-pipeline-policy";
 
 export type { CrmStatusFilter };
 
@@ -56,6 +61,7 @@ export interface PipelineOption {
   id: string;
   name: string;
   isDefault?: boolean;
+  mode?: PipelineMode | string | null;
 }
 
 interface CrmToolbarProps {
@@ -66,6 +72,10 @@ interface CrmToolbarProps {
   onPipelineChange: (pipelineId: string) => void;
   statusFilter: CrmStatusFilter;
   onStatusFilterChange: (status: CrmStatusFilter) => void;
+  servicePriorityFilter?: string;
+  onServicePriorityFilterChange?: (priority: string) => void;
+  slaStateFilter?: string;
+  onSlaStateFilterChange?: (slaState: string) => void;
   operators: Array<{ id: string; name: string; avatar?: string | null }>;
   currentOperatorId?: string | null;
   selectedOperatorIds: string[];
@@ -107,6 +117,10 @@ export function CrmToolbar({
   onPipelineChange,
   statusFilter,
   onStatusFilterChange,
+  servicePriorityFilter = "all",
+  onServicePriorityFilterChange,
+  slaStateFilter = "all",
+  onSlaStateFilterChange,
   operators,
   currentOperatorId,
   selectedOperatorIds,
@@ -135,11 +149,19 @@ export function CrmToolbar({
   const navigate = useNavigate();
   const canConfigurePipeline = canAccessView("settings");
 
+  const selectedPipeline = pipelines.find((pipeline) => pipeline.id === selectedPipelineId);
+  const pipelineMode = normalizePipelineMode(selectedPipeline?.mode);
+  const isServiceMode = pipelineMode === "service";
+  const statusFilterOptions = getCrmStatusFilterOptions(pipelineMode);
+
   const activeAdvancedCount = countActiveAdvancedFilters(advancedFilters);
   const activeFilterCount =
-    activeAdvancedCount + Number(statusFilter !== "all") + Number(selectedOperatorIds.length > 0);
+    activeAdvancedCount +
+    Number(statusFilter !== "all") +
+    Number(selectedOperatorIds.length > 0) +
+    Number(isServiceMode && servicePriorityFilter !== "all") +
+    Number(isServiceMode && slaStateFilter !== "all");
   const hasFilters = activeFilterCount > 0 || Boolean(searchQuery.trim());
-  const selectedPipeline = pipelines.find((pipeline) => pipeline.id === selectedPipelineId);
   const selectedSort = sortOptions.find((option) => option.value === sortBy) || sortOptions[0];
   const filterChips: Array<{ key: keyof AdvancedFiltersState; label: string }> = [];
   const currency = (value: number) =>
@@ -243,7 +265,7 @@ export function CrmToolbar({
     />
   );
 
-  const currentStatusMeta = getDealStatusFilterMeta(statusFilter);
+  const currentStatusMeta = getDealStatusFilterMeta(statusFilter, pipelineMode);
   const CurrentStatusIcon = currentStatusMeta.icon;
 
   const renderStatusFilter = () => (
@@ -254,7 +276,7 @@ export function CrmToolbar({
       <SystemTooltip content={`Filtrar por status (${currentStatusMeta.label})`}>
         <SelectTrigger
           data-tour="crm.status"
-          aria-label="Status da negociação"
+          aria-label={isServiceMode ? "Status do chamado" : "Status da negociação"}
           className="h-9 w-full gap-2 rounded-lg bg-background px-3 text-sm shadow-none"
         >
           <div className="flex min-w-0 items-center gap-2">
@@ -266,7 +288,7 @@ export function CrmToolbar({
         </SelectTrigger>
       </SystemTooltip>
       <SelectContent>
-        {CRM_STATUS_FILTER_OPTIONS.map((opt) => {
+        {statusFilterOptions.map((opt) => {
           const OptionIcon = opt.icon;
           return (
             <SelectItem key={opt.value} value={opt.value}>
@@ -280,6 +302,52 @@ export function CrmToolbar({
       </SelectContent>
     </Select>
   );
+
+  const renderServicePriorityFilter = () =>
+    isServiceMode && onServicePriorityFilterChange ? (
+      <Select value={servicePriorityFilter} onValueChange={onServicePriorityFilterChange}>
+        <SystemTooltip content="Filtrar chamados por prioridade">
+          <SelectTrigger
+            aria-label="Prioridade do chamado"
+            className="h-9 w-full gap-2 rounded-lg bg-background px-2.5 text-xs font-medium shadow-none"
+          >
+            <SelectValue placeholder="Prioridade" />
+          </SelectTrigger>
+        </SystemTooltip>
+        <SelectContent>
+          <SelectItem value="all">Todas prioridades</SelectItem>
+          {SERVICE_PRIORITY_OPTIONS.map((opt) => (
+            <SelectItem key={opt.value} value={opt.value}>
+              <span className="inline-flex items-center gap-2">
+                <span className={`h-2 w-2 rounded-full ${opt.dotClass}`} />
+                <span>{opt.label}</span>
+              </span>
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    ) : null;
+
+  const renderSlaStateFilter = () =>
+    isServiceMode && onSlaStateFilterChange ? (
+      <Select value={slaStateFilter} onValueChange={onSlaStateFilterChange}>
+        <SystemTooltip content="Filtrar chamados por situação do SLA">
+          <SelectTrigger
+            aria-label="Situação do SLA"
+            className="h-9 w-full gap-2 rounded-lg bg-background px-2.5 text-xs font-medium shadow-none"
+          >
+            <SelectValue placeholder="SLA" />
+          </SelectTrigger>
+        </SystemTooltip>
+        <SelectContent>
+          <SelectItem value="all">Todos os SLAs</SelectItem>
+          <SelectItem value="overdue">SLA Vencido</SelectItem>
+          <SelectItem value="warning">SLA Vencendo (≤24h)</SelectItem>
+          <SelectItem value="ok">SLA Em dia</SelectItem>
+          <SelectItem value="paused">SLA Pausado (Aguardando)</SelectItem>
+        </SelectContent>
+      </Select>
+    ) : null;
 
   const renderSort = () => (
     <DropdownMenu>
@@ -361,6 +429,11 @@ export function CrmToolbar({
                     {selectedPipeline?.name}
                   </SelectValue>
                 </span>
+                {isServiceMode && (
+                  <span className="hidden sm:inline-flex shrink-0 items-center rounded-md border border-sky-500/30 bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-sky-700 dark:text-sky-400">
+                    Pós-Venda
+                  </span>
+                )}
               </div>
             </SelectTrigger>
           </SystemTooltip>
@@ -372,7 +445,14 @@ export function CrmToolbar({
             ) : (
               pipelines.map((pipeline) => (
                 <SelectItem key={pipeline.id} value={pipeline.id}>
-                  {pipeline.name}
+                  <span className="inline-flex items-center gap-2">
+                    <span>{pipeline.name}</span>
+                    {pipeline.mode === "service" && (
+                      <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[9px] font-bold uppercase text-sky-700 dark:text-sky-400">
+                        Pós-Venda
+                      </span>
+                    )}
+                  </span>
                 </SelectItem>
               ))
             )}
@@ -422,7 +502,7 @@ export function CrmToolbar({
           </div>
 
           <div className="flex shrink-0 rounded-lg bg-primary text-primary-foreground shadow-xs">
-            <SystemTooltip content="Criar nova negociação no funil">
+            <SystemTooltip content={isServiceMode ? "Abrir novo chamado neste funil" : "Criar nova negociação no funil"}>
               <button
                 type="button"
                 data-tour="crm.new-deal"
@@ -430,7 +510,7 @@ export function CrmToolbar({
                 className="flex h-9 sm:h-10 items-center gap-1.5 sm:gap-2 rounded-l-lg px-3 sm:px-4 text-xs sm:text-sm font-semibold hover:bg-black/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 whitespace-nowrap cursor-pointer"
               >
                 <Plus className="h-4 w-4 shrink-0" />
-                Nova negociação
+                {isServiceMode ? "Novo chamado" : "Nova negociação"}
               </button>
             </SystemTooltip>
             <DropdownMenu>
@@ -514,13 +594,17 @@ export function CrmToolbar({
               }}
               aria-label={
                 selectedPipeline?.name
-                  ? `Buscar negociações no funil ${selectedPipeline.name}`
-                  : "Buscar negociações neste funil"
+                  ? `Buscar ${isServiceMode ? "chamados ou protocolo" : "negociações"} no funil ${selectedPipeline.name}`
+                  : isServiceMode
+                    ? "Buscar chamados ou protocolo neste funil"
+                    : "Buscar negociações neste funil"
               }
               placeholder={
-                selectedPipeline?.name && selectedPipeline.name.length <= 22
-                  ? `Buscar negociações em ${selectedPipeline.name}...`
-                  : "Buscar negociações neste funil..."
+                isServiceMode
+                  ? "Buscar chamado, cliente ou protocolo (#ATD-...)..."
+                  : selectedPipeline?.name && selectedPipeline.name.length <= 22
+                    ? `Buscar negociações em ${selectedPipeline.name}...`
+                    : "Buscar negociações neste funil..."
               }
               className="min-w-0 flex-1 bg-transparent text-xs sm:text-sm text-foreground outline-none placeholder:text-muted-foreground"
             />
@@ -572,7 +656,13 @@ export function CrmToolbar({
         </div>
         <div className="hidden shrink-0 items-center gap-2 @[64rem]/crm-toolbar:flex">
           <div className="w-auto shrink-0">{renderResponsibleFilter()}</div>
-          <div className="w-auto min-w-[11rem] shrink-0">{renderStatusFilter()}</div>
+          <div className="w-auto min-w-[10.5rem] shrink-0">{renderStatusFilter()}</div>
+          {isServiceMode && (
+            <>
+              <div className="w-auto min-w-[8.5rem] shrink-0">{renderServicePriorityFilter()}</div>
+              <div className="w-auto min-w-[8.5rem] shrink-0">{renderSlaStateFilter()}</div>
+            </>
+          )}
           {renderAdvancedButton()}
           <div className="ml-1 border-l border-border pl-2">{renderSort()}</div>
         </div>
@@ -603,6 +693,18 @@ export function CrmToolbar({
                 <p className="text-xs text-muted-foreground">Status</p>
                 {renderStatusFilter()}
               </div>
+              {isServiceMode && (
+                <>
+                  <div className="space-y-1.5">
+                    <p className="text-xs text-muted-foreground">Prioridade</p>
+                    {renderServicePriorityFilter()}
+                  </div>
+                  <div className="space-y-1.5">
+                    <p className="text-xs text-muted-foreground">Situação do SLA</p>
+                    {renderSlaStateFilter()}
+                  </div>
+                </>
+              )}
               <div className="border-t border-border pt-2">{renderSort()}</div>
               {renderAdvancedButton()}
               {hasFilters && (

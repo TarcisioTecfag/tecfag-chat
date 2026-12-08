@@ -37,7 +37,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { DEAL_STATUS_OPTIONS, DealStatusBadge } from "./deal-status-config";
+import { getDealStatusOptions, DealStatusBadge } from "./deal-status-config";
+import {
+  computeServiceSlaSnapshot,
+  getServicePriorityMeta,
+  normalizePipelineMode,
+  normalizeServiceConfig,
+  type PipelineMode,
+} from "@/lib/crm/service-pipeline-policy";
 import {
   changedCustomFieldValues,
   normalizeFieldOptions,
@@ -679,9 +686,9 @@ export function ConversationDealsPanel({
     }
   };
 
-  // Status badge helper padronizado
-  const renderStatusBadge = (status?: string | null) => (
-    <DealStatusBadge status={status} size="xs" className="rounded-full" />
+  // Status badge helper padronizado (respeita modalidade do funil)
+  const renderStatusBadge = (status?: string | null, mode: PipelineMode = "commercial") => (
+    <DealStatusBadge status={status} mode={mode} size="xs" className="rounded-full" />
   );
 
   return (
@@ -780,8 +787,24 @@ export function ConversationDealsPanel({
               })
               .filter((item) => item.value !== null);
 
-            // Estágios do funil atualmente selecionado na edição
+            // Estágios do funil atualmente selecionado na edição + modalidade do card
+            const dealPipelineObj = pipelines.find((p) => p.id === deal.pipelineId);
+            const dealPipelineMode = normalizePipelineMode(deal.pipelineMode || dealPipelineObj?.mode);
+            const isServiceDeal = dealPipelineMode === "service";
+            const dealServiceConfig = isServiceDeal
+              ? normalizeServiceConfig(dealPipelineObj?.serviceConfig)
+              : undefined;
+            const dealPriorityMeta = isServiceDeal
+              ? getServicePriorityMeta(deal.servicePriority)
+              : null;
+            const dealSlaSnapshot = isServiceDeal
+              ? computeServiceSlaSnapshot(deal, {
+                  fallbackSlaHours: dealServiceConfig?.defaultSlaHours,
+                })
+              : null;
+
             const currentEditPipeline = pipelines.find((p) => p.id === editForm.pipelineId);
+            const editPipelineMode = normalizePipelineMode(currentEditPipeline?.mode);
             const currentEditStages = Array.isArray(currentEditPipeline?.stages)
               ? currentEditPipeline.stages
               : [];
@@ -956,7 +979,7 @@ export function ConversationDealsPanel({
                               <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
-                              {DEAL_STATUS_OPTIONS.map((opt) => {
+                              {getDealStatusOptions(editPipelineMode).map((opt) => {
                                 const OptionIcon = opt.icon;
                                 return (
                                   <SelectItem key={opt.value} value={opt.value}>
@@ -1212,18 +1235,34 @@ export function ConversationDealsPanel({
                 ) : (
                   /* ── MODO VISUALIZAÇÃO DO CARD (ENRIQUECIDO E ELEGANTE) ── */
                   <div className="space-y-2.5">
-                    {/* Linha Superior: Status, Rating e Ações */}
+                    {/* Linha Superior: Status, Protocolo/Prioridade (Pós-Venda) ou Rating (Comercial) e Ações */}
                     <div className="flex items-center justify-between gap-1.5">
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        {renderStatusBadge(deal.status)}
+                        {renderStatusBadge(deal.status, dealPipelineMode)}
 
-                        {/* Estrelas de Qualificação */}
-                        {deal.rating > 0 && (
-                          <div className="flex items-center gap-0.5">
-                            {Array.from({ length: Math.min(deal.rating, 5) }).map((_, i) => (
-                              <Star key={i} className="h-2.5 w-2.5 fill-primary text-primary" />
-                            ))}
-                          </div>
+                        {isServiceDeal ? (
+                          <>
+                            {deal.protocolNumber && (
+                              <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[9px] font-bold text-foreground border border-border/60">
+                                #{deal.protocolNumber}
+                              </span>
+                            )}
+                            {dealPriorityMeta && (
+                              <span className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[9px] font-bold ${dealPriorityMeta.badgeClass}`}>
+                                <span className={`h-1.5 w-1.5 rounded-full ${dealPriorityMeta.dotClass}`} />
+                                {dealPriorityMeta.shortLabel}
+                              </span>
+                            )}
+                          </>
+                        ) : (
+                          /* Estrelas de Qualificação */
+                          deal.rating > 0 && (
+                            <div className="flex items-center gap-0.5">
+                              {Array.from({ length: Math.min(deal.rating, 5) }).map((_, i) => (
+                                <Star key={i} className="h-2.5 w-2.5 fill-primary text-primary" />
+                              ))}
+                            </div>
+                          )
                         )}
                       </div>
 
@@ -1331,15 +1370,39 @@ export function ConversationDealsPanel({
                         </SystemTooltip>
                       </div>
 
-                      {/* Valor */}
+                      {/* SLA (Pós-Venda) ou Valor (Comercial) */}
                       <div className="space-y-0.5">
-                        <span className="text-[9px] text-muted-foreground uppercase font-bold flex items-center gap-1">
-                          <DollarSign className="h-2.5 w-2.5 shrink-0 text-primary" />
-                          Valor
-                        </span>
-                        <span className="text-xs font-bold text-primary block">
-                          {formattedValue}
-                        </span>
+                        {isServiceDeal ? (
+                          <>
+                            <span className="text-[9px] text-muted-foreground uppercase font-bold flex items-center gap-1">
+                              <Activity className="h-2.5 w-2.5 shrink-0 text-sky-500" />
+                              SLA
+                            </span>
+                            <span
+                              className={`text-xs font-bold block ${
+                                dealSlaSnapshot?.state === "breached" || dealSlaSnapshot?.state === "missed"
+                                  ? "text-red-600 dark:text-red-400"
+                                  : dealSlaSnapshot?.state === "warning"
+                                    ? "text-amber-600 dark:text-amber-400"
+                                    : dealSlaSnapshot?.state === "paused"
+                                      ? "text-sky-600 dark:text-sky-400"
+                                      : "text-emerald-600 dark:text-emerald-400"
+                              }`}
+                            >
+                              {dealSlaSnapshot?.shortLabel || "Sem SLA"}
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <span className="text-[9px] text-muted-foreground uppercase font-bold flex items-center gap-1">
+                              <DollarSign className="h-2.5 w-2.5 shrink-0 text-primary" />
+                              Valor
+                            </span>
+                            <span className="text-xs font-bold text-primary block">
+                              {formattedValue}
+                            </span>
+                          </>
+                        )}
                       </div>
 
                       {/* Funil e Etapa */}

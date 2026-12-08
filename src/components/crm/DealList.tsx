@@ -35,6 +35,12 @@ import { BulkActionsSuite } from "./BulkActionsSuite";
 import { prefetchDealDetail } from "@/lib/crm/deal-prefetch";
 import { getDealStatusMeta } from "./deal-status-config";
 import {
+  computeServiceSlaSnapshot,
+  getServicePriorityMeta,
+  type PipelineMode,
+  type PipelineServiceConfig,
+} from "@/lib/crm/service-pipeline-policy";
+import {
   AppNavLink,
   handleMiddleClickAuxOpen,
   handleMiddleClickMouseDown,
@@ -53,6 +59,8 @@ interface DealListProps {
     stages: Array<{ id: string; name: string; isWinStage?: boolean; isLossStage?: boolean; orderIndex?: number }>;
   }>;
   currentPipelineId?: string;
+  pipelineMode?: PipelineMode;
+  serviceConfig?: PipelineServiceConfig;
   filterParams?: Record<string, any>;
   onDealClick: (deal: DealCardData) => void;
   total: number;
@@ -138,6 +146,8 @@ export function DealList({
   operatorsMap,
   pipelines = [],
   currentPipelineId,
+  pipelineMode = "commercial",
+  serviceConfig,
   filterParams,
   onDealClick,
   total,
@@ -152,6 +162,9 @@ export function DealList({
   onRefreshData,
   onCreateTaskClick,
 }: DealListProps) {
+  const isServiceMode = pipelineMode === "service";
+  const entityPlural = isServiceMode ? "chamados" : "negociações";
+
   // Seleção de linhas na página
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
@@ -370,8 +383,12 @@ export function DealList({
                       ? operatorsAvatarLookup.byName.get(normalizeOperatorNameKey(operatorName))
                       : undefined) ||
                     null;
-                  const statusMeta = getDealStatusMeta(deal.status);
+                  const statusMeta = getDealStatusMeta(deal.status, pipelineMode);
                   const StatusIcon = statusMeta.icon;
+                  const priorityMeta = isServiceMode ? getServicePriorityMeta(deal.servicePriority) : null;
+                  const slaSnapshot = isServiceMode
+                    ? computeServiceSlaSnapshot(deal, { fallbackSlaHours: serviceConfig?.defaultSlaHours })
+                    : null;
                   const formattedCreatedAt = new Date(deal.createdAt).toLocaleDateString("pt-BR", {
                     day: "2-digit",
                     month: "2-digit",
@@ -411,7 +428,14 @@ export function DealList({
                         <div className="flex-1 min-w-0">
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
-                              <p className="font-bold text-xs text-foreground truncate">{deal.title}</p>
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                {isServiceMode && deal.protocolNumber && (
+                                  <span className="shrink-0 rounded bg-muted px-1 py-0.5 font-mono text-[9px] font-bold text-foreground border border-border/60">
+                                    #{deal.protocolNumber}
+                                  </span>
+                                )}
+                                <p className="font-bold text-xs text-foreground truncate">{deal.title}</p>
+                              </div>
                               {deal.account ? (
                                 <div className="flex items-center gap-1 text-[11px] text-muted-foreground truncate mt-0.5">
                                   {deal.account.type === "company" ? (
@@ -429,7 +453,23 @@ export function DealList({
                             </div>
 
                             <div className="flex items-center gap-1.5 shrink-0">
-                              {formattedValue ? (
+                              {isServiceMode ? (
+                                slaSnapshot && slaSnapshot.state !== "none" ? (
+                                  <span
+                                    className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
+                                      slaSnapshot.state === "breached" || slaSnapshot.state === "missed"
+                                        ? "bg-red-500/15 text-red-700 dark:text-red-400 border-red-500/35"
+                                        : slaSnapshot.state === "warning"
+                                          ? "bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/35"
+                                          : slaSnapshot.state === "paused"
+                                            ? "bg-sky-500/10 text-sky-700 dark:text-sky-400 border-sky-500/30"
+                                            : "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/30"
+                                    }`}
+                                  >
+                                    {slaSnapshot.shortLabel}
+                                  </span>
+                                ) : null
+                              ) : formattedValue ? (
                                 <span className="font-bold text-xs text-foreground">{formattedValue}</span>
                               ) : (
                                 <button
@@ -455,10 +495,17 @@ export function DealList({
                               <StatusIcon className={`h-3 w-3 ${statusMeta.iconColor}`} />
                               {statusMeta.label}
                             </span>
-                            <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-foreground">
-                              {deal.rating || 1}
-                              <Star className="h-2.5 w-2.5 fill-primary text-primary" />
-                            </span>
+                            {isServiceMode && priorityMeta ? (
+                              <span className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-bold ${priorityMeta.badgeClass}`}>
+                                <span className={`h-1.5 w-1.5 rounded-full ${priorityMeta.dotClass}`} />
+                                {priorityMeta.shortLabel}
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-foreground">
+                                {deal.rating || 1}
+                                <Star className="h-2.5 w-2.5 fill-primary text-primary" />
+                              </span>
+                            )}
                             {(deal.conversationsCount || 0) > 0 && (
                               <span className="inline-flex items-center gap-1 rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-bold text-primary">
                                 <MessageSquare className="h-2.5 w-2.5" />
@@ -549,12 +596,12 @@ export function DealList({
                     </span>
                   </SystemTooltip>
                 </th>
-                <th className="py-3 px-3">Negociações</th>
-                <th className="py-3 px-3">Responsável</th>
-                <th className="py-3 px-2 text-center">Qualificação</th>
+                <th className="py-3 px-3">{isServiceMode ? "Chamados" : "Negociações"}</th>
+                <th className="py-3 px-3">{isServiceMode ? "Técnico" : "Responsável"}</th>
+                <th className="py-3 px-2 text-center">{isServiceMode ? "Prioridade" : "Qualificação"}</th>
                 <th className="py-3 px-3">Etapa do Funil</th>
-                <th className="py-3 px-3 text-right">Valor Total</th>
-                <th className="py-3 px-3">Data de Criação</th>
+                <th className="py-3 px-3 text-right">{isServiceMode ? "SLA / Prazo" : "Valor Total"}</th>
+                <th className="py-3 px-3">{isServiceMode ? "Abertura" : "Data de Criação"}</th>
                 <th className="py-3 px-3">Status</th>
                 <th className="py-3 px-3">Próxima Tarefa</th>
                 <th className="py-3 px-2 text-center">Conversas</th>
@@ -609,13 +656,17 @@ export function DealList({
                       : undefined) ||
                     null;
 
-                  const statusMeta = getDealStatusMeta(deal.status);
+                  const statusMeta = getDealStatusMeta(deal.status, pipelineMode);
                   const StatusIcon = statusMeta.icon;
                   const statusBadge = {
                     label: statusMeta.label,
                     color: statusMeta.iconColor,
                     icon: <StatusIcon className={`h-4 w-4 ${statusMeta.iconColor}`} />,
                   };
+                  const priorityMeta = isServiceMode ? getServicePriorityMeta(deal.servicePriority) : null;
+                  const slaSnapshot = isServiceMode
+                    ? computeServiceSlaSnapshot(deal, { fallbackSlaHours: serviceConfig?.defaultSlaHours })
+                    : null;
 
                   const formattedCreatedAt = new Date(deal.createdAt).toLocaleDateString("pt-BR", {
                     day: "2-digit",
@@ -662,10 +713,17 @@ export function DealList({
                         </SystemTooltip>
                       </td>
 
-                      {/* Negociação (Título + Cliente) */}
-                      <td className="py-3 px-3 max-w-[220px]">
-                        <div className="font-bold text-foreground truncate group-hover:text-primary transition-colors">
-                          {deal.title}
+                      {/* Negociação / Chamado (Protocolo + Título + Cliente) */}
+                      <td className="py-3 px-3 max-w-[240px]">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          {isServiceMode && deal.protocolNumber && (
+                            <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] font-bold text-foreground border border-border/60">
+                              #{deal.protocolNumber}
+                            </span>
+                          )}
+                          <div className="font-bold text-foreground truncate group-hover:text-primary transition-colors">
+                            {deal.title}
+                          </div>
                         </div>
                         {deal.account ? (
                           <div className="flex items-center gap-1 text-[11px] text-muted-foreground truncate">
@@ -693,14 +751,23 @@ export function DealList({
                         </div>
                       </td>
 
-                      {/* Qualificação (Número com estrelas na cor primária) */}
+                      {/* Qualificação ou Prioridade */}
                       <td className="py-3 px-2 text-center whitespace-nowrap">
-                        <div className="inline-flex items-center justify-center gap-1">
-                          <span className="font-bold text-xs text-foreground">
-                            {deal.rating || 1}
-                          </span>
-                          <Star className="h-3 w-3 fill-primary text-primary" />
-                        </div>
+                        {isServiceMode && priorityMeta ? (
+                          <SystemTooltip content={`Prioridade: ${priorityMeta.label}`}>
+                            <span className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-bold ${priorityMeta.badgeClass}`}>
+                              <span className={`h-1.5 w-1.5 rounded-full ${priorityMeta.dotClass}`} />
+                              {priorityMeta.shortLabel}
+                            </span>
+                          </SystemTooltip>
+                        ) : (
+                          <div className="inline-flex items-center justify-center gap-1">
+                            <span className="font-bold text-xs text-foreground">
+                              {deal.rating || 1}
+                            </span>
+                            <Star className="h-3 w-3 fill-primary text-primary" />
+                          </div>
+                        )}
                       </td>
 
                       {/* Etapa do Funil */}
@@ -710,9 +777,30 @@ export function DealList({
                         </span>
                       </td>
 
-                      {/* Valor Total */}
+                      {/* Valor Total ou SLA / Prazo */}
                       <td className="py-3 px-3 text-right whitespace-nowrap">
-                        {formattedValue ? (
+                        {isServiceMode ? (
+                          slaSnapshot && slaSnapshot.state !== "none" ? (
+                            <SystemTooltip content={slaSnapshot.label}>
+                              <span
+                                className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-bold tabular-nums ${
+                                  slaSnapshot.state === "breached" || slaSnapshot.state === "missed"
+                                    ? "bg-red-500/15 text-red-700 dark:text-red-400 border-red-500/35"
+                                    : slaSnapshot.state === "warning"
+                                      ? "bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/35"
+                                      : slaSnapshot.state === "paused"
+                                        ? "bg-sky-500/10 text-sky-700 dark:text-sky-400 border-sky-500/30"
+                                        : "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/30"
+                                }`}
+                              >
+                                <Clock className="h-2.5 w-2.5 shrink-0" />
+                                {slaSnapshot.shortLabel}
+                              </span>
+                            </SystemTooltip>
+                          ) : (
+                            <span className="text-[11px] text-muted-foreground/60">—</span>
+                          )
+                        ) : formattedValue ? (
                           <span className="font-bold text-xs text-foreground">
                             {formattedValue}
                           </span>
@@ -856,7 +944,7 @@ export function DealList({
             </Select>
           )}
           <span>
-            de <strong className="font-semibold text-foreground">{total}</strong> negociações
+            de <strong className="font-semibold text-foreground">{total}</strong> {entityPlural}
           </span>
         </div>
 

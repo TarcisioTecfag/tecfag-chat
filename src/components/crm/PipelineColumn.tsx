@@ -1,6 +1,11 @@
 import React, { useRef, useEffect } from "react";
 import { DealCard, DealCardData, CardTooltip } from "./DealCard";
-import { Plus, ChevronDown, Loader2, ArrowDown } from "lucide-react";
+import { Plus, ChevronDown, Loader2, ArrowDown, AlertTriangle, CheckCircle2, Flame } from "lucide-react";
+import {
+  computeServiceSlaSnapshot,
+  type PipelineMode,
+  type PipelineServiceConfig,
+} from "@/lib/crm/service-pipeline-policy";
 
 const COLUMN_BRL_FORMATTER = new Intl.NumberFormat("pt-BR", {
   style: "currency",
@@ -25,12 +30,16 @@ export interface PipelineStageSummary {
   knownValueDealsCount: number;
   totalValue: number;
   formattedTotalValue: string;
+  overdueSlaCount?: number;
+  criticalPriorityCount?: number;
 }
 
 interface PipelineColumnProps {
   stage: PipelineStageData;
   deals: DealCardData[];
   summary?: PipelineStageSummary;
+  pipelineMode?: PipelineMode;
+  serviceConfig?: PipelineServiceConfig;
   coolingDays?: number;
   coolingEnabled?: boolean;
   operatorsMap: Map<string, string>;
@@ -50,6 +59,8 @@ export const PipelineColumn = React.memo(function PipelineColumn({
   stage,
   deals,
   summary,
+  pipelineMode = "commercial",
+  serviceConfig,
   coolingDays = 10,
   coolingEnabled = true,
   operatorsMap,
@@ -64,6 +75,7 @@ export const PipelineColumn = React.memo(function PipelineColumn({
   loadingMore = false,
   onStartCardDrag,
 }: PipelineColumnProps) {
+  const isServiceMode = pipelineMode === "service";
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
 
@@ -108,26 +120,46 @@ export const PipelineColumn = React.memo(function PipelineColumn({
 
   // Soma de valores: prioriza agregação do servidor se disponível
   let displayFormattedTotal = "-";
-  if (summary) {
-    displayFormattedTotal = summary.formattedTotalValue;
-  } else {
-    let totalKnownValue = 0;
-    let hasKnownValue = false;
-    for (const d of deals) {
-      if (d.value !== null && d.value !== undefined) {
-        const num = Number(d.value);
-        if (!isNaN(num) && num > 0) {
-          totalKnownValue += num;
-          hasKnownValue = true;
+  if (!isServiceMode) {
+    if (summary) {
+      displayFormattedTotal = summary.formattedTotalValue;
+    } else {
+      let totalKnownValue = 0;
+      let hasKnownValue = false;
+      for (const d of deals) {
+        if (d.value !== null && d.value !== undefined) {
+          const num = Number(d.value);
+          if (!isNaN(num) && num > 0) {
+            totalKnownValue += num;
+            hasKnownValue = true;
+          }
         }
       }
+      if (hasKnownValue) {
+        displayFormattedTotal = COLUMN_BRL_FORMATTER.format(totalKnownValue);
+      }
     }
-    if (hasKnownValue) {
-      displayFormattedTotal = COLUMN_BRL_FORMATTER.format(totalKnownValue);
+  }
+
+  // Contadores de SLA/Prioridade para modo Pós-Venda / Suporte
+  let overdueSlaCount = summary?.overdueSlaCount ?? 0;
+  let criticalPriorityCount = summary?.criticalPriorityCount ?? 0;
+  if (isServiceMode && summary?.overdueSlaCount === undefined) {
+    overdueSlaCount = 0;
+    criticalPriorityCount = 0;
+    for (const d of deals) {
+      if (d.status === "open") {
+        const snap = computeServiceSlaSnapshot(d, {
+          fallbackSlaHours: serviceConfig?.defaultSlaHours,
+        });
+        if (snap.state === "breached") overdueSlaCount += 1;
+        if (d.servicePriority === "critica") criticalPriorityCount += 1;
+      }
     }
   }
 
   const displayCount = summary ? summary.dealsCount : deals.length;
+  const entityPlural = isServiceMode ? "chamados" : "negociações";
 
   return (
     <div
@@ -144,7 +176,7 @@ export const PipelineColumn = React.memo(function PipelineColumn({
                 {stage.name}
               </h3>
             </CardTooltip>
-            <CardTooltip content={`${displayCount} negociações no total nesta etapa`}>
+            <CardTooltip content={`${displayCount} ${entityPlural} no total nesta etapa`}>
               <span className="flex h-6 shrink-0 items-center justify-center rounded-md bg-background/90 border border-border/70 px-2 text-xs font-semibold tabular-nums text-foreground/80">
                 {displayCount}
               </span>
@@ -152,14 +184,15 @@ export const PipelineColumn = React.memo(function PipelineColumn({
           </div>
 
           {onNewDealAtStage && (
-            <CardTooltip content={`Nova negociação em ${stage.name}`}>
+            <CardTooltip content={isServiceMode ? `Novo chamado em ${stage.name}` : `Nova negociação em ${stage.name}`}>
               <button
                 onClick={(e) => {
                   e.stopPropagation();
                   onNewDealAtStage(stage.id);
                 }}
                 type="button"
-                data-tour="crm.stage-create" aria-label={`Nova negociação em ${stage.name}`}
+                data-tour="crm.stage-create"
+                aria-label={isServiceMode ? `Novo chamado em ${stage.name}` : `Nova negociação em ${stage.name}`}
                 className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground transition-colors duration-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <Plus className="h-3.5 w-3.5" />
@@ -168,11 +201,46 @@ export const PipelineColumn = React.memo(function PipelineColumn({
           )}
         </div>
 
-        {/* Totalizador Financeiro da Etapa */}
-        <div className="mt-1.5 flex items-center justify-between gap-2 text-xs text-muted-foreground">
-          <span>Total conhecido:</span>
-          <span className="font-semibold tabular-nums text-primary">{displayFormattedTotal}</span>
-        </div>
+        {/* Totalizador da Etapa: Operacional SLA/Prioridade (Pós-Venda) ou Financeiro (Comercial) */}
+        {isServiceMode ? (
+          <div className="mt-1.5 flex items-center justify-between gap-1.5 text-[11px] min-h-[20px]">
+            {stage.isWinStage ? (
+              <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-400">
+                <CheckCircle2 className="h-3 w-3 shrink-0" />
+                <span>Etapa de finalização</span>
+              </span>
+            ) : stage.isLossStage ? (
+              <span className="text-muted-foreground font-medium">
+                Etapa de cancelamento
+              </span>
+            ) : overdueSlaCount > 0 || criticalPriorityCount > 0 ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {overdueSlaCount > 0 && (
+                  <span className="inline-flex items-center gap-1 rounded bg-red-500/15 border border-red-500/30 px-1.5 py-0.5 text-[10px] font-bold text-red-700 dark:text-red-400 tabular-nums">
+                    <AlertTriangle className="h-2.5 w-2.5 shrink-0" />
+                    {overdueSlaCount} SLA vencido{overdueSlaCount > 1 ? "s" : ""}
+                  </span>
+                )}
+                {criticalPriorityCount > 0 && (
+                  <span className="inline-flex items-center gap-1 rounded bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-400 tabular-nums">
+                    <Flame className="h-2.5 w-2.5 shrink-0" />
+                    {criticalPriorityCount} crítico{criticalPriorityCount > 1 ? "s" : ""}
+                  </span>
+                )}
+              </div>
+            ) : (
+              <span className="inline-flex items-center gap-1 text-emerald-700/80 dark:text-emerald-400/80 font-medium">
+                <CheckCircle2 className="h-3 w-3 shrink-0" />
+                <span>SLA sob controle</span>
+              </span>
+            )}
+          </div>
+        ) : (
+          <div className="mt-1.5 flex items-center justify-between gap-2 text-xs text-muted-foreground">
+            <span>Total conhecido:</span>
+            <span className="font-semibold tabular-nums text-primary">{displayFormattedTotal}</span>
+          </div>
+        )}
       </div>
 
       {/* Container relativo da coluna: permite overlay de drop em 0ms (sem empurrar os cards nem causar reflow) */}
@@ -200,7 +268,7 @@ export const PipelineColumn = React.memo(function PipelineColumn({
           {deals.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-10 text-center px-4 space-y-2.5 select-none">
               <p className="text-xs text-muted-foreground">
-                Nenhuma negociação nesta etapa
+                {isServiceMode ? "Nenhum chamado nesta etapa" : "Nenhuma negociação nesta etapa"}
               </p>
               {summary && summary.dealsCount > 0 && onLoadMore && (
                 <button
@@ -215,7 +283,7 @@ export const PipelineColumn = React.memo(function PipelineColumn({
                       <span>Carregando...</span>
                     </>
                   ) : (
-                    <span>Carregar {summary.dealsCount} negociações</span>
+                    <span>Carregar {summary.dealsCount} {entityPlural}</span>
                   )}
                 </button>
               )}
@@ -226,6 +294,8 @@ export const PipelineColumn = React.memo(function PipelineColumn({
                 <DealCard
                   key={deal.id}
                   deal={deal}
+                  pipelineMode={pipelineMode}
+                  serviceConfig={serviceConfig}
                   coolingDays={coolingDays}
                   coolingEnabled={coolingEnabled}
                   operatorName={
@@ -251,11 +321,11 @@ export const PipelineColumn = React.memo(function PipelineColumn({
                   {loadingMore ? (
                     <div className="flex items-center justify-center gap-2 text-xs font-medium text-primary py-1.5">
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      <span>Carregando mais negociações...</span>
+                      <span>Carregando mais {entityPlural}...</span>
                     </div>
                   ) : (
                     <div className="text-[11px] text-muted-foreground flex flex-col items-center gap-0.5">
-                      <span>Mostrando {deals.length} de {summary.dealsCount} negociações</span>
+                      <span>Mostrando {deals.length} de {summary.dealsCount} {entityPlural}</span>
                       <span className="text-[10px] text-muted-foreground/60 flex items-center gap-1">
                         <ChevronDown className="h-3 w-3" />
                         <span>Role para carregar mais</span>
@@ -267,7 +337,9 @@ export const PipelineColumn = React.memo(function PipelineColumn({
 
               {summary && summary.dealsCount <= deals.length && deals.length > 50 && (
                 <div className="pt-2 pb-1 text-center text-[10px] text-muted-foreground/60 border-t border-dashed border-border/40">
-                  Todas as {deals.length} negociações carregadas
+                  {isServiceMode
+                    ? `Todos os ${deals.length} chamados carregados`
+                    : `Todas as ${deals.length} negociações carregadas`}
                 </div>
               )}
             </>

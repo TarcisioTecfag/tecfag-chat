@@ -9,6 +9,7 @@ import {
   crmAccountConversations,
   crmPipelines,
   crmStages,
+  crmStageSettings,
   crmDeals,
   crmDealContacts,
   crmConversationDeals,
@@ -48,6 +49,20 @@ import {
 } from "../audit/audit-context";
 import { ensureAuditOriginSchema } from "../audit/audit-schema";
 import { normalizeLossReasonInput, resolveRequiredLossReason } from "./loss-reason-policy";
+import {
+  computeInitialSlaDueAt,
+  computeSlaTransitionPatch,
+  formatProtocolNumber,
+  isRetentionOutcome,
+  isServicePipeline,
+  normalizePipelineMode,
+  normalizeServiceConfig,
+  normalizeServicePriority,
+  resolveSlaDurationHours,
+  type PipelineMode,
+  type PipelineServiceConfig,
+  type ServicePriority,
+} from "./service-pipeline-policy";
 import {
   DealClosedAtValidationError,
   formatDateKeySaoPaulo,
@@ -385,6 +400,8 @@ export interface CrmDealFilters {
   hasOverdueTask?: boolean;
   coolingOnly?: boolean;
   coolingDays?: number;
+  servicePriority?: ServicePriority | string;
+  slaState?: "overdue" | "warning" | "ok" | "paused" | string;
   withoutTask?: boolean;
   rdStationOnly?: boolean;
   emptyFields?: string[];
@@ -409,13 +426,23 @@ export function parseExtraDealFilters(params: URLSearchParams): Pick<CrmDealFilt
   "withoutTask" | "rdStationOnly" | "emptyFields" | "title" | "dealSearch" | "rating" | "companyId" |
   "contactId" | "campaign" | "source" | "productId" | "lastContactFrom" | "lastContactTo" |
   "nextTaskFrom" | "nextTaskTo" | "closedFrom" | "closedTo" |
-  "expectedCloseFrom" | "expectedCloseTo"> {
+  "expectedCloseFrom" | "expectedCloseTo" | "servicePriority" | "slaState"> {
   const date = (key: string) => {
     const value = params.get(key);
     return value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : undefined;
   };
   const ratingValue = params.get("rating");
   const rating = ratingValue !== null && /^[0-5]$/.test(ratingValue) ? Number(ratingValue) : undefined;
+  const rawPriority = params.get("servicePriority");
+  const servicePriority =
+    rawPriority === "baixa" || rawPriority === "normal" || rawPriority === "alta" || rawPriority === "critica"
+      ? rawPriority
+      : undefined;
+  const rawSlaState = params.get("slaState");
+  const slaState =
+    rawSlaState === "overdue" || rawSlaState === "warning" || rawSlaState === "ok" || rawSlaState === "paused"
+      ? rawSlaState
+      : undefined;
   return {
     withoutTask: params.get("withoutTask") === "true" || undefined,
     rdStationOnly: params.get("rdStationOnly") === "true" || undefined,
@@ -423,6 +450,8 @@ export function parseExtraDealFilters(params: URLSearchParams): Pick<CrmDealFilt
     title: params.get("title")?.slice(0, 200) || undefined,
     dealSearch: params.get("dealSearch")?.slice(0, 200) || undefined,
     rating,
+    servicePriority,
+    slaState,
     companyId: params.get("companyId") || undefined,
     contactId: params.get("contactId")?.trim() || undefined,
     campaign: params.get("campaign") || undefined,
@@ -708,6 +737,34 @@ export function buildDealFilterConditions(tenantId: string, filters: CrmDealFilt
     );
   }
 
+  if (typeof filters.servicePriority === "string" && filters.servicePriority.trim()) {
+    const p = filters.servicePriority.trim();
+    if (p === "normal") {
+      conditions.push(sql`COALESCE(${crmDeals.servicePriority}, 'normal') = 'normal'`);
+    } else {
+      conditions.push(eq(crmDeals.servicePriority, p));
+    }
+  }
+
+  if (typeof filters.slaState === "string" && filters.slaState.trim()) {
+    const st = filters.slaState.trim();
+    if (st === "overdue") {
+      conditions.push(
+        sql`${crmDeals.status} = 'open' AND ${crmDeals.slaDueAt} IS NOT NULL AND ${crmDeals.slaDueAt} < NOW()`,
+      );
+    } else if (st === "warning") {
+      conditions.push(
+        sql`${crmDeals.status} = 'open' AND ${crmDeals.slaDueAt} IS NOT NULL AND ${crmDeals.slaDueAt} >= NOW() AND ${crmDeals.slaDueAt} <= NOW() + INTERVAL '6 hours'`,
+      );
+    } else if (st === "ok") {
+      conditions.push(
+        sql`${crmDeals.status} = 'open' AND (${crmDeals.slaDueAt} IS NULL OR ${crmDeals.slaDueAt} > NOW() + INTERVAL '6 hours')`,
+      );
+    } else if (st === "paused") {
+      conditions.push(eq(crmDeals.status, "paused"));
+    }
+  }
+
   if (typeof filters.search === "string" && filters.search.trim()) {
     const cleanTerm = filters.search.trim();
     const term = `%${cleanTerm.toLowerCase()}%`;
@@ -735,6 +792,7 @@ export function buildDealFilterConditions(tenantId: string, filters: CrmDealFilt
       sql`(
         LOWER(${crmDeals.title}) LIKE ${term}
         OR LOWER(${crmDeals.id}) LIKE ${term}
+        OR LOWER(COALESCE(${crmDeals.protocolNumber}, '')) LIKE ${term}
         OR EXISTS (
           SELECT 1 FROM crm_accounts acc
           WHERE acc.id = ${crmDeals.accountId}
@@ -891,6 +949,8 @@ export class CrmService {
     tenantId: string,
     data: {
       name: string;
+      mode?: PipelineMode;
+      serviceConfig?: Partial<PipelineServiceConfig>;
       orderIndex?: number;
       isDefault?: boolean;
       color?: string;
@@ -905,7 +965,10 @@ export class CrmService {
     }
   ): Promise<CrmPipeline & { stages: CrmStage[] }> {
     const pipelineId = `pipe-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
-    
+    const mode = normalizePipelineMode(data.mode);
+    const serviceConfig =
+      mode === "service" ? normalizeServiceConfig(data.serviceConfig) : {};
+
     // Se for padrão, desmarca outros
     if (data.isDefault) {
       await db
@@ -920,19 +983,31 @@ export class CrmService {
         id: pipelineId,
         tenantId,
         name: data.name.trim(),
+        mode,
+        serviceConfig,
         orderIndex: data.orderIndex ?? 0,
         isDefault: data.isDefault ?? false,
-        color: data.color || "#0284c7",
+        color: data.color || (mode === "service" ? "#10b981" : "#0284c7"),
         coolingDays: data.coolingDays ?? 10,
         createdAt: new Date(),
         updatedAt: new Date(),
       })
       .returning();
 
+    const defaultServiceStages =
+      mode === "service" && (!data.stages || data.stages.length === 0)
+        ? [
+            { name: "TRIAGEM", orderIndex: 0 },
+            { name: "EM ATENDIMENTO", orderIndex: 1 },
+            { name: "AGUARDANDO CLIENTE / PEÇA", orderIndex: 2 },
+            { name: "FINALIZADOS", orderIndex: 3, isWinStage: true },
+          ]
+        : data.stages;
+
     const createdStages: CrmStage[] = [];
-    if (data.stages && data.stages.length > 0) {
-      for (let i = 0; i < data.stages.length; i++) {
-        const s = data.stages[i];
+    if (defaultServiceStages && defaultServiceStages.length > 0) {
+      for (let i = 0; i < defaultServiceStages.length; i++) {
+        const s = defaultServiceStages[i];
         const stageId = `stg-${Date.now()}-${i}-${Math.random().toString(36).substring(2, 5)}`;
         const [stage] = await db
           .insert(crmStages)
@@ -1031,6 +1106,8 @@ export class CrmService {
     pipelineId: string,
     updates: {
       name?: string;
+      mode?: PipelineMode;
+      serviceConfig?: Partial<PipelineServiceConfig>;
       orderIndex?: number;
       isDefault?: boolean;
       color?: string;
@@ -1052,6 +1129,21 @@ export class CrmService {
     if (updates.isDefault !== undefined) setPayload.isDefault = updates.isDefault;
     if (updates.color !== undefined) setPayload.color = updates.color;
     if (updates.coolingDays !== undefined) setPayload.coolingDays = updates.coolingDays;
+    if (updates.mode !== undefined) {
+      const nextMode = normalizePipelineMode(updates.mode);
+      setPayload.mode = nextMode;
+      if (nextMode === "service") {
+        setPayload.serviceConfig = normalizeServiceConfig({
+          ...(existing.serviceConfig as Record<string, unknown>),
+          ...(updates.serviceConfig ?? {}),
+        });
+      }
+    } else if (updates.serviceConfig !== undefined) {
+      setPayload.serviceConfig = normalizeServiceConfig({
+        ...(existing.serviceConfig as Record<string, unknown>),
+        ...updates.serviceConfig,
+      });
+    }
 
     const [updated] = await db
       .update(crmPipelines)
@@ -1063,6 +1155,58 @@ export class CrmService {
       ...updated,
       stages: existing.stages,
     };
+  }
+
+  /**
+   * Regulariza em lote cards ainda em status 'open' que já estão posicionados em uma etapa
+   * terminal de finalização (`isWinStage = true`) de um funil em modalidade 'service'.
+   */
+  async regularizeServiceTerminalDeals(
+    tenantId: string,
+    pipelineId: string,
+    operatorId?: string | null,
+  ): Promise<{ regularizedCount: number; stageIds: string[] }> {
+    const pipeline = await this.getPipelineById(tenantId, pipelineId);
+    if (!isServicePipeline(pipeline)) {
+      throw new CrmValidationError(
+        "A regularização de finalizados só se aplica a funis em modalidade Pós-Venda / Suporte Técnico.",
+      );
+    }
+    const terminalStages = pipeline.stages.filter((s) => s.isWinStage);
+    if (terminalStages.length === 0) {
+      return { regularizedCount: 0, stageIds: [] };
+    }
+    const stageIds = terminalStages.map((s) => s.id);
+    const updatedRows = await db
+      .update(crmDeals)
+      .set({
+        status: "won",
+        wonAt: sql`COALESCE(${crmDeals.wonAt}, ${crmDeals.closedAt}, ${crmDeals.updatedAt}, ${crmDeals.createdAt})`,
+        closedAt: sql`COALESCE(${crmDeals.closedAt}, ${crmDeals.updatedAt}, ${crmDeals.createdAt})`,
+        resolutionOutcome: sql`COALESCE(${crmDeals.resolutionOutcome}, 'Finalizado (histórico)')`,
+      })
+      .where(
+        and(
+          eq(crmDeals.tenantId, tenantId),
+          eq(crmDeals.pipelineId, pipelineId),
+          inArray(crmDeals.stageId, stageIds),
+          eq(crmDeals.status, "open"),
+        ),
+      )
+      .returning({ id: crmDeals.id });
+
+    if (updatedRows.length > 0 && operatorId) {
+      await recordCrmAction({
+        tenantId,
+        operatorId,
+        action: "regularize_service_terminal_deals",
+        entityType: "pipeline",
+        itemCount: updatedRows.length,
+        details: { pipelineId, pipelineName: pipeline.name, stageIds },
+      }).catch(() => {});
+    }
+
+    return { regularizedCount: updatedRows.length, stageIds };
   }
 
   /**
@@ -1443,6 +1587,8 @@ export class CrmService {
       knownValueDealsCount: number;
       totalValue: number;
       formattedTotalValue: string;
+      overdueSlaCount: number;
+      criticalPriorityCount: number;
     }>;
     totalDeals: number;
     totalKnownValueDeals: number;
@@ -1466,17 +1612,30 @@ export class CrmService {
         dealsCount: sql<number>`count(*)::int`,
         knownValueDealsCount: sql<number>`count(${crmDeals.value})::int`,
         totalValue: sql<number>`coalesce(sum(${crmDeals.value}), 0)::float`,
+        overdueSlaCount: sql<number>`count(*) filter (where ${crmDeals.status} = 'open' and ${crmDeals.slaDueAt} is not null and ${crmDeals.slaDueAt} < now())::int`,
+        criticalPriorityCount: sql<number>`count(*) filter (where ${crmDeals.status} in ('open', 'paused') and ${crmDeals.servicePriority} = 'critica')::int`,
       })
       .from(crmDeals)
       .where(and(...conditions))
       .groupBy(crmDeals.stageId);
 
-    const aggMap = new Map<string, { dealsCount: number; knownValueDealsCount: number; totalValue: number }>();
+    const aggMap = new Map<
+      string,
+      {
+        dealsCount: number;
+        knownValueDealsCount: number;
+        totalValue: number;
+        overdueSlaCount: number;
+        criticalPriorityCount: number;
+      }
+    >();
     for (const row of aggregates) {
       aggMap.set(row.stageId, {
         dealsCount: Number(row.dealsCount) || 0,
         knownValueDealsCount: Number(row.knownValueDealsCount) || 0,
         totalValue: Number(row.totalValue) || 0,
+        overdueSlaCount: Number(row.overdueSlaCount) || 0,
+        criticalPriorityCount: Number(row.criticalPriorityCount) || 0,
       });
     }
 
@@ -1485,7 +1644,13 @@ export class CrmService {
     let globalTotalValue = 0;
 
     const stagesResult = stages.map((s) => {
-      const agg = aggMap.get(s.id) || { dealsCount: 0, knownValueDealsCount: 0, totalValue: 0 };
+      const agg = aggMap.get(s.id) || {
+        dealsCount: 0,
+        knownValueDealsCount: 0,
+        totalValue: 0,
+        overdueSlaCount: 0,
+        criticalPriorityCount: 0,
+      };
       globalDealsCount += agg.dealsCount;
       globalKnownValueCount += agg.knownValueDealsCount;
       globalTotalValue += agg.totalValue;
@@ -1500,6 +1665,8 @@ export class CrmService {
         knownValueDealsCount: agg.knownValueDealsCount,
         totalValue: agg.totalValue,
         formattedTotalValue: formatted,
+        overdueSlaCount: agg.overdueSlaCount,
+        criticalPriorityCount: agg.criticalPriorityCount,
       };
     });
 
@@ -3413,6 +3580,8 @@ export class CrmService {
         pipeline?: {
           id: string;
           name: string;
+          mode: PipelineMode;
+          serviceConfig: PipelineServiceConfig;
           color: string | null;
           isDefault: boolean;
           stages: Array<{
@@ -3423,6 +3592,23 @@ export class CrmService {
             isLossStage: boolean;
           }>;
         } | null;
+        originDeal?: {
+          id: string;
+          title: string;
+          protocolNumber: string | null;
+          status: string;
+          pipelineName: string | null;
+        } | null;
+        generatedDeals?: Array<{
+          id: string;
+          title: string;
+          status: string;
+          value: string | null;
+          pipelineId: string;
+          pipelineName: string | null;
+          stageName: string | null;
+          createdAt: Date;
+        }>;
         account: CrmAccount | null;
         contacts: Array<CrmDealContact & { contact: typeof contacts.$inferSelect }>;
         conversations: Array<
@@ -3501,6 +3687,8 @@ export class CrmService {
     let pipelineData: {
       id: string;
       name: string;
+      mode: PipelineMode;
+      serviceConfig: PipelineServiceConfig;
       color: string | null;
       isDefault: boolean;
       stages: Array<{
@@ -3517,6 +3705,8 @@ export class CrmService {
         .select({
           id: crmPipelines.id,
           name: crmPipelines.name,
+          mode: crmPipelines.mode,
+          serviceConfig: crmPipelines.serviceConfig,
           color: crmPipelines.color,
           isDefault: crmPipelines.isDefault,
         })
@@ -3538,7 +3728,12 @@ export class CrmService {
           .orderBy(asc(crmStages.orderIndex), asc(crmStages.createdAt));
 
         pipelineData = {
-          ...pipe,
+          id: pipe.id,
+          name: pipe.name,
+          mode: normalizePipelineMode(pipe.mode),
+          serviceConfig: normalizeServiceConfig(pipe.serviceConfig),
+          color: pipe.color,
+          isDefault: pipe.isDefault,
           stages,
         };
       }
@@ -4336,10 +4531,67 @@ export class CrmService {
       // Ignora em mocks parciais de testes unitários
     }
 
+    // Vínculos de conversão Pós-Venda ↔ Comercial (originDeal e generatedDeals)
+    let originDeal: {
+      id: string;
+      title: string;
+      protocolNumber: string | null;
+      status: string;
+      pipelineName: string | null;
+    } | null = null;
+    let generatedDeals: Array<{
+      id: string;
+      title: string;
+      status: string;
+      value: string | null;
+      pipelineId: string;
+      pipelineName: string | null;
+      stageName: string | null;
+      createdAt: Date;
+    }> = [];
+    try {
+      if (deal.originDealId) {
+        const [orig] = await db
+          .select({
+            id: crmDeals.id,
+            title: crmDeals.title,
+            protocolNumber: crmDeals.protocolNumber,
+            status: crmDeals.status,
+            pipelineName: crmPipelines.name,
+          })
+          .from(crmDeals)
+          .leftJoin(crmPipelines, and(eq(crmPipelines.id, crmDeals.pipelineId), eq(crmPipelines.tenantId, tenantId)))
+          .where(and(eq(crmDeals.tenantId, tenantId), eq(crmDeals.id, deal.originDealId)))
+          .limit(1);
+        originDeal = orig || null;
+      }
+      const genRows = await db
+        .select({
+          id: crmDeals.id,
+          title: crmDeals.title,
+          status: crmDeals.status,
+          value: crmDeals.value,
+          pipelineId: crmDeals.pipelineId,
+          pipelineName: crmPipelines.name,
+          stageName: crmStages.name,
+          createdAt: crmDeals.createdAt,
+        })
+        .from(crmDeals)
+        .leftJoin(crmPipelines, and(eq(crmPipelines.id, crmDeals.pipelineId), eq(crmPipelines.tenantId, tenantId)))
+        .leftJoin(crmStages, and(eq(crmStages.id, crmDeals.stageId), eq(crmStages.tenantId, tenantId)))
+        .where(and(eq(crmDeals.tenantId, tenantId), eq(crmDeals.originDealId, deal.id)))
+        .orderBy(desc(crmDeals.createdAt));
+      generatedDeals = genRows;
+    } catch {
+      // Ignora em mocks parciais
+    }
+
     return {
       ...deal,
       ownerId: deal.operatorId,
       pipeline: pipelineData,
+      originDeal,
+      generatedDeals,
       account,
       contacts: mappedContacts,
       conversations: mappedConversations,
@@ -4412,6 +4664,9 @@ export class CrmService {
       initialNote?: string | null;
       marketingOrigin?: boolean; // Imported RD conversions must not echo a new opportunity.
       customFields?: CustomFieldValues;
+      servicePriority?: ServicePriority | null;
+      slaDueAt?: Date | null;
+      originDealId?: string | null;
     },
     executor: Pick<typeof db, "transaction"> = db,
   ): Promise<CrmDeal> {
@@ -4425,7 +4680,11 @@ export class CrmService {
     const createdDeal = await executor.transaction(async (tx) => {
       // 1. Validação estrita do Funil no tenant
       const [pipeline] = await tx
-        .select({ id: crmPipelines.id })
+        .select({
+          id: crmPipelines.id,
+          mode: crmPipelines.mode,
+          serviceConfig: crmPipelines.serviceConfig,
+        })
         .from(crmPipelines)
         .where(and(eq(crmPipelines.id, data.pipelineId), eq(crmPipelines.tenantId, tenantId)))
         .limit(1);
@@ -4870,6 +5129,59 @@ export class CrmService {
         // Ignora falha de catálogo em mocks de teste
       }
 
+      // Modalidade Pós-Venda / Suporte Técnico: protocolo atômico, prioridade e prazo SLA inicial
+      const pipelineIsService = isServicePipeline(pipeline);
+      let generatedProtocolNumber: string | null = null;
+      let initialServicePriority: ServicePriority | null = null;
+      let initialSlaDueAt: Date | null = data.slaDueAt ?? null;
+      if (pipelineIsService) {
+        const svcConfig = normalizeServiceConfig(pipeline.serviceConfig);
+        initialServicePriority = normalizeServicePriority(data.servicePriority);
+        try {
+          const [seqRow] = await tx
+            .update(crmPipelines)
+            .set({ protocolSequence: sql`${crmPipelines.protocolSequence} + 1` })
+            .where(and(eq(crmPipelines.id, pipeline.id), eq(crmPipelines.tenantId, tenantId)))
+            .returning({ protocolSequence: crmPipelines.protocolSequence });
+          if (seqRow?.protocolSequence) {
+            generatedProtocolNumber = formatProtocolNumber(
+              svcConfig.protocolPrefix,
+              seqRow.protocolSequence,
+            );
+          }
+        } catch {
+          // Ignora em mocks parciais de testes unitários
+        }
+        if (!initialSlaDueAt) {
+          let stageSettingsRow: {
+            slaEnabled: boolean;
+            slaDuration: number | null;
+            slaUnit: string;
+          } | null = null;
+          try {
+            const [ss] = await tx
+              .select({
+                slaEnabled: crmStageSettings.slaEnabled,
+                slaDuration: crmStageSettings.slaDuration,
+                slaUnit: crmStageSettings.slaUnit,
+              })
+              .from(crmStageSettings)
+              .where(
+                and(
+                  eq(crmStageSettings.stageId, data.stageId),
+                  eq(crmStageSettings.tenantId, tenantId),
+                ),
+              )
+              .limit(1);
+            stageSettingsRow = ss || null;
+          } catch {
+            // Ignora em mocks parciais
+          }
+          const slaHours = resolveSlaDurationHours(stageSettingsRow, svcConfig);
+          initialSlaDueAt = computeInitialSlaDueAt(now, slaHours);
+        }
+      }
+
       // 7. Inserção do Deal
       const [deal] = await tx
         .insert(crmDeals)
@@ -4900,6 +5212,10 @@ export class CrmService {
           sectorCurrent: initialSector,
           wonAt: initialWon ? now : null,
           closedAt: initialWon ? now : null,
+          protocolNumber: generatedProtocolNumber,
+          servicePriority: initialServicePriority,
+          slaDueAt: initialSlaDueAt,
+          originDealId: data.originDealId || null,
           isLegacy: Boolean(data.isLegacy),
           isTest: finalIsTest,
           rating: data.rating ?? 0,
@@ -5550,6 +5866,12 @@ export class CrmService {
       lossReason?: string | null;
       pausedReason?: string | null;
       winReason?: string | null;
+      servicePriority?: ServicePriority | null;
+      slaDueAt?: Date | null;
+      resolutionOutcome?: string | null;
+      isRetentionSaved?: boolean;
+      csatScore?: number | null;
+      csatComment?: string | null;
       expectedVersion?: number;
       customFields?: CustomFieldValues;
     },
@@ -5563,6 +5885,8 @@ export class CrmService {
       changedFields: string[];
       becameWon: boolean;
       becameLost: boolean;
+      isServiceMode: boolean;
+      csatEnabled: boolean;
     };
     let webhookDiff: DealWebhookDiff | null = null;
 
@@ -5628,29 +5952,36 @@ export class CrmService {
       }
       if (updates.lossReason !== undefined) {
         const normalizedLossReason = normalizeLossReasonInput(updates.lossReason);
-        if (normalizedLossReason && normalizedLossReason !== current.lossReason) {
-          try {
-            const policy = await getCatalogPolicy(tenantId, "loss_reason", tx);
-            if (policy.restrictByStage) {
-              const contextStageId = updates.stageId || current.stageId || null;
-              const contextPipelineId = updates.pipelineId || current.pipelineId || null;
-              await validateCatalogChoice(
-                tenantId,
-                "loss_reason",
-                normalizedLossReason,
-                current.lossReason,
-                { pipelineId: contextPipelineId, stageId: contextStageId },
-              );
-            }
-          } catch (err) {
-            if (err instanceof CatalogValidationError) {
-              throw new CrmValidationError(err.message, "INVALID_LOSS_REASON");
-            }
-          }
-        }
         setPayload.lossReason = normalizedLossReason;
       }
       if (updates.pausedReason !== undefined) setPayload.pausedReason = updates.pausedReason;
+      if (updates.servicePriority !== undefined) {
+        setPayload.servicePriority = updates.servicePriority
+          ? normalizeServicePriority(updates.servicePriority)
+          : null;
+      }
+      if (updates.slaDueAt !== undefined) {
+        setPayload.slaDueAt = updates.slaDueAt;
+      }
+      if (updates.resolutionOutcome !== undefined) {
+        const trimmedOutcome =
+          typeof updates.resolutionOutcome === "string" && updates.resolutionOutcome.trim()
+            ? updates.resolutionOutcome.trim().slice(0, 160)
+            : null;
+        setPayload.resolutionOutcome = trimmedOutcome;
+        setPayload.isRetentionSaved = isRetentionOutcome(
+          trimmedOutcome,
+          updates.isRetentionSaved ?? current.isRetentionSaved,
+        );
+      } else if (updates.isRetentionSaved !== undefined) {
+        setPayload.isRetentionSaved = Boolean(updates.isRetentionSaved);
+      }
+      if (updates.csatScore !== undefined) {
+        setPayload.csatScore = updates.csatScore;
+      }
+      if (updates.csatComment !== undefined) {
+        setPayload.csatComment = updates.csatComment;
+      }
 
       // Troca de Funil (Pipeline)
       let targetPipelineId = updates.pipelineId || current.pipelineId;
@@ -5854,7 +6185,49 @@ export class CrmService {
         }
       }
 
-      // Validação obrigatória de motivo de perda antes de marcar como perdida (ou ao mover para etapa de perda)
+      // Carrega modalidade do funil alvo para aplicar regras comerciais vs Pós-Venda/Suporte
+      let targetPipelineMode: PipelineMode = "commercial";
+      let targetServiceConfig: PipelineServiceConfig = normalizeServiceConfig({});
+      try {
+        const [pipeMeta] = await tx
+          .select({
+            mode: crmPipelines.mode,
+            serviceConfig: crmPipelines.serviceConfig,
+          })
+          .from(crmPipelines)
+          .where(and(eq(crmPipelines.id, targetPipelineId), eq(crmPipelines.tenantId, tenantId)))
+          .limit(1);
+        if (pipeMeta) {
+          targetPipelineMode = normalizePipelineMode(pipeMeta.mode);
+          targetServiceConfig = normalizeServiceConfig(pipeMeta.serviceConfig);
+        }
+      } catch {
+        // Ignora em mocks parciais
+      }
+      const isTargetServiceMode = targetPipelineMode === "service";
+
+      // Validação de catálogo de motivo de perda (somente no modo comercial)
+      if (!isTargetServiceMode && setPayload.lossReason && setPayload.lossReason !== current.lossReason) {
+        try {
+          const policy = await getCatalogPolicy(tenantId, "loss_reason", tx);
+          if (policy.restrictByStage) {
+            const contextStageId = updates.stageId || current.stageId || null;
+            await validateCatalogChoice(
+              tenantId,
+              "loss_reason",
+              setPayload.lossReason,
+              current.lossReason,
+              { pipelineId: targetPipelineId, stageId: contextStageId },
+            );
+          }
+        } catch (err) {
+          if (err instanceof CatalogValidationError) {
+            throw new CrmValidationError(err.message, "INVALID_LOSS_REASON");
+          }
+        }
+      }
+
+      // Validação obrigatória de motivo de perda/cancelamento antes de marcar como lost
       const lossReasonCheck = resolveRequiredLossReason({
         currentStatus: current.status,
         currentLossReason: current.lossReason,
@@ -5863,7 +6236,12 @@ export class CrmService {
         incomingLossReason: updates.lossReason,
       });
       if (!lossReasonCheck.ok) {
-        throw new CrmValidationError(lossReasonCheck.error, lossReasonCheck.code);
+        throw new CrmValidationError(
+          isTargetServiceMode
+            ? "Selecione o motivo de cancelamento/improcedência antes de encerrar o chamado."
+            : lossReasonCheck.error,
+          lossReasonCheck.code,
+        );
       }
       if (lossReasonCheck.lossReason !== undefined) {
         setPayload.lossReason = lossReasonCheck.lossReason;
@@ -5871,6 +6249,7 @@ export class CrmService {
 
       // Transição de status
       const statusChanged = effectiveNewStatus !== undefined && effectiveNewStatus !== current.status;
+      let didReopenServiceDeal = false;
       if (statusChanged) {
         setPayload.status = effectiveNewStatus;
         if (effectiveNewStatus === "won" || effectiveNewStatus === "lost") {
@@ -5884,6 +6263,95 @@ export class CrmService {
           setPayload.closedByOperatorId = null;
         }
         setPayload.lastActivityAt = now;
+
+        // Regras de SLA, pausa/retomada e reabertura/reincidência no modo Pós-Venda / Suporte
+        if (isTargetServiceMode) {
+          const slaPatch = computeSlaTransitionPatch({
+            previousStatus: current.status,
+            nextStatus: effectiveNewStatus!,
+            slaDueAt: setPayload.slaDueAt !== undefined ? setPayload.slaDueAt : current.slaDueAt,
+            slaPausedAt: current.slaPausedAt,
+            slaPausedTotalSeconds: current.slaPausedTotalSeconds,
+            pauseSlaOnWaiting: targetServiceConfig.pauseSlaOnWaiting,
+            now,
+          });
+          if (slaPatch.slaDueAt !== undefined && updates.slaDueAt === undefined) {
+            setPayload.slaDueAt = slaPatch.slaDueAt;
+          }
+          if (slaPatch.slaPausedAt !== undefined) {
+            setPayload.slaPausedAt = slaPatch.slaPausedAt;
+          }
+          if (slaPatch.slaPausedTotalSeconds !== undefined) {
+            setPayload.slaPausedTotalSeconds = slaPatch.slaPausedTotalSeconds;
+          }
+
+          if (
+            (current.status === "won" || current.status === "lost") &&
+            effectiveNewStatus === "open"
+          ) {
+            didReopenServiceDeal = true;
+            setPayload.reopenCount = (current.reopenCount ?? 0) + 1;
+            setPayload.lastReopenedAt = now;
+            if (updates.slaDueAt === undefined) {
+              const reopenSlaHours = resolveSlaDurationHours(null, targetServiceConfig);
+              setPayload.slaDueAt = computeInitialSlaDueAt(now, reopenSlaHours);
+            }
+          }
+
+          if (effectiveNewStatus === "won") {
+            const finalOutcome =
+              (setPayload.resolutionOutcome !== undefined
+                ? setPayload.resolutionOutcome
+                : current.resolutionOutcome) ||
+              (typeof updates.winReason === "string" && updates.winReason.trim()
+                ? updates.winReason.trim()
+                : null);
+            if (finalOutcome) {
+              setPayload.resolutionOutcome = finalOutcome;
+              setPayload.isRetentionSaved = isRetentionOutcome(
+                finalOutcome,
+                updates.isRetentionSaved ?? current.isRetentionSaved,
+              );
+              try {
+                await ensureCatalogOption(tenantId, "resolution_outcome", finalOutcome, tx);
+              } catch {
+                // Ignora em mocks
+              }
+            }
+          }
+        }
+      }
+
+      // Se mudou de etapa em funil 'service' enquanto aberto e a etapa destino possui SLA próprio, recalcula SLA
+      if (
+        isTargetServiceMode &&
+        stageChanged &&
+        updates.stageId &&
+        updates.slaDueAt === undefined &&
+        (effectiveNewStatus ?? current.status) === "open"
+      ) {
+        try {
+          const [destStageSettings] = await tx
+            .select({
+              slaEnabled: crmStageSettings.slaEnabled,
+              slaDuration: crmStageSettings.slaDuration,
+              slaUnit: crmStageSettings.slaUnit,
+            })
+            .from(crmStageSettings)
+            .where(
+              and(
+                eq(crmStageSettings.stageId, updates.stageId),
+                eq(crmStageSettings.tenantId, tenantId),
+              ),
+            )
+            .limit(1);
+          if (destStageSettings?.slaEnabled && destStageSettings.slaDuration) {
+            const stageHours = resolveSlaDurationHours(destStageSettings, targetServiceConfig);
+            setPayload.slaDueAt = computeInitialSlaDueAt(now, stageHours);
+          }
+        } catch {
+          // Ignora em mocks
+        }
       }
 
       // Atualizações explícitas opcionais de UTM / canal / teste
@@ -6296,7 +6764,7 @@ export class CrmService {
         await this.logDealEvent(
           tenantId,
           dealId,
-          "status_changed",
+          didReopenServiceDeal ? "deal_reopened" : "status_changed",
           operatorId,
           {
             fromStatus: current.status,
@@ -6304,6 +6772,9 @@ export class CrmService {
             lossReason: updates.lossReason ?? null,
             pausedReason: updates.pausedReason ?? null,
             winReason: updates.winReason ?? null,
+            resolutionOutcome: setPayload.resolutionOutcome ?? current.resolutionOutcome ?? null,
+            isRetentionSaved: Boolean(setPayload.isRetentionSaved ?? current.isRetentionSaved),
+            reopenCount: didReopenServiceDeal ? (setPayload.reopenCount ?? 1) : undefined,
           },
           tx
         );
@@ -6349,6 +6820,8 @@ export class CrmService {
           (statusChanged && effectiveNewStatus === "won") ||
           (current.wonAt === null && updated.wonAt !== null),
         becameLost: statusChanged && effectiveNewStatus === "lost",
+        isServiceMode: isTargetServiceMode,
+        csatEnabled: Boolean(targetServiceConfig.csatEnabled),
       };
 
       return updated;
@@ -6441,9 +6914,122 @@ export class CrmService {
           })
           .catch(() => {});
       }
+
+      if (
+        diff.becameWon &&
+        diff.isServiceMode &&
+        diff.csatEnabled &&
+        updatedDeal.status === "won" &&
+        updatedDeal.resolutionOutcome !== "Finalizado (histórico)"
+      ) {
+        void import("./service-csat-engine")
+          .then(({ maybeDispatchServiceCsatOnClose }) =>
+            maybeDispatchServiceCsatOnClose({
+              tenantId,
+              dealId: updatedDeal.id,
+              operatorId,
+            }),
+          )
+          .catch((csatErr) =>
+            console.warn("[CRM/ServiceCSAT] Falha não-bloqueante ao disparar CSAT:", csatErr),
+          );
+      }
     }
 
     return updatedDeal;
+  }
+
+  /**
+   * Gera uma oportunidade comercial vinculada (`originDealId`) a partir de um chamado
+   * de Pós-Venda / Suporte Técnico, copiando empresa, contatos e conversa ativa.
+   */
+  async convertServiceDealToCommercial(
+    tenantId: string,
+    sourceDealId: string,
+    operatorId: string | null,
+    params: {
+      targetPipelineId: string;
+      targetStageId?: string;
+      title?: string;
+      operatorId?: string;
+      note?: string;
+      value?: string | number | null;
+    },
+  ): Promise<CrmDeal> {
+    const [sourceDeal] = await db
+      .select()
+      .from(crmDeals)
+      .where(and(eq(crmDeals.id, sourceDealId), eq(crmDeals.tenantId, tenantId)))
+      .limit(1);
+
+    if (!sourceDeal) {
+      throw new CrmNotFoundError("Chamado de origem não encontrado.");
+    }
+
+    const targetPipeline = await this.getPipelineById(tenantId, params.targetPipelineId);
+    const chosenStage = params.targetStageId
+      ? targetPipeline.stages.find((s) => s.id === params.targetStageId)
+      : targetPipeline.stages[0];
+    if (!chosenStage) {
+      throw new CrmValidationError("Etapa de destino não encontrada no funil selecionado.");
+    }
+
+    const [sourceContacts, sourceConvs] = await Promise.all([
+      db
+        .select({ contactId: crmDealContacts.contactId, isPrimary: crmDealContacts.isPrimary })
+        .from(crmDealContacts)
+        .where(and(eq(crmDealContacts.tenantId, tenantId), eq(crmDealContacts.dealId, sourceDealId)))
+        .orderBy(desc(crmDealContacts.isPrimary)),
+      db
+        .select({ conversationId: crmConversationDeals.conversationId })
+        .from(crmConversationDeals)
+        .where(
+          and(
+            eq(crmConversationDeals.tenantId, tenantId),
+            eq(crmConversationDeals.dealId, sourceDealId),
+            eq(crmConversationDeals.isActive, true),
+          ),
+        )
+        .limit(1),
+    ]);
+
+    const contactIds = sourceContacts.map((c) => c.contactId).filter(Boolean);
+    const primaryContactId = contactIds[0];
+    const primaryConvId = sourceConvs[0]?.conversationId;
+
+    const protocolTag = sourceDeal.protocolNumber ? `[${sourceDeal.protocolNumber}] ` : "";
+    const newTitle =
+      params.title && params.title.trim()
+        ? params.title.trim()
+        : `${protocolTag}Oportunidade Pós-Venda — ${sourceDeal.title}`.slice(0, 180);
+
+    const created = await this.createDeal(tenantId, operatorId, {
+      title: newTitle,
+      pipelineId: targetPipeline.id,
+      stageId: chosenStage.id,
+      accountId: sourceDeal.accountId || undefined,
+      contactId: primaryContactId,
+      contactIds,
+      conversationId: primaryConvId,
+      operatorId: params.operatorId || operatorId || sourceDeal.operatorId || null,
+      value: params.value ?? null,
+      source: "Pós-Venda / Suporte",
+      originDealId: sourceDeal.id,
+      initialNote:
+        params.note && params.note.trim()
+          ? `Oportunidade gerada a partir do chamado ${sourceDeal.protocolNumber || sourceDeal.title}: ${params.note.trim()}`
+          : `Oportunidade comercial gerada a partir do atendimento Pós-Venda ${sourceDeal.protocolNumber || sourceDeal.title}.`,
+    });
+
+    await this.logDealEvent(tenantId, sourceDeal.id, "commercial_opportunity_generated", operatorId, {
+      generatedDealId: created.id,
+      generatedDealTitle: created.title,
+      targetPipelineId: targetPipeline.id,
+      targetPipelineName: targetPipeline.name,
+      targetStageName: chosenStage.name,
+    }).catch(() => {});
+
+    return created;
   }
 
   private async buildDealWebhookEnrichment(

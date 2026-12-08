@@ -3,7 +3,15 @@ import { randomUUID } from "node:crypto";
 import { db } from "../../db";
 import { crmCatalogItems, crmCatalogPolicies, crmDeals } from "../../db/schema";
 
-export const catalogKinds = ["segment", "source", "campaign", "loss_reason"] as const;
+export const catalogKinds = [
+  "segment",
+  "source",
+  "campaign",
+  "loss_reason",
+  "resolution_outcome",
+  "cancel_reason",
+  "pause_reason",
+] as const;
 export type CatalogKind = (typeof catalogKinds)[number];
 
 export const STANDARD_CATALOG_ITEMS: Record<CatalogKind, readonly string[]> = {
@@ -38,6 +46,30 @@ export const STANDARD_CATALOG_ITEMS: Record<CatalogKind, readonly string[]> = {
     "Desistência da compra / Projeto cancelado",
     "Especificação técnica incompatível",
     "Prazo de entrega não atende",
+  ],
+  resolution_outcome: [
+    "Resolvido remotamente",
+    "Orientação técnica / uso da máquina",
+    "Troca em garantia concluída",
+    "Conserto em assistência realizado",
+    "Envio de peça / reposição efetuado",
+    "Devolução revertida (cliente retido)",
+    "Devolução / estorno concluído",
+    "Encaminhado para oportunidade comercial",
+  ],
+  cancel_reason: [
+    "Chamado duplicado",
+    "Sem retorno do cliente",
+    "Cliente desistiu do atendimento",
+    "Aberto por engano / fora de escopo",
+    "Fora de garantia sem aprovação de orçamento",
+  ],
+  pause_reason: [
+    "Aguardando retorno do cliente",
+    "Aguardando envio / transportadora",
+    "Aguardando peça em estoque",
+    "Aguardando análise técnica",
+    "Aguardando aprovação do cliente",
   ],
 } as const;
 

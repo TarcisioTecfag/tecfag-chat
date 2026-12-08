@@ -27,6 +27,10 @@ import {
   seedPipelinesCache,
 } from "@/lib/crm/deal-prefetch";
 import { getInitialTabFromUrl, useSyncModuleTabWithUrl } from "@/lib/app-routes";
+import {
+  normalizePipelineMode,
+  normalizeServiceConfig,
+} from "@/lib/crm/service-pipeline-policy";
 
 type CrmViewSnapshot = {
   savedAt: number;
@@ -254,6 +258,8 @@ export function CrmView() {
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [searchAccountId, setSearchAccountId] = useState<string | null>(null);
   const [celebrationData, setCelebrationData] = useState<SaleCelebrationData | null>(null);
+  const [servicePriorityFilter, setServicePriorityFilter] = useState<string>("all");
+  const [slaStateFilter, setSlaStateFilter] = useState<string>("all");
 
   // Salva automaticamente em memória/localStorage o modo (Quadro/Lista) e os últimos filtros usados
   useEffect(() => {
@@ -363,6 +369,11 @@ export function CrmView() {
 
   // Funil ativo
   const activePipeline = pipelines.find((p) => p.id === selectedPipelineId);
+  const activePipelineMode = normalizePipelineMode(activePipeline?.mode);
+  const activeServiceConfig = useMemo(
+    () => normalizeServiceConfig(activePipeline?.serviceConfig),
+    [activePipeline?.serviceConfig],
+  );
   const activeStages = activePipeline?.stages || [];
 
   // Mapa de etapas
@@ -401,6 +412,14 @@ export function CrmView() {
     if (debouncedSearchQuery) {
       params.set("dealSearch", debouncedSearchQuery);
     }
+    if (activePipelineMode === "service") {
+      if (servicePriorityFilter && servicePriorityFilter !== "all") {
+        params.set("servicePriority", servicePriorityFilter);
+      }
+      if (slaStateFilter && slaStateFilter !== "all") {
+        params.set("slaState", slaStateFilter);
+      }
+    }
 
     // Filtros Avançados
     if (advancedFilters.stageIds && advancedFilters.stageIds.length > 0) {
@@ -438,7 +457,17 @@ export function CrmView() {
     }
 
     return params;
-  }, [selectedPipelineId, statusFilter, selectedOperatorIds, sortBy, debouncedSearchQuery, advancedFilters]);
+  }, [
+    selectedPipelineId,
+    statusFilter,
+    selectedOperatorIds,
+    sortBy,
+    debouncedSearchQuery,
+    advancedFilters,
+    activePipelineMode,
+    servicePriorityFilter,
+    slaStateFilter,
+  ]);
 
   // Carrega pipelines
   const fetchPipelines = useCallback(async () => {
@@ -639,13 +668,14 @@ export function CrmView() {
   useEffect(() => {
     if (loading || !selectedPipelineId || !pipelines.length || viewMode !== "kanban" ||
       statusFilter !== "open" || selectedOperatorIds.length || sortBy !== "updated_desc" ||
-      debouncedSearchQuery || Object.keys(advancedFilters).length) return;
+      debouncedSearchQuery || Object.keys(advancedFilters).length ||
+      servicePriorityFilter !== "all" || slaStateFilter !== "all") return;
     crmViewSnapshots.set(snapshotKey, {
       savedAt: Date.now(), pipelines, pipelineId: selectedPipelineId, deals,
       stagesSummary, stageSettings, operators: effectiveOperators,
     });
   }, [snapshotKey, loading, pipelines, selectedPipelineId, deals, stagesSummary, stageSettings, effectiveOperators,
-    viewMode, statusFilter, selectedOperatorIds, sortBy, debouncedSearchQuery, advancedFilters]);
+    viewMode, statusFilter, selectedOperatorIds, sortBy, debouncedSearchQuery, advancedFilters, servicePriorityFilter, slaStateFilter]);
 
   useEffect(() => {
     fetchPipelines();
@@ -667,6 +697,8 @@ export function CrmView() {
       terminalData?: {
         status?: "won" | "lost";
         lossReason?: string;
+        resolutionOutcome?: string;
+        isRetentionSaved?: boolean;
         value?: string | number | null;
         operatorId?: string | null;
         hiddenTarget?: boolean;
@@ -705,6 +737,8 @@ export function CrmView() {
         if (terminalData) {
           if (terminalData.status) payload.status = terminalData.status;
           if (terminalData.lossReason) payload.lossReason = terminalData.lossReason;
+          if (terminalData.resolutionOutcome) payload.resolutionOutcome = terminalData.resolutionOutcome;
+          if (terminalData.isRetentionSaved !== undefined) payload.isRetentionSaved = terminalData.isRetentionSaved;
           if (terminalData.value !== undefined) payload.value = terminalData.value;
           if (terminalData.operatorId) payload.operatorId = terminalData.operatorId;
         }
@@ -755,16 +789,25 @@ export function CrmView() {
         setDeals((prev) => prev.map((d) => (d.id === dealId ? { ...d, ...data.deal } : d)));
         fetchStagesSummary();
         const targetStage = activePipeline?.stages?.find((s: any) => s.id === newStageId);
-        if (terminalData?.status === "won" || data.deal?.status === "won" || targetStage?.isWinStage) {
-          setCelebrationData({
-            dealTitle: data.deal?.title || "Negociação",
-            value: data.deal?.value ?? terminalData?.value ?? null,
-            sellerName:
-              (data.deal?.operatorId && operatorsMap.get(data.deal.operatorId)) || null,
-            accountName: data.deal?.account?.name || null,
-          });
+        const isServicePipelineNow = normalizePipelineMode(activePipeline?.mode) === "service";
+        const isWonTransition =
+          terminalData?.status === "won" || data.deal?.status === "won" || targetStage?.isWinStage;
+        if (isWonTransition) {
+          if (isServicePipelineNow) {
+            toast.success("Chamado finalizado com sucesso!");
+          } else {
+            setCelebrationData({
+              dealTitle: data.deal?.title || "Negociação",
+              value: data.deal?.value ?? terminalData?.value ?? null,
+              sellerName:
+                (data.deal?.operatorId && operatorsMap.get(data.deal.operatorId)) || null,
+              accountName: data.deal?.account?.name || null,
+            });
+          }
         } else {
-          toast.success("Negociação movida com sucesso!");
+          toast.success(
+            isServicePipelineNow ? "Chamado movido com sucesso!" : "Negociação movida com sucesso!",
+          );
         }
       } catch (err: any) {
         console.error("[CrmView] Falha ao mover deal:", err);
@@ -773,7 +816,7 @@ export function CrmView() {
         fetchStagesSummary();
       }
     },
-    [fetchDeals, fetchStagesSummary, activePipeline?.stages, operatorsMap, navigate],
+    [fetchDeals, fetchStagesSummary, activePipeline?.stages, activePipeline?.mode, operatorsMap, navigate],
   );
 
   const handleDealClick = useCallback(
@@ -818,6 +861,8 @@ export function CrmView() {
 
   const handleClearAllFilters = useCallback(() => {
     setStatusFilter("all");
+    setServicePriorityFilter("all");
+    setSlaStateFilter("all");
     setSelectedOperatorIds([]);
     setAdvancedFilters({});
     setSearchQuery("");
@@ -971,6 +1016,16 @@ export function CrmView() {
             setStatusFilter(st);
             setListOffset(0);
           }}
+          servicePriorityFilter={servicePriorityFilter}
+          onServicePriorityFilterChange={(val) => {
+            setServicePriorityFilter(val);
+            setListOffset(0);
+          }}
+          slaStateFilter={slaStateFilter}
+          onSlaStateFilterChange={(val) => {
+            setSlaStateFilter(val);
+            setListOffset(0);
+          }}
           operators={effectiveOperators}
           currentOperatorId={currentOperatorId}
           selectedOperatorIds={selectedOperatorIds}
@@ -1065,6 +1120,8 @@ export function CrmView() {
               operatorsMap={operatorsMap}
               pipelines={pipelines}
               currentPipelineId={selectedPipelineId}
+              pipelineMode={activePipelineMode}
+              serviceConfig={activeServiceConfig}
               filterParams={Object.fromEntries(buildFilterQueryParams().entries())}
               onDealClick={handleDealClick}
               total={totalDeals}

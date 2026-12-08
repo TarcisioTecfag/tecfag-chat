@@ -32,6 +32,13 @@ import {
 } from "../db/schema";
 import { getAiPersona } from "./ai-persona";
 import type { ScopeReportProfile } from "./gestao-scope";
+import {
+  computeEffectiveResolutionSeconds,
+  computeServiceSlaSnapshot,
+  isRetentionOutcome,
+  normalizePipelineMode,
+  normalizeServiceConfig,
+} from "./crm/service-pipeline-policy";
 
 // ── Tipos compatíveis com o frontend (importados de @/data/reports no front) ──
 
@@ -113,7 +120,7 @@ export function buildScopedReportId(
   return `${base}-sc-${hash}`;
 }
 
-export const REPORT_BUILDER_VERSION = 3;
+export const REPORT_BUILDER_VERSION = 4;
 
 export type StoredReport = {
   id: string;
@@ -363,6 +370,15 @@ export type RawKpis = {
   openBacklogCount: number;
   resolutionRatePct: number;
   stageDistribution: StageDistributionItem[];
+  serviceAvgResolutionHours: number | null;
+  serviceSlaCompliancePct: number | null;
+  serviceSlaSampleCount: number;
+  serviceOverdueOpenCount: number;
+  serviceRetentionSavedCount: number;
+  serviceConversionsGeneratedCount: number;
+  serviceReopenedCount: number;
+  serviceCsatAvg: number | null;
+  serviceCsatCount: number;
   // Atividades e Tarefas
   tasksCompletedCount: number;
   tasksOverdueCount: number;
@@ -635,12 +651,15 @@ async function aggregateKpis(
       .select({
         id: crmPipelines.id,
         name: crmPipelines.name,
+        mode: crmPipelines.mode,
+        serviceConfig: crmPipelines.serviceConfig,
       })
       .from(crmPipelines)
       .where(eq(crmPipelines.tenantId, tenantId)),
   ]);
 
   const pipelineNameById = new Map<string, string>(rawPipelines.map((p) => [p.id, p.name]));
+  const pipelineById = new Map(rawPipelines.map((p) => [p.id, p]));
   const stageById = new Map<string, { name: string; pipelineName: string; isResolvedStage: boolean }>();
   for (const st of rawStages) {
     stageById.set(st.id, {
@@ -652,7 +671,11 @@ async function aggregateKpis(
 
   const allTenantDeals = rawTenantDeals.filter((d) => {
     if (isScoped && !matchesOpScope(d.operatorId)) return false;
-    const pName = pipelineNameById.get(d.pipelineId) || "";
+    const pipe = pipelineById.get(d.pipelineId);
+    const pName = pipe?.name || "";
+    if (reportProfile === "pos_venda" && !scopedPipelineSet && normalizePipelineMode(pipe?.mode) === "service") {
+      return true;
+    }
     return matchesDealForScope(d, pName, reportProfile, scopedPipelineSet);
   });
 
@@ -719,6 +742,58 @@ async function aggregateKpis(
       : effectiveTotalChats > 0
       ? Math.round((closedChats / effectiveTotalChats) * 100)
       : 0;
+
+  // Métricas reais de Modalidade Serviço / Pós-Venda (TMA líquido, SLA de chamados, Retenção, Conversões Comerciais, Reaberturas, CSAT)
+  const scopedDealIdSet = new Set(allTenantDeals.map((d) => d.id));
+  const serviceConversionsGeneratedCount = rawTenantDeals.filter(
+    (d) => d.originDealId && scopedDealIdSet.has(d.originDealId) && d.createdAt >= start && d.createdAt < end,
+  ).length;
+
+  let serviceResHoursSum = 0;
+  let serviceResHoursCount = 0;
+  let serviceSlaMet = 0;
+  let serviceSlaMissed = 0;
+  let serviceRetentionSavedCount = 0;
+  let serviceCsatSum = 0;
+  let serviceCsatCount = 0;
+  for (const d of resolvedCardsInPeriod) {
+    if (isRetentionOutcome(d.resolutionOutcome, d.isRetentionSaved)) {
+      serviceRetentionSavedCount += 1;
+    }
+    if (d.resolutionOutcome !== "Finalizado (histórico)") {
+      const effSec = computeEffectiveResolutionSeconds(d);
+      if (effSec !== null) {
+        serviceResHoursSum += effSec / 3600;
+        serviceResHoursCount += 1;
+      }
+      const svcCfg = normalizeServiceConfig(pipelineById.get(d.pipelineId)?.serviceConfig);
+      const slaSnap = computeServiceSlaSnapshot(d, { fallbackSlaHours: svcCfg.defaultSlaHours, now: end });
+      if (slaSnap.state === "met") serviceSlaMet += 1;
+      else if (slaSnap.state === "missed") serviceSlaMissed += 1;
+    }
+    if (typeof d.csatScore === "number" && d.csatScore >= 1 && d.csatScore <= 5) {
+      serviceCsatSum += d.csatScore;
+      serviceCsatCount += 1;
+    }
+  }
+  let serviceOverdueOpenCount = 0;
+  for (const d of openDeals) {
+    const stageInfo = d.stageId ? stageById.get(d.stageId) : undefined;
+    if (stageInfo?.isResolvedStage) continue;
+    const svcCfg = normalizeServiceConfig(pipelineById.get(d.pipelineId)?.serviceConfig);
+    const slaSnap = computeServiceSlaSnapshot(d, { fallbackSlaHours: svcCfg.defaultSlaHours, now: end });
+    if (slaSnap.state === "breached") serviceOverdueOpenCount += 1;
+  }
+  const serviceReopenedCount = allTenantDeals.filter(
+    (d) => (d.reopenCount ?? 0) > 0 && d.lastReopenedAt && d.lastReopenedAt >= start && d.lastReopenedAt < end,
+  ).length;
+  const serviceAvgResolutionHours =
+    serviceResHoursCount > 0 ? Math.round((serviceResHoursSum / serviceResHoursCount) * 10) / 10 : null;
+  const serviceSlaSampleCount = serviceSlaMet + serviceSlaMissed;
+  const serviceSlaCompliancePct =
+    serviceSlaSampleCount > 0 ? Math.round((serviceSlaMet / serviceSlaSampleCount) * 100) : null;
+  const serviceCsatAvg =
+    serviceCsatCount > 0 ? Math.round((serviceCsatSum / serviceCsatCount) * 10) / 10 : null;
 
   const sumDealVal = (list: typeof allTenantDeals) =>
     list.reduce((acc, d) => acc + (parseFloat(String(d.value ?? "0")) || 0), 0);
@@ -1050,6 +1125,15 @@ async function aggregateKpis(
     openBacklogCount,
     resolutionRatePct,
     stageDistribution,
+    serviceAvgResolutionHours,
+    serviceSlaCompliancePct,
+    serviceSlaSampleCount,
+    serviceOverdueOpenCount,
+    serviceRetentionSavedCount,
+    serviceConversionsGeneratedCount,
+    serviceReopenedCount,
+    serviceCsatAvg,
+    serviceCsatCount,
     tasksCompletedCount,
     tasksOverdueCount,
     topConsultants,
@@ -1366,8 +1450,11 @@ DADOS CONSOLIDADOS DO PERÍODO (${period}):
 - Funil de Atendimentos / Suporte no Período:
   • Novos Chamados / Cards Abertos: ${current.cardsOpenedCount}
   • Chamados Resolvidos / Finalizados no Período: ${current.cardsResolvedCount} (Taxa de resolução estimada: ${current.resolutionRatePct}%)
-  • Backlog Aberto em Atendimento: ${current.openBacklogCount} chamados
+  • TMA Líquido de Resolução: ${current.serviceAvgResolutionHours !== null ? `${current.serviceAvgResolutionHours}h` : "Sem amostra no período"} · SLA de Chamados: ${current.serviceSlaCompliancePct !== null ? `${current.serviceSlaCompliancePct}% (${current.serviceSlaSampleCount} avaliados)` : "Sem amostra"}
+  • Backlog Aberto em Atendimento: ${current.openBacklogCount} chamados (${current.serviceOverdueOpenCount} com SLA vencido)
   • Distribuição do Backlog por Etapa: ${stageDistributionText}
+  • Retenção / Devoluções Revertidas: ${current.serviceRetentionSavedCount} · Oportunidades Comerciais Geradas pelo Suporte: ${current.serviceConversionsGeneratedCount} · Chamados Reabertos: ${current.serviceReopenedCount}
+  • Pesquisa CSAT WhatsApp: ${current.serviceCsatAvg !== null ? `${current.serviceCsatAvg}/5 (${current.serviceCsatCount} respostas)` : "Sem respostas no período"}
 - Disciplina de Acompanhamento / Follow-up Técnico: ${current.tasksCompletedCount} concluídos · ${current.tasksOverdueCount} pendentes/atrasados
 - Destaques da Equipe Técnica: ${topPerformersText}
 - Atenção na Equipe (acúmulo/atrasos): ${alertConsultantsText}${feedbackContext ? `\n\n${feedbackContext}` : ""}
@@ -1681,8 +1768,21 @@ export function buildFallbackAnalysis(
 
     const summaryParts: string[] = [firstSentence];
     if (current.cardsOpenedCount > 0 || current.cardsResolvedCount > 0 || current.openBacklogCount > 0) {
+      const extras: string[] = [];
+      if (current.serviceAvgResolutionHours !== null) {
+        extras.push(`TMA líquido de ${current.serviceAvgResolutionHours}h`);
+      }
+      if (current.serviceRetentionSavedCount > 0) {
+        extras.push(`${current.serviceRetentionSavedCount} retenção(ões)`);
+      }
+      if (current.serviceConversionsGeneratedCount > 0) {
+        extras.push(`${current.serviceConversionsGeneratedCount} oportunidade(s) gerada(s) para o comercial`);
+      }
+      if (current.serviceCsatAvg !== null) {
+        extras.push(`CSAT ${current.serviceCsatAvg}/5`);
+      }
       summaryParts.push(
-        `No funil de atendimentos, foram abertos ${current.cardsOpenedCount} novos registros e concluídos ${current.cardsResolvedCount} (taxa de resolução de ${current.resolutionRatePct}%), mantendo backlog ativo de ${current.openBacklogCount} ${itemNoun} em aberto${stageSummary ? ` (${stageSummary})` : ""}.`,
+        `No funil de atendimentos, foram abertos ${current.cardsOpenedCount} novos registros e concluídos ${current.cardsResolvedCount} (taxa de resolução de ${current.resolutionRatePct}%), mantendo backlog ativo de ${current.openBacklogCount} ${itemNoun} em aberto${current.serviceOverdueOpenCount > 0 ? ` (${current.serviceOverdueOpenCount} com SLA vencido)` : ""}${stageSummary ? ` (${stageSummary})` : ""}${extras.length > 0 ? ` — ${extras.join(", ")}` : ""}.`,
       );
     }
     if (current.hasQaSample && current.hasSentimentSample) {

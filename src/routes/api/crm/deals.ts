@@ -190,6 +190,9 @@ export const Route = createFileRoute("/api/crm/deals")({
             conversationId: body.conversationId,
             initialNote: body.initialNote,
             customFields: body.customFields,
+            servicePriority: body.servicePriority,
+            slaDueAt: body.slaDueAt ? new Date(body.slaDueAt) : undefined,
+            originDealId: typeof body.originDealId === "string" ? body.originDealId : undefined,
           });
 
           return new Response(JSON.stringify({ deal }), {

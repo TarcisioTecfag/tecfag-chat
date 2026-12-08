@@ -1,0 +1,590 @@
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { PGlite } from "@electric-sql/pglite";
+import {
+  DEFAULT_PIPELINE_SERVICE_CONFIG,
+  computeEffectiveResolutionSeconds,
+  computeInitialSlaDueAt,
+  computeServiceSlaSnapshot,
+  computeSlaTransitionPatch,
+  formatProtocolNumber,
+  formatSlaCompactDuration,
+  getServicePriorityMeta,
+  isRetentionOutcome,
+  isServicePipeline,
+  normalizePipelineMode,
+  normalizeServiceConfig,
+  normalizeServicePriority,
+  resolveSlaDurationHours,
+} from "../src/lib/crm/service-pipeline-policy";
+import {
+  STANDARD_CATALOG_ITEMS,
+  isCatalogKind,
+} from "../src/lib/crm/catalogs";
+import {
+  HISTORICAL_SERVICE_OUTCOME,
+  buildServiceCsatMessage,
+  buildServiceCsatThankYouMessage,
+  isContactOptedOutForCsat,
+  isEligibleForServiceCsat,
+  parseCsatReply,
+} from "../src/lib/crm/service-csat-engine";
+import {
+  REPORT_BUILDER_VERSION,
+  buildFallbackAnalysis,
+  type RawKpis,
+} from "../src/lib/report-builder";
+
+describe("0083_service_pipeline_mode migration & idempotency (PGlite)", () => {
+  test("está registrada no script de migração de boot", () => {
+    const scriptPath = resolve(process.cwd(), "scripts/apply-platform-access-migration.mjs");
+    const scriptContent = readFileSync(scriptPath, "utf8");
+    expect(scriptContent).toContain("0083_service_pipeline_mode");
+    expect(scriptContent).toContain("0083_service_pipeline_mode.sql");
+  });
+
+  test("executa 2x com idempotência, ativa apenas funis de suporte/pós-venda e regulariza histórico sem afetar comerciais nem valem", async () => {
+    const migrationSql = readFileSync(
+      resolve(process.cwd(), "src/db/migrations/0083_service_pipeline_mode.sql"),
+      "utf8",
+    );
+    const pg = new PGlite();
+
+    await pg.exec(`
+      CREATE TABLE crm_pipelines (
+        id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        order_index INTEGER NOT NULL DEFAULT 0,
+        is_default BOOLEAN NOT NULL DEFAULT false,
+        color TEXT NOT NULL DEFAULT '#0284c7',
+        cooling_days INTEGER NOT NULL DEFAULT 10,
+        created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+      );
+
+      CREATE TABLE crm_stages (
+        id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL,
+        pipeline_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        order_index INTEGER NOT NULL DEFAULT 0,
+        is_win_stage BOOLEAN NOT NULL DEFAULT false,
+        is_loss_stage BOOLEAN NOT NULL DEFAULT false,
+        created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+      );
+
+      CREATE TABLE crm_stage_settings (
+        stage_id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL,
+        cooling_enabled BOOLEAN NOT NULL DEFAULT true,
+        cooling_days INTEGER NOT NULL DEFAULT 10,
+        updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+      );
+
+      CREATE TABLE crm_deals (
+        id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        pipeline_id TEXT NOT NULL,
+        stage_id TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'open',
+        value NUMERIC(12, 2),
+        closed_at TIMESTAMP,
+        won_at TIMESTAMP,
+        lost_at TIMESTAMP,
+        created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+      );
+
+      -- Pipelines de tecfag e valem
+      INSERT INTO crm_pipelines (id, tenant_id, name) VALUES
+        ('pipe-tecfag-sup', 'tecfag', 'FUNIL SUPORTE TÉCNICO'),
+        ('pipe-tecfag-pos', 'tecfag', 'Pós-Venda Clientes'),
+        ('pipe-tecfag-com', 'tecfag', 'FUNIL MÁQUINAS'),
+        ('pipe-tecfag-test', 'tecfag', 'FUNIL DE TESTE SUPORTE'),
+        ('pipe-valem-com', 'valem', 'Funil Comercial Valem');
+
+      -- Etapas
+      INSERT INTO crm_stages (id, tenant_id, pipeline_id, name, is_win_stage, is_loss_stage) VALUES
+        ('st-sup-triagem', 'tecfag', 'pipe-tecfag-sup', 'TRIAGEM', false, false),
+        ('st-sup-fin', 'tecfag', 'pipe-tecfag-sup', 'FINALIZADOS', false, false),
+        ('st-pos-open', 'tecfag', 'pipe-tecfag-pos', 'EM ATENDIMENTO', false, false),
+        ('st-pos-concl', 'tecfag', 'pipe-tecfag-pos', 'Concluídos', false, false),
+        ('st-com-fin', 'tecfag', 'pipe-tecfag-com', 'FINALIZADOS', false, false),
+        ('st-valem-fin', 'valem', 'pipe-valem-com', 'FINALIZADOS', false, false);
+
+      -- Cards
+      INSERT INTO crm_deals (id, tenant_id, title, pipeline_id, stage_id, status, created_at, updated_at) VALUES
+        ('deal-sup-hist', 'tecfag', 'Chamado antigo finalizado', 'pipe-tecfag-sup', 'st-sup-fin', 'open', '2026-09-01 10:00:00', '2026-09-05 16:30:00'),
+        ('deal-sup-open', 'tecfag', 'Chamado em andamento', 'pipe-tecfag-sup', 'st-sup-triagem', 'open', '2026-12-01 09:00:00', '2026-12-01 09:30:00'),
+        ('deal-com-open', 'tecfag', 'Venda comercial em etapa final', 'pipe-tecfag-com', 'st-com-fin', 'open', '2026-11-01 10:00:00', '2026-11-02 10:00:00'),
+        ('deal-valem-open', 'valem', 'Pedido Valem aberto', 'pipe-valem-com', 'st-valem-fin', 'open', '2026-11-10 10:00:00', '2026-11-12 10:00:00');
+    `);
+
+    // 1a execução
+    await pg.exec(migrationSql);
+    // 2a execução (deve ser 100% idempotente)
+    await pg.exec(migrationSql);
+
+    const pipesRes = await pg.query<{ id: string; mode: string; service_config: Record<string, unknown> }>(
+      `SELECT id, mode, service_config FROM crm_pipelines ORDER BY id`,
+    );
+    const pipeMap = new Map(pipesRes.rows.map((r) => [r.id, r]));
+
+    expect(pipeMap.get("pipe-tecfag-sup")?.mode).toBe("service");
+    expect(pipeMap.get("pipe-tecfag-sup")?.service_config?.csatEnabled).toBe(false);
+    expect(pipeMap.get("pipe-tecfag-sup")?.service_config?.protocolPrefix).toBe("ATD");
+    expect(pipeMap.get("pipe-tecfag-sup")?.service_config?.defaultSlaHours).toBe(48);
+
+    expect(pipeMap.get("pipe-tecfag-pos")?.mode).toBe("service");
+    expect(pipeMap.get("pipe-tecfag-com")?.mode).toBe("commercial");
+    expect(pipeMap.get("pipe-tecfag-test")?.mode).toBe("commercial");
+    expect(pipeMap.get("pipe-valem-com")?.mode).toBe("commercial");
+
+    const stagesRes = await pg.query<{ id: string; is_win_stage: boolean }>(
+      `SELECT id, is_win_stage FROM crm_stages ORDER BY id`,
+    );
+    const stageMap = new Map(stagesRes.rows.map((r) => [r.id, r.is_win_stage]));
+    expect(stageMap.get("st-sup-fin")).toBe(true);
+    expect(stageMap.get("st-pos-concl")).toBe(true);
+    expect(stageMap.get("st-sup-triagem")).toBe(false);
+    expect(stageMap.get("st-com-fin")).toBe(false);
+    expect(stageMap.get("st-valem-fin")).toBe(false);
+
+    const dealsRes = await pg.query<{
+      id: string;
+      status: string;
+      closed_at: Date | null;
+      won_at: Date | null;
+      resolution_outcome: string | null;
+    }>(`SELECT id, status, closed_at, won_at, resolution_outcome FROM crm_deals ORDER BY id`);
+    const dealMap = new Map(dealsRes.rows.map((r) => [r.id, r]));
+
+    // Histórico em FINALIZADOS do Suporte Técnico foi regularizado para won
+    const histDeal = dealMap.get("deal-sup-hist");
+    expect(histDeal?.status).toBe("won");
+    expect(histDeal?.closed_at).not.toBeNull();
+    expect(histDeal?.won_at).not.toBeNull();
+    expect(histDeal?.resolution_outcome).toBe(HISTORICAL_SERVICE_OUTCOME);
+
+    // Chamado em TRIAGEM continua aberto
+    expect(dealMap.get("deal-sup-open")?.status).toBe("open");
+    expect(dealMap.get("deal-sup-open")?.closed_at).toBeNull();
+
+    // Comerciais e tenant valem intocados
+    expect(dealMap.get("deal-com-open")?.status).toBe("open");
+    expect(dealMap.get("deal-valem-open")?.status).toBe("open");
+
+    await pg.close();
+  });
+});
+
+describe("service-pipeline-policy (SLA, protocolos, prioridades e retenção)", () => {
+  test("normaliza modalidade, configuração e prioridades corretamente", () => {
+    expect(normalizePipelineMode("service")).toBe("service");
+    expect(normalizePipelineMode("commercial")).toBe("commercial");
+    expect(normalizePipelineMode(null)).toBe("commercial");
+    expect(isServicePipeline({ mode: "service" })).toBe(true);
+    expect(isServicePipeline({ mode: "commercial" })).toBe(false);
+
+    const defaults = normalizeServiceConfig({});
+    expect(defaults).toEqual(DEFAULT_PIPELINE_SERVICE_CONFIG);
+    expect(defaults.csatEnabled).toBe(false);
+
+    const custom = normalizeServiceConfig({
+      protocolPrefix: " os-1 ",
+      defaultSlaHours: 24,
+      pauseSlaOnWaiting: false,
+      csatEnabled: true,
+      csatCooldownHours: 48,
+      conversionTargetPipelineIds: ["pipe-a", "pipe-a", ""],
+    });
+    expect(custom.protocolPrefix).toBe("OS-1");
+    expect(custom.defaultSlaHours).toBe(24);
+    expect(custom.pauseSlaOnWaiting).toBe(false);
+    expect(custom.csatEnabled).toBe(true);
+    expect(custom.csatCooldownHours).toBe(48);
+    expect(custom.conversionTargetPipelineIds).toEqual(["pipe-a"]);
+
+    expect(formatProtocolNumber("atd", 1)).toBe("ATD-0001");
+    expect(formatProtocolNumber("OS", 12345)).toBe("OS-12345");
+
+    expect(normalizeServicePriority("critica")).toBe("critica");
+    expect(normalizeServicePriority("desconhecida")).toBe("normal");
+    expect(getServicePriorityMeta("critica").shortLabel).toBe("Crítica");
+  });
+
+  test("calcula duração de SLA em horas ou dias com fallback no funil", () => {
+    expect(
+      resolveSlaDurationHours(
+        { slaEnabled: true, slaDuration: 6, slaUnit: "hours" },
+        { defaultSlaHours: 48 },
+      ),
+    ).toBe(6);
+    expect(
+      resolveSlaDurationHours(
+        { slaEnabled: true, slaDuration: 3, slaUnit: "days" },
+        { defaultSlaHours: 48 },
+      ),
+    ).toBe(72);
+    expect(
+      resolveSlaDurationHours(
+        { slaEnabled: false, slaDuration: 3, slaUnit: "days" },
+        { defaultSlaHours: 36 },
+      ),
+    ).toBe(36);
+    expect(resolveSlaDurationHours(null, {})).toBe(48);
+  });
+
+  test("pausa e retoma relógio de SLA estendendo prazo e descontando no TMA líquido", () => {
+    const createdAt = new Date("2026-12-01T10:00:00.000Z");
+    const initialDue = computeInitialSlaDueAt(createdAt, 24)!;
+    expect(initialDue.toISOString()).toBe("2026-12-02T10:00:00.000Z");
+
+    // Pausa 2h após abertura
+    const pausedAt = new Date("2026-12-01T12:00:00.000Z");
+    const pausePatch = computeSlaTransitionPatch({
+      previousStatus: "open",
+      nextStatus: "paused",
+      slaDueAt: initialDue,
+      slaPausedAt: null,
+      slaPausedTotalSeconds: 0,
+      pauseSlaOnWaiting: true,
+      now: pausedAt,
+    });
+    expect(pausePatch.slaPausedAt?.toISOString()).toBe(pausedAt.toISOString());
+
+    // Retoma 10h depois
+    const resumedAt = new Date("2026-12-01T22:00:00.000Z");
+    const resumePatch = computeSlaTransitionPatch({
+      previousStatus: "paused",
+      nextStatus: "open",
+      slaDueAt: initialDue,
+      slaPausedAt: pausedAt,
+      slaPausedTotalSeconds: 0,
+      pauseSlaOnWaiting: true,
+      now: resumedAt,
+    });
+    expect(resumePatch.slaPausedAt).toBeNull();
+    expect(resumePatch.slaPausedTotalSeconds).toBe(10 * 3600);
+    // Prazo foi estendido de 02/12 10:00 para 02/12 20:00
+    expect(resumePatch.slaDueAt?.toISOString()).toBe("2026-12-02T20:00:00.000Z");
+
+    // Finaliza em 02/12 00:00 (14h totais, 10h pausadas = 4h líquidas)
+    const closedAt = new Date("2026-12-02T00:00:00.000Z");
+    const effectiveSec = computeEffectiveResolutionSeconds({
+      createdAt,
+      closedAt,
+      slaPausedTotalSeconds: resumePatch.slaPausedTotalSeconds,
+    });
+    expect(effectiveSec).toBe(4 * 3600);
+
+    // Snapshot de SLA finalizado dentro do prazo estendido
+    const metSnap = computeServiceSlaSnapshot({
+      status: "won",
+      createdAt,
+      slaDueAt: resumePatch.slaDueAt,
+      closedAt,
+    });
+    expect(metSnap.state).toBe("met");
+  });
+
+  test("classifica corretamente estados de SLA (ok, warning, breached, paused, missed)", () => {
+    const createdAt = new Date("2026-12-01T00:00:00.000Z");
+    const dueAt = new Date("2026-12-02T00:00:00.000Z"); // 24h
+
+    expect(
+      computeServiceSlaSnapshot(
+        {
+          status: "open",
+          createdAt,
+          slaDueAt: dueAt,
+        },
+        { now: new Date("2026-12-01T08:00:00.000Z") }, // faltam 16h (>25%)
+      ).state,
+    ).toBe("ok");
+
+    expect(
+      computeServiceSlaSnapshot(
+        {
+          status: "open",
+          createdAt,
+          slaDueAt: dueAt,
+        },
+        { now: new Date("2026-12-01T21:00:00.000Z") }, // faltam 3h (<=25%)
+      ).state,
+    ).toBe("warning");
+
+    expect(
+      computeServiceSlaSnapshot(
+        {
+          status: "open",
+          createdAt,
+          slaDueAt: dueAt,
+        },
+        { now: new Date("2026-12-02T05:00:00.000Z") }, // 5h atrasado
+      ).state,
+    ).toBe("breached");
+
+    expect(
+      computeServiceSlaSnapshot(
+        {
+          status: "paused",
+          createdAt,
+          slaDueAt: dueAt,
+          slaPausedAt: new Date("2026-12-01T10:00:00.000Z"),
+        },
+        { now: new Date("2026-12-05T00:00:00.000Z") },
+      ).state,
+    ).toBe("paused");
+
+    expect(
+      computeServiceSlaSnapshot({
+        status: "won",
+        createdAt,
+        slaDueAt: dueAt,
+        closedAt: new Date("2026-12-02T02:00:00.000Z"),
+      }).state,
+    ).toBe("missed");
+
+    expect(formatSlaCompactDuration(3 * 3600)).toBe("3h");
+    expect(isRetentionOutcome("Devolução revertida (cliente retido)")).toBe(true);
+    expect(isRetentionOutcome("Resolvido remotamente")).toBe(false);
+    expect(isRetentionOutcome("Resolvido remotamente", true)).toBe(true);
+  });
+});
+
+describe("catálogos de Pós-Venda / Suporte Técnico", () => {
+  test("registra resolution_outcome, cancel_reason e pause_reason com opções padrão", () => {
+    expect(isCatalogKind("resolution_outcome")).toBe(true);
+    expect(isCatalogKind("cancel_reason")).toBe(true);
+    expect(isCatalogKind("pause_reason")).toBe(true);
+    expect(STANDARD_CATALOG_ITEMS.resolution_outcome.length).toBeGreaterThanOrEqual(5);
+    expect(STANDARD_CATALOG_ITEMS.cancel_reason.length).toBeGreaterThanOrEqual(4);
+    expect(STANDARD_CATALOG_ITEMS.pause_reason.length).toBeGreaterThanOrEqual(4);
+  });
+});
+
+describe("Onda 3 — service-csat-engine (guardrails, parser e mensagens)", () => {
+  test("bloqueia envio quando qualquer guardrail falhar e libera apenas quando elegível", () => {
+    const baseEligible = {
+      pipelineMode: "service",
+      csatEnabled: true,
+      dealStatus: "won",
+      resolutionOutcome: "Resolvido remotamente",
+      csatSentAt: null,
+      hasActiveWhatsappConversation: true,
+      isLiveChatConversation: false,
+      provider: "meta" as const,
+      withinMeta24hWindow: true,
+      contactOptedOut: false,
+      withinCooldown: false,
+    };
+
+    expect(isEligibleForServiceCsat(baseEligible)).toEqual({
+      eligible: true,
+      reason: "eligible",
+    });
+
+    expect(
+      isEligibleForServiceCsat({ ...baseEligible, pipelineMode: "commercial" }).eligible,
+    ).toBe(false);
+    expect(
+      isEligibleForServiceCsat({ ...baseEligible, csatEnabled: false }).reason,
+    ).toBe("csat_disabled");
+    expect(
+      isEligibleForServiceCsat({ ...baseEligible, dealStatus: "open" }).reason,
+    ).toBe("deal_not_finalized");
+    expect(
+      isEligibleForServiceCsat({
+        ...baseEligible,
+        resolutionOutcome: HISTORICAL_SERVICE_OUTCOME,
+      }).reason,
+    ).toBe("historical_backfill_blocked");
+    expect(
+      isEligibleForServiceCsat({ ...baseEligible, csatSentAt: new Date() }).reason,
+    ).toBe("csat_already_sent");
+    expect(
+      isEligibleForServiceCsat({
+        ...baseEligible,
+        hasActiveWhatsappConversation: false,
+      }).reason,
+    ).toBe("no_active_whatsapp_conversation");
+    expect(
+      isEligibleForServiceCsat({ ...baseEligible, isLiveChatConversation: true }).reason,
+    ).toBe("livechat_conversation_not_whatsapp");
+    expect(
+      isEligibleForServiceCsat({ ...baseEligible, contactOptedOut: true }).reason,
+    ).toBe("contact_opted_out");
+    expect(
+      isEligibleForServiceCsat({ ...baseEligible, withinCooldown: true }).reason,
+    ).toBe("contact_in_cooldown");
+    expect(
+      isEligibleForServiceCsat({ ...baseEligible, withinMeta24hWindow: false }).reason,
+    ).toBe("meta_24h_window_closed");
+    // Baileys não exige janela Meta 24h
+    expect(
+      isEligibleForServiceCsat({
+        ...baseEligible,
+        provider: "baileys",
+        withinMeta24hWindow: false,
+      }).eligible,
+    ).toBe(true);
+
+    expect(isContactOptedOutForCsat({ tags: ["VIP", "Não Perturbe"] })).toBe(true);
+    expect(isContactOptedOutForCsat({ tags: ["sem-csat"] })).toBe(true);
+    expect(isContactOptedOutForCsat({ customFields: { csatOptOut: true } })).toBe(true);
+    expect(isContactOptedOutForCsat({ tags: ["Cliente Ativo"] })).toBe(false);
+  });
+
+  test("parseCsatReply aceita notas 1–5 claras e rejeita mensagens comuns com números", () => {
+    expect(parseCsatReply("5")).toEqual({ score: 5, comment: null });
+    expect(parseCsatReply(" 4! ")).toEqual({ score: 4, comment: null });
+    expect(parseCsatReply("⭐ 5 ⭐")).toEqual({ score: 5, comment: null });
+    expect(parseCsatReply("5/5")).toEqual({ score: 5, comment: null });
+    expect(parseCsatReply("4 de 5")).toEqual({ score: 4, comment: null });
+    expect(parseCsatReply("5 estrelas")).toEqual({ score: 5, comment: null });
+    expect(parseCsatReply("nota 5")).toEqual({ score: 5, comment: null });
+    expect(parseCsatReply("nota 4 - ótimo atendimento")).toEqual({
+      score: 4,
+      comment: "ótimo atendimento",
+    });
+    expect(parseCsatReply("Nota 3: demorou um pouco")).toEqual({
+      score: 3,
+      comment: "demorou um pouco",
+    });
+    expect(parseCsatReply("2/5 resolveu mas demorou")).toEqual({
+      score: 2,
+      comment: "resolveu mas demorou",
+    });
+    expect(parseCsatReply("1 - não resolveu o problema")).toEqual({
+      score: 1,
+      comment: "não resolveu o problema",
+    });
+    expect(parseCsatReply("5\nExcelente suporte técnico!")).toEqual({
+      score: 5,
+      comment: "Excelente suporte técnico!",
+    });
+    expect(parseCsatReply("dou nota 5, parabéns")).toEqual({
+      score: 5,
+      comment: "parabéns",
+    });
+
+    // Falsos positivos que DEVEM retornar null
+    expect(parseCsatReply("quero comprar 3 peças")).toBeNull();
+    expect(parseCsatReply("tenho 2 máquinas paradas")).toBeNull();
+    expect(parseCsatReply("CEP 30110-000")).toBeNull();
+    expect(parseCsatReply("5 unidades da seladora")).toBeNull();
+    expect(parseCsatReply("2 dias atrás")).toBeNull();
+    expect(parseCsatReply("1,5 metros de correia")).toBeNull();
+    expect(parseCsatReply("2.5 kg")).toBeNull();
+    expect(parseCsatReply("nota fiscal 2")).toBeNull();
+    expect(parseCsatReply("0")).toBeNull();
+    expect(parseCsatReply("6")).toBeNull();
+    expect(parseCsatReply("10")).toBeNull();
+    expect(parseCsatReply("5511999999999")).toBeNull();
+    expect(parseCsatReply("sim")).toBeNull();
+    expect(parseCsatReply("oi, tudo bem?")).toBeNull();
+    expect(parseCsatReply("")).toBeNull();
+  });
+
+  test("mensagens CSAT respeitam persona do tenant sem hardcode cruzado", () => {
+    const tecfagMsg = buildServiceCsatMessage({
+      tenantId: "tecfag",
+      protocolNumber: "ATD-0042",
+      contactName: "Carlos Silva",
+    });
+    expect(tecfagMsg).toContain("#ATD-0042");
+    expect(tecfagMsg).toContain("Carlos");
+    expect(tecfagMsg).toContain("Grupo Tecfag");
+    expect(tecfagMsg).not.toContain("Valem");
+
+    const customMsg = buildServiceCsatMessage({
+      tenantId: "valem",
+      protocolNumber: "OS-0007",
+      contactName: "Maria",
+      dealTitle: "Troca de válvula",
+      customTemplate: "Olá {{cliente}}, avalie {{protocolo}} ({{titulo}}) na {{empresa}}.",
+    });
+    expect(customMsg).toBe(
+      "Olá Maria, avalie #OS-0007 (Troca de válvula) na Valem Valvulas e Embalagens.",
+    );
+
+    const lowThanks = buildServiceCsatThankYouMessage({
+      tenantId: "tecfag",
+      score: 2,
+      protocolNumber: "ATD-0042",
+    });
+    expect(lowThanks).toContain("supervisão");
+    expect(lowThanks).toContain("Grupo Tecfag");
+  });
+});
+
+describe("Onda 2 — report-builder v4 com métricas de Pós-Venda", () => {
+  test("REPORT_BUILDER_VERSION é 4 e fallback pos_venda exibe métricas reais de serviço sem R$", () => {
+    expect(REPORT_BUILDER_VERSION).toBe(4);
+
+    const kpis: RawKpis = {
+      volume: 42,
+      totalChats: 42,
+      closed: 36,
+      unansweredChats: 1,
+      sla: 88,
+      hasSlaSample: true,
+      overdueSlaCount: 4,
+      frt: 120,
+      hasFrtSample: true,
+      qa: 8.6,
+      hasQaSample: true,
+      satisfied: 85,
+      neutral: 10,
+      frustrated: 5,
+      hasSentimentSample: true,
+      totalAudits: 15,
+      frictionAuditsCount: 1,
+      dealsCreatedCount: 0,
+      dealsCreatedValue: 0,
+      dealsWonCount: 0,
+      dealsWonValue: 0,
+      dealsLostCount: 0,
+      dealsLostValue: 0,
+      openPipelineCount: 0,
+      openPipelineValue: 0,
+      topLossReasons: [],
+      cardsOpenedCount: 25,
+      cardsResolvedCount: 20,
+      cardsTouchedCount: 30,
+      openBacklogCount: 18,
+      resolutionRatePct: 80,
+      stageDistribution: [
+        { stageName: "TRIAGEM", count: 6 },
+        { stageName: "SUPORTE", count: 12 },
+      ],
+      serviceAvgResolutionHours: 14.5,
+      serviceSlaCompliancePct: 91,
+      serviceSlaSampleCount: 20,
+      serviceOverdueOpenCount: 2,
+      serviceRetentionSavedCount: 4,
+      serviceConversionsGeneratedCount: 3,
+      serviceReopenedCount: 1,
+      serviceCsatAvg: 4.7,
+      serviceCsatCount: 12,
+      tasksCompletedCount: 8,
+      tasksOverdueCount: 1,
+      topConsultants: [],
+      alertConsultants: [],
+      sources: ["CRM Pós-Venda"],
+    };
+
+    const fallback = buildFallbackAnalysis(kpis, kpis, "daily", "pos_venda");
+    expect(fallback.summary).toContain("14.5h");
+    expect(fallback.summary).toContain("4 retenção");
+    expect(fallback.summary).toContain("3 oportunidade");
+    expect(fallback.summary).toContain("CSAT 4.7/5");
+    expect(fallback.summary).toContain("2 com SLA vencido");
+    expect(fallback.summary).not.toContain("R$");
+  });
+});

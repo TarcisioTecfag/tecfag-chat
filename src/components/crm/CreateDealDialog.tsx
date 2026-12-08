@@ -63,8 +63,15 @@ import {
 } from "@/components/ui/dialog";
 import { Checkbox } from "@/components/ui/checkbox";
 import { SystemTooltip } from "@/components/ui/tooltip";
+import { SystemDateTimePicker } from "@/components/ui/system-date-time-picker";
 import { PhoneCountryInput } from "@/components/ui/phone-country-input";
 import { maskPhone, normalizeCanonicalPhone } from "@/lib/utils";
+import {
+  SERVICE_PRIORITY_OPTIONS,
+  isServicePipeline,
+  type PipelineMode,
+  type ServicePriority,
+} from "@/lib/crm/service-pipeline-policy";
 
 interface StageOption {
   id: string;
@@ -75,6 +82,7 @@ interface StageOption {
 interface PipelineOption {
   id: string;
   name: string;
+  mode?: PipelineMode | string | null;
   stages: StageOption[];
 }
 
@@ -152,6 +160,8 @@ export function CreateDealDialog({
   const [contactQuery, setContactQuery] = useState("");
   const [contactResults, setContactResults] = useState<Array<{ id: string; name: string; phone: string | null; email: string | null; accountId: string | null }>>([]);
   const [rating, setRating] = useState<number>(3);
+  const [servicePriority, setServicePriority] = useState<ServicePriority>("normal");
+  const [slaDueAt, setSlaDueAt] = useState<string>("");
   const [operatorId, setOperatorId] = useState(currentOperatorId || "");
 
   // Cliente / Comprador
@@ -312,6 +322,7 @@ export function CreateDealDialog({
   }, [defaultPipelineId, pipelines]);
 
   const activePipeline = pipelines.find((p) => p.id === pipelineId) || pipelines[0];
+  const isServiceMode = isServicePipeline(activePipeline);
   const stages = activePipeline?.stages || [];
 
   useEffect(() => {
@@ -389,16 +400,20 @@ export function CreateDealDialog({
     e.preventDefault();
     const createAnother = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("data-create-another") === "true";
     if (!title.trim()) {
-      toast.error("Por favor, informe o título da negociação.");
+      toast.error(isServiceMode ? "Por favor, informe o assunto / título do chamado." : "Por favor, informe o título da negociação.");
       return;
     }
     if (!stageId) {
-      toast.error("Selecione a etapa inicial da negociação.");
+      toast.error(isServiceMode ? "Selecione a etapa inicial do chamado." : "Selecione a etapa inicial da negociação.");
       return;
     }
 
     if (selectedContacts.length === 0 && !isCreatingNewContact) {
-      toast.error("Vincule um contato existente ou cadastre um novo contato para criar a negociação.");
+      toast.error(
+        isServiceMode
+          ? "Vincule um contato existente ou cadastre um novo contato para abrir o chamado."
+          : "Vincule um contato existente ou cadastre um novo contato para criar a negociação.",
+      );
       return;
     }
     if (isCreatingNewContact && !newContactName.trim()) {
@@ -448,10 +463,16 @@ export function CreateDealDialog({
         pipelineId,
         stageId,
         operatorId: operatorId || null,
-        value: dealValue,
-        rating,
+        value: isServiceMode ? null : dealValue,
+        rating: isServiceMode ? null : rating,
+        ...(isServiceMode
+          ? {
+              servicePriority,
+              ...(slaDueAt ? { slaDueAt } : {}),
+            }
+          : {}),
         source: source || undefined,
-        campaign: campaign.trim() || undefined,
+        campaign: isServiceMode ? undefined : campaign.trim() || undefined,
         contactId: selectedContacts[0]?.id || undefined,
         contactIds: selectedContacts.length > 0 ? selectedContacts.map((c) => c.id) : undefined,
         ...(isCreatingNewContact && newContactName.trim()
@@ -504,7 +525,11 @@ export function CreateDealDialog({
       }
 
       const data = await res.json();
-      toast.success("Negociação criada com sucesso!");
+      toast.success(
+        isServiceMode
+          ? `Chamado${data.deal?.protocolNumber ? ` #${data.deal.protocolNumber}` : ""} aberto com sucesso!`
+          : "Negociação criada com sucesso!",
+      );
       await onSuccess(data.deal, createAnother, useAsCurrent);
       if (createAnother) {
         setTitle("");
@@ -513,6 +538,8 @@ export function CreateDealDialog({
         setCampaign("");
         setNote("");
         setRating(3);
+        setServicePriority("normal");
+        setSlaDueAt("");
         setDealCustomFields({});
         setAccountCustomFields({});
         setIsAddingMoreContact(false);
@@ -543,7 +570,7 @@ export function CreateDealDialog({
         {/* Header */}
         <SheetHeader className="flex h-16 shrink-0 flex-row items-center justify-between border-b border-border px-5 bg-card space-y-0">
           <SheetTitle id="create-deal-title" className="text-base font-bold text-foreground">
-            Criar Negociação
+            {isServiceMode ? "Abrir Novo Chamado" : "Criar Negociação"}
           </SheetTitle>
         </SheetHeader>
 
@@ -551,18 +578,29 @@ export function CreateDealDialog({
         <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
           <div className="flex-1 space-y-4 overflow-y-auto p-4">
           <div className="rounded-md border border-border border-l-4 border-l-primary bg-card px-3 py-2.5 text-[11px] text-foreground">
-            <span className="font-semibold">Dados da negociação</span>
-            <p className="mt-0.5 text-muted-foreground">Preencha o cadastro inicial. Você poderá completar a ficha depois.</p>
+            <span className="font-semibold">
+              {isServiceMode ? "Dados do chamado / atendimento" : "Dados da negociação"}
+            </span>
+            <p className="mt-0.5 text-muted-foreground">
+              {isServiceMode
+                ? "O número de protocolo e o prazo de SLA serão gerados automaticamente ao salvar."
+                : "Preencha o cadastro inicial. Você poderá completar a ficha depois."}
+            </p>
           </div>
-          {/* Título da Negociação */}
+          {/* Título da Negociação / Chamado */}
           <div>
             <label className="block text-xs font-bold text-foreground mb-1">
-              Nome da negociação <span className="text-red-500">*</span>
+              {isServiceMode ? "Assunto / Título do chamado" : "Nome da negociação"}{" "}
+              <span className="text-red-500">*</span>
             </label>
             <input
               type="text"
               required
-              placeholder="Digite o nome da negociação"
+              placeholder={
+                isServiceMode
+                  ? "Ex: Seladora não aquece / Solicitação de peça em garantia"
+                  : "Digite o nome da negociação"
+              }
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               className="h-9 w-full rounded-lg border border-border bg-card px-3 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
@@ -570,20 +608,26 @@ export function CreateDealDialog({
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-foreground mb-1">Fonte</label>
+            <label className="block text-xs font-bold text-foreground mb-1">
+              {isServiceMode ? "Canal de abertura" : "Fonte"}
+            </label>
             <CatalogSelect kind="source" value={source} onChange={setSource} />
           </div>
-          <div>
-            <label className="block text-xs font-bold text-foreground mb-1">Campanha</label>
-            <CatalogSelect kind="campaign" value={campaign} onChange={setCampaign} />
-          </div>
+          {!isServiceMode && (
+            <div>
+              <label className="block text-xs font-bold text-foreground mb-1">Campanha</label>
+              <CatalogSelect kind="campaign" value={campaign} onChange={setCampaign} />
+            </div>
+          )}
 
           {/* Funil e Etapa */}
           <div className="space-y-3">
             <div>
-              <label className="block text-xs font-bold text-foreground mb-1">Funil de vendas</label>
+              <label className="block text-xs font-bold text-foreground mb-1">
+                {isServiceMode ? "Funil de atendimento" : "Funil de vendas"}
+              </label>
               <Select value={pipelineId} onValueChange={setPipelineId}>
-                <SystemTooltip content="Selecionar funil de vendas">
+                <SystemTooltip content={isServiceMode ? "Selecionar funil de atendimento" : "Selecionar funil de vendas"}>
                   <SelectTrigger className="h-9 w-full rounded-xl border border-border bg-muted/20 px-3 text-xs text-foreground font-semibold">
                     <SelectValue placeholder="Selecione um funil..." />
                   </SelectTrigger>
@@ -599,7 +643,9 @@ export function CreateDealDialog({
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-foreground mb-1">Etapa do funil de vendas</label>
+              <label className="block text-xs font-bold text-foreground mb-1">
+                {isServiceMode ? "Etapa inicial do atendimento" : "Etapa do funil de vendas"}
+              </label>
               <Select value={stageId} onValueChange={setStageId}>
                 <SystemTooltip content="Selecionar etapa inicial do funil">
                   <SelectTrigger className="h-9 w-full rounded-xl border border-border bg-muted/20 px-3 text-xs text-foreground font-semibold">
@@ -617,64 +663,108 @@ export function CreateDealDialog({
             </div>
           </div>
 
-          {/* Valor Comercial e Qualificação */}
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="block text-xs font-bold text-foreground">Valor Comercial</label>
-                <span className="text-[10px] text-muted-foreground italic">Vazio = A combinar</span>
+          {/* Prioridade e SLA (Pós-Venda) OU Valor Comercial e Qualificação (Comercial) */}
+          {isServiceMode ? (
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-bold text-foreground mb-1">Prioridade</label>
+                <Select
+                  value={servicePriority}
+                  onValueChange={(val) => setServicePriority(val as ServicePriority)}
+                >
+                  <SystemTooltip content="Defina a criticidade operacional do chamado">
+                    <SelectTrigger className="h-9 w-full rounded-xl border border-border bg-muted/20 px-3 text-xs text-foreground font-semibold">
+                      <SelectValue placeholder="Selecione a prioridade..." />
+                    </SelectTrigger>
+                  </SystemTooltip>
+                  <SelectContent>
+                    {SERVICE_PRIORITY_OPTIONS.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value} className="text-xs font-medium">
+                        <span className="inline-flex items-center gap-2">
+                          <span className={`h-2 w-2 rounded-full ${opt.dotClass}`} />
+                          <span>{opt.label}</span>
+                        </span>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
-              <div className="relative">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-muted-foreground">
-                  R$
-                </span>
-                <input
-                  type="text"
-                  placeholder="0,00"
-                  value={value}
-                  onChange={(e) => setValue(e.target.value)}
-                  className="h-9 w-full rounded-xl border border-border bg-muted/20 pl-9 pr-3 text-xs text-foreground font-bold placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-bold text-foreground">Prazo SLA (Opcional)</label>
+                  <span className="text-[10px] text-muted-foreground italic">Vazio = SLA automático da etapa</span>
+                </div>
+                <SystemDateTimePicker
+                  mode="datetime"
+                  value={slaDueAt}
+                  onChange={setSlaDueAt}
+                  allowClear
+                  placeholder="Automático pela etapa/funil"
+                  tooltip="Definir prazo SLA manual para este chamado"
                 />
               </div>
             </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-bold text-foreground">Valor Comercial</label>
+                  <span className="text-[10px] text-muted-foreground italic">Vazio = A combinar</span>
+                </div>
+                <div className="relative">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-muted-foreground">
+                    R$
+                  </span>
+                  <input
+                    type="text"
+                    placeholder="0,00"
+                    value={value}
+                    onChange={(e) => setValue(e.target.value)}
+                    className="h-9 w-full rounded-xl border border-border bg-muted/20 pl-9 pr-3 text-xs text-foreground font-bold placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                  />
+                </div>
+              </div>
 
-            <div>
-              <label className="block text-xs font-bold text-foreground mb-1">Qualificação</label>
-              <div className="flex h-9 items-center gap-1 px-1">
-                {[1, 2, 3, 4, 5].map((star) => (
-                  <SystemTooltip key={star} content={`Qualificação: ${star} ${star === 1 ? "estrela" : "estrelas"}`}>
-                    <button
-                      type="button"
-                      aria-label={`${star} ${star === 1 ? "estrela" : "estrelas"}`}
-                      onClick={() => setRating(star)}
-                      className="p-1 hover:scale-110 transition-transform cursor-pointer"
-                    >
-                      <Star
-                        className={`h-4 w-4 ${
-                          rating >= star
-                            ? "fill-primary text-primary"
-                            : "text-muted-foreground/30"
-                        }`}
-                      />
-                    </button>
-                  </SystemTooltip>
-                ))}
+              <div>
+                <label className="block text-xs font-bold text-foreground mb-1">Qualificação</label>
+                <div className="flex h-9 items-center gap-1 px-1">
+                  {[1, 2, 3, 4, 5].map((star) => (
+                    <SystemTooltip key={star} content={`Qualificação: ${star} ${star === 1 ? "estrela" : "estrelas"}`}>
+                      <button
+                        type="button"
+                        aria-label={`${star} ${star === 1 ? "estrela" : "estrelas"}`}
+                        onClick={() => setRating(star)}
+                        className="p-1 hover:scale-110 transition-transform cursor-pointer"
+                      >
+                        <Star
+                          className={`h-4 w-4 ${
+                            rating >= star
+                              ? "fill-primary text-primary"
+                              : "text-muted-foreground/30"
+                          }`}
+                        />
+                      </button>
+                    </SystemTooltip>
+                  ))}
+                </div>
               </div>
             </div>
-          </div>
+          )}
 
-          {/* Vendedor / Responsável */}
+          {/* Técnico / Vendedor Responsável */}
           <div>
-            <label className="block text-xs font-bold text-foreground mb-1">Vendedor Responsável</label>
+            <label className="block text-xs font-bold text-foreground mb-1">
+              {isServiceMode ? "Técnico / Responsável" : "Vendedor Responsável"}
+            </label>
             <Select value={operatorId || "__none__"} onValueChange={(val) => setOperatorId(val === "__none__" ? "" : val)}>
-              <SystemTooltip content="Selecionar vendedor responsável pela negociação">
+              <SystemTooltip content={isServiceMode ? "Selecionar técnico responsável pelo chamado" : "Selecionar vendedor responsável pela negociação"}>
                 <SelectTrigger className="h-9 w-full rounded-xl border border-border bg-muted/20 px-3 text-xs text-foreground font-semibold">
-                  <SelectValue placeholder="Selecione o vendedor responsável..." />
+                  <SelectValue placeholder={isServiceMode ? "Selecione o técnico responsável..." : "Selecione o vendedor responsável..."} />
                 </SelectTrigger>
               </SystemTooltip>
               <SelectContent>
                 <SelectItem value="__none__" className="text-xs text-muted-foreground">
-                  Sem vendedor atribuído
+                  {isServiceMode ? "Sem técnico atribuído" : "Sem vendedor atribuído"}
                 </SelectItem>
                 {operators.map((op) => (
                   <SelectItem key={op.id} value={op.id} className="text-xs font-medium">

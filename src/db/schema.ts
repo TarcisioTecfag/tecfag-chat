@@ -1163,6 +1163,9 @@ export const crmPipelines = pgTable("crm_pipelines", {
   id: text("id").primaryKey(),
   tenantId: text("tenant_id").references(() => tenants.id, { onDelete: "cascade" }).notNull(),
   name: text("name").notNull(),
+  mode: text("mode").default("commercial").notNull(), // 'commercial' | 'service'
+  serviceConfig: jsonb("service_config").$type<Record<string, unknown>>().default({}).notNull(),
+  protocolSequence: integer("protocol_sequence").default(0).notNull(),
   orderIndex: integer("order_index").default(0).notNull(),
   isDefault: boolean("is_default").default(false).notNull(),
   color: text("color").default("#0284c7").notNull(),
@@ -1201,6 +1204,9 @@ export const crmStageSettings = pgTable("crm_stage_settings", {
   description: text("description"),
   coolingEnabled: boolean("cooling_enabled").default(true).notNull(),
   coolingDays: integer("cooling_days").default(10).notNull(),
+  slaEnabled: boolean("sla_enabled").default(false).notNull(),
+  slaDuration: integer("sla_duration"),
+  slaUnit: text("sla_unit").default("hours").notNull(), // 'hours' | 'days'
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => ({
   tenantStageIdx: index("idx_crm_stage_settings_tenant_stage").on(table.tenantId, table.stageId),
@@ -1248,6 +1254,21 @@ export const crmDeals = pgTable("crm_deals", {
   lostAt: timestamp("lost_at"),
   closedAt: timestamp("closed_at"),
   closedByOperatorId: text("closed_by_operator_id").references(() => operators.id, { onDelete: "set null" }),
+  // Campos da Modalidade Pós-Venda / Suporte Técnico (0083)
+  protocolNumber: text("protocol_number"),
+  servicePriority: text("service_priority"), // 'baixa' | 'normal' | 'alta' | 'critica'
+  slaDueAt: timestamp("sla_due_at"),
+  slaPausedAt: timestamp("sla_paused_at"),
+  slaPausedTotalSeconds: integer("sla_paused_total_seconds").default(0).notNull(),
+  resolutionOutcome: text("resolution_outcome"),
+  isRetentionSaved: boolean("is_retention_saved").default(false).notNull(),
+  originDealId: text("origin_deal_id"),
+  reopenCount: integer("reopen_count").default(0).notNull(),
+  lastReopenedAt: timestamp("last_reopened_at"),
+  csatScore: integer("csat_score"), // 1..5
+  csatComment: text("csat_comment"),
+  csatSentAt: timestamp("csat_sent_at"),
+  csatRespondedAt: timestamp("csat_responded_at"),
   isLegacy: boolean("is_legacy").default(false).notNull(),
   isTest: boolean("is_test").default(false).notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -1267,6 +1288,9 @@ export const crmDeals = pgTable("crm_deals", {
   marketingSyncIdx: index("idx_crm_deals_marketing_sync").on(table.tenantId, table.isTest, table.updatedAt, table.id),
   marketingCreatedIdx: index("idx_crm_deals_marketing_created").on(table.tenantId, table.isTest, table.createdAt, table.id),
   marketingSectorsIdx: index("idx_crm_deals_marketing_sectors").on(table.tenantId, table.sectorOrigin, table.sectorCurrent),
+  serviceProtocolIdx: index("idx_crm_deals_tenant_protocol").on(table.tenantId, table.protocolNumber),
+  serviceOriginDealIdx: index("idx_crm_deals_tenant_origin_deal").on(table.tenantId, table.originDealId),
+  servicePipeSlaDueIdx: index("idx_crm_deals_tenant_pipe_sla_due").on(table.tenantId, table.pipelineId, table.slaDueAt),
 }));
 
 // ─── 14.6. PARTICIPANTES DA NEGOCIAÇÃO (Contatos N:N) ────────────────────────

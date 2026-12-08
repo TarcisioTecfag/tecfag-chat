@@ -230,6 +230,7 @@ import { Route as ApiCrmDealsDealIdFilesRouteImport } from './routes/api/crm/dea
 import { Route as ApiCrmDealsDealIdEvidenceRouteImport } from './routes/api/crm/deals/$dealId/evidence'
 import { Route as ApiCrmDealsDealIdEmailsRouteImport } from './routes/api/crm/deals/$dealId/emails'
 import { Route as ApiCrmDealsDealIdDuplicateRouteImport } from './routes/api/crm/deals/$dealId/duplicate'
+import { Route as ApiCrmDealsDealIdConvertToCommercialRouteImport } from './routes/api/crm/deals/$dealId/convert-to-commercial'
 import { Route as ApiCrmDealsDealIdConversationsRouteImport } from './routes/api/crm/deals/$dealId/conversations'
 import { Route as ApiCrmDealsDealIdContactsRouteImport } from './routes/api/crm/deals/$dealId/contacts'
 import { Route as ApiCrmDealsDealIdAiPriorityRouteImport } from './routes/api/crm/deals/$dealId/ai-priority'
@@ -1417,6 +1418,12 @@ const ApiCrmDealsDealIdDuplicateRoute =
     path: '/duplicate',
     getParentRoute: () => ApiCrmDealsDealIdRoute,
   } as any)
+const ApiCrmDealsDealIdConvertToCommercialRoute =
+  ApiCrmDealsDealIdConvertToCommercialRouteImport.update({
+    id: '/convert-to-commercial',
+    path: '/convert-to-commercial',
+    getParentRoute: () => ApiCrmDealsDealIdRoute,
+  } as any)
 const ApiCrmDealsDealIdConversationsRoute =
   ApiCrmDealsDealIdConversationsRouteImport.update({
     id: '/conversations',
@@ -1683,6 +1690,7 @@ export interface FileRoutesByFullPath {
   '/api/crm/deals/$dealId/ai-priority': typeof ApiCrmDealsDealIdAiPriorityRoute
   '/api/crm/deals/$dealId/contacts': typeof ApiCrmDealsDealIdContactsRoute
   '/api/crm/deals/$dealId/conversations': typeof ApiCrmDealsDealIdConversationsRoute
+  '/api/crm/deals/$dealId/convert-to-commercial': typeof ApiCrmDealsDealIdConvertToCommercialRoute
   '/api/crm/deals/$dealId/duplicate': typeof ApiCrmDealsDealIdDuplicateRoute
   '/api/crm/deals/$dealId/emails': typeof ApiCrmDealsDealIdEmailsRouteWithChildren
   '/api/crm/deals/$dealId/evidence': typeof ApiCrmDealsDealIdEvidenceRoute
@@ -1915,6 +1923,7 @@ export interface FileRoutesByTo {
   '/api/crm/deals/$dealId/ai-priority': typeof ApiCrmDealsDealIdAiPriorityRoute
   '/api/crm/deals/$dealId/contacts': typeof ApiCrmDealsDealIdContactsRoute
   '/api/crm/deals/$dealId/conversations': typeof ApiCrmDealsDealIdConversationsRoute
+  '/api/crm/deals/$dealId/convert-to-commercial': typeof ApiCrmDealsDealIdConvertToCommercialRoute
   '/api/crm/deals/$dealId/duplicate': typeof ApiCrmDealsDealIdDuplicateRoute
   '/api/crm/deals/$dealId/emails': typeof ApiCrmDealsDealIdEmailsRouteWithChildren
   '/api/crm/deals/$dealId/evidence': typeof ApiCrmDealsDealIdEvidenceRoute
@@ -2148,6 +2157,7 @@ export interface FileRoutesById {
   '/api/crm/deals/$dealId/ai-priority': typeof ApiCrmDealsDealIdAiPriorityRoute
   '/api/crm/deals/$dealId/contacts': typeof ApiCrmDealsDealIdContactsRoute
   '/api/crm/deals/$dealId/conversations': typeof ApiCrmDealsDealIdConversationsRoute
+  '/api/crm/deals/$dealId/convert-to-commercial': typeof ApiCrmDealsDealIdConvertToCommercialRoute
   '/api/crm/deals/$dealId/duplicate': typeof ApiCrmDealsDealIdDuplicateRoute
   '/api/crm/deals/$dealId/emails': typeof ApiCrmDealsDealIdEmailsRouteWithChildren
   '/api/crm/deals/$dealId/evidence': typeof ApiCrmDealsDealIdEvidenceRoute
@@ -2382,6 +2392,7 @@ export interface FileRouteTypes {
     | '/api/crm/deals/$dealId/ai-priority'
     | '/api/crm/deals/$dealId/contacts'
     | '/api/crm/deals/$dealId/conversations'
+    | '/api/crm/deals/$dealId/convert-to-commercial'
     | '/api/crm/deals/$dealId/duplicate'
     | '/api/crm/deals/$dealId/emails'
     | '/api/crm/deals/$dealId/evidence'
@@ -2614,6 +2625,7 @@ export interface FileRouteTypes {
     | '/api/crm/deals/$dealId/ai-priority'
     | '/api/crm/deals/$dealId/contacts'
     | '/api/crm/deals/$dealId/conversations'
+    | '/api/crm/deals/$dealId/convert-to-commercial'
     | '/api/crm/deals/$dealId/duplicate'
     | '/api/crm/deals/$dealId/emails'
     | '/api/crm/deals/$dealId/evidence'
@@ -2846,6 +2858,7 @@ export interface FileRouteTypes {
     | '/api/crm/deals/$dealId/ai-priority'
     | '/api/crm/deals/$dealId/contacts'
     | '/api/crm/deals/$dealId/conversations'
+    | '/api/crm/deals/$dealId/convert-to-commercial'
     | '/api/crm/deals/$dealId/duplicate'
     | '/api/crm/deals/$dealId/emails'
     | '/api/crm/deals/$dealId/evidence'
@@ -4590,6 +4603,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiCrmDealsDealIdDuplicateRouteImport
       parentRoute: typeof ApiCrmDealsDealIdRoute
     }
+    '/api/crm/deals/$dealId/convert-to-commercial': {
+      id: '/api/crm/deals/$dealId/convert-to-commercial'
+      path: '/convert-to-commercial'
+      fullPath: '/api/crm/deals/$dealId/convert-to-commercial'
+      preLoaderRoute: typeof ApiCrmDealsDealIdConvertToCommercialRouteImport
+      parentRoute: typeof ApiCrmDealsDealIdRoute
+    }
     '/api/crm/deals/$dealId/conversations': {
       id: '/api/crm/deals/$dealId/conversations'
       path: '/conversations'
@@ -4875,6 +4895,7 @@ interface ApiCrmDealsDealIdRouteChildren {
   ApiCrmDealsDealIdAiPriorityRoute: typeof ApiCrmDealsDealIdAiPriorityRoute
   ApiCrmDealsDealIdContactsRoute: typeof ApiCrmDealsDealIdContactsRoute
   ApiCrmDealsDealIdConversationsRoute: typeof ApiCrmDealsDealIdConversationsRoute
+  ApiCrmDealsDealIdConvertToCommercialRoute: typeof ApiCrmDealsDealIdConvertToCommercialRoute
   ApiCrmDealsDealIdDuplicateRoute: typeof ApiCrmDealsDealIdDuplicateRoute
   ApiCrmDealsDealIdEmailsRoute: typeof ApiCrmDealsDealIdEmailsRouteWithChildren
   ApiCrmDealsDealIdEvidenceRoute: typeof ApiCrmDealsDealIdEvidenceRoute
@@ -4892,6 +4913,8 @@ const ApiCrmDealsDealIdRouteChildren: ApiCrmDealsDealIdRouteChildren = {
   ApiCrmDealsDealIdAiPriorityRoute: ApiCrmDealsDealIdAiPriorityRoute,
   ApiCrmDealsDealIdContactsRoute: ApiCrmDealsDealIdContactsRoute,
   ApiCrmDealsDealIdConversationsRoute: ApiCrmDealsDealIdConversationsRoute,
+  ApiCrmDealsDealIdConvertToCommercialRoute:
+    ApiCrmDealsDealIdConvertToCommercialRoute,
   ApiCrmDealsDealIdDuplicateRoute: ApiCrmDealsDealIdDuplicateRoute,
   ApiCrmDealsDealIdEmailsRoute: ApiCrmDealsDealIdEmailsRouteWithChildren,
   ApiCrmDealsDealIdEvidenceRoute: ApiCrmDealsDealIdEvidenceRoute,

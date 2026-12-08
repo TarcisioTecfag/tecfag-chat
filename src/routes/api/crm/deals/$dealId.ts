@@ -111,8 +111,12 @@ export const Route = createFileRoute("/api/crm/deals/$dealId")({
             body.accountId !== undefined ||
             body.rating !== undefined ||
             body.source !== undefined ||
-            body.campaign !== undefined
-            || body.customFields !== undefined
+            body.campaign !== undefined ||
+            body.servicePriority !== undefined ||
+            body.slaDueAt !== undefined ||
+            body.resolutionOutcome !== undefined ||
+            body.isRetentionSaved !== undefined ||
+            body.customFields !== undefined
           ) {
             const editPerm = requireCrmPermission(session, "canEditDeals");
             if (editPerm) return editPerm;
@@ -181,6 +185,16 @@ export const Route = createFileRoute("/api/crm/deals/$dealId")({
             lossReason: body.lossReason,
             pausedReason: body.pausedReason,
             winReason: body.winReason,
+            servicePriority: body.servicePriority,
+            slaDueAt:
+              body.slaDueAt === null
+                ? null
+                : body.slaDueAt
+                  ? new Date(body.slaDueAt)
+                  : undefined,
+            resolutionOutcome: body.resolutionOutcome,
+            isRetentionSaved:
+              typeof body.isRetentionSaved === "boolean" ? body.isRetentionSaved : undefined,
             expectedVersion: body.expectedVersion,
             customFields: body.customFields,
           }, session.operator.role !== "admin" && !session.permissions?.crm?.canViewAllDeals ? session.operator.id : undefined);

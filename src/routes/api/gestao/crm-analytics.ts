@@ -28,6 +28,13 @@ import {
 } from "../../../lib/access-control/crm-record-access";
 import { buildConsultantAvatarResolver } from "../../../lib/commercial/avatar-matcher";
 import { getGestaoResponseCache } from "../../../lib/gestao-response-cache";
+import {
+  computeEffectiveResolutionSeconds,
+  computeServiceSlaSnapshot,
+  isRetentionOutcome,
+  normalizePipelineMode,
+  normalizeServiceConfig,
+} from "../../../lib/crm/service-pipeline-policy";
 
 const crmAnalyticsCache = getGestaoResponseCache<string>("gestao:crm-analytics", {
   ttlMs: 30_000,
@@ -222,6 +229,8 @@ export const Route = createFileRoute("/api/gestao/crm-analytics")({
                   id: crmPipelines.id,
                   name: crmPipelines.name,
                   orderIndex: crmPipelines.orderIndex,
+                  mode: crmPipelines.mode,
+                  serviceConfig: crmPipelines.serviceConfig,
                   coolingDays: crmPipelines.coolingDays,
                 })
                 .from(crmPipelines)
@@ -250,6 +259,9 @@ export const Route = createFileRoute("/api/gestao/crm-analytics")({
                   objective: crmStageSettings.objective,
                   coolingEnabled: crmStageSettings.coolingEnabled,
                   coolingDays: crmStageSettings.coolingDays,
+                  slaEnabled: crmStageSettings.slaEnabled,
+                  slaDuration: crmStageSettings.slaDuration,
+                  slaUnit: crmStageSettings.slaUnit,
                 })
                 .from(crmStageSettings)
                 .where(eq(crmStageSettings.tenantId, tenantId))
@@ -272,6 +284,16 @@ export const Route = createFileRoute("/api/gestao/crm-analytics")({
                   lossReason: crmDeals.lossReason,
                   pausedReason: crmDeals.pausedReason,
                   aiPriorityLevel: crmDeals.aiPriorityLevel,
+                  protocolNumber: crmDeals.protocolNumber,
+                  servicePriority: crmDeals.servicePriority,
+                  slaDueAt: crmDeals.slaDueAt,
+                  slaPausedAt: crmDeals.slaPausedAt,
+                  slaPausedTotalSeconds: crmDeals.slaPausedTotalSeconds,
+                  resolutionOutcome: crmDeals.resolutionOutcome,
+                  isRetentionSaved: crmDeals.isRetentionSaved,
+                  originDealId: crmDeals.originDealId,
+                  reopenCount: crmDeals.reopenCount,
+                  csatScore: crmDeals.csatScore,
                   lastActivityAt: crmDeals.lastActivityAt,
                   closedAt: crmDeals.closedAt,
                   createdAt: crmDeals.createdAt,
@@ -1639,7 +1661,446 @@ export const Route = createFileRoute("/api/gestao/crm-analytics")({
             .sort((a, b) => b.urgencyScore - a.urgencyScore || b.value - a.value)
             .slice(0, 35);
 
+          // ── MODO ANALYTICS PÓS-VENDA / SUPORTE TÉCNICO (ONDA 2) ──────────────────────
+          const selectedScopePipelines =
+            effectiveFilterPipelineId !== "all"
+              ? visiblePipelines.filter((p) => p.id === effectiveFilterPipelineId)
+              : visiblePipelines;
+          const analyticsMode: "commercial" | "service" =
+            selectedScopePipelines.length > 0 &&
+            selectedScopePipelines.every((p) => normalizePipelineMode(p.mode) === "service")
+              ? "service"
+              : "commercial";
+
+          let serviceMetrics: Record<string, unknown> | null = null;
+          if (analyticsMode === "service") {
+            let activeCount = 0;
+            let waitingCount = 0;
+            let criticalCount = 0;
+            let highCount = 0;
+            let overdueSlaCount = 0;
+            let warningSlaCount = 0;
+            let openedPeriodCount = 0;
+            let resolvedPeriodCount = 0;
+            let canceledPeriodCount = 0;
+            let slaMetCount = 0;
+            let slaMissedCount = 0;
+            let overdueHoursSum = 0;
+            let overdueHoursSample = 0;
+            let retentionSavedCount = 0;
+            let reopenedCount = 0;
+            let totalReopens = 0;
+            let csatSum = 0;
+            let csatCount = 0;
+            let csatPositiveCount = 0;
+
+            const resolutionHoursSamples: number[] = [];
+            const outcomesMap = new Map<string, number>();
+            const cancelReasonsMap = new Map<string, number>();
+            const recurrentAccMap = new Map<
+              string,
+              { accountId: string; accountName: string; ticketsCount: number; openCount: number; resolvedCount: number }
+            >();
+            const stageBottleneckMap = new Map<
+              string,
+              {
+                stageId: string;
+                stageName: string;
+                pipelineName: string;
+                openCount: number;
+                waitingCount: number;
+                overdueSlaCount: number;
+                criticalCount: number;
+                ageHoursSum: number;
+                slaLabel: string;
+              }
+            >();
+            const techMap = new Map<
+              string,
+              {
+                operatorId: string;
+                name: string;
+                avatar: string;
+                openCount: number;
+                waitingCount: number;
+                resolvedPeriodCount: number;
+                canceledPeriodCount: number;
+                overdueSlaCount: number;
+                slaMetCount: number;
+                slaMissedCount: number;
+                resolutionHoursSum: number;
+                resolutionHoursSample: number;
+                retentionSavedCount: number;
+                conversionsGeneratedCount: number;
+                reopenCount: number;
+                csatSum: number;
+                csatCount: number;
+              }
+            >();
+
+            const avatarResolver = buildConsultantAvatarResolver(rawOperators);
+            const ensureTech = (opId: string | null) => {
+              const key = opId || "__unassigned__";
+              let entry = techMap.get(key);
+              if (!entry) {
+                const op = opId ? operatorById.get(opId) : undefined;
+                entry = {
+                  operatorId: key,
+                  name: op?.name || "Sem Responsável",
+                  avatar: op ? avatarResolver(op.id, op.name) || op.avatar || "" : "",
+                  openCount: 0,
+                  waitingCount: 0,
+                  resolvedPeriodCount: 0,
+                  canceledPeriodCount: 0,
+                  overdueSlaCount: 0,
+                  slaMetCount: 0,
+                  slaMissedCount: 0,
+                  resolutionHoursSum: 0,
+                  resolutionHoursSample: 0,
+                  retentionSavedCount: 0,
+                  conversionsGeneratedCount: 0,
+                  reopenCount: 0,
+                  csatSum: 0,
+                  csatCount: 0,
+                };
+                techMap.set(key, entry);
+              }
+              return entry;
+            };
+
+            for (const st of visibleStages) {
+              if (!selectedScopePipelines.some((p) => p.id === st.pipelineId)) continue;
+              if (st.isWinStage || st.isLossStage) continue;
+              const pipe = pipelineById.get(st.pipelineId);
+              const stSet = stageSettingsByStageId.get(st.id);
+              const svcCfg = normalizeServiceConfig(pipe?.serviceConfig);
+              const slaLabel =
+                stSet?.slaEnabled && stSet.slaDuration
+                  ? `${stSet.slaDuration}${stSet.slaUnit === "days" ? "d" : "h"}`
+                  : `${svcCfg.defaultSlaHours}h`;
+              stageBottleneckMap.set(st.id, {
+                stageId: st.id,
+                stageName: st.name,
+                pipelineName: pipe?.name || "Suporte",
+                openCount: 0,
+                waitingCount: 0,
+                overdueSlaCount: 0,
+                criticalCount: 0,
+                ageHoursSum: 0,
+                slaLabel,
+              });
+            }
+
+            // Oportunidades comerciais geradas a partir dos chamados de serviço em escopo
+            const conversionsBySourceDeal = new Map<string, { total: number; won: number; wonValue: number }>();
+            let generatedOpportunitiesCount = 0;
+            let generatedWonCount = 0;
+            let generatedWonValue = 0;
+            for (const d of rawDeals) {
+              if (!d.originDealId || !scopedDealIds.has(d.originDealId)) continue;
+              const createdAt = new Date(d.createdAt);
+              if (!isPeriodAll && createdAt < periodRange.start) continue;
+              generatedOpportunitiesCount += 1;
+              const v = parseDealValue(d.value);
+              if (d.status === "won") {
+                generatedWonCount += 1;
+                generatedWonValue += v;
+              }
+              const prev = conversionsBySourceDeal.get(d.originDealId) || { total: 0, won: 0, wonValue: 0 };
+              prev.total += 1;
+              if (d.status === "won") {
+                prev.won += 1;
+                prev.wonValue += v;
+              }
+              conversionsBySourceDeal.set(d.originDealId, prev);
+            }
+
+            for (const d of scopedDeals) {
+              const pipe = pipelineById.get(d.pipelineId);
+              const stage = stageById.get(d.stageId);
+              const svcCfg = normalizeServiceConfig(pipe?.serviceConfig);
+              const createdAt = new Date(d.createdAt);
+              const isHistoricalBackfill = d.resolutionOutcome === "Finalizado (histórico)";
+              const slaSnap = computeServiceSlaSnapshot(d, {
+                fallbackSlaHours: svcCfg.defaultSlaHours,
+                now,
+              });
+              const tech = ensureTech(d.operatorId || null);
+
+              if (isPeriodAll || createdAt >= periodRange.start) {
+                openedPeriodCount += 1;
+              }
+
+              const srcConv = conversionsBySourceDeal.get(d.id);
+              if (srcConv) {
+                tech.conversionsGeneratedCount += srcConv.total;
+              }
+
+              const dealReopens = Math.max(0, Number(d.reopenCount || 0));
+              if (dealReopens > 0) {
+                reopenedCount += 1;
+                totalReopens += dealReopens;
+                tech.reopenCount += dealReopens;
+              }
+
+              if (d.accountId) {
+                const acc = accountById.get(d.accountId);
+                if (acc) {
+                  let rec = recurrentAccMap.get(d.accountId);
+                  if (!rec) {
+                    rec = {
+                      accountId: d.accountId,
+                      accountName: acc.name,
+                      ticketsCount: 0,
+                      openCount: 0,
+                      resolvedCount: 0,
+                    };
+                    recurrentAccMap.set(d.accountId, rec);
+                  }
+                  if (isPeriodAll || createdAt >= periodRange.start || d.status === "open" || d.status === "paused") {
+                    rec.ticketsCount += 1;
+                    if (d.status === "open" || d.status === "paused") rec.openCount += 1;
+                    if (d.status === "won") rec.resolvedCount += 1;
+                  }
+                }
+              }
+
+              if (d.status === "open" && !stage?.isWinStage && !stage?.isLossStage) {
+                activeCount += 1;
+                tech.openCount += 1;
+                if (d.servicePriority === "critica") criticalCount += 1;
+                if (d.servicePriority === "alta") highCount += 1;
+                if (slaSnap.state === "breached") {
+                  overdueSlaCount += 1;
+                  tech.overdueSlaCount += 1;
+                  if (slaSnap.overdueSeconds) {
+                    overdueHoursSum += slaSnap.overdueSeconds / 3600;
+                    overdueHoursSample += 1;
+                  }
+                } else if (slaSnap.state === "warning") {
+                  warningSlaCount += 1;
+                }
+
+                const bn = stageBottleneckMap.get(d.stageId);
+                if (bn) {
+                  bn.openCount += 1;
+                  if (slaSnap.state === "breached") bn.overdueSlaCount += 1;
+                  if (d.servicePriority === "critica") bn.criticalCount += 1;
+                  const stageEnteredAt = lastStageChangedAtMap.get(d.id) || createdAt;
+                  bn.ageHoursSum += Math.max(0, (now.getTime() - stageEnteredAt.getTime()) / 3600000);
+                }
+              } else if (d.status === "paused") {
+                waitingCount += 1;
+                tech.waitingCount += 1;
+                const bn = stageBottleneckMap.get(d.stageId);
+                if (bn) bn.waitingCount += 1;
+              } else if (d.status === "won") {
+                const closedAt = getClosedDate(d);
+                if (isPeriodAll || closedAt >= periodRange.start) {
+                  resolvedPeriodCount += 1;
+                  tech.resolvedPeriodCount += 1;
+                  const outLabel = (d.resolutionOutcome || "Sem desfecho informado").trim();
+                  outcomesMap.set(outLabel, (outcomesMap.get(outLabel) || 0) + 1);
+
+                  if (isRetentionOutcome(d.resolutionOutcome, d.isRetentionSaved)) {
+                    retentionSavedCount += 1;
+                    tech.retentionSavedCount += 1;
+                  }
+
+                  if (!isHistoricalBackfill) {
+                    const effSec = computeEffectiveResolutionSeconds(d);
+                    if (effSec !== null) {
+                      const effHours = Math.round((effSec / 3600) * 10) / 10;
+                      resolutionHoursSamples.push(effHours);
+                      tech.resolutionHoursSum += effHours;
+                      tech.resolutionHoursSample += 1;
+                    }
+                    if (slaSnap.state === "met") {
+                      slaMetCount += 1;
+                      tech.slaMetCount += 1;
+                    } else if (slaSnap.state === "missed") {
+                      slaMissedCount += 1;
+                      tech.slaMissedCount += 1;
+                      if (slaSnap.overdueSeconds) {
+                        overdueHoursSum += slaSnap.overdueSeconds / 3600;
+                        overdueHoursSample += 1;
+                      }
+                    }
+                  }
+
+                  if (typeof d.csatScore === "number" && d.csatScore >= 1 && d.csatScore <= 5) {
+                    csatSum += d.csatScore;
+                    csatCount += 1;
+                    if (d.csatScore >= 4) csatPositiveCount += 1;
+                    tech.csatSum += d.csatScore;
+                    tech.csatCount += 1;
+                  }
+                }
+              } else if (d.status === "lost") {
+                const closedAt = getClosedDate(d);
+                if (isPeriodAll || closedAt >= periodRange.start) {
+                  canceledPeriodCount += 1;
+                  tech.canceledPeriodCount += 1;
+                  const reasonLabel = (d.lossReason || "Motivo não informado").trim();
+                  cancelReasonsMap.set(reasonLabel, (cancelReasonsMap.get(reasonLabel) || 0) + 1);
+                }
+              }
+            }
+
+            resolutionHoursSamples.sort((a, b) => a - b);
+            const avgResolutionHours =
+              resolutionHoursSamples.length > 0
+                ? Math.round(
+                    (resolutionHoursSamples.reduce((acc, v) => acc + v, 0) / resolutionHoursSamples.length) * 10,
+                  ) / 10
+                : null;
+            const medianResolutionHours =
+              resolutionHoursSamples.length > 0
+                ? resolutionHoursSamples[Math.floor(resolutionHoursSamples.length / 2)]
+                : null;
+            const slaSampleCount = slaMetCount + slaMissedCount;
+            const slaComplianceRatePct =
+              slaSampleCount > 0 ? Math.round((slaMetCount / slaSampleCount) * 100) : null;
+            const closedServiceTotal = resolvedPeriodCount + canceledPeriodCount;
+            const serviceResolutionRatePct =
+              closedServiceTotal > 0
+                ? Math.round((resolvedPeriodCount / closedServiceTotal) * 100)
+                : openedPeriodCount + resolvedPeriodCount > 0
+                  ? Math.round((resolvedPeriodCount / (openedPeriodCount + resolvedPeriodCount)) * 100)
+                  : 0;
+
+            serviceMetrics = {
+              backlog: {
+                activeCount,
+                waitingCount,
+                criticalCount,
+                highCount,
+                overdueSlaCount,
+                warningSlaCount,
+              },
+              resolution: {
+                openedPeriodCount,
+                resolvedPeriodCount,
+                canceledPeriodCount,
+                resolutionRatePct: serviceResolutionRatePct,
+                avgResolutionHours,
+                medianResolutionHours,
+                netResolutionSampleCount: resolutionHoursSamples.length,
+              },
+              sla: {
+                complianceRatePct: slaComplianceRatePct,
+                metCount: slaMetCount,
+                missedCount: slaMissedCount,
+                sampleCount: slaSampleCount,
+                avgOverdueHours:
+                  overdueHoursSample > 0
+                    ? Math.round((overdueHoursSum / overdueHoursSample) * 10) / 10
+                    : 0,
+              },
+              conversionAndRetention: {
+                retentionSavedCount,
+                retentionRatePct:
+                  resolvedPeriodCount > 0
+                    ? Math.round((retentionSavedCount / resolvedPeriodCount) * 100)
+                    : 0,
+                generatedOpportunitiesCount,
+                generatedWonCount,
+                generatedWonValue: Math.round(generatedWonValue),
+              },
+              reopen: {
+                reopenedCount,
+                totalReopens,
+                reopenRatePct:
+                  resolvedPeriodCount + activeCount > 0
+                    ? Math.round((reopenedCount / (resolvedPeriodCount + activeCount)) * 100)
+                    : 0,
+                recurrentAccounts: Array.from(recurrentAccMap.values())
+                  .filter((r) => r.ticketsCount >= 2)
+                  .sort((a, b) => b.ticketsCount - a.ticketsCount || b.openCount - a.openCount)
+                  .slice(0, 8),
+              },
+              csat: {
+                responsesCount: csatCount,
+                avgScore: csatCount > 0 ? Math.round((csatSum / csatCount) * 10) / 10 : null,
+                positiveRatePct:
+                  csatCount > 0 ? Math.round((csatPositiveCount / csatCount) * 100) : null,
+              },
+              outcomesBreakdown: Array.from(outcomesMap.entries())
+                .map(([outcome, count]) => ({
+                  outcome,
+                  count,
+                  sharePct:
+                    resolvedPeriodCount > 0 ? Math.round((count / resolvedPeriodCount) * 100) : 0,
+                }))
+                .sort((a, b) => b.count - a.count)
+                .slice(0, 10),
+              cancelReasonsBreakdown: Array.from(cancelReasonsMap.entries())
+                .map(([reason, count]) => ({
+                  reason,
+                  count,
+                  sharePct:
+                    canceledPeriodCount > 0 ? Math.round((count / canceledPeriodCount) * 100) : 0,
+                }))
+                .sort((a, b) => b.count - a.count)
+                .slice(0, 10),
+              stageBottlenecks: Array.from(stageBottleneckMap.values())
+                .map((s) => ({
+                  stageId: s.stageId,
+                  stageName: s.stageName,
+                  pipelineName: s.pipelineName,
+                  openCount: s.openCount,
+                  waitingCount: s.waitingCount,
+                  overdueSlaCount: s.overdueSlaCount,
+                  criticalCount: s.criticalCount,
+                  avgAgeHours:
+                    s.openCount > 0 ? Math.round((s.ageHoursSum / s.openCount) * 10) / 10 : 0,
+                  slaLabel: s.slaLabel,
+                }))
+                .sort((a, b) => b.openCount - a.openCount || b.overdueSlaCount - a.overdueSlaCount),
+              technicianRanking: Array.from(techMap.values())
+                .filter(
+                  (t) =>
+                    t.openCount > 0 ||
+                    t.waitingCount > 0 ||
+                    t.resolvedPeriodCount > 0 ||
+                    t.canceledPeriodCount > 0,
+                )
+                .map((t) => {
+                  const tSlaSample = t.slaMetCount + t.slaMissedCount;
+                  return {
+                    operatorId: t.operatorId,
+                    name: t.name,
+                    avatar: t.avatar,
+                    openCount: t.openCount,
+                    waitingCount: t.waitingCount,
+                    resolvedPeriodCount: t.resolvedPeriodCount,
+                    canceledPeriodCount: t.canceledPeriodCount,
+                    overdueSlaCount: t.overdueSlaCount,
+                    slaCompliancePct:
+                      tSlaSample > 0 ? Math.round((t.slaMetCount / tSlaSample) * 100) : null,
+                    slaSampleCount: tSlaSample,
+                    avgResolutionHours:
+                      t.resolutionHoursSample > 0
+                        ? Math.round((t.resolutionHoursSum / t.resolutionHoursSample) * 10) / 10
+                        : null,
+                    retentionSavedCount: t.retentionSavedCount,
+                    conversionsGeneratedCount: t.conversionsGeneratedCount,
+                    reopenCount: t.reopenCount,
+                    csatAvg:
+                      t.csatCount > 0 ? Math.round((t.csatSum / t.csatCount) * 10) / 10 : null,
+                    csatCount: t.csatCount,
+                  };
+                })
+                .sort(
+                  (a, b) =>
+                    b.resolvedPeriodCount - a.resolvedPeriodCount || b.openCount - a.openCount,
+                ),
+            };
+          }
+
           return JSON.stringify({
+              analyticsMode,
+              serviceMetrics,
               filters: {
                 pipelines: visiblePipelines.map((p) => {
                   const stat = pipelineStatsForFilter.get(p.id) || {
@@ -1650,6 +2111,7 @@ export const Route = createFileRoute("/api/gestao/crm-analytics")({
                   return {
                     id: p.id,
                     name: p.name,
+                    mode: normalizePipelineMode(p.mode),
                     orderIndex: p.orderIndex,
                     dealsCount: stat.total,
                     openCount: stat.openCount,

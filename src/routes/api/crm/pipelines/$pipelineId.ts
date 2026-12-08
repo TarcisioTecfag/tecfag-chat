@@ -68,15 +68,38 @@ export const Route = createFileRoute("/api/crm/pipelines/$pipelineId")({
           const { pipelineId } = params as unknown as { pipelineId: string };
           const body = await request.json().catch(() => ({}));
 
+          if (body.action === "regularize_terminal_deals") {
+            const result = await crmService.regularizeServiceTerminalDeals(
+              tenantId,
+              pipelineId,
+              session.operator.id,
+            );
+            return new Response(JSON.stringify(result), {
+              headers: { ...corsHeaders, "Content-Type": "application/json" },
+            });
+          }
+
           const updated = await crmService.updatePipeline(tenantId, pipelineId, {
             name: body.name,
+            mode: body.mode,
+            serviceConfig: body.serviceConfig,
             orderIndex: body.orderIndex,
             isDefault: body.isDefault,
             color: body.color,
             coolingDays: body.coolingDays,
           });
 
-          return new Response(JSON.stringify({ pipeline: updated }), {
+          let regularizedCount = 0;
+          if (body.regularizeTerminalDeals === true && updated.mode === "service") {
+            const reg = await crmService.regularizeServiceTerminalDeals(
+              tenantId,
+              pipelineId,
+              session.operator.id,
+            );
+            regularizedCount = reg.regularizedCount;
+          }
+
+          return new Response(JSON.stringify({ pipeline: updated, regularizedCount }), {
             headers: { ...corsHeaders, "Content-Type": "application/json" },
           });
         } catch (err: any) {
