@@ -600,6 +600,18 @@ export function summarizeMcpToolResult(toolName: string, data: any): string {
         return `Sussurro (${data.priority || "normal"}) enviado para ${Number(data.deliveredCount ?? 0)} operador(es)${data.context?.deal?.title ? ` · lead "${data.context.deal.title}"` : ""}${data.idempotentReplay ? " [replay idempotente]" : ""}`;
       case "list_operator_whispers":
         return `${Number(data.returnedCount ?? 0)} sussurro(s) listado(s) (${Number(data.summary?.pendingAckCount ?? 0)} pendente(s) de ciência · ${Number(data.summary?.acknowledgedCount ?? 0)} confirmado(s))`;
+      case "get_quality_nps_overview":
+        return `Qualidade & NPS IA (${data.scope?.label || "escopo"} · ${data.period?.currentLabel || ""}): NPS ${data.nps?.npsIndex ?? "—"} (média ${data.nps?.avgNps10 ?? "—"}/10 · ${Number(data.nps?.total ?? 0)} aval.) · QA ${data.nps?.avgQaScore100 ?? "—"} · ${Number(data.missingPartsSummary?.totalActiveSignals ?? 0)} peça(s) faltante(s)`;
+      case "inspect_quality_audits_with_evidence":
+        return `${Number(data.returnedCount ?? data.items?.length ?? 0)} auditoria(s) de NPS/Qualidade inspecionada(s) com evidências reais (${Number(data.factCheckSummary?.totalWithDivergenceSignals ?? 0)} com alerta de divergência)`;
+      case "get_recurrences_and_machines_audit":
+        return `Recorrências (${data.scopeLabel || ""}): ${Number(data.totals?.classifiedCount ?? 0)}/${Number(data.totals?.totalDoneAuditsInPeriod ?? 0)} classificada(s) em ${Number(data.byCategory?.length ?? 0)} categoria(s) e ${Number(data.byMachine?.length ?? 0)} máquina(s)`;
+      case "get_missing_parts_signals_audit":
+        return `Peças faltantes (${data.scopeLabel || ""}): ${Number(data.kpis?.totalActiveSignals ?? 0)} sinal(is) ativo(s) em ${Number(data.kpis?.distinctPartsCount ?? 0)} item(ns) distinto(s) (${Number(data.kpis?.falsePositiveCount ?? 0)} falso(s) positivo(s))`;
+      case "get_gestao_highlights_and_deck_preview":
+        return `Prévia Destaques & Deck 1:1 (${data.mode || "team"} · ${data.scopeLabel || ""} · ${data.period?.periodLabel || ""}): ${Number(data.operators?.length ?? 0)} operador(es), NPS ${data.executive?.npsIndex ?? "—"}, mediana ${data.executive?.medianResponseSeconds ?? "—"}s`;
+      case "manage_quality_audit_operations":
+        return `Operação Qualidade (${data.action || ""}) concluída${data.enqueuedCount !== undefined ? ` · ${Number(data.enqueuedCount)} conversa(s) enfileirada(s)` : data.updatedCount !== undefined ? ` · ${Number(data.updatedCount)} sinal(is) atualizado(s)` : data.conversationId ? ` · conversa ${data.conversationId}` : ""}`;
       case "create_crm_deal":
         return `Negociação "${data.title || data.dealId}" criada na etapa "${data.stageName || data.stageId}" (${data.dealId})`;
       case "update_crm_deal_stage":

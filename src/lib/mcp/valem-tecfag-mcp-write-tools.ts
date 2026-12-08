@@ -139,6 +139,12 @@ import {
   executeMarketingAuditMcpTool,
   isMarketingAuditMcpTool,
 } from "./valem-tecfag-mcp-marketing-audit-tools";
+import {
+  MCP_QUALITY_TOOLS,
+  MCP_QUALITY_TOOL_LABELS_PT,
+  executeQualityMcpTool,
+  isQualityMcpTool,
+} from "./valem-tecfag-mcp-quality-tools";
 
 export type McpToolAccessKind = "read" | "write";
 
@@ -1278,6 +1284,7 @@ export const MCP_EXTENDED_TOOLS: McpToolDefinition[] = [
   ...MCP_SITE_CHANNEL_TOOLS,
   ...MCP_WHISPER_TOOLS,
   ...MCP_MARKETING_AUDIT_TOOLS,
+  ...MCP_QUALITY_TOOLS,
 ];
 
 export const MCP_EXTENDED_TOOL_LABELS_PT: Record<string, string> = {
@@ -1324,6 +1331,7 @@ export const MCP_EXTENDED_TOOL_LABELS_PT: Record<string, string> = {
   ...MCP_SITE_CHANNEL_TOOL_LABELS_PT,
   ...MCP_WHISPER_TOOL_LABELS_PT,
   ...MCP_MARKETING_AUDIT_TOOL_LABELS_PT,
+  ...MCP_QUALITY_TOOL_LABELS_PT,
 };
 
 const EXTENDED_TOOL_NAMES = new Set(MCP_EXTENDED_TOOLS.map((t) => t.name));
@@ -4852,6 +4860,9 @@ export async function executeExtendedMcpTool(
       }
       if (isMarketingAuditMcpTool(name)) {
         return executeMarketingAuditMcpTool(name, args, tenantId, actor);
+      }
+      if (isQualityMcpTool(name)) {
+        return executeQualityMcpTool(name, args, tenantId, actor);
       }
       throw new Error(`Ferramenta estendida desconhecida: '${name}'.`);
   }

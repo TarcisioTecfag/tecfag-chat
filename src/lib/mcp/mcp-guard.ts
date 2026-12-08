@@ -65,6 +65,8 @@ export const HEAVY_MCP_TOOLS = new Set<string>([
   "get_marketing_audit_batch",
   "get_fagner_triage_audit_batch",
   "get_fagner_triage_sweep",
+  "inspect_quality_audits_with_evidence",
+  "get_gestao_highlights_and_deck_preview",
   "batch_upsert_crm_deals",
   "query_knowledge_rag",
 ]);
