@@ -574,3 +574,19 @@ export function resolveAuditTrendDate(params: {
     new Date()
   );
 }
+
+/**
+ * Identifica erros permanentes de inelegibilidade (transcrição curta, apenas
+ * histórico legado rd_conversas ou sem interação humana) para impedir retries
+ * infinitos no auto-scan e evitar falso alarme no contador de pendentes.
+ */
+export function isPermanentIneligibleAuditError(errorMessage: string | null | undefined): boolean {
+  const msg = (errorMessage || "").toLowerCase();
+  if (!msg) return false;
+  return (
+    msg.includes("muito curta") ||
+    msg.includes("legado") ||
+    msg.includes("rd_conversas") ||
+    msg.includes("sem interação de consultor humano")
+  );
+}

@@ -5,6 +5,7 @@ import {
   computeBusinessSecondsBetween,
   computeCycleBusinessSlaMetrics,
   isNonExpectingClientCourtesy,
+  isPermanentIneligibleAuditError,
   parseAuditManagerAck,
   resolveAuditTrendDate,
   resolveFactualLongResponseGap,
@@ -589,5 +590,48 @@ describe("Calibração Factual 0082 v2 — Corte de Ciclo, SLA Útil, Peças & N
         createdAt: new Date("2026-12-01T10:00:00.000Z"),
       }).toISOString(),
     ).toBe("2026-12-08T18:00:00.000Z");
+  });
+
+  test("automação 30d: isPermanentIneligibleAuditError separa erros permanentes de transitórios e banner não exibe aviso pré-NPS", () => {
+    expect(
+      isPermanentIneligibleAuditError(
+        "Conversa possui apenas histórico legado importado (rd_conversas), sem atendimento nativo no sistema.",
+      ),
+    ).toBe(true);
+    expect(
+      isPermanentIneligibleAuditError(
+        "Transcrição muito curta no ciclo ativo (menos de 3 mensagens visíveis entre cliente e consultor).",
+      ),
+    ).toBe(true);
+    expect(
+      isPermanentIneligibleAuditError(
+        "Ciclo recente sem interação de consultor humano (apenas bot ou mensagens sem resposta).",
+      ),
+    ).toBe(true);
+    expect(isPermanentIneligibleAuditError("Vertex AI 429 Resource Exhausted")).toBe(false);
+    expect(isPermanentIneligibleAuditError(null)).toBe(false);
+
+    const auditSvc = readFileSync(resolve(process.cwd(), "src/lib/audit-service.ts"), "utf8");
+    const qaRoute = readFileSync(
+      resolve(process.cwd(), "src/routes/api/gestao/quality-analytics.ts"),
+      "utf8",
+    );
+    const mcpTools = readFileSync(
+      resolve(process.cwd(), "src/lib/mcp/valem-tecfag-mcp-quality-tools.ts"),
+      "utf8",
+    );
+    const uiTab = readFileSync(
+      resolve(process.cwd(), "src/components/chat/QualityAndRecurrencesTab.tsx"),
+      "utf8",
+    );
+
+    expect(auditSvc).toContain("INTERVAL '30 days'");
+    expect(auditSvc).toContain("OR (a.status = 'done' AND a.nps_score IS NULL)");
+    expect(auditSvc).toContain("curr.npsScore === null");
+    expect(auditSvc).toContain("initialScanTimeout");
+    expect(qaRoute).toContain("c.queue_state = 'finalizados'");
+    expect(qaRoute).toContain("ac.last_msg_at <= NOW() - INTERVAL '24 hours'");
+    expect(mcpTools).toContain("ac.last_msg_at <= NOW() - INTERVAL '24 hours'");
+    expect(uiTab).not.toContain("pré-NPS ficam de fora");
   });
 });

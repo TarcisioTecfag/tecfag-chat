@@ -780,7 +780,9 @@ export async function executeQualityMcpTool(
         `),
           db.execute(sql`
           WITH active_convs AS (
-            SELECT m.conversation_id
+            SELECT
+              m.conversation_id,
+              MAX(m.sent_at) AS last_msg_at
             FROM messages m
             WHERE m.tenant_id = ${tenantId}
               AND m.is_internal_note = false
@@ -795,7 +797,28 @@ export async function executeQualityMcpTool(
           )
           SELECT
             COUNT(*)::int AS total_eligible_in_period,
-            COUNT(*) FILTER (WHERE a.id IS NULL OR a.status = 'error' OR (a.status = 'done' AND a.nps_score IS NULL))::int AS pending_without_nps
+            COUNT(*) FILTER (
+              WHERE (
+                c.queue_state = 'finalizados'
+                OR ac.last_msg_at <= NOW() - INTERVAL '24 hours'
+              )
+              AND (
+                a.id IS NULL
+                OR (a.status = 'done' AND a.nps_score IS NULL)
+                OR (
+                  a.status = 'error'
+                  AND (
+                    (
+                      COALESCE(a.error_message, '') NOT ILIKE '%muito curta%'
+                      AND COALESCE(a.error_message, '') NOT ILIKE '%legado%'
+                      AND COALESCE(a.error_message, '') NOT ILIKE '%rd_conversas%'
+                      AND COALESCE(a.error_message, '') NOT ILIKE '%sem interação de consultor humano%'
+                    )
+                    OR ac.last_msg_at > COALESCE(a.audited_at, a.created_at) + INTERVAL '10 minutes'
+                  )
+                )
+              )
+            )::int AS pending_without_nps
           FROM active_convs ac
           JOIN conversations c
             ON c.id = ac.conversation_id AND c.tenant_id = ${tenantId}

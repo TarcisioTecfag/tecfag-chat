@@ -1259,7 +1259,7 @@ export function QualityAndRecurrencesTab({
         </div>
       )}
 
-      {/* Banner de Cobertura / Backfill do Período */}
+      {/* Banner de Cobertura / Fila Automática do Período */}
       {(eligiblePending > 0 || pendingInQueue > 0) && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/25 bg-primary/5 px-4 py-3">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -1274,31 +1274,29 @@ export function QualityAndRecurrencesTab({
               <p className="text-xs font-bold text-foreground">
                 {pendingInQueue > 0
                   ? `${persona.name} está analisando ${pendingInQueue} atendimento(s) em segundo plano...`
-                  : `${eligiblePending} atendimento(s) neste período ainda não possuem NPS IA / classificação de recorrência.`}
+                  : `${eligiblePending} atendimento(s) encerrado(s)/inativo(s) aguardando o próximo ciclo automático.`}
               </p>
               <p className="text-[11px] text-muted-foreground">
-                Atendimentos finalizados e conversas inativas há 24h entram automaticamente; clique
-                ao lado para enriquecer o período selecionado agora.
-                {(qualityData?.coverage?.legacyExcludedCount ?? 0) > 0
-                  ? ` (${qualityData?.coverage?.legacyExcludedCount} auditoria(s) comercial(is) antiga(s) pré-NPS ficam de fora do índice para manter a precisão.)`
-                  : ""}
+                {pendingInQueue > 0
+                  ? "Processamento automático contínuo em lotes controlados; os indicadores atualizam sozinhos."
+                  : "Atendimentos finalizados e conversas inativas há 24h entram automaticamente a cada 15 min — não é necessário clicar."}
               </p>
             </div>
           </div>
-          {eligiblePending > 0 && (
-            <SystemTooltip content="Enfileira até 35 atendimentos elegíveis deste período/escopo para análise unificada via Vertex AI">
+          {eligiblePending > 0 && pendingInQueue === 0 && (
+            <SystemTooltip content="Opcional: antecipa imediatamente até 35 atendimentos encerrados/inativos deste período em vez de aguardar o ciclo automático de 15 min">
               <button
                 type="button"
                 disabled={enqueuingBackfill}
                 onClick={() => void handleTriggerPeriodBackfill()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-primary text-primary-foreground px-3.5 py-2 text-xs font-bold hover:opacity-90 disabled:opacity-50 transition cursor-pointer shrink-0"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-primary/30 bg-background/80 hover:bg-primary/10 text-primary px-3 py-1.5 text-[11px] font-bold disabled:opacity-50 transition cursor-pointer shrink-0"
               >
                 {enqueuingBackfill ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
                   <Sparkles className="h-3.5 w-3.5" />
                 )}
-                <span>Analisar período agora</span>
+                <span>Antecipar agora</span>
               </button>
             </SystemTooltip>
           )}

@@ -131,6 +131,7 @@ export class AuditService {
   private static instance: AuditService;
   private jobInterval: ReturnType<typeof setInterval> | null = null;
   private inactiveScanInterval: ReturnType<typeof setInterval> | null = null;
+  private initialScanTimeout: ReturnType<typeof setTimeout> | null = null;
   private isRunning = false;
   private isProcessing = false;
   private isInactiveScanning = false;
@@ -183,32 +184,45 @@ export class AuditService {
       3 * 60 * 1000,
     );
 
-    // Varredura automática de conversas inativas há >= 24h (últimos 7 dias) a cada 15 min
-    // Garante cobertura de Pós-Venda, Suporte e Peças mesmo sem clique manual em "Finalizar".
+    // Varredura automática contínua (últimos 30 dias) a cada 15 min:
+    // enfileira atendimentos finalizados OU conversas inativas há >= 24h sem NPS IA,
+    // sem depender de clique manual do gestor e sem auditar chats ativos em andamento.
+    this.initialScanTimeout = setTimeout(() => {
+      this.initialScanTimeout = null;
+      this.runInactiveAutoScan().catch((e) =>
+        console.error("[AuditService] Erro no auto-scan inicial:", e),
+      );
+    }, 45_000);
+
     this.inactiveScanInterval = setInterval(
       () => {
         this.runInactiveAutoScan().catch((e) =>
-          console.error("[AuditService] Erro no auto-scan 24h:", e),
+          console.error("[AuditService] Erro no auto-scan 30d:", e),
         );
       },
       15 * 60 * 1000,
     );
 
-    console.log("[AuditService] ✓ Job iniciado (batch 3min + auto-scan 24h a cada 15min).");
+    console.log(
+      "[AuditService] ✓ Job iniciado (batch 3min + auto-scan 30d finalizados/24h a cada 15min).",
+    );
   }
 
   stop() {
     if (this.jobInterval) clearInterval(this.jobInterval);
     if (this.inactiveScanInterval) clearInterval(this.inactiveScanInterval);
+    if (this.initialScanTimeout) clearTimeout(this.initialScanTimeout);
     this.jobInterval = null;
     this.inactiveScanInterval = null;
+    this.initialScanTimeout = null;
     this.isRunning = false;
   }
 
   /**
-   * Varredura automática controlada de conversas inativas há >= 24h nos últimos 7 dias.
-   * Prioriza setores de Pós-Venda, Suporte Técnico e Peças e limita a 15 novas por tenant/ciclo
-   * para manter o custo Vertex AI previsível e constante.
+   * Varredura automática controlada dos últimos 30 dias.
+   * Captura atendimentos já finalizados OU conversas inativas há >= 24h que ainda não
+   * possuem NPS IA nativo (ou que receberam novas mensagens após a última auditoria),
+   * limitando a 20 por tenant/ciclo para manter custo e carga da Vertex AI constantes.
    */
   async runInactiveAutoScan(): Promise<void> {
     if (this.isInactiveScanning) return;
@@ -227,12 +241,11 @@ export class AuditService {
             FROM messages m
             WHERE m.tenant_id = ${tenantId}
               AND COALESCE(m.provider, '') <> 'rd_conversas'
-              AND m.sent_at >= NOW() - INTERVAL '7 days'
+              AND m.sent_at >= NOW() - INTERVAL '30 days'
             GROUP BY m.conversation_id
             HAVING COUNT(*) FILTER (WHERE m.is_internal_note = false AND m.sender_type IN ('client', 'agent')) >= 3
                AND COUNT(*) FILTER (WHERE m.is_internal_note = false AND m.sender_type = 'client') >= 1
                AND COUNT(*) FILTER (WHERE m.is_internal_note = false AND m.sender_type = 'agent') >= 1
-               AND MAX(m.sent_at) FILTER (WHERE m.is_internal_note = false AND m.sender_type IN ('client', 'agent')) <= NOW() - INTERVAL '24 hours'
           )
           SELECT
             c.id AS conversation_id,
@@ -251,17 +264,40 @@ export class AuditService {
           WHERE COALESCE(a.status, '') != 'dismissed_test'
             AND LOWER(TRIM(COALESCE(ct.name, ''))) NOT IN ('teste', 'test', 'contato teste')
             AND (
+              c.queue_state = 'finalizados'
+              OR rcs.last_msg_at <= NOW() - INTERVAL '24 hours'
+            )
+            AND (
               a.id IS NULL
+              OR (a.status = 'done' AND a.nps_score IS NULL)
               OR (
                 a.status = 'done'
                 AND a.audited_at IS NOT NULL
                 AND rcs.last_msg_at > a.audited_at + INTERVAL '30 minutes'
               )
+              OR (
+                a.status = 'error'
+                AND (
+                  (
+                    COALESCE(a.error_message, '') NOT ILIKE '%muito curta%'
+                    AND COALESCE(a.error_message, '') NOT ILIKE '%legado%'
+                    AND COALESCE(a.error_message, '') NOT ILIKE '%rd_conversas%'
+                    AND COALESCE(a.error_message, '') NOT ILIKE '%sem interação de consultor humano%'
+                    AND COALESCE(a.audited_at, a.created_at) <= NOW() - INTERVAL '30 minutes'
+                  )
+                  OR rcs.last_msg_at > COALESCE(a.audited_at, a.created_at) + INTERVAL '10 minutes'
+                )
+              )
             )
           ORDER BY
+            CASE
+              WHEN a.id IS NULL THEN 0
+              WHEN a.status = 'done' AND a.nps_score IS NULL THEN 1
+              ELSE 2
+            END,
             CASE WHEN COALESCE(s.report_profile, 'comercial') IN ('pos_venda', 'pecas') THEN 0 ELSE 1 END,
             rcs.last_msg_at DESC
-          LIMIT 15
+          LIMIT 20
         `);
 
         const rows = extractRows<{
@@ -1337,6 +1373,7 @@ export class AuditService {
         id: aiConversationAudits.id,
         status: aiConversationAudits.status,
         auditedAt: aiConversationAudits.auditedAt,
+        npsScore: aiConversationAudits.npsScore,
       })
       .from(aiConversationAudits)
       .where(
@@ -1353,7 +1390,10 @@ export class AuditService {
         return { enqueued: false, auditId: curr.id };
       }
 
-      let shouldReaudit = Boolean(params.force) || curr.status === "error";
+      let shouldReaudit =
+        Boolean(params.force) ||
+        curr.status === "error" ||
+        (curr.status === "done" && curr.npsScore === null);
 
       if (!shouldReaudit && curr.status === "done" && curr.auditedAt) {
         // Verifica se houve novas mensagens reais após a última auditoria
@@ -1505,6 +1545,7 @@ export class AuditService {
       startDate?: Date | null;
       endDate?: Date | null;
       includeLegacyWithoutNps?: boolean;
+      includeActiveInProgress?: boolean;
       force?: boolean;
     },
   ): Promise<{ enqueuedCount: number; pendingTotal: number }> {
@@ -1526,6 +1567,10 @@ export class AuditService {
       options?.startDate && options?.endDate
         ? sql`AND m.sent_at >= ${options.startDate.toISOString()}::timestamptz AND m.sent_at <= ${options.endDate.toISOString()}::timestamptz`
         : sql``;
+
+    const readinessFilterSql = options?.includeActiveInProgress
+      ? sql``
+      : sql`AND (c.queue_state = 'finalizados' OR cms.last_msg_at <= NOW() - INTERVAL '24 hours')`;
 
     const legacyWithoutNpsSql = options?.includeLegacyWithoutNps
       ? sql`OR (a.status = 'done' AND a.nps_score IS NULL)`
@@ -1565,11 +1610,23 @@ export class AuditService {
         ON a.conversation_id = c.id AND a.tenant_id = c.tenant_id
       WHERE 1=1
         ${operatorFilterSql}
+        ${readinessFilterSql}
         AND COALESCE(a.status, '') != 'dismissed_test'
         AND LOWER(TRIM(COALESCE(ct.name, ''))) NOT IN ('teste', 'test', 'contato teste')
         AND (
           a.id IS NULL
-          OR a.status = 'error'
+          OR (
+            a.status = 'error'
+            AND (
+              (
+                COALESCE(a.error_message, '') NOT ILIKE '%muito curta%'
+                AND COALESCE(a.error_message, '') NOT ILIKE '%legado%'
+                AND COALESCE(a.error_message, '') NOT ILIKE '%rd_conversas%'
+                AND COALESCE(a.error_message, '') NOT ILIKE '%sem interação de consultor humano%'
+              )
+              OR cms.last_msg_at > COALESCE(a.audited_at, a.created_at) + INTERVAL '10 minutes'
+            )
+          )
           OR (${Boolean(options?.force)} = true AND a.status = 'done')
           ${legacyWithoutNpsSql}
           OR (a.status = 'done' AND a.audited_at IS NOT NULL AND cms.last_msg_at > a.audited_at + INTERVAL '10 minutes')
