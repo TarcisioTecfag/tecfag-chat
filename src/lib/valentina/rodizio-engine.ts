@@ -1066,6 +1066,21 @@ export class RodizioEngine {
         resolveOpId,
       });
 
+      const sdrSqlIdSet = new Set<string>(sdrOperatorIds);
+      for (const [alias, canonical] of aliasToCanonicalId.entries()) {
+        if (sdrOperatorIds.has(canonical)) sdrSqlIdSet.add(alias);
+      }
+      const sdrSqlIds = Array.from(sdrSqlIdSet);
+      const sdrInSql =
+        sdrSqlIds.length > 0
+          ? sql.join(
+              sdrSqlIds.map((id) => sql`${id}`),
+              sql`, `,
+            )
+          : null;
+      const opStartTs = opStartIso ? opStartIso.replace("T", " ").replace("Z", "") : null;
+      const opEndTs = opEndIso ? opEndIso.replace("T", " ").replace("Z", "") : null;
+
       // Cutoffs para buscar os deals de Visão Geral + janela de operadores sem truncamento prematuro
       const dealsFetchStartDate =
         opStartDate === null
@@ -1137,10 +1152,20 @@ export class RodizioEngine {
             AND ev.event_type IN ('owner_changed', 'operator_changed')
             AND d.id NOT LIKE 'deal-rd-%'
             AND COALESCE(ev.metadata->>'toOperatorId', '') <> ''
-            AND (${opStartIso}::timestamptz IS NULL OR ev.created_at >= ${opStartIso}::timestamptz)
-            AND (${opEndIso}::timestamptz IS NULL OR ev.created_at <= ${opEndIso}::timestamptz)
+            ${
+              strictSdrOnly
+                ? sdrInSql
+                  ? sql`AND (
+                      LOWER(COALESCE(ev.metadata->>'origin', '')) = 'sdr_human_approval'
+                      OR (ev.operator_id IN (${sdrInSql}) AND COALESCE(ev.operator_id, '') <> COALESCE(ev.metadata->>'toOperatorId', ''))
+                    )`
+                  : sql`AND LOWER(COALESCE(ev.metadata->>'origin', '')) = 'sdr_human_approval'`
+                : sql``
+            }
+            AND (${opStartTs}::timestamp IS NULL OR ev.created_at >= ${opStartTs}::timestamp)
+            AND (${opEndTs}::timestamp IS NULL OR ev.created_at <= ${opEndTs}::timestamp)
           ORDER BY ev.created_at DESC
-          LIMIT 2500
+          LIMIT 10000
         `),
 
         // 2B. Negociações criadas no CRM Local (excluindo importações `deal-rd-*`)
@@ -1263,22 +1288,30 @@ export class RodizioEngine {
           WHERE ae.tenant_id = ${tenantId}
             ${
               strictSdrOnly
-                ? sql`AND ae.event_type IN ('attendance.transferred', 'attendance.started', 'attendance.reopened', 'attendance.created')
+                ? sdrInSql
+                  ? sql`AND ae.event_type IN ('attendance.transferred', 'attendance.started', 'attendance.reopened', 'attendance.created')
             AND COALESCE(ae.metadata->>'operatorId', '') <> ''
             AND COALESCE(NULLIF(ae.metadata->>'queueState', ''), 'meus') = 'meus'
             AND (
-              COALESCE(ae.operator_id, '') <> COALESCE(ae.metadata->>'operatorId', '')
-              OR COALESCE(ae.actor_name, '') ILIKE '%(Aprovação %'
+              COALESCE(ae.actor_name, '') ILIKE '%(Aprovação %'
+              OR COALESCE(ae.actor_name, '') ILIKE '%(Aprovacao %'
+              OR (ae.operator_id IN (${sdrInSql}) AND COALESCE(ae.operator_id, '') <> COALESCE(ae.metadata->>'operatorId', ''))
+            )`
+                  : sql`AND ae.event_type IN ('attendance.transferred', 'attendance.started', 'attendance.reopened', 'attendance.created')
+            AND COALESCE(ae.metadata->>'operatorId', '') <> ''
+            AND COALESCE(NULLIF(ae.metadata->>'queueState', ''), 'meus') = 'meus'
+            AND (
+              COALESCE(ae.actor_name, '') ILIKE '%(Aprovação %'
               OR COALESCE(ae.actor_name, '') ILIKE '%(Aprovacao %'
             )`
                 : sql`AND ae.event_type = 'attendance.transferred'
             AND COALESCE(ae.metadata->>'operatorId', '') <> ''
             AND COALESCE(ae.operator_id, '') <> COALESCE(ae.metadata->>'operatorId', '')`
             }
-            AND (${opStartIso}::timestamptz IS NULL OR ae.created_at >= ${opStartIso}::timestamptz)
-            AND (${opEndIso}::timestamptz IS NULL OR ae.created_at <= ${opEndIso}::timestamptz)
+            AND (${opStartTs}::timestamp IS NULL OR ae.created_at >= ${opStartTs}::timestamp)
+            AND (${opEndTs}::timestamp IS NULL OR ae.created_at <= ${opEndTs}::timestamp)
           ORDER BY ae.created_at DESC
-          LIMIT 2500
+          LIMIT 10000
         `),
 
         // 3. Sessões reais de triagem da IA em agentFlowStates (ativas + estatísticas recentes)
@@ -1366,20 +1399,52 @@ export class RodizioEngine {
                     jsonb_typeof(${agentFlowStates.metadata}->'approvedBy') = 'object'
                     OR jsonb_typeof(${agentFlowStates.metadata}->'triageAccuracy'->'approvedOutcome') = 'object'
                   )`,
-                  ...(opStartIso
+                  ...(opStartTs
                     ? [
-                        sql`COALESCE(${agentFlowStates.completedAt}, ${agentFlowStates.lastInteractionAt}, ${agentFlowStates.startedAt}) >= ${opStartIso}::timestamptz`,
+                        sql`(
+                          (
+                            CASE
+                              WHEN COALESCE(${agentFlowStates.metadata}->'approvedBy'->>'approvedAt', '') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T'
+                              THEN (${agentFlowStates.metadata}->'approvedBy'->>'approvedAt')::timestamptz
+                              ELSE NULL
+                            END
+                          ) >= ${opStartIso!}::timestamptz
+                          OR (
+                            CASE
+                              WHEN COALESCE(${agentFlowStates.metadata}->'handoffReceipt'->>'committedAt', '') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T'
+                              THEN (${agentFlowStates.metadata}->'handoffReceipt'->>'committedAt')::timestamptz
+                              ELSE NULL
+                            END
+                          ) >= ${opStartIso!}::timestamptz
+                          OR COALESCE(${agentFlowStates.completedAt}, ${agentFlowStates.lastInteractionAt}, ${agentFlowStates.startedAt}) >= ${opStartTs}::timestamp
+                        )`,
                       ]
                     : []),
-                  ...(opEndIso
+                  ...(opEndTs
                     ? [
-                        sql`COALESCE(${agentFlowStates.completedAt}, ${agentFlowStates.lastInteractionAt}, ${agentFlowStates.startedAt}) <= ${opEndIso}::timestamptz`,
+                        sql`(
+                          (
+                            CASE
+                              WHEN COALESCE(${agentFlowStates.metadata}->'approvedBy'->>'approvedAt', '') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T'
+                              THEN (${agentFlowStates.metadata}->'approvedBy'->>'approvedAt')::timestamptz
+                              ELSE NULL
+                            END
+                          ) <= ${opEndIso!}::timestamptz
+                          OR (
+                            CASE
+                              WHEN COALESCE(${agentFlowStates.metadata}->'handoffReceipt'->>'committedAt', '') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T'
+                              THEN (${agentFlowStates.metadata}->'handoffReceipt'->>'committedAt')::timestamptz
+                              ELSE NULL
+                            END
+                          ) <= ${opEndIso!}::timestamptz
+                          OR COALESCE(${agentFlowStates.completedAt}, ${agentFlowStates.lastInteractionAt}, ${agentFlowStates.startedAt}) <= ${opEndTs}::timestamp
+                        )`,
                       ]
                     : []),
                 ),
               )
               .orderBy(desc(agentFlowStates.completedAt), desc(agentFlowStates.lastInteractionAt))
-              .limit(2000)
+              .limit(10000)
           : Promise.resolve([]),
       ]);
 
@@ -1542,8 +1607,8 @@ export class RodizioEngine {
         for (const row of attendanceTransferRows) {
           const convId = String(row.conversation_id || "");
           if (!convId) continue;
-          const rawDealId = String(row.event_deal_id || row.current_deal_id || "");
-          const validDealId = rawDealId && !rawDealId.startsWith("deal-rd-") ? rawDealId : undefined;
+          const rawDealId = String(row.event_deal_id || row.current_deal_id || "").trim();
+          const validDealId = rawDealId || undefined;
           const rawToOp = resolveOpId(row.to_operator_id);
           const actorOp = resolveOpId(row.actor_operator_id);
           const transferredAtDate = row.transferred_at ? new Date(row.transferred_at) : now;
@@ -1593,11 +1658,8 @@ export class RodizioEngine {
               meta.handoffReceipt?.result?.deal?.dealId ||
               meta.dealId ||
               "",
-          );
-          const validDealId =
-            rawDealIdFromMeta && !rawDealIdFromMeta.startsWith("deal-rd-")
-              ? rawDealIdFromMeta
-              : undefined;
+          ).trim();
+          const validDealId = rawDealIdFromMeta || undefined;
           const baseOpId = resolveOpId(resolvedHandoff.operatorId);
           const reassigned =
             reassignMap.get(fs.conversationId) ||
@@ -1922,11 +1984,8 @@ export class RodizioEngine {
             meta.handoffReceipt?.result?.deal?.dealId ||
             meta.dealId ||
             "",
-        );
-        const validDealIdFromMeta =
-          rawDealIdFromMeta && !rawDealIdFromMeta.startsWith("deal-rd-")
-            ? rawDealIdFromMeta
-            : undefined;
+        ).trim();
+        const validDealIdFromMeta = rawDealIdFromMeta || undefined;
         const displayConvId = resolvedFlowHandoff.targetConversationId || fs.conversationId;
 
         const isCardRemoved =
@@ -2004,8 +2063,8 @@ export class RodizioEngine {
         const convId = String(row.conversation_id || "");
         if (!convId) continue;
 
-        const rawDealId = String(row.event_deal_id || row.current_deal_id || "");
-        const validDealId = rawDealId && !rawDealId.startsWith("deal-rd-") ? rawDealId : undefined;
+        const rawDealId = String(row.event_deal_id || row.current_deal_id || "").trim();
+        const validDealId = rawDealId || undefined;
         const contactId = row.contact_id ? String(row.contact_id) : undefined;
 
         const isCardRemoved =

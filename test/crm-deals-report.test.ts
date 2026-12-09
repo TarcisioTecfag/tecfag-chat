@@ -164,28 +164,32 @@ describe("CRM Deals Report — Helpers Puros, Decodificação, RBAC e Design Sys
       },
     });
 
-    // Admin acessa ambos
+    // Admin acessa todos os relatórios do catálogo
     const admin = makeSession("admin", false, false, false);
     expect(canAccessDealsReport(admin)).toBe(true);
     expect(canAccessAnyCrmReport(admin)).toBe(true);
     expect(getAllowedCrmReportIds(admin)).toEqual([
       "conversations_full_history",
       "deals_full_export",
+      "rodizio_transfers",
     ]);
 
-    // Operador com canExportDeals + canViewAllDeals (sem canViewAllChats): apenas negociações
+    // Operador com canExportDeals + canViewAllDeals (sem canViewAllChats): negociações + rodízio
     const dealsOnly = makeSession("agent", true, true, false);
     expect(canAccessDealsReport(dealsOnly)).toBe(true);
     expect(canAccessAnyCrmReport(dealsOnly)).toBe(true);
-    expect(getAllowedCrmReportIds(dealsOnly)).toEqual(["deals_full_export"]);
+    expect(getAllowedCrmReportIds(dealsOnly)).toEqual(["deals_full_export", "rodizio_transfers"]);
     expect(requireDealsReportAccess(dealsOnly)).toBeNull();
     expect(requireAnyCrmReportAccess(dealsOnly)).toBeNull();
 
-    // Operador com canExportDeals + canViewAllChats (sem canViewAllDeals): apenas conversas
+    // Operador com canExportDeals + canViewAllChats (sem canViewAllDeals): conversas + rodízio
     const chatsOnly = makeSession("agent", true, false, true);
     expect(canAccessDealsReport(chatsOnly)).toBe(false);
     expect(canAccessAnyCrmReport(chatsOnly)).toBe(true);
-    expect(getAllowedCrmReportIds(chatsOnly)).toEqual(["conversations_full_history"]);
+    expect(getAllowedCrmReportIds(chatsOnly)).toEqual([
+      "conversations_full_history",
+      "rodizio_transfers",
+    ]);
     expect(requireDealsReportAccess(chatsOnly)?.status).toBe(403);
 
     // Operador sem permissão de exportação: bloqueado (403)
@@ -198,6 +202,7 @@ describe("CRM Deals Report — Helpers Puros, Decodificação, RBAC e Design Sys
   it("CrmDealsReportPanel e CrmReportsModal respeitam o Design System (sem controles nativos, cores fora da paleta nem container restritivo)", () => {
     const files = [
       "src/components/crm/CrmDealsReportPanel.tsx",
+      "src/components/crm/CrmRodizioTransfersReportPanel.tsx",
       "src/components/crm/CrmReportsModal.tsx",
     ];
     for (const relPath of files) {
@@ -646,6 +651,7 @@ describe("CRM Deals Report — Integração Real PostgreSQL (PGlite): Multi-Tena
     expect(optsAll.reports.map((r) => r.id)).toEqual([
       "conversations_full_history",
       "deals_full_export",
+      "rodizio_transfers",
     ]);
     expect(optsAll.totals.totalDeals).toBe(2); // exclui is_test = true e exclui tenant valem
     expect(optsAll.pipelines.map((p) => p.id)).toEqual(["pipe-tf-1", "pipe-tf-2"]);

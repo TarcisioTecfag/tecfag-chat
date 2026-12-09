@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   AlertTriangle,
   ArrowLeft,
+  ArrowRightLeft,
   Briefcase,
   Check,
   CheckCircle2,
@@ -35,6 +36,7 @@ import {
 } from "@/components/ui/select";
 import { CrmDatePicker } from "./CrmDatePicker";
 import { CrmDealsReportPanel } from "./CrmDealsReportPanel";
+import { CrmRodizioTransfersReportPanel } from "./CrmRodizioTransfersReportPanel";
 import type {
   ConversationReportChannelFilter,
   ConversationReportDateTarget,
@@ -144,6 +146,7 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
     "conversations_full_history",
   );
   const [dealsRefreshSignal, setDealsRefreshSignal] = useState(0);
+  const [rodizioRefreshSignal, setRodizioRefreshSignal] = useState(0);
   const [options, setOptions] = useState<CrmReportOptionsResponse | null>(null);
   const [loadingOptions, setLoadingOptions] = useState(false);
   const [optionsError, setOptionsError] = useState("");
@@ -347,6 +350,8 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
         void runPreview();
       } else if (effectiveReportId === "deals_full_export") {
         setDealsRefreshSignal((prev) => prev + 1);
+      } else if (effectiveReportId === "rodizio_transfers") {
+        setRodizioRefreshSignal((prev) => prev + 1);
       }
     });
     return () => {
@@ -743,6 +748,15 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
       badge: "Campos, Notas e Arquivos",
       supportedFormats: ["xlsx", "csv", "json"] as CrmReportExportFormat[],
     },
+    {
+      id: "rodizio_transfers" as CrmReportId,
+      title: `Relatório Completo de Transferências do Rodízio & SDR (${aiPersonaName})`,
+      shortTitle: "Transferências do Rodízio",
+      description:
+        "Auditoria completa e definitiva de todos os leads transferidos no período (não apenas os em atendimento atual): cliente, telefone, empresa, máquina de interesse, operador destino, setor do operador, SDR que aprovou/transferiu e links clicáveis do Card CRM, Conversa e Triagem em planilha Excel formatada com resumo executivo.",
+      badge: "Excel Executivo + Links",
+      supportedFormats: ["xlsx", "csv", "json"] as CrmReportExportFormat[],
+    },
   ];
 
   const activeReport = catalogReports.find((r) => r.id === selectedReportId) ?? catalogReports[0];
@@ -807,8 +821,10 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                 void loadOptions();
                 if (selectedReportId === "conversations_full_history") {
                   void runPreview();
-                } else {
+                } else if (selectedReportId === "deals_full_export") {
                   setDealsRefreshSignal((prev) => prev + 1);
+                } else {
+                  setRodizioRefreshSignal((prev) => prev + 1);
                 }
               }}
               disabled={
@@ -856,6 +872,7 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
             {catalogReports.map((report) => {
               const active = report.id === selectedReportId;
               const isDealsReport = report.id === "deals_full_export";
+              const isRodizioReport = report.id === "rodizio_transfers";
               return (
                 <button
                   key={report.id}
@@ -877,6 +894,8 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                     >
                       {isDealsReport ? (
                         <Briefcase className="h-4 w-4" />
+                      ) : isRodizioReport ? (
+                        <ArrowRightLeft className="h-4 w-4" />
                       ) : (
                         <MessageSquareText className="h-4 w-4" />
                       )}
@@ -920,10 +939,11 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
             {(catalogReports.length > 1 || options) && (
               <div className="flex flex-col gap-3 lg:hidden">
                 {catalogReports.length > 1 && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
                     {catalogReports.map((report) => {
                       const active = report.id === selectedReportId;
                       const isDealsReport = report.id === "deals_full_export";
+                      const isRodizioReport = report.id === "rodizio_transfers";
                       return (
                         <button
                           key={report.id}
@@ -944,6 +964,8 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                           >
                             {isDealsReport ? (
                               <Briefcase className="h-4 w-4" />
+                            ) : isRodizioReport ? (
+                              <ArrowRightLeft className="h-4 w-4" />
                             ) : (
                               <MessageSquareText className="h-4 w-4" />
                             )}
@@ -1003,6 +1025,12 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                 options={options}
                 reportMeta={activeReport}
                 refreshSignal={dealsRefreshSignal}
+              />
+            ) : selectedReportId === "rodizio_transfers" ? (
+              <CrmRodizioTransfersReportPanel
+                options={options}
+                reportMeta={activeReport}
+                refreshSignal={rodizioRefreshSignal}
               />
             ) : (
               <>

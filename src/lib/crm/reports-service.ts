@@ -20,7 +20,10 @@ export const CRM_REPORT_EXCEL_MAX_CELL_CHARS = 32_760;
 const CONVERSATION_STREAM_BATCH_SIZE = 150;
 const MESSAGE_STREAM_CHUNK_SIZE = 5_000;
 
-export type CrmReportId = "conversations_full_history" | "deals_full_export";
+export type CrmReportId =
+  | "conversations_full_history"
+  | "deals_full_export"
+  | "rodizio_transfers";
 export type CrmReportExportFormat = "xlsx" | "csv" | "json";
 export type ConversationReportChannelFilter =
   "all" | "whatsapp_official" | "whatsapp_baileys" | "site";
@@ -55,6 +58,15 @@ export function getCrmReportsCatalog(tenantId: string): CrmReportCatalogItem[] {
       badge: "Completo + Multi-Abas",
       supportedFormats: ["xlsx", "csv", "json"],
     },
+    {
+      id: "rodizio_transfers",
+      title: `Transferências do Rodízio & SDR (${aiPersona.name})`,
+      shortTitle: "Transferências do Rodízio",
+      description:
+        "Relatório executivo completo de todos os leads efetivamente transferidos no período (incluindo já finalizados), com cliente, empresa, telefone, máquina de interesse, SDR aprovador, operador destino, setor do operador, links clicáveis do card CRM e da conversa, e resumo consolidado em Excel formatado.",
+      badge: "Excel Formatado + Links",
+      supportedFormats: ["xlsx", "csv", "json"],
+    },
   ];
 }
 
@@ -80,10 +92,27 @@ export function canAccessDealsReport(
   );
 }
 
+export function canAccessRodizioTransfersReport(
+  session: Pick<AuthSessionContext, "operator" | "permissions"> | null | undefined,
+): boolean {
+  if (!session?.operator) return false;
+  if (session.operator.role === "admin") return true;
+  return Boolean(
+    session.permissions?.valentina?.canAccessRodizio ||
+      session.permissions?.valentina?.canManageRodizio ||
+      canAccessCrmReports(session) ||
+      canAccessDealsReport(session),
+  );
+}
+
 export function canAccessAnyCrmReport(
   session: Pick<AuthSessionContext, "operator" | "permissions"> | null | undefined,
 ): boolean {
-  return canAccessCrmReports(session) || canAccessDealsReport(session);
+  return (
+    canAccessCrmReports(session) ||
+    canAccessDealsReport(session) ||
+    canAccessRodizioTransfersReport(session)
+  );
 }
 
 export function getAllowedCrmReportIds(
@@ -92,7 +121,21 @@ export function getAllowedCrmReportIds(
   const allowed: CrmReportId[] = [];
   if (canAccessCrmReports(session)) allowed.push("conversations_full_history");
   if (canAccessDealsReport(session)) allowed.push("deals_full_export");
+  if (canAccessRodizioTransfersReport(session)) allowed.push("rodizio_transfers");
   return allowed;
+}
+
+export function requireRodizioTransfersReportAccess(
+  session: Pick<AuthSessionContext, "operator" | "permissions"> | null | undefined,
+): Response | null {
+  if (canAccessRodizioTransfersReport(session)) return null;
+  return Response.json(
+    {
+      error: "Permissão insuficiente para acessar ou exportar o relatório de transferências do rodízio.",
+      code: "FORBIDDEN",
+    },
+    { status: 403 },
+  );
 }
 
 export function requireCrmReportsAccess(
@@ -856,6 +899,7 @@ export interface CrmReportOptionsResponse {
     xlsxMaxRows: number;
     xlsxMaxDeals: number;
     xlsxMaxDealTotalRows: number;
+    xlsxMaxRodizioTransfers: number;
     maxIdentifiers: number;
   };
 }
@@ -1039,6 +1083,7 @@ export async function getCrmReportOptions(
       xlsxMaxRows: CRM_REPORT_XLSX_MAX_ROWS,
       xlsxMaxDeals: 15_000,
       xlsxMaxDealTotalRows: 120_000,
+      xlsxMaxRodizioTransfers: 50_000,
       maxIdentifiers: CRM_REPORT_MAX_IDENTIFIERS,
     },
   };

@@ -215,6 +215,8 @@ import { Route as ApiChatsConversationIdDealContextRouteImport } from './routes/
 import { Route as ApiChatsChatIdMessagesRouteImport } from './routes/api/chats/$chatId/messages'
 import { Route as ApiWebhooksRdMarketingJourneyTokenRouteImport } from './routes/api/webhooks/rd-marketing/journey/$token'
 import { Route as ApiValentinaVoiceV1ChatCompletionsRouteImport } from './routes/api/valentina-voice/v1/chat/completions'
+import { Route as ApiCrmReportsRodizioTransfersPreviewRouteImport } from './routes/api/crm/reports/rodizio-transfers/preview'
+import { Route as ApiCrmReportsRodizioTransfersExportRouteImport } from './routes/api/crm/reports/rodizio-transfers/export'
 import { Route as ApiCrmReportsDealsPreviewRouteImport } from './routes/api/crm/reports/deals/preview'
 import { Route as ApiCrmReportsDealsExportRouteImport } from './routes/api/crm/reports/deals/export'
 import { Route as ApiCrmReportsConversationsPreviewRouteImport } from './routes/api/crm/reports/conversations/preview'
@@ -1330,6 +1332,18 @@ const ApiValentinaVoiceV1ChatCompletionsRoute =
     path: '/v1/chat/completions',
     getParentRoute: () => ApiValentinaVoiceRoute,
   } as any)
+const ApiCrmReportsRodizioTransfersPreviewRoute =
+  ApiCrmReportsRodizioTransfersPreviewRouteImport.update({
+    id: '/api/crm/reports/rodizio-transfers/preview',
+    path: '/api/crm/reports/rodizio-transfers/preview',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiCrmReportsRodizioTransfersExportRoute =
+  ApiCrmReportsRodizioTransfersExportRouteImport.update({
+    id: '/api/crm/reports/rodizio-transfers/export',
+    path: '/api/crm/reports/rodizio-transfers/export',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiCrmReportsDealsPreviewRoute =
   ApiCrmReportsDealsPreviewRouteImport.update({
     id: '/api/crm/reports/deals/preview',
@@ -1706,6 +1720,8 @@ export interface FileRoutesByFullPath {
   '/api/crm/reports/conversations/preview': typeof ApiCrmReportsConversationsPreviewRoute
   '/api/crm/reports/deals/export': typeof ApiCrmReportsDealsExportRoute
   '/api/crm/reports/deals/preview': typeof ApiCrmReportsDealsPreviewRoute
+  '/api/crm/reports/rodizio-transfers/export': typeof ApiCrmReportsRodizioTransfersExportRoute
+  '/api/crm/reports/rodizio-transfers/preview': typeof ApiCrmReportsRodizioTransfersPreviewRoute
   '/api/valentina-voice/v1/chat/completions': typeof ApiValentinaVoiceV1ChatCompletionsRoute
   '/api/webhooks/rd-marketing/journey/$token': typeof ApiWebhooksRdMarketingJourneyTokenRoute
   '/api/crm/deals/$dealId/activities/$activityId': typeof ApiCrmDealsDealIdActivitiesActivityIdRoute
@@ -1939,6 +1955,8 @@ export interface FileRoutesByTo {
   '/api/crm/reports/conversations/preview': typeof ApiCrmReportsConversationsPreviewRoute
   '/api/crm/reports/deals/export': typeof ApiCrmReportsDealsExportRoute
   '/api/crm/reports/deals/preview': typeof ApiCrmReportsDealsPreviewRoute
+  '/api/crm/reports/rodizio-transfers/export': typeof ApiCrmReportsRodizioTransfersExportRoute
+  '/api/crm/reports/rodizio-transfers/preview': typeof ApiCrmReportsRodizioTransfersPreviewRoute
   '/api/valentina-voice/v1/chat/completions': typeof ApiValentinaVoiceV1ChatCompletionsRoute
   '/api/webhooks/rd-marketing/journey/$token': typeof ApiWebhooksRdMarketingJourneyTokenRoute
   '/api/crm/deals/$dealId/activities/$activityId': typeof ApiCrmDealsDealIdActivitiesActivityIdRoute
@@ -2173,6 +2191,8 @@ export interface FileRoutesById {
   '/api/crm/reports/conversations/preview': typeof ApiCrmReportsConversationsPreviewRoute
   '/api/crm/reports/deals/export': typeof ApiCrmReportsDealsExportRoute
   '/api/crm/reports/deals/preview': typeof ApiCrmReportsDealsPreviewRoute
+  '/api/crm/reports/rodizio-transfers/export': typeof ApiCrmReportsRodizioTransfersExportRoute
+  '/api/crm/reports/rodizio-transfers/preview': typeof ApiCrmReportsRodizioTransfersPreviewRoute
   '/api/valentina-voice/v1/chat/completions': typeof ApiValentinaVoiceV1ChatCompletionsRoute
   '/api/webhooks/rd-marketing/journey/$token': typeof ApiWebhooksRdMarketingJourneyTokenRoute
   '/api/crm/deals/$dealId/activities/$activityId': typeof ApiCrmDealsDealIdActivitiesActivityIdRoute
@@ -2408,6 +2428,8 @@ export interface FileRouteTypes {
     | '/api/crm/reports/conversations/preview'
     | '/api/crm/reports/deals/export'
     | '/api/crm/reports/deals/preview'
+    | '/api/crm/reports/rodizio-transfers/export'
+    | '/api/crm/reports/rodizio-transfers/preview'
     | '/api/valentina-voice/v1/chat/completions'
     | '/api/webhooks/rd-marketing/journey/$token'
     | '/api/crm/deals/$dealId/activities/$activityId'
@@ -2641,6 +2663,8 @@ export interface FileRouteTypes {
     | '/api/crm/reports/conversations/preview'
     | '/api/crm/reports/deals/export'
     | '/api/crm/reports/deals/preview'
+    | '/api/crm/reports/rodizio-transfers/export'
+    | '/api/crm/reports/rodizio-transfers/preview'
     | '/api/valentina-voice/v1/chat/completions'
     | '/api/webhooks/rd-marketing/journey/$token'
     | '/api/crm/deals/$dealId/activities/$activityId'
@@ -2874,6 +2898,8 @@ export interface FileRouteTypes {
     | '/api/crm/reports/conversations/preview'
     | '/api/crm/reports/deals/export'
     | '/api/crm/reports/deals/preview'
+    | '/api/crm/reports/rodizio-transfers/export'
+    | '/api/crm/reports/rodizio-transfers/preview'
     | '/api/valentina-voice/v1/chat/completions'
     | '/api/webhooks/rd-marketing/journey/$token'
     | '/api/crm/deals/$dealId/activities/$activityId'
@@ -3051,6 +3077,8 @@ export interface RootRouteChildren {
   ApiCrmReportsConversationsPreviewRoute: typeof ApiCrmReportsConversationsPreviewRoute
   ApiCrmReportsDealsExportRoute: typeof ApiCrmReportsDealsExportRoute
   ApiCrmReportsDealsPreviewRoute: typeof ApiCrmReportsDealsPreviewRoute
+  ApiCrmReportsRodizioTransfersExportRoute: typeof ApiCrmReportsRodizioTransfersExportRoute
+  ApiCrmReportsRodizioTransfersPreviewRoute: typeof ApiCrmReportsRodizioTransfersPreviewRoute
   ApiWebhooksRdMarketingJourneyTokenRoute: typeof ApiWebhooksRdMarketingJourneyTokenRoute
 }
 
@@ -4498,6 +4526,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiValentinaVoiceV1ChatCompletionsRouteImport
       parentRoute: typeof ApiValentinaVoiceRoute
     }
+    '/api/crm/reports/rodizio-transfers/preview': {
+      id: '/api/crm/reports/rodizio-transfers/preview'
+      path: '/api/crm/reports/rodizio-transfers/preview'
+      fullPath: '/api/crm/reports/rodizio-transfers/preview'
+      preLoaderRoute: typeof ApiCrmReportsRodizioTransfersPreviewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/crm/reports/rodizio-transfers/export': {
+      id: '/api/crm/reports/rodizio-transfers/export'
+      path: '/api/crm/reports/rodizio-transfers/export'
+      fullPath: '/api/crm/reports/rodizio-transfers/export'
+      preLoaderRoute: typeof ApiCrmReportsRodizioTransfersExportRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/crm/reports/deals/preview': {
       id: '/api/crm/reports/deals/preview'
       path: '/api/crm/reports/deals/preview'
@@ -5224,6 +5266,10 @@ const rootRouteChildren: RootRouteChildren = {
     ApiCrmReportsConversationsPreviewRoute,
   ApiCrmReportsDealsExportRoute: ApiCrmReportsDealsExportRoute,
   ApiCrmReportsDealsPreviewRoute: ApiCrmReportsDealsPreviewRoute,
+  ApiCrmReportsRodizioTransfersExportRoute:
+    ApiCrmReportsRodizioTransfersExportRoute,
+  ApiCrmReportsRodizioTransfersPreviewRoute:
+    ApiCrmReportsRodizioTransfersPreviewRoute,
   ApiWebhooksRdMarketingJourneyTokenRoute:
     ApiWebhooksRdMarketingJourneyTokenRoute,
 }

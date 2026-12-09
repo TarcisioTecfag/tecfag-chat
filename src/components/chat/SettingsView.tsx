@@ -590,10 +590,19 @@ export function SettingsView() {
     </motion.div>
   );
 
-  const { canAccessSettingsTab, canAccessView, canExportDeals, canViewAllChats, canViewAllDeals } =
-    usePermissions();
+  const {
+    permissions,
+    canAccessSettingsTab,
+    canAccessView,
+    canExportDeals,
+    canViewAllChats,
+    canViewAllDeals,
+    canManageRodizio,
+  } = usePermissions();
   const canAccessCrmReports =
-    sessionRole === "admin" || (canExportDeals && (canViewAllChats || canViewAllDeals));
+    sessionRole === "admin" ||
+    (canExportDeals && (canViewAllChats || canViewAllDeals)) ||
+    Boolean(permissions?.valentina?.canAccessRodizio || canManageRodizio);
 
   const allTabs = [
     { id: "whatsapp" as const, label: "WhatsApp (Meta / Baileys)", icon: Smartphone },
@@ -1416,7 +1425,7 @@ export function SettingsView() {
                 <div>
                   <h3 className="text-base font-bold text-foreground">Relatórios</h3>
                   <p className="mt-2 text-xs text-muted-foreground">
-                    Baixe relatórios completos do sistema em planilha Excel, CSV ou JSON direto do banco de dados, incluindo histórico completo de conversas e extração integral de negociações do CRM.
+                    Baixe relatórios completos do sistema em planilha Excel formatada, CSV ou JSON direto do banco de dados: histórico completo de conversas, extração integral de negociações do CRM e relatório executivo de transferências do rodízio.
                   </p>
                 </div>
                 <button

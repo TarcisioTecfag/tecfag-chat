@@ -27,6 +27,7 @@ import {
   ArrowRightLeft,
   Check,
   PlusCircle,
+  FileJson,
   FileSpreadsheet,
   Search,
   Palmtree,
@@ -75,7 +76,6 @@ import {
   getOperatorSector,
   getPosVendaSubTeam,
   downloadDealsCSV,
-  downloadOperatorsCSV,
 } from "./rodizio-dashboard-data";
 
 // ─── Ícones Vetoriais Oficiais por Setor (Sem Emojis) ────────────────────────
@@ -1851,8 +1851,106 @@ export function RodizioTab({ onOpenTriage }: RodizioTabProps = {}) {
   const [deals, setDeals] = useState<CrmDeal[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isResetting, setIsResetting] = useState(false);
+  const [exportPopoverOpen, setExportPopoverOpen] = useState(false);
+  const [exportScope, setExportScope] = useState<"sdr_and_panel" | "all_transfers">("sdr_and_panel");
+  const [exportingFormat, setExportingFormat] = useState<"xlsx" | "csv" | "json" | null>(null);
 
   const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || "";
+
+  const activeExportPeriodLabel = (() => {
+    if (opFilterMode === "single" && opDateFrom) {
+      return `Dia ${formatYmdFull(opDateFrom)}`;
+    }
+    if (opFilterMode === "range" && opDateFrom && opDateTo) {
+      return `${formatYmdFull(opDateFrom)} a ${formatYmdFull(opDateTo)}`;
+    }
+    switch (opPeriod) {
+      case "1":
+        return "Hoje";
+      case "3":
+        return "Últimos 3 dias";
+      case "7":
+        return "Últimos 7 dias";
+      case "30":
+        return "Últimos 30 dias";
+      case "3650":
+        return "Todo o histórico";
+      default:
+        return `Últimos ${opPeriod} dias`;
+    }
+  })();
+
+  const handleExportRodizioReport = async (format: "xlsx" | "csv" | "json") => {
+    if (exportingFormat) return;
+    setExportingFormat(format);
+    try {
+      const filtersPayload: Record<string, unknown> = {
+        transferScope: persona.triagePolicy === "industrial" ? exportScope : "all_transfers",
+        channel: "all",
+        includeTestContacts: false,
+      };
+      if (opFilterMode === "single" && opDateFrom) {
+        filtersPayload.dateFrom = opDateFrom;
+        filtersPayload.dateTo = opDateFrom;
+      } else if (opFilterMode === "range" && opDateFrom && opDateTo) {
+        filtersPayload.dateFrom = opDateFrom;
+        filtersPayload.dateTo = opDateTo;
+      } else {
+        filtersPayload.opDays = parseInt(opPeriod || "1", 10) || 1;
+      }
+
+      const res = await fetch(`${BACKEND_URL}/api/crm/reports/rodizio-transfers/export`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ format, filters: filtersPayload }),
+      });
+
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || `Falha ao gerar relatório (${res.status}).`);
+      }
+
+      const disposition = res.headers.get("Content-Disposition");
+      const utf8Match = disposition ? /filename\*=UTF-8''([^;\s]+)/i.exec(disposition) : null;
+      const simpleMatch = disposition ? /filename="([^"]+)"/i.exec(disposition) : null;
+      let filename = `relatorio-rodizio-transferencias.${format}`;
+      if (utf8Match?.[1]) {
+        try {
+          filename = decodeURIComponent(utf8Match[1]);
+        } catch {
+          filename = utf8Match[1];
+        }
+      } else if (simpleMatch?.[1]) {
+        filename = simpleMatch[1];
+      }
+
+      const exportedCount = Number(res.headers.get("X-Report-Transfers") || "0");
+      const uniqueLeadsCount = Number(res.headers.get("X-Report-Unique-Leads") || "0");
+      const blob = await res.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = objectUrl;
+      anchor.download = filename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      document.body.removeChild(anchor);
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 10_000);
+
+      setExportPopoverOpen(false);
+      toast.success(
+        exportedCount > 0
+          ? `Relatório gerado: ${exportedCount.toLocaleString("pt-BR")} transferência(s) (${uniqueLeadsCount.toLocaleString("pt-BR")} lead(s) único(s)).`
+          : `Relatório "${filename}" baixado (nenhuma transferência encontrada no período).`,
+      );
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Não foi possível gerar o relatório do rodízio.",
+      );
+    } finally {
+      setExportingFormat(null);
+    }
+  };
 
   // Carregamento 100% real de dados do banco e motor de triagem IA
   const fetchDashboard = useCallback(async (silent = false) => {
@@ -2271,16 +2369,155 @@ export function RodizioTab({ onOpenTriage }: RodizioTabProps = {}) {
               />
             </div>
 
-            {/* Botão Exportar CSV */}
-            <SystemTooltip content="Baixar planilha de operadores em CSV">
-              <button
-                onClick={() => downloadOperatorsCSV(operators, opPeriod)}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-muted/60 hover:bg-muted text-muted-foreground hover:text-foreground border border-border transition shadow-xs cursor-pointer"
+            {/* Botão Relatório Completo (Excel formatado, CSV e JSON) */}
+            <Popover open={exportPopoverOpen} onOpenChange={setExportPopoverOpen}>
+              <SystemTooltip content="Gerar relatório completo de transferências (Excel formatado com 4 abas, links clicáveis, CSV ou JSON)">
+                <PopoverTrigger asChild>
+                  <button
+                    type="button"
+                    disabled={exportingFormat !== null}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-primary text-primary-foreground hover:opacity-95 border border-primary/80 transition shadow-xs cursor-pointer disabled:opacity-60"
+                  >
+                    {exportingFormat !== null ? (
+                      <Loader2 size={13} className="animate-spin" />
+                    ) : (
+                      <FileSpreadsheet size={13} />
+                    )}
+                    <span>{exportingFormat !== null ? "Gerando..." : "Relatório"}</span>
+                    <ChevronDown size={11} className="opacity-80" />
+                  </button>
+                </PopoverTrigger>
+              </SystemTooltip>
+
+              <PopoverContent
+                align="end"
+                sideOffset={8}
+                className="w-80 p-3.5 rounded-2xl border border-border bg-popover text-popover-foreground shadow-2xl"
               >
-                <Download size={12} />
-                CSV
-              </button>
-            </SystemTooltip>
+                <div className="flex items-start justify-between gap-2 pb-2.5 mb-2.5 border-b border-border/70">
+                  <div className="min-w-0">
+                    <p className="text-xs font-extrabold text-foreground leading-tight">
+                      Relatório de Transferências
+                    </p>
+                    <p className="text-[10px] text-muted-foreground mt-0.5 leading-snug">
+                      Período ativo:{" "}
+                      <strong className="text-foreground">{activeExportPeriodLabel}</strong>
+                    </p>
+                  </div>
+                  <span className="shrink-0 inline-flex items-center rounded-full border border-primary/25 bg-primary/10 px-2 py-0.5 text-[9px] font-bold text-primary">
+                    Completo
+                  </span>
+                </div>
+
+                <p className="text-[10px] text-muted-foreground leading-relaxed mb-3">
+                  Mede todos os leads transferidos no período (incluindo finalizados): cliente,
+                  telefone, empresa, máquina de interesse, operador destino, setor, SDR aprovador e
+                  links clicáveis do Card e da Conversa.
+                </p>
+
+                {persona.triagePolicy === "industrial" && (
+                  <div className="mb-3 space-y-1.5">
+                    <span className="block text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                      Escopo da Contagem
+                    </span>
+                    <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-muted/50 p-1 border border-border">
+                      <button
+                        type="button"
+                        onClick={() => setExportScope("sdr_and_panel")}
+                        className={`rounded-lg px-2 py-1.5 text-[10px] font-bold transition cursor-pointer ${
+                          exportScope === "sdr_and_panel"
+                            ? "bg-card text-foreground shadow-xs border border-border/70"
+                            : "text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        SDR + Painel SDR
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setExportScope("all_transfers")}
+                        className={`rounded-lg px-2 py-1.5 text-[10px] font-bold transition cursor-pointer ${
+                          exportScope === "all_transfers"
+                            ? "bg-card text-foreground shadow-xs border border-border/70"
+                            : "text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        Todas as transf.
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <div className="space-y-1.5">
+                  <button
+                    type="button"
+                    disabled={exportingFormat !== null}
+                    onClick={() => void handleExportRodizioReport("xlsx")}
+                    className="w-full flex items-center gap-2.5 rounded-xl border border-primary/40 bg-primary/10 hover:bg-primary/15 px-3 py-2.5 text-left transition cursor-pointer disabled:opacity-50"
+                  >
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+                      {exportingFormat === "xlsx" ? (
+                        <Loader2 size={15} className="animate-spin" />
+                      ) : (
+                        <FileSpreadsheet size={15} />
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-xs font-extrabold text-foreground">
+                          Excel Formatado (.xlsx)
+                        </span>
+                        <span className="rounded-full bg-primary/20 px-1.5 py-0.5 text-[9px] font-bold text-primary">
+                          Recomendado
+                        </span>
+                      </div>
+                      <p className="text-[10px] text-muted-foreground leading-tight mt-0.5">
+                        4 abas, KPIs, cores por setor e links clicáveis
+                      </p>
+                    </div>
+                  </button>
+
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      disabled={exportingFormat !== null}
+                      onClick={() => void handleExportRodizioReport("csv")}
+                      className="flex items-center gap-2 rounded-xl border border-border bg-card hover:bg-muted/60 px-2.5 py-2 text-left transition cursor-pointer disabled:opacity-50"
+                    >
+                      {exportingFormat === "csv" ? (
+                        <Loader2 size={13} className="shrink-0 animate-spin text-primary" />
+                      ) : (
+                        <FileText size={13} className="shrink-0 text-muted-foreground" />
+                      )}
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-bold text-foreground leading-tight">
+                          CSV (.csv)
+                        </p>
+                        <p className="text-[9px] text-muted-foreground truncate">Detalhado + URLs</p>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={exportingFormat !== null}
+                      onClick={() => void handleExportRodizioReport("json")}
+                      className="flex items-center gap-2 rounded-xl border border-border bg-card hover:bg-muted/60 px-2.5 py-2 text-left transition cursor-pointer disabled:opacity-50"
+                    >
+                      {exportingFormat === "json" ? (
+                        <Loader2 size={13} className="shrink-0 animate-spin text-primary" />
+                      ) : (
+                        <FileJson size={13} className="shrink-0 text-muted-foreground" />
+                      )}
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-bold text-foreground leading-tight">
+                          JSON (.json)
+                        </p>
+                        <p className="text-[9px] text-muted-foreground truncate">Estruturado</p>
+                      </div>
+                    </button>
+                  </div>
+                </div>
+              </PopoverContent>
+            </Popover>
           </div>
         </div>
 
