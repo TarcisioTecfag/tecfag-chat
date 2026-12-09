@@ -203,22 +203,59 @@ function makeSampleDataset(): RodizioTransfersReportDataset {
     ],
     byDay: [
       {
-        dateBrt: "2026-11-25",
-        dateLabelBrt: "25/11/2026",
+        dateBrt: "25/11/2026",
+        dateYmd: "2026-11-25",
+        weekdayPt: "Quarta-feira",
         totalTransfers: 2,
         uniqueLeads: 2,
         viaPanelApproval: 2,
         viaDirectSdr: 0,
         viaOther: 0,
+        sectorsCount: 2,
+        operatorsCount: 2,
+        topOperatorLabel: "Diana Vieira (1)",
+        topSectorLabel: "Personnalité (1)",
+        byOperator: [
+          {
+            operatorId: "op-diana",
+            operatorName: "Diana Vieira",
+            sectorKey: "personalite",
+            sectorLabel: "Personnalité",
+            count: 1,
+          },
+          {
+            operatorId: "op-beatriz",
+            operatorName: "Beatriz Ribeiro",
+            sectorKey: "maquinas",
+            sectorLabel: "Máquinas",
+            count: 1,
+          },
+        ],
+        operatorsBreakdownText: "Diana Vieira (1) · Beatriz Ribeiro (1)",
       },
       {
-        dateBrt: "2026-11-26",
-        dateLabelBrt: "26/11/2026",
+        dateBrt: "26/11/2026",
+        dateYmd: "2026-11-26",
+        weekdayPt: "Quinta-feira",
         totalTransfers: 1,
         uniqueLeads: 1,
         viaPanelApproval: 0,
         viaDirectSdr: 1,
         viaOther: 0,
+        sectorsCount: 1,
+        operatorsCount: 1,
+        topOperatorLabel: "Raiane Aguiar (1)",
+        topSectorLabel: "Suporte Técnico (1)",
+        byOperator: [
+          {
+            operatorId: "op-raiane",
+            operatorName: "Raiane Aguiar",
+            sectorKey: "suporte_tecnico",
+            sectorLabel: "Suporte Técnico",
+            count: 1,
+          },
+        ],
+        operatorsBreakdownText: "Raiane Aguiar (1)",
       },
     ],
     transfers: [
@@ -252,6 +289,8 @@ function makeSampleDataset(): RodizioTransfersReportDataset {
         currentOperatorName: "Diana Vieira",
         dealId: "deal-rd-1001",
         dealTitle: "Indústria Alfa - Envasadora",
+        dealSource: "Busca Paga | google-rede-pesquisa",
+        dealCampaign: "LP Tecfag Personnalité",
         dealPipelineName: "Personnalité",
         dealStageName: "Proposta Enviada",
         dealStatus: "open",
@@ -293,6 +332,8 @@ function makeSampleDataset(): RodizioTransfersReportDataset {
         currentOperatorName: "Beatriz Ribeiro",
         dealId: "deal-2002",
         dealTitle: "Embalagens Beta - Seladora",
+        dealSource: "Meta Ads",
+        dealCampaign: "Black Friday Máquinas",
         dealPipelineName: "Máquinas",
         dealStageName: "Qualificação",
         dealStatus: "open",
@@ -334,6 +375,8 @@ function makeSampleDataset(): RodizioTransfersReportDataset {
         currentOperatorName: "Raiane Aguiar",
         dealId: "deal-3003",
         dealTitle: "Alimentos Gama - Suporte",
+        dealSource: "Site Orgânico",
+        dealCampaign: "SITE TECFAG",
         dealPipelineName: "Pós-Venda",
         dealStageName: "Atendimento Concluído",
         dealStatus: "won",
@@ -620,6 +663,8 @@ describe("rodizio-transfers-report-service — geração ExcelJS, CSV e JSON", (
     expect(headers).toContain("Operador Destino");
     expect(headers).toContain("Setor do Operador");
     expect(headers).toContain("SDR que Aprovou / Transferiu");
+    expect(headers).toContain("Fonte");
+    expect(headers).toContain("Campanha");
     expect(headers).toContain("Link do Card");
     expect(headers).toContain("Link da Conversa");
 
@@ -627,6 +672,15 @@ describe("rodizio-transfers-report-service — geração ExcelJS, CSV e JSON", (
     const linkCardCol = headers.indexOf("Link do Card") + 1;
     const linkConvCol = headers.indexOf("Link da Conversa") + 1;
     const clientCol = headers.indexOf("Cliente") + 1;
+    const sourceCol = headers.indexOf("Fonte") + 1;
+    const campaignCol = headers.indexOf("Campanha") + 1;
+
+    expect(String(wsDetail.getRow(5).getCell(sourceCol).value ?? "")).toBe(
+      "Busca Paga | google-rede-pesquisa",
+    );
+    expect(String(wsDetail.getRow(5).getCell(campaignCol).value ?? "")).toBe(
+      "LP Tecfag Personnalité",
+    );
 
     const dealLinkCell = wsDetail.getRow(5).getCell(linkCardCol).value as {
       text?: string;
@@ -646,11 +700,62 @@ describe("rodizio-transfers-report-service — geração ExcelJS, CSV e JSON", (
     const sanitizedClientVal = String(wsDetail.getRow(6).getCell(clientCol).value ?? "");
     expect(sanitizedClientVal.startsWith("'=")).toBe(true);
 
-    // 3. Abas Por SDR Aprovador e Evolução Diária populadas
+    // 3. Abas Por SDR Aprovador e Evolução Diária por Operador populadas
     const wsApprovers = wb.getWorksheet("Por SDR Aprovador")!;
     expect(wsApprovers.rowCount).toBeGreaterThanOrEqual(6);
+
     const wsDaily = wb.getWorksheet("Evolução Diária")!;
-    expect(wsDaily.rowCount).toBeGreaterThanOrEqual(6);
+    expect(String(wsDaily.getCell("A3").value)).toContain("Como ler esta aba:");
+    expect(String(wsDaily.getCell("A5").value)).toContain("1. MATRIZ DIÁRIA POR OPERADOR DESTINO");
+
+    // Linha 6 = setores agrupados; Linha 7 = operadores na matriz (Diana, Beatriz, Raiane)
+    const dailyOpHeaders: string[] = [];
+    wsDaily.getRow(7).eachCell((cell) => {
+      dailyOpHeaders.push(String(cell.value ?? ""));
+    });
+    expect(dailyOpHeaders).toContain("Data (BRT)");
+    expect(dailyOpHeaders).toContain("Total do Dia");
+    expect(dailyOpHeaders).toContain("Diana Vieira");
+    expect(dailyOpHeaders).toContain("Beatriz Ribeiro");
+    expect(dailyOpHeaders).toContain("Raiane Aguiar");
+
+    // Verifica que existem fórmulas SUM e AVERAGE na matriz diária + Bloco 2 consolidado
+    let dailySumCount = 0;
+    let dailyAvgCount = 0;
+    let foundSummaryBlock = false;
+    wsDaily.eachRow((row) => {
+      row.eachCell((cell) => {
+        if (typeof cell.value === "string" && cell.value.includes("2. RESUMO CONSOLIDADO POR DIA")) {
+          foundSummaryBlock = true;
+        }
+        if (typeof cell.value === "object" && cell.value !== null && "formula" in cell.value) {
+          const f = String((cell.value as { formula: string }).formula);
+          if (f.startsWith("SUM(")) dailySumCount += 1;
+          if (f.startsWith("AVERAGE(")) dailyAvgCount += 1;
+        }
+      });
+    });
+    expect(dailySumCount).toBeGreaterThanOrEqual(6);
+    expect(dailyAvgCount).toBeGreaterThanOrEqual(4);
+    expect(foundSummaryBlock).toBe(true);
+  });
+
+  test("gera workbook Excel (.xlsx) válido mesmo quando não há transferências no período", async () => {
+    const empty = makeSampleDataset();
+    empty.transfers = [];
+    empty.byDay = [];
+    empty.byOperator = [];
+    empty.bySector = [];
+    empty.byApprover = [];
+    empty.summary.totalTransfers = 0;
+    empty.summary.uniqueLeads = 0;
+
+    const buffer = await generateRodizioTransfersXlsxBuffer(empty, "Gestor Teste");
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buffer);
+
+    const wsDaily = wb.getWorksheet("Evolução Diária")!;
+    expect(String(wsDaily.getCell("A8").value)).toContain("Nenhuma transferência encontrada");
   });
 
   test("bloqueia geração .xlsx quando excede limite seguro de linhas", async () => {
@@ -673,7 +778,10 @@ describe("rodizio-transfers-report-service — geração ExcelJS, CSV e JSON", (
     expect(lines[0]).toContain("Link do Card");
     expect(lines[0]).toContain("Link da Conversa");
     expect(lines[0]).toContain("SDR que Aprovou / Transferiu");
+    expect(lines[0]).toContain(";Fonte;Campanha;");
     expect(lines[1]).toContain("https://chat.tecfag.com.br/crm?dealId=deal-rd-1001");
+    expect(lines[1]).toContain("Busca Paga | google-rede-pesquisa");
+    expect(lines[1]).toContain("LP Tecfag Personnalité");
     expect(lines[1]).toContain("Diana Vieira");
     expect(lines[1]).toContain("Personnalité");
     expect(lines[2]).toContain('"Embalagens Beta; S/A"');

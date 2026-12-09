@@ -63,7 +63,7 @@ export function getCrmReportsCatalog(tenantId: string): CrmReportCatalogItem[] {
       title: `Transferências do Rodízio & SDR (${aiPersona.name})`,
       shortTitle: "Transferências do Rodízio",
       description:
-        "Relatório executivo completo de todos os leads efetivamente transferidos no período (incluindo já finalizados), com cliente, empresa, telefone, máquina de interesse, SDR aprovador, operador destino, setor do operador, links clicáveis do card CRM e da conversa, e resumo consolidado em Excel formatado.",
+        "Relatório executivo completo de todos os leads efetivamente transferidos no período (incluindo já finalizados), com cliente, empresa, telefone, máquina de interesse, fonte e campanha do card CRM, SDR aprovador, operador destino, setor do operador, evolução diária por operador, links clicáveis do card e da conversa, e resumo consolidado em Excel formatado.",
       badge: "Excel Formatado + Links",
       supportedFormats: ["xlsx", "csv", "json"],
     },

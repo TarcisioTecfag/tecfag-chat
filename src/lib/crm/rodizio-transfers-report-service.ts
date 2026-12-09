@@ -126,6 +126,8 @@ export interface RodizioTransferRecord {
   currentOperatorName: string;
   dealId: string;
   dealTitle: string;
+  dealSource: string;
+  dealCampaign: string;
   dealPipelineName: string;
   dealStageName: string;
   dealStatus: string;
@@ -180,6 +182,14 @@ export interface RodizioTransferApproverSummary {
   distinctTargetOperators: number;
 }
 
+export interface RodizioTransferDailyOperatorCount {
+  operatorId: string;
+  operatorName: string;
+  sectorKey: string;
+  sectorLabel: string;
+  count: number;
+}
+
 export interface RodizioTransferDailySummary {
   dateBrt: string; // DD/MM/YYYY
   dateYmd: string; // YYYY-MM-DD
@@ -188,7 +198,13 @@ export interface RodizioTransferDailySummary {
   uniqueLeads: number;
   viaPanelApproval: number;
   viaDirectSdr: number;
+  viaOther: number;
   sectorsCount: number;
+  operatorsCount: number;
+  topOperatorLabel: string;
+  topSectorLabel: string;
+  byOperator: RodizioTransferDailyOperatorCount[];
+  operatorsBreakdownText: string;
 }
 
 export interface RodizioTransfersReportDataset {
@@ -1894,6 +1910,10 @@ export async function buildRodizioTransfersReportDataset(
             d.title,
             d.status,
             d.operator_id,
+            d.source AS deal_source,
+            d.campaign AS deal_campaign,
+            d.utm_source AS deal_utm_source,
+            d.utm_campaign AS deal_utm_campaign,
             d.custom_fields,
             d.is_test,
             p.name AS pipeline_name,
@@ -2159,6 +2179,10 @@ export async function buildRodizioTransfersReportDataset(
       cleanPlaceholderText(flowDoc);
 
     const dealTitle = cleanPlaceholderText(deal?.title);
+    const dealSource =
+      cleanPlaceholderText(deal?.deal_source) || cleanPlaceholderText(deal?.deal_utm_source);
+    const dealCampaign =
+      cleanPlaceholderText(deal?.deal_campaign) || cleanPlaceholderText(deal?.deal_utm_campaign);
     const dealPipelineName = cleanPlaceholderText(deal?.pipeline_name);
     const dealStageName = cleanPlaceholderText(deal?.stage_name);
     const dealStatus = deal?.status ? String(deal.status) : "";
@@ -2214,6 +2238,8 @@ export async function buildRodizioTransfersReportDataset(
       currentOperatorName,
       dealId: c.dealId,
       dealTitle,
+      dealSource,
+      dealCampaign,
       dealPipelineName,
       dealStageName,
       dealStatus,
@@ -2256,6 +2282,8 @@ export async function buildRodizioTransfersReportDataset(
           record.targetOperatorName,
           record.targetSectorLabel,
           record.approvedByName,
+          record.dealSource,
+          record.dealCampaign,
           record.dealTitle,
           record.dealId,
           record.conversationId,
@@ -2500,7 +2528,7 @@ export async function buildRodizioTransfersReportDataset(
     })
     .sort((a, b) => b.totalTransfers - a.totalTransfers || a.approverName.localeCompare(b.approverName, "pt-BR"));
 
-  // 7D. Evolução Diária
+  // 7D. Evolução Diária (consolidada + detalhamento completo por Operador e Setor)
   const dayAggMap = new Map<
     string,
     {
@@ -2510,7 +2538,9 @@ export async function buildRodizioTransfersReportDataset(
       uniqueLeads: Set<string>;
       viaPanelApproval: number;
       viaDirectSdr: number;
-      sectors: Set<string>;
+      viaOther: number;
+      sectors: Map<string, { label: string; count: number }>;
+      operators: Map<string, RodizioTransferDailyOperatorCount>;
     }
   >();
   for (const t of transfers) {
@@ -2524,7 +2554,9 @@ export async function buildRodizioTransfersReportDataset(
         uniqueLeads: new Set<string>(),
         viaPanelApproval: 0,
         viaDirectSdr: 0,
-        sectors: new Set<string>(),
+        viaOther: 0,
+        sectors: new Map<string, { label: string; count: number }>(),
+        operators: new Map<string, RodizioTransferDailyOperatorCount>(),
       };
       dayAggMap.set(ymd, d);
     }
@@ -2537,21 +2569,55 @@ export async function buildRodizioTransfersReportDataset(
       t.sourceKind === "sdr_crm_creation"
     ) {
       d.viaDirectSdr += 1;
+    } else {
+      d.viaOther += 1;
     }
-    d.sectors.add(t.targetSectorKey);
+
+    const secEntry = d.sectors.get(t.targetSectorKey);
+    if (secEntry) secEntry.count += 1;
+    else d.sectors.set(t.targetSectorKey, { label: t.targetSectorLabel, count: 1 });
+
+    const opEntry = d.operators.get(t.targetOperatorId);
+    if (opEntry) {
+      opEntry.count += 1;
+    } else {
+      d.operators.set(t.targetOperatorId, {
+        operatorId: t.targetOperatorId,
+        operatorName: t.targetOperatorName,
+        sectorKey: t.targetSectorKey,
+        sectorLabel: t.targetSectorLabel,
+        count: 1,
+      });
+    }
   }
   const byDay: RodizioTransferDailySummary[] = Array.from(dayAggMap.values())
     .sort((a, b) => a.dateYmd.localeCompare(b.dateYmd))
-    .map((d) => ({
-      dateBrt: d.dateBrt,
-      dateYmd: d.dateYmd,
-      weekdayPt: getWeekdayPtBr(d.dateYmd),
-      totalTransfers: d.totalTransfers,
-      uniqueLeads: d.uniqueLeads.size,
-      viaPanelApproval: d.viaPanelApproval,
-      viaDirectSdr: d.viaDirectSdr,
-      sectorsCount: d.sectors.size,
-    }));
+    .map((d) => {
+      const dayOps = Array.from(d.operators.values()).sort(
+        (a, b) => b.count - a.count || a.operatorName.localeCompare(b.operatorName, "pt-BR"),
+      );
+      const daySectors = Array.from(d.sectors.values()).sort(
+        (a, b) => b.count - a.count || a.label.localeCompare(b.label, "pt-BR"),
+      );
+      const topOp = dayOps[0];
+      const topSec = daySectors[0];
+      return {
+        dateBrt: d.dateBrt,
+        dateYmd: d.dateYmd,
+        weekdayPt: getWeekdayPtBr(d.dateYmd),
+        totalTransfers: d.totalTransfers,
+        uniqueLeads: d.uniqueLeads.size,
+        viaPanelApproval: d.viaPanelApproval,
+        viaDirectSdr: d.viaDirectSdr,
+        viaOther: d.viaOther,
+        sectorsCount: d.sectors.size,
+        operatorsCount: dayOps.length,
+        topOperatorLabel: topOp ? `${topOp.operatorName} (${topOp.count})` : "—",
+        topSectorLabel: topSec ? `${topSec.label} (${topSec.count})` : "—",
+        byOperator: dayOps,
+        operatorsBreakdownText: dayOps.map((o) => `${o.operatorName} (${o.count})`).join(" · ") || "—",
+      };
+    });
 
   // 7E. KPIs Globais
   let viaPanelApproval = 0;
@@ -3117,9 +3183,9 @@ export async function generateRodizioTransfersXlsxBuffer(
 
   styleBanner(
     wsDetail,
-    "Z",
+    "AB",
     `TRANSFERÊNCIAS DETALHADAS (${dataset.summary.totalTransfers.toLocaleString("pt-BR")} registros) — ${dataset.periodLabel}`,
-    `Cada linha representa uma transferência efetiva no período • Links de Card e Conversa clicáveis diretamente na planilha`,
+    `Cada linha representa uma transferência efetiva no período • Inclui Fonte e Campanha do card CRM e links clicáveis`,
   );
 
   wsDetail.getRow(3).height = 8;
@@ -3136,6 +3202,8 @@ export async function generateRodizioTransfersXlsxBuffer(
     "Operador Destino",
     "Setor do Operador",
     "SDR que Aprovou / Transferiu",
+    "Fonte",
+    "Campanha",
     "Origem da Transferência",
     "Funil / Destino",
     "Canal",
@@ -3161,7 +3229,7 @@ export async function generateRodizioTransfersXlsxBuffer(
     cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1E3A5F" } };
     cell.alignment = {
       vertical: "middle",
-      horizontal: colNum === 1 || colNum === 2 || colNum === 24 ? "center" : "left",
+      horizontal: colNum === 1 || colNum === 2 || colNum === 26 ? "center" : "left",
       wrapText: true,
     };
     cell.border = thinBorder;
@@ -3182,6 +3250,8 @@ export async function generateRodizioTransfersXlsxBuffer(
       sanitizeXlsxCell(t.targetOperatorName),
       sanitizeXlsxCell(t.targetSectorLabel),
       sanitizeXlsxCell(t.approvedByName),
+      sanitizeSafeXlsxText(t.dealSource || "—"),
+      sanitizeSafeXlsxText(t.dealCampaign || "—"),
       sanitizeXlsxCell(t.sourceKindLabel),
       sanitizeXlsxCell(t.targetFunnel || "—"),
       sanitizeXlsxCell(t.channelLabel),
@@ -3221,22 +3291,26 @@ export async function generateRodizioTransfersXlsxBuffer(
       cell.alignment = {
         vertical: "middle",
         horizontal:
-          colNum === 1 || colNum === 2 || colNum === 8 || colNum === 15 || colNum === 20 || colNum === 24
+          colNum === 1 || colNum === 2 || colNum === 8 || colNum === 17 || colNum === 22 || colNum === 26
             ? "center"
             : "left",
-        wrapText: colNum === 7 || colNum === 5,
+        wrapText: colNum === 5 || colNum === 7 || colNum === 12 || colNum === 13,
       };
 
       if (colNum === 10) {
         cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: secColors.bg } };
         cell.font = { name: "Calibri", size: 9.5, bold: true, color: { argb: secColors.fg } };
-      } else if (colNum === 15) {
+      } else if (colNum === 17) {
         cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: queueColors.bg } };
         cell.font = { name: "Calibri", size: 9, bold: true, color: { argb: queueColors.fg } };
-      } else if (colNum === 20 && t.dealStatus) {
+      } else if (colNum === 22 && t.dealStatus) {
         cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: dealColors.bg } };
         cell.font = { name: "Calibri", size: 9, bold: true, color: { argb: dealColors.fg } };
-      } else if ((colNum === 21 && t.dealUrl) || (colNum === 22 && t.conversationUrl) || (colNum === 23 && t.triageUrl)) {
+      } else if (
+        (colNum === 23 && t.dealUrl) ||
+        (colNum === 24 && t.conversationUrl) ||
+        (colNum === 25 && t.triageUrl)
+      ) {
         cell.font = {
           name: "Calibri",
           size: 9,
@@ -3246,7 +3320,7 @@ export async function generateRodizioTransfersXlsxBuffer(
       } else if (colNum === 1) {
         cell.numFmt = "#,##0";
         cell.font = { name: "Calibri", size: 9, color: { argb: "FF64748B" } };
-      } else if (colNum >= 25) {
+      } else if (colNum >= 27) {
         cell.font = { name: "Consolas", size: 8.5, color: { argb: "FF64748B" } };
       }
     });
@@ -3254,7 +3328,7 @@ export async function generateRodizioTransfersXlsxBuffer(
 
   wsDetail.autoFilter = {
     from: "A4",
-    to: `Z${Math.max(4, 4 + dataset.transfers.length)}`,
+    to: `AB${Math.max(4, 4 + dataset.transfers.length)}`,
   };
 
   wsDetail.columns = [
@@ -3269,6 +3343,8 @@ export async function generateRodizioTransfersXlsxBuffer(
     { width: 24 }, // Operador Destino
     { width: 20 }, // Setor do Operador
     { width: 24 }, // SDR que Aprovou
+    { width: 28 }, // Fonte (Card CRM)
+    { width: 30 }, // Campanha (Card CRM)
     { width: 24 }, // Origem
     { width: 20 }, // Funil / Destino
     { width: 20 }, // Canal
@@ -3392,44 +3468,320 @@ export async function generateRodizioTransfersXlsxBuffer(
   ];
 
   // ═══════════════════════════════════════════════════════════════════════════
-  // ABA 4: EVOLUÇÃO DIÁRIA
+  // ABA 4: EVOLUÇÃO DIÁRIA POR OPERADOR (MATRIZ DIA × OPERADOR + RESUMO EXPLICATIVO)
   // ═══════════════════════════════════════════════════════════════════════════
+  const excelColLetter = (col1Based: number): string => {
+    let n = col1Based;
+    let out = "";
+    while (n > 0) {
+      const rem = (n - 1) % 26;
+      out = String.fromCharCode(65 + rem) + out;
+      n = Math.floor((n - 1) / 26);
+    }
+    return out || "A";
+  };
+
+  const sectorSortOrder: Record<string, number> = {
+    personalite: 1,
+    maquinas: 2,
+    pecas: 3,
+    "pos venda": 4,
+    suporte_tecnico: 5,
+    financeiro: 6,
+    sdr: 7,
+    projetos: 8,
+  };
+
+  // Operadores que efetivamente receberam transferências no período, agrupados por setor
+  const matrixOps = [...dataset.byOperator]
+    .filter((op) => op.totalTransfers > 0)
+    .sort((a, b) => {
+      const secA = sectorSortOrder[a.sectorKey] ?? 99;
+      const secB = sectorSortOrder[b.sectorKey] ?? 99;
+      if (secA !== secB) return secA - secB;
+      if (a.sectorLabel !== b.sectorLabel) {
+        return a.sectorLabel.localeCompare(b.sectorLabel, "pt-BR");
+      }
+      if (b.totalTransfers !== a.totalTransfers) return b.totalTransfers - a.totalTransfers;
+      return a.operatorName.localeCompare(b.operatorName, "pt-BR");
+    });
+
+  const matrixTotalCols = 3 + matrixOps.length;
+  const dailyBannerCols = Math.max(10, matrixTotalCols);
+  const dailyBannerLastCol = excelColLetter(dailyBannerCols);
+  const matrixLastColLetter = excelColLetter(Math.max(3, matrixTotalCols));
+
   const wsDaily = wb.addWorksheet("Evolução Diária", {
-    views: [{ state: "frozen", ySplit: 4, showGridLines: true }],
+    views: [{ state: "frozen", ySplit: 7, xSplit: 3, showGridLines: true }],
     properties: { tabColor: { argb: "FF059669" } },
   });
 
   styleBanner(
     wsDaily,
-    "G",
-    `EVOLUÇÃO DIÁRIA DE TRANSFERÊNCIAS — ${dataset.periodLabel}`,
-    `Volume diário consolidado em horário de Brasília (BRT)`,
+    dailyBannerLastCol,
+    `EVOLUÇÃO DIÁRIA POR OPERADOR — ${dataset.periodLabel}`,
+    `Acompanhamento dia a dia (horário de Brasília) de quantos leads cada operador recebeu no período`,
   );
-  wsDaily.getRow(3).height = 8;
 
-  const dailyHeaderRow = wsDaily.getRow(4);
-  dailyHeaderRow.values = [
+  // Linha 3: Quadro Explicativo ("Como ler esta aba")
+  wsDaily.mergeCells(`A3:${dailyBannerLastCol}3`);
+  const guideCell = wsDaily.getCell("A3");
+  guideCell.value =
+    "Como ler esta aba: cada linha corresponde a um dia (BRT) e contabiliza todos os leads efetivamente transferidos naquela data — estejam ainda em atendimento ou já finalizados. Bloco 1 (Matriz Dia × Operador): mostra quantos leads cada operador recebeu em cada dia, agrupados por setor (traço '—' = 0 no dia; células azuis destacam dias com recebimento). Bloco 2 (Resumo Consolidado): traz a origem das transferências do dia (Painel SDR vs. Direta), o operador e o setor destaque de cada data.";
+  guideCell.font = { name: "Calibri", size: 9.5, italic: false, color: { argb: "FF065F46" } };
+  guideCell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFECFDF5" } };
+  guideCell.alignment = { vertical: "middle", horizontal: "left", wrapText: true, indent: 1 };
+  guideCell.border = {
+    top: { style: "thin", color: { argb: "FFA7F3D0" } },
+    left: { style: "thick", color: { argb: "FF059669" } },
+    bottom: { style: "thin", color: { argb: "FFA7F3D0" } },
+    right: { style: "thin", color: { argb: "FFA7F3D0" } },
+  };
+  wsDaily.getRow(3).height = 38;
+  wsDaily.getRow(4).height = 8;
+
+  // ── BLOCO 1: MATRIZ DIA × OPERADOR (AGRUPADA POR SETOR) ───────────────────
+  wsDaily.mergeCells(`A5:${matrixLastColLetter}5`);
+  const matSecCell = wsDaily.getCell("A5");
+  matSecCell.value = `1. MATRIZ DIÁRIA POR OPERADOR DESTINO (${matrixOps.length} operador(es) com recebimento · ${dataset.byDay.length} dia(s) ativos)`;
+  matSecCell.font = { name: "Calibri", size: 11, bold: true, color: { argb: "FFFFFFFF" } };
+  matSecCell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF065F46" } };
+  matSecCell.alignment = { vertical: "middle", horizontal: "left", indent: 1 };
+  wsDaily.getRow(5).height = 24;
+
+  // Linha 6: Agrupamento por Setor (células mescladas por setor contíguo)
+  wsDaily.mergeCells("A6:C6");
+  const periodGroupCell = wsDaily.getCell("A6");
+  periodGroupCell.value = "PERÍODO & TOTAL DO DIA";
+  periodGroupCell.font = { name: "Calibri", size: 9.5, bold: true, color: { argb: "FFFFFFFF" } };
+  periodGroupCell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1E293B" } };
+  periodGroupCell.alignment = { vertical: "middle", horizontal: "center" };
+  periodGroupCell.border = thinBorder;
+  wsDaily.getRow(6).height = 22;
+
+  if (matrixOps.length > 0) {
+    let groupStart = 0;
+    while (groupStart < matrixOps.length) {
+      const currentSecKey = matrixOps[groupStart].sectorKey;
+      const currentSecLabel = matrixOps[groupStart].sectorLabel;
+      let groupEnd = groupStart;
+      while (
+        groupEnd + 1 < matrixOps.length &&
+        matrixOps[groupEnd + 1].sectorLabel === currentSecLabel
+      ) {
+        groupEnd += 1;
+      }
+      const startColIdx = 4 + groupStart;
+      const endColIdx = 4 + groupEnd;
+      if (endColIdx > startColIdx) {
+        wsDaily.mergeCells(6, startColIdx, 6, endColIdx);
+      }
+      const secColors = getSectorBadgeColors(currentSecKey);
+      const secHeaderCell = wsDaily.getRow(6).getCell(startColIdx);
+      secHeaderCell.value = sanitizeXlsxCell(currentSecLabel.toUpperCase());
+      secHeaderCell.font = { name: "Calibri", size: 9, bold: true, color: { argb: secColors.fg } };
+      secHeaderCell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: secColors.bg } };
+      secHeaderCell.alignment = { vertical: "middle", horizontal: "center", wrapText: true };
+      for (let c = startColIdx; c <= endColIdx; c++) {
+        wsDaily.getRow(6).getCell(c).border = thinBorder;
+      }
+      groupStart = groupEnd + 1;
+    }
+  }
+
+  // Linha 7: Cabeçalho com Data, Dia da Semana, Total do Dia e cada Operador
+  const matrixHeaderRow = wsDaily.getRow(7);
+  matrixHeaderRow.values = [
+    "Data (BRT)",
+    "Dia da Semana",
+    "Total do Dia",
+    ...matrixOps.map((op) => sanitizeXlsxCell(op.operatorName)),
+  ];
+  matrixHeaderRow.height = 30;
+  matrixHeaderRow.eachCell((cell: ExcelJS.Cell, colNum: number) => {
+    cell.font = { name: "Calibri", size: 9.5, bold: true, color: { argb: "FFFFFFFF" } };
+    cell.fill = {
+      type: "pattern",
+      pattern: "solid",
+      fgColor: { argb: colNum === 3 ? "FF1E3A5F" : "FF334155" },
+    };
+    cell.alignment = {
+      vertical: "middle",
+      horizontal: colNum === 2 ? "left" : "center",
+      wrapText: true,
+    };
+    cell.border = thinBorder;
+  });
+
+  const matrixStartRow = 8;
+  let matrixAfterBlockRow = matrixStartRow;
+
+  if (dataset.byDay.length === 0) {
+    wsDaily.mergeCells(`A${matrixStartRow}:${matrixLastColLetter}${matrixStartRow}`);
+    const emptyCell = wsDaily.getCell(`A${matrixStartRow}`);
+    emptyCell.value = "Nenhuma transferência encontrada no período selecionado.";
+    emptyCell.font = { name: "Calibri", size: 10, italic: true, color: { argb: "FF64748B" } };
+    emptyCell.alignment = { vertical: "middle", horizontal: "center" };
+    wsDaily.getRow(matrixStartRow).height = 24;
+    matrixAfterBlockRow = matrixStartRow + 1;
+  } else {
+    const lastOpColLetter = excelColLetter(3 + matrixOps.length);
+
+    dataset.byDay.forEach((d, idx) => {
+      const r = matrixStartRow + idx;
+      const row = wsDaily.getRow(r);
+      const countByOpId = new Map<string, number>();
+      for (const item of d.byOperator) {
+        countByOpId.set(item.operatorId, item.count);
+      }
+
+      const opCounts = matrixOps.map((op) => countByOpId.get(op.operatorId) ?? 0);
+      const isWeekend =
+        d.weekdayPt.toLowerCase().startsWith("sáb") ||
+        d.weekdayPt.toLowerCase().startsWith("dom");
+
+      row.values = [
+        d.dateBrt,
+        d.weekdayPt,
+        matrixOps.length > 0 ? { formula: `SUM(D${r}:${lastOpColLetter}${r})` } : d.totalTransfers,
+        ...opCounts,
+      ];
+      row.height = 22;
+
+      const zebra = isWeekend ? "FFFFFBEB" : idx % 2 === 1 ? "FFF8FAFC" : "FFFFFFFF";
+      row.eachCell((cell: ExcelJS.Cell, colNum: number) => {
+        cell.border = thinBorder;
+        if (colNum === 1) {
+          cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: zebra } };
+          cell.font = { name: "Calibri", size: 9.5, bold: true, color: { argb: "FF0F172A" } };
+          cell.alignment = { vertical: "middle", horizontal: "center" };
+        } else if (colNum === 2) {
+          cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: zebra } };
+          cell.font = {
+            name: "Calibri",
+            size: 9.5,
+            italic: isWeekend,
+            color: { argb: isWeekend ? "FF92400E" : "FF334155" },
+          };
+          cell.alignment = { vertical: "middle", horizontal: "left" };
+        } else if (colNum === 3) {
+          cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFEFF6FF" } };
+          cell.font = { name: "Calibri", size: 10, bold: true, color: { argb: "FF1E3A8A" } };
+          cell.alignment = { vertical: "middle", horizontal: "center" };
+          cell.numFmt = "#,##0";
+        } else {
+          const val = opCounts[colNum - 4] ?? 0;
+          cell.alignment = { vertical: "middle", horizontal: "center" };
+          cell.numFmt = '#,##0;-#,##0;"—"';
+          if (val >= 3) {
+            cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFDBEAFE" } };
+            cell.font = { name: "Calibri", size: 10, bold: true, color: { argb: "FF1E3A8A" } };
+          } else if (val > 0) {
+            cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF0F9FF" } };
+            cell.font = { name: "Calibri", size: 9.5, bold: true, color: { argb: "FF0369A1" } };
+          } else {
+            cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: zebra } };
+            cell.font = { name: "Calibri", size: 9, color: { argb: "FFCBD5E1" } };
+          }
+        }
+      });
+    });
+
+    const matrixEndRow = matrixStartRow + dataset.byDay.length - 1;
+    const matrixTotalRowIdx = matrixEndRow + 1;
+    const matrixTotalRow = wsDaily.getRow(matrixTotalRowIdx);
+    matrixTotalRow.values = [
+      "TOTAL DO PERÍODO",
+      `${dataset.byDay.length} dia(s) com transferência`,
+      { formula: `SUM(C${matrixStartRow}:C${matrixEndRow})` },
+      ...matrixOps.map((_, idx) => {
+        const colL = excelColLetter(4 + idx);
+        return { formula: `SUM(${colL}${matrixStartRow}:${colL}${matrixEndRow})` };
+      }),
+    ];
+    matrixTotalRow.height = 25;
+    matrixTotalRow.eachCell((cell: ExcelJS.Cell, colNum: number) => {
+      cell.font = {
+        name: "Calibri",
+        size: 10,
+        bold: true,
+        color: { argb: colNum === 3 ? "FF1E3A8A" : "FF0F172A" },
+      };
+      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE2E8F0" } };
+      cell.border = totalBorder;
+      cell.alignment = { vertical: "middle", horizontal: colNum === 2 ? "left" : "center" };
+      if (colNum >= 3) cell.numFmt = "#,##0";
+    });
+
+    const matrixAvgRowIdx = matrixEndRow + 2;
+    const matrixAvgRow = wsDaily.getRow(matrixAvgRowIdx);
+    matrixAvgRow.values = [
+      "MÉDIA / DIA ATIVO",
+      "Média nos dias com registro",
+      { formula: `AVERAGE(C${matrixStartRow}:C${matrixEndRow})` },
+      ...matrixOps.map((_, idx) => {
+        const colL = excelColLetter(4 + idx);
+        return { formula: `AVERAGE(${colL}${matrixStartRow}:${colL}${matrixEndRow})` };
+      }),
+    ];
+    matrixAvgRow.height = 22;
+    matrixAvgRow.eachCell((cell: ExcelJS.Cell, colNum: number) => {
+      cell.font = { name: "Calibri", size: 9.5, italic: true, color: { argb: "FF475569" } };
+      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF8FAFC" } };
+      cell.border = thinBorder;
+      cell.alignment = { vertical: "middle", horizontal: colNum === 2 ? "left" : "center" };
+      if (colNum >= 3) cell.numFmt = "0.0";
+    });
+
+    matrixAfterBlockRow = matrixAvgRowIdx + 1;
+  }
+
+  // ── BLOCO 2: RESUMO CONSOLIDADO POR DIA — ORIGEM E DESTAQUES ──────────────
+  const sumSecTitleRow = matrixAfterBlockRow + 1;
+  const sumLastColLetter = excelColLetter(dailyBannerCols);
+  wsDaily.mergeCells(`A${sumSecTitleRow}:${sumLastColLetter}${sumSecTitleRow}`);
+  const sumSecCell = wsDaily.getCell(`A${sumSecTitleRow}`);
+  sumSecCell.value = "2. RESUMO CONSOLIDADO POR DIA — ORIGEM DAS TRANSFERÊNCIAS E DESTAQUES";
+  sumSecCell.font = { name: "Calibri", size: 11, bold: true, color: { argb: "FFFFFFFF" } };
+  sumSecCell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1E3A5F" } };
+  sumSecCell.alignment = { vertical: "middle", horizontal: "left", indent: 1 };
+  wsDaily.getRow(sumSecTitleRow).height = 24;
+
+  const sumHeaderRowIdx = sumSecTitleRow + 1;
+  const sumHeaderRow = wsDaily.getRow(sumHeaderRowIdx);
+  const sumHeaders = [
     "Data (BRT)",
     "Dia da Semana",
     "Total Transferências",
     "Leads Únicos",
     "Via Painel SDR",
     "Transf. Direta SDR",
-    "Setores Atendidos",
+    "Outras Transf.",
+    "Operador Destaque do Dia",
+    "Setor Destaque",
+    "Distribuição por Operador no Dia",
   ];
-  dailyHeaderRow.height = 26;
-  dailyHeaderRow.eachCell((cell: ExcelJS.Cell, colNum: number) => {
-    cell.font = { name: "Calibri", size: 10, bold: true, color: { argb: "FFFFFFFF" } };
-    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF065F46" } };
+  sumHeaderRow.values = sumHeaders;
+  sumHeaderRow.height = 28;
+  if (dailyBannerCols > 10) {
+    wsDaily.mergeCells(sumHeaderRowIdx, 10, sumHeaderRowIdx, dailyBannerCols);
+  }
+  for (let colNum = 1; colNum <= dailyBannerCols; colNum++) {
+    const cell = sumHeaderRow.getCell(colNum);
+    cell.font = { name: "Calibri", size: 9.5, bold: true, color: { argb: "FFFFFFFF" } };
+    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF334155" } };
     cell.alignment = {
       vertical: "middle",
-      horizontal: colNum === 2 ? "left" : "center",
+      horizontal: colNum === 2 || colNum >= 8 ? "left" : "center",
+      wrapText: true,
     };
     cell.border = thinBorder;
-  });
+  }
 
+  const sumStartRow = sumHeaderRowIdx + 1;
   dataset.byDay.forEach((d, idx) => {
-    const row = wsDaily.getRow(5 + idx);
+    const r = sumStartRow + idx;
+    const row = wsDaily.getRow(r);
     row.values = [
       d.dateBrt,
       d.weekdayPt,
@@ -3437,54 +3789,84 @@ export async function generateRodizioTransfersXlsxBuffer(
       d.uniqueLeads,
       d.viaPanelApproval,
       d.viaDirectSdr,
-      d.sectorsCount,
+      d.viaOther,
+      sanitizeXlsxCell(d.topOperatorLabel),
+      sanitizeXlsxCell(d.topSectorLabel),
+      sanitizeXlsxCell(d.operatorsBreakdownText),
     ];
-    row.height = 21;
+    if (dailyBannerCols > 10) {
+      wsDaily.mergeCells(r, 10, r, dailyBannerCols);
+    }
+    row.height = d.operatorsBreakdownText.length > 75 ? 30 : 22;
     const zebra = idx % 2 === 1 ? "FFF8FAFC" : "FFFFFFFF";
-    row.eachCell((cell: ExcelJS.Cell, colNum: number) => {
+    for (let colNum = 1; colNum <= dailyBannerCols; colNum++) {
+      const cell = row.getCell(colNum);
       cell.border = thinBorder;
       cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: zebra } };
       cell.font = {
         name: "Calibri",
-        size: 10,
-        bold: colNum === 1 || colNum === 3,
-        color: { argb: "FF0F172A" },
+        size: 9.5,
+        bold: colNum === 1 || colNum === 3 || colNum === 8,
+        color: { argb: colNum === 3 ? "FF1E3A8A" : colNum === 10 ? "FF334155" : "FF0F172A" },
       };
-      cell.alignment = { vertical: "middle", horizontal: colNum === 2 ? "left" : "center" };
-      if (colNum >= 3) cell.numFmt = "#,##0";
-    });
+      cell.alignment = {
+        vertical: "middle",
+        horizontal: colNum === 2 || colNum >= 8 ? "left" : "center",
+        wrapText: colNum >= 8,
+      };
+      if (colNum >= 3 && colNum <= 7) cell.numFmt = "#,##0";
+    }
   });
 
-  const dayTotalIdx = 5 + dataset.byDay.length;
-  const dayEndRow = Math.max(5, 5 + dataset.byDay.length - 1);
-  const dayTotalRow = wsDaily.getRow(dayTotalIdx);
-  dayTotalRow.values = [
-    "TOTAL GERAL",
-    `${dataset.byDay.length} dia(s) com registro`,
-    dataset.byDay.length > 0 ? { formula: `SUM(C5:C${dayEndRow})` } : 0,
-    dataset.summary.uniqueLeads,
-    dataset.byDay.length > 0 ? { formula: `SUM(E5:E${dayEndRow})` } : 0,
-    dataset.byDay.length > 0 ? { formula: `SUM(F5:F${dayEndRow})` } : 0,
-    dataset.summary.distinctSectors,
-  ];
-  dayTotalRow.height = 24;
-  dayTotalRow.eachCell((cell: ExcelJS.Cell, colNum: number) => {
-    cell.font = { name: "Calibri", size: 10, bold: true, color: { argb: "FF0F172A" } };
-    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE2E8F0" } };
-    cell.border = totalBorder;
-    cell.alignment = { vertical: "middle", horizontal: colNum === 2 ? "left" : "center" };
-    if (colNum >= 3) cell.numFmt = "#,##0";
-  });
+  if (dataset.byDay.length > 0) {
+    const sumEndRow = sumStartRow + dataset.byDay.length - 1;
+    const sumTotalRowIdx = sumEndRow + 1;
+    const sumTotalRow = wsDaily.getRow(sumTotalRowIdx);
+    sumTotalRow.values = [
+      "TOTAL GERAL",
+      `${dataset.byDay.length} dia(s) com registro`,
+      { formula: `SUM(C${sumStartRow}:C${sumEndRow})` },
+      dataset.summary.uniqueLeads,
+      { formula: `SUM(E${sumStartRow}:E${sumEndRow})` },
+      { formula: `SUM(F${sumStartRow}:F${sumEndRow})` },
+      { formula: `SUM(G${sumStartRow}:G${sumEndRow})` },
+      `${dataset.summary.distinctOperators} operador(es)`,
+      `${dataset.summary.distinctSectors} setor(es)`,
+      `Média de ${(dataset.summary.totalTransfers / dataset.byDay.length).toFixed(1)} transferências por dia ativo`,
+    ];
+    if (dailyBannerCols > 10) {
+      wsDaily.mergeCells(sumTotalRowIdx, 10, sumTotalRowIdx, dailyBannerCols);
+    }
+    sumTotalRow.height = 24;
+    for (let colNum = 1; colNum <= dailyBannerCols; colNum++) {
+      const cell = sumTotalRow.getCell(colNum);
+      cell.font = { name: "Calibri", size: 9.5, bold: true, color: { argb: "FF0F172A" } };
+      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE2E8F0" } };
+      cell.border = totalBorder;
+      cell.alignment = {
+        vertical: "middle",
+        horizontal: colNum === 2 || colNum >= 8 ? "left" : "center",
+      };
+      if (colNum >= 3 && colNum <= 7) cell.numFmt = "#,##0";
+    }
+  }
 
-  wsDaily.columns = [
-    { width: 15 },
-    { width: 22 },
-    { width: 20 },
-    { width: 15 },
-    { width: 16 },
-    { width: 18 },
-    { width: 18 },
+  // Larguras harmônicas atendendo tanto a Matriz (Bloco 1) quanto o Resumo (Bloco 2)
+  const dailyColWidths: Array<{ width: number }> = [
+    { width: 16 }, // A: Data (BRT)
+    { width: 22 }, // B: Dia da Semana
+    { width: 18 }, // C: Total do Dia
   ];
+  for (let c = 4; c <= dailyBannerCols; c++) {
+    if (c === 8 || c === 9) {
+      dailyColWidths.push({ width: 22 });
+    } else if (c === 10 && dailyBannerCols === 10) {
+      dailyColWidths.push({ width: 46 });
+    } else {
+      dailyColWidths.push({ width: 16 });
+    }
+  }
+  wsDaily.columns = dailyColWidths;
 
   const arrayBuf = await wb.xlsx.writeBuffer();
   return Buffer.from(arrayBuf as ArrayBuffer);
@@ -3505,6 +3887,8 @@ export const RODIZIO_TRANSFERS_CSV_HEADERS = [
   "Operador Destino",
   "Setor do Operador",
   "SDR que Aprovou / Transferiu",
+  "Fonte",
+  "Campanha",
   "Origem da Transferência",
   "Funil / Destino",
   "Canal",
@@ -3543,6 +3927,8 @@ export function generateRodizioTransfersCsvString(
         t.targetOperatorName,
         t.targetSectorLabel,
         t.approvedByName,
+        t.dealSource,
+        t.dealCampaign,
         t.sourceKindLabel,
         t.targetFunnel,
         t.channelLabel,

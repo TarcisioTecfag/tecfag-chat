@@ -2411,8 +2411,8 @@ export function RodizioTab({ onOpenTriage }: RodizioTabProps = {}) {
 
                 <p className="text-[10px] text-muted-foreground leading-relaxed mb-3">
                   Mede todos os leads transferidos no período (incluindo finalizados): cliente,
-                  telefone, empresa, máquina de interesse, operador destino, setor, SDR aprovador e
-                  links clicáveis do Card e da Conversa.
+                  telefone, empresa, máquina de interesse, fonte e campanha do card, operador
+                  destino, setor, SDR aprovador, evolução diária por operador e links clicáveis.
                 </p>
 
                 {persona.triagePolicy === "industrial" && (
@@ -2471,7 +2471,7 @@ export function RodizioTab({ onOpenTriage }: RodizioTabProps = {}) {
                         </span>
                       </div>
                       <p className="text-[10px] text-muted-foreground leading-tight mt-0.5">
-                        4 abas, KPIs, cores por setor e links clicáveis
+                        4 abas (incl. Evolução Diária por Operador), Fonte/Campanha e links
                       </p>
                     </div>
                   </button>

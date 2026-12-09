@@ -736,7 +736,7 @@ export function CrmRodizioTransfersReportPanel({
 
           <div className="min-w-0 sm:col-span-2 space-y-1.5">
             <label className="block text-[11px] font-semibold text-foreground/80">
-              Busca rápida (cliente, empresa, telefone, máquina ou operador)
+              Busca rápida (cliente, empresa, telefone, máquina, fonte, campanha ou operador)
             </label>
             <div className="relative">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
@@ -744,7 +744,7 @@ export function CrmRodizioTransfersReportPanel({
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Ex.: Diana, Empacotadora, 1199999..."
+                placeholder="Ex.: Diana, Empacotadora, Meta Ads, Black Friday..."
                 className="h-9 w-full rounded-lg border border-border bg-background pl-9 pr-8 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/25 focus:border-primary transition"
               />
               {search && (
@@ -1017,6 +1017,7 @@ export function CrmRodizioTransfersReportPanel({
                           <th className="px-3 py-2 font-bold">Cliente / Empresa</th>
                           <th className="px-3 py-2 font-bold">Telefone</th>
                           <th className="px-3 py-2 font-bold">Máquina de Interesse</th>
+                          <th className="px-3 py-2 font-bold">Fonte / Campanha</th>
                           <th className="px-3 py-2 font-bold">Operador / Setor</th>
                           <th className="px-3 py-2 font-bold">SDR Aprovador</th>
                           <th className="px-3 py-2 font-bold text-right">Links</th>
@@ -1048,6 +1049,16 @@ export function CrmRodizioTransfersReportPanel({
                                 <span className="text-[9px] font-semibold text-muted-foreground">
                                   Linha: {t.machineLine}
                                 </span>
+                              )}
+                            </td>
+                            <td className="px-3 py-2 max-w-[210px]">
+                              <p className="text-foreground truncate font-medium">
+                                {t.dealSource || "—"}
+                              </p>
+                              {t.dealCampaign && (
+                                <p className="text-[9px] text-muted-foreground truncate">
+                                  Campanha: {t.dealCampaign}
+                                </p>
                               )}
                             </td>
                             <td className="px-3 py-2 whitespace-nowrap">

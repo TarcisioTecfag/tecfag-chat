@@ -753,7 +753,7 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
       title: `Relatório Completo de Transferências do Rodízio & SDR (${aiPersonaName})`,
       shortTitle: "Transferências do Rodízio",
       description:
-        "Auditoria completa e definitiva de todos os leads transferidos no período (não apenas os em atendimento atual): cliente, telefone, empresa, máquina de interesse, operador destino, setor do operador, SDR que aprovou/transferiu e links clicáveis do Card CRM, Conversa e Triagem em planilha Excel formatada com resumo executivo.",
+        "Auditoria completa e definitiva de todos os leads transferidos no período (não apenas os em atendimento atual): cliente, telefone, empresa, máquina de interesse, fonte e campanha do card CRM, operador destino, setor do operador, SDR que aprovou/transferiu, evolução diária por operador e links clicáveis do Card CRM, Conversa e Triagem em planilha Excel formatada com resumo executivo.",
       badge: "Excel Executivo + Links",
       supportedFormats: ["xlsx", "csv", "json"] as CrmReportExportFormat[],
     },
