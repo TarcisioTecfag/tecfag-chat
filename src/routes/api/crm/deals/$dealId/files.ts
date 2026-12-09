@@ -116,12 +116,14 @@ export const Route = createFileRoute("/api/crm/deals/$dealId/files")({
               );
             }
             const isDownload = url.searchParams.get("download") === "1";
+            const isProxy = url.searchParams.get("proxy") === "1";
             return await buildDealFileHttpResponse({
               request,
               tenantId,
               file,
               isDownload,
               corsHeaders,
+              proxy: isProxy,
             });
           }
 

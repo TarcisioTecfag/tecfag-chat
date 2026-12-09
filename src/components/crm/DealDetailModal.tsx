@@ -1099,6 +1099,7 @@ export function DealDetailModal({
   // Arquivos
   const [uploadingFile, setUploadingFile] = useState(false);
   const [uploadingFilesCount, setUploadingFilesCount] = useState(0);
+  const [deletingFileIds, setDeletingFileIds] = useState<string[]>([]);
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   const [previewFile, setPreviewFile] = useState<DealFileItem | null>(null);
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
@@ -2776,15 +2777,19 @@ export function DealDetailModal({
   // Exclusão de Arquivo
   const handleDeleteFile = async (fileId: string) => {
     if (!deal) return;
+    if (deletingFileIds.includes(fileId)) return;
     if (!requireLinkedContactBeforeMutation()) return;
+    setDeletingFileIds((prev) => (prev.includes(fileId) ? prev : [...prev, fileId]));
     try {
       const res = await fetch(`/api/crm/deals/${deal.id}/files`, {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ fileId }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Erro ao excluir arquivo.");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok && res.status !== 404) {
+        throw new Error(data.error || "Erro ao excluir arquivo.");
+      }
       toast.success("Arquivo removido.");
       if (previewFile?.id === fileId) {
         setIsPreviewOpen(false);
@@ -2793,6 +2798,8 @@ export function DealDetailModal({
       await loadDealDetail();
     } catch (err: any) {
       toast.error(err.message || "Erro ao excluir arquivo.");
+    } finally {
+      setDeletingFileIds((prev) => prev.filter((id) => id !== fileId));
     }
   };
 
@@ -8018,10 +8025,15 @@ export function DealDetailModal({
                                         <SystemTooltip content="Excluir arquivo permanentemente">
                                           <button
                                             type="button"
+                                            disabled={deletingFileIds.includes(file.id)}
                                             onClick={() => handleDeleteFile(file.id)}
-                                            className="h-8 w-8 rounded-lg border border-border hover:bg-rose-500/10 text-muted-foreground hover:text-rose-600 flex items-center justify-center transition-colors cursor-pointer"
+                                            className="h-8 w-8 rounded-lg border border-border hover:bg-rose-500/10 disabled:opacity-50 disabled:cursor-not-allowed text-muted-foreground hover:text-rose-600 flex items-center justify-center transition-colors cursor-pointer"
                                           >
-                                            <Trash2 className="h-3.5 w-3.5" />
+                                            {deletingFileIds.includes(file.id) ? (
+                                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                            ) : (
+                                              <Trash2 className="h-3.5 w-3.5" />
+                                            )}
                                           </button>
                                         </SystemTooltip>
                                       </div>

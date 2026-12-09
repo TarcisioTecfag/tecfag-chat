@@ -67,6 +67,15 @@ export function ensureDownloadParamOnFileUrl(rawUrl: string): string {
   return `${rawUrl}${rawUrl.includes("?") ? "&" : "?"}download=1`;
 }
 
+export function ensureProxyParamOnFileUrl(rawUrl: string): string {
+  if (!rawUrl) return "";
+  if (!rawUrl.includes("/api/crm/deals/") || !rawUrl.includes("/files")) {
+    return rawUrl;
+  }
+  if (/[?&]proxy=1(?:&|$)/.test(rawUrl)) return rawUrl;
+  return `${rawUrl}${rawUrl.includes("?") ? "&" : "?"}proxy=1`;
+}
+
 /**
  * Realiza checagem prévia leve (HEAD) autenticada antes de disparar o download nativo do navegador.
  * Evita abrir abas de erro JSON (404/401) ou falhar silenciosamente em vídeos e anexos grandes.
@@ -93,12 +102,14 @@ export async function downloadDealFileSafely(rawUrl: string, fileName: string): 
       if (!checkRes.ok) {
         if (checkRes.status === 404) {
           toast.error(
-            `O arquivo "${fileName}" foi anexado antes da ativação do armazenamento permanente no banco e não está mais disponível no container. Reenvie o arquivo para restaurá-lo.`
+            `O arquivo "${fileName}" não está mais disponível no armazenamento. Reenvie o arquivo na negociação para restaurá-lo.`
           );
         } else if (checkRes.status === 401) {
           toast.error("Sua sessão expirou. Recarregue a página e tente baixar novamente.");
         } else if (checkRes.status === 403) {
           toast.error("Você não tem permissão para baixar este arquivo.");
+        } else if (checkRes.status === 503) {
+          toast.error("Armazenamento temporariamente indisponível. Tente baixar novamente em instantes.");
         } else {
           toast.error(`Não foi possível baixar "${fileName}" (código ${checkRes.status}).`);
         }
@@ -265,6 +276,8 @@ export function DealFilePreviewModal({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [mediaLoadError, setMediaLoadError] = useState(false);
+  const [mediaErrorKind, setMediaErrorKind] = useState<"missing" | "auth" | "unavailable" | "generic">("missing");
+  const [mediaRetryCount, setMediaRetryCount] = useState(0);
   const [isDownloading, setIsDownloading] = useState(false);
 
   useEffect(() => {
@@ -274,6 +287,8 @@ export function DealFilePreviewModal({
     setConfirmDelete(false);
     setIsDeleting(false);
     setMediaLoadError(false);
+    setMediaErrorKind("missing");
+    setMediaRetryCount(0);
     setIsDownloading(false);
 
     if (isOpen && file) {
@@ -281,7 +296,10 @@ export function DealFilePreviewModal({
       const ext = (file.fileName.split(".").pop() || "").toLowerCase();
       if (cat === "text" || ext === "csv") {
         setLoadingText(true);
-        const targetUrl = file.url || `/api/crm/deals/${file.dealId}/files/${file.id}`;
+        const baseTargetUrl = stripDownloadParamFromFileUrl(
+          file.url || `/api/crm/deals/${file.dealId}/files/${file.id}`
+        );
+        const targetUrl = ensureProxyParamOnFileUrl(baseTargetUrl);
         fetch(targetUrl, { credentials: "include" })
           .then((res) => (res.ok ? res.text() : Promise.reject("Falha ao carregar")))
           .then((text) => setTextContent(text.slice(0, 50000))) // Limite de 50KB para preview rápido
@@ -338,22 +356,91 @@ export function DealFilePreviewModal({
     }
   };
 
-  const renderMissingBinaryNotice = () => (
-    <div className="w-full max-w-md p-6 rounded-2xl bg-card border border-border shadow-lg flex flex-col items-center gap-3 text-center">
-      <div className="h-14 w-14 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-500 flex items-center justify-center">
-        <AlertCircle className="h-7 w-7" />
-      </div>
-      <div>
-        <h4 className="text-sm font-bold text-foreground">{file.fileName}</h4>
-        <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
-          Este arquivo foi anexado antes da ativação do armazenamento permanente em banco de dados e seu conteúdo temporário foi limpo em um deploy anterior.
+  const handleMediaError = () => {
+    setMediaLoadError(true);
+    setMediaErrorKind("generic");
+
+    if (fileUrl.startsWith("/") || fileUrl.startsWith(window.location.origin)) {
+      fetch(fileUrl, { method: "HEAD", credentials: "include" })
+        .then((res) => {
+          if (res.status === 404) {
+            setMediaErrorKind("missing");
+          } else if (res.status === 401 || res.status === 403) {
+            setMediaErrorKind("auth");
+          } else if (res.status === 503 || res.status >= 500) {
+            setMediaErrorKind("unavailable");
+          } else {
+            setMediaErrorKind("generic");
+          }
+        })
+        .catch(() => {
+          setMediaErrorKind("unavailable");
+        });
+    }
+  };
+
+  const handleRetryMediaLoad = () => {
+    setMediaLoadError(false);
+    setMediaRetryCount((c) => c + 1);
+  };
+
+  const mediaSrcWithRetry =
+    mediaRetryCount > 0
+      ? `${fileUrl}${fileUrl.includes("?") ? "&" : "?"}_r=${mediaRetryCount}`
+      : fileUrl;
+
+  const renderMissingBinaryNotice = () => {
+    const isMissing = mediaErrorKind === "missing";
+    const isAuth = mediaErrorKind === "auth";
+    const isUnavailable = mediaErrorKind === "unavailable";
+
+    return (
+      <div className="w-full max-w-md p-6 rounded-2xl bg-card border border-border shadow-lg flex flex-col items-center gap-3 text-center">
+        <div className="h-14 w-14 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-500 flex items-center justify-center">
+          <AlertCircle className="h-7 w-7" />
+        </div>
+        <div>
+          <h4 className="text-sm font-bold text-foreground">{file.fileName}</h4>
+          <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
+            {isMissing
+              ? "Este arquivo não foi encontrado no armazenamento permanente (pode ter sido anexado antes da ativação do storage definitivo ou removido)."
+              : isAuth
+                ? "Sua sessão expirou ou você não tem permissão para visualizar este arquivo."
+                : isUnavailable
+                  ? "O armazenamento de arquivos está temporariamente indisponível ou houve falha de conexão ao carregar a mídia."
+                  : "Não foi possível renderizar a pré-visualização deste arquivo no navegador."}
+          </p>
+        </div>
+        <p className="text-[11px] text-muted-foreground/80">
+          {isMissing
+            ? "Reenvie o arquivo na negociação ou edite a anotação para gravá-lo de forma definitiva."
+            : isAuth
+              ? "Recarregue a página e tente abrir novamente."
+              : "Tente recarregar a pré-visualização ou clique em Baixar."}
         </p>
+        {!isMissing && (
+          <div className="flex items-center gap-2 mt-1">
+            <button
+              type="button"
+              onClick={handleRetryMediaLoad}
+              className="h-8 px-3 rounded-lg border border-border bg-muted/40 hover:bg-muted text-xs font-semibold text-foreground transition-colors cursor-pointer"
+            >
+              Tentar novamente
+            </button>
+            <button
+              type="button"
+              disabled={isDownloading}
+              onClick={handleSafeDownload}
+              className="h-8 px-3 rounded-lg bg-primary hover:bg-primary/90 disabled:opacity-60 text-xs font-bold text-primary-foreground flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>Baixar</span>
+            </button>
+          </div>
+        )}
       </div>
-      <p className="text-[11px] text-muted-foreground/80">
-        Reenvie o arquivo na negociação ou edite a anotação para gravá-lo de forma definitiva.
-      </p>
-    </div>
-  );
+    );
+  };
 
   return (
     <div
@@ -532,9 +619,9 @@ export function DealFilePreviewModal({
             ) : (
               <div className="flex items-center justify-center w-full h-full min-h-[300px] overflow-hidden">
                 <img
-                  src={fileUrl}
+                  src={mediaSrcWithRetry}
                   alt={file.fileName}
-                  onError={() => setMediaLoadError(true)}
+                  onError={handleMediaError}
                   style={{
                     transform: `scale(${zoom}) rotate(${rotation}deg)`,
                     transition: "transform 0.15s ease",
@@ -552,12 +639,12 @@ export function DealFilePreviewModal({
             ) : (
               <div className="w-full max-w-4xl flex flex-col items-center justify-center">
                 <video
-                  src={fileUrl}
+                  src={mediaSrcWithRetry}
                   controls
                   playsInline
                   autoPlay={false}
                   preload="metadata"
-                  onError={() => setMediaLoadError(true)}
+                  onError={handleMediaError}
                   className="max-h-[70vh] w-full rounded-xl bg-black shadow-lg"
                 >
                   Seu navegador não suporta a tag de vídeo HTML5.

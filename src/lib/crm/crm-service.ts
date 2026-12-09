@@ -366,7 +366,11 @@ export function handleCrmError(err: any, corsHeaders: Record<string, string> = {
   if (msg.includes("CONCURRENCY_CONFLICT")) {
     status = 409;
     code = "CONCURRENCY_CONFLICT";
-  } else if (msg.includes("não encontrada") || msg.includes("NOT_FOUND")) {
+  } else if (
+    msg.includes("não encontrada") ||
+    msg.includes("não encontrado") ||
+    msg.includes("NOT_FOUND")
+  ) {
     status = 404;
     code = "NOT_FOUND";
   } else if (msg.includes("TENANT_MISMATCH") || msg.includes("outro tenant") || msg.includes("não pertence")) {
@@ -11008,6 +11012,9 @@ export class CrmService {
         fileSize: crmDealFiles.fileSize,
         mimeType: crmDealFiles.mimeType,
         storagePath: crmDealFiles.storagePath,
+        storageProvider: crmDealFiles.storageProvider,
+        storageKey: crmDealFiles.storageKey,
+        sha256: crmDealFiles.sha256,
         metadata: crmDealFiles.metadata,
         createdAt: crmDealFiles.createdAt,
         uploaderName: operators.name,
@@ -11048,6 +11055,9 @@ export class CrmService {
         fileSize: crmDealFiles.fileSize,
         mimeType: crmDealFiles.mimeType,
         storagePath: crmDealFiles.storagePath,
+        storageProvider: crmDealFiles.storageProvider,
+        storageKey: crmDealFiles.storageKey,
+        sha256: crmDealFiles.sha256,
         metadata: crmDealFiles.metadata,
         createdAt: crmDealFiles.createdAt,
         uploaderName: operators.name,
@@ -11090,7 +11100,7 @@ export class CrmService {
         .limit(1);
 
       if (!file) {
-        throw new Error(`Arquivo ${fileId} não encontrado para a negociação ${dealId}.`);
+        throw new CrmNotFoundError(`Arquivo ${fileId} não encontrado para a negociação ${dealId}.`);
       }
 
       await assertDealHasLinkedContact(tx, tenantId, dealId);

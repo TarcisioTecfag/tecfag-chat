@@ -6,6 +6,8 @@ import { crmDealFileChunks, crmDealFiles, mediaFiles } from "../../db/schema";
 import {
   buildContentDispositionAttachment,
   createMediaPresignedUrl,
+  fetchMediaObjectBuffer,
+  headMediaObject,
   isMediaObjectStorageConfigured,
   prepareMediaFileStorage,
   resolveMediaFileBuffer,
@@ -261,10 +263,18 @@ export async function resolveDealFileSource(
     storageProvider?: string | null;
     storageKey?: string | null;
     metadata?: any;
+  },
+  options?: {
+    skipS3?: boolean;
   }
 ): Promise<ResolvedDealFileSource | null> {
-  if (file.storageProvider === "s3_bucket" && file.storageKey && isMediaObjectStorageConfigured()) {
-    return { kind: "s3_redirect", storageKey: file.storageKey, totalSize: file.fileSize };
+  if (
+    !options?.skipS3 &&
+    Boolean(file.storageKey?.trim()) &&
+    (!file.storageProvider || file.storageProvider === "s3_bucket") &&
+    isMediaObjectStorageConfigured()
+  ) {
+    return { kind: "s3_redirect", storageKey: file.storageKey!.trim(), totalSize: file.fileSize };
   }
 
   const candidates: string[] = [];
@@ -438,12 +448,24 @@ export async function buildDealFileHttpResponse(params: {
   isDownload: boolean;
   corsHeaders: Record<string, string>;
   headOnly?: boolean;
+  proxy?: boolean;
+  headObjectFn?: typeof headMediaObject;
+  fetchObjectFn?: typeof fetchMediaObjectBuffer;
 }): Promise<Response> {
-  const { request, tenantId, file, isDownload, corsHeaders, headOnly = false } = params;
-  const source = await resolveDealFileSource(tenantId, file);
+  const {
+    request,
+    tenantId,
+    file,
+    isDownload,
+    corsHeaders,
+    headOnly = false,
+    proxy = false,
+    headObjectFn = headMediaObject,
+    fetchObjectFn = fetchMediaObjectBuffer,
+  } = params;
 
-  if (!source) {
-    return new Response(
+  const missingBinaryResponse = () =>
+    new Response(
       JSON.stringify({
         error:
           "Arquivo físico indisponível: este anexo foi enviado antes da ativação da persistência permanente no banco e foi limpo na troca de container. Reenvie o arquivo para gravá-lo em definitivo.",
@@ -458,30 +480,14 @@ export async function buildDealFileHttpResponse(params: {
         },
       }
     );
+
+  let source = await resolveDealFileSource(tenantId, file);
+
+  if (!source) {
+    return missingBinaryResponse();
   }
 
   const contentType = resolveDealFileMimeType(file.fileName, file.mimeType);
-
-  if (source.kind === "s3_redirect") {
-    const contentDisposition = isDownload
-      ? buildContentDispositionAttachment(file.fileName)
-      : null;
-    const presignedUrl = createMediaPresignedUrl({
-      storageKey: source.storageKey,
-      method: headOnly ? "HEAD" : "GET",
-      expiresInSeconds: 900,
-      contentType,
-      contentDisposition,
-    });
-    return new Response(null, {
-      status: 302,
-      headers: {
-        ...corsHeaders,
-        Location: presignedUrl,
-        "Cache-Control": "private, no-store",
-      },
-    });
-  }
   const disposition = isDownload ? "attachment" : "inline";
   const safeAsciiName = (file.fileName || "arquivo").replace(/[^\x20-\x7E]/g, "_").replace(/"/g, "_");
   const encodedUtf8Name = encodeURIComponent(file.fileName || "arquivo");
@@ -492,6 +498,86 @@ export async function buildDealFileHttpResponse(params: {
     "Cache-Control": "private, max-age=86400",
     "Accept-Ranges": "bytes",
   };
+
+  if (source.kind === "s3_redirect") {
+    // HEAD same-origin: evita 302 cross-origin para S3 que falha em fetch(..., { method: "HEAD", credentials: "include" }) por CORS
+    if (headOnly) {
+      try {
+        const headResult = await headObjectFn(source.storageKey);
+        if (headResult.exists) {
+          const resolvedLength = headResult.contentLength ?? source.totalSize;
+          return new Response(null, {
+            status: 200,
+            headers: {
+              ...baseHeaders,
+              "Cache-Control": "private, no-store",
+              "Content-Length": String(resolvedLength),
+            },
+          });
+        }
+        // Objeto não encontrado no bucket: tenta fallback legado (disco / PostgreSQL chunks / media_files)
+        const fallbackSource = await resolveDealFileSource(tenantId, file, { skipS3: true });
+        if (!fallbackSource || fallbackSource.kind === "s3_redirect") {
+          return missingBinaryResponse();
+        }
+        source = fallbackSource;
+      } catch (err) {
+        console.warn(`[CRM Files] Erro transitório no HEAD S3 (${file.id}):`, err);
+        return new Response(
+          JSON.stringify({
+            error: "Armazenamento de arquivos temporariamente indisponível. Tente novamente em instantes.",
+            code: "STORAGE_UNAVAILABLE",
+          }),
+          {
+            status: 503,
+            headers: {
+              ...corsHeaders,
+              "Content-Type": "application/json",
+              "Cache-Control": "no-store",
+            },
+          }
+        );
+      }
+    } else if (proxy) {
+      // Proxy same-origin (ex: preview textual via fetch() para TXT/CSV/JSON sem erro de CORS)
+      const MAX_PROXY_BYTES = 5 * 1024 * 1024;
+      const bucketBuffer = await fetchObjectFn(source.storageKey, { maxBytes: MAX_PROXY_BYTES });
+      if (bucketBuffer && bucketBuffer.length > 0) {
+        return new Response(new Uint8Array(bucketBuffer), {
+          status: 200,
+          headers: {
+            ...baseHeaders,
+            "Cache-Control": "private, no-store",
+            "Content-Length": String(bucketBuffer.byteLength),
+          },
+        });
+      }
+      const fallbackSource = await resolveDealFileSource(tenantId, file, { skipS3: true });
+      if (!fallbackSource || fallbackSource.kind === "s3_redirect") {
+        return missingBinaryResponse();
+      }
+      source = fallbackSource;
+    } else {
+      const contentDisposition = isDownload
+        ? buildContentDispositionAttachment(file.fileName)
+        : null;
+      const presignedUrl = createMediaPresignedUrl({
+        storageKey: source.storageKey,
+        method: "GET",
+        expiresInSeconds: 900,
+        contentType,
+        contentDisposition,
+      });
+      return new Response(null, {
+        status: 302,
+        headers: {
+          ...corsHeaders,
+          Location: presignedUrl,
+          "Cache-Control": "private, no-store",
+        },
+      });
+    }
+  }
 
   if (headOnly) {
     return new Response(null, {

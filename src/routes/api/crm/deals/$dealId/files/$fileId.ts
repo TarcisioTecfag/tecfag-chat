@@ -84,6 +84,7 @@ export const Route = createFileRoute("/api/crm/deals/$dealId/files/$fileId")({
 
           const url = new URL(request.url);
           const isDownload = url.searchParams.get("download") === "1";
+          const isProxy = url.searchParams.get("proxy") === "1";
 
           return await buildDealFileHttpResponse({
             request,
@@ -91,6 +92,7 @@ export const Route = createFileRoute("/api/crm/deals/$dealId/files/$fileId")({
             file,
             isDownload,
             corsHeaders,
+            proxy: isProxy,
           });
         } catch (error) {
           return handleCrmError(error, corsHeaders);
