@@ -34,6 +34,12 @@ function makeSession(overrides: {
   const perms = normalizeGroupPermissions(null);
   perms.valentina.canAccessRodizio = overrides.canAccessRodizio ?? false;
   perms.valentina.canManageRodizio = overrides.canManageRodizio ?? false;
+  perms.valentina.canAccessSdr = false;
+  perms.valentina.canManageSdr = false;
+  perms.analytics.canAccessSla = false;
+  perms.analytics.canAccessQuality = false;
+  perms.monitor.canAccessAudits = false;
+  perms.monitor.canAccessMarketingAudit = false;
   perms.crm.canExportDeals = overrides.canExportDeals ?? false;
   perms.chat.canViewAllChats = overrides.canViewAllChats ?? false;
   perms.crm.canViewAllDeals = overrides.canViewAllDeals ?? false;
@@ -801,33 +807,51 @@ describe("rodizio-transfers-report-service — geração ExcelJS, CSV e JSON", (
   });
 });
 
-describe("reports-service — catálogo com 3 relatórios e controle de acesso RBAC", () => {
-  test("catálogo de relatórios expõe os 3 relatórios com persona dinâmica por tenant", () => {
+describe("reports-service — catálogo com 8 relatórios e controle de acesso RBAC", () => {
+  test("catálogo de relatórios expõe os 8 relatórios com persona dinâmica por tenant", () => {
     const tecfagCatalog = getCrmReportsCatalog("tecfag");
     expect(tecfagCatalog.map((r) => r.id)).toEqual([
       "conversations_full_history",
       "deals_full_export",
       "rodizio_transfers",
+      "post_transfer_sla",
+      "triage_funnel_hitl",
+      "marketing_attribution_roi",
+      "quality_nps_recurrences",
+      "stalled_pipeline_followup",
     ]);
     expect(tecfagCatalog[2].title).toContain("Fagner");
     expect(tecfagCatalog[2].title).not.toContain("Valentina");
+    expect(tecfagCatalog[4].title).toContain("Fagner");
+    expect(tecfagCatalog[4].title).not.toContain("Valentina");
 
     const valemCatalog = getCrmReportsCatalog("valem");
     expect(valemCatalog[2].title).toContain("Valentina");
     expect(valemCatalog[2].title).not.toContain("Fagner");
+    expect(valemCatalog[4].title).toContain("Valentina");
+    expect(valemCatalog[4].title).not.toContain("Fagner");
   });
 
-  test("RBAC concede acesso ao relatório de Rodízio para quem tem acesso ao Rodízio sem abrir os outros dois", () => {
+  test("RBAC concede acesso ao bloco de Rodízio/SLA/Triagem para quem tem acesso ao Rodízio sem abrir conversas nem negociações", () => {
     const rodizioUser = makeSession({ canAccessRodizio: true });
     expect(canAccessRodizioTransfersReport(rodizioUser)).toBe(true);
     expect(canAccessAnyCrmReport(rodizioUser)).toBe(true);
-    expect(getAllowedCrmReportIds(rodizioUser)).toEqual(["rodizio_transfers"]);
+    expect(getAllowedCrmReportIds(rodizioUser)).toEqual([
+      "rodizio_transfers",
+      "post_transfer_sla",
+      "triage_funnel_hitl",
+    ]);
 
     const adminUser = makeSession({ role: "admin" });
     expect(getAllowedCrmReportIds(adminUser)).toEqual([
       "conversations_full_history",
       "deals_full_export",
       "rodizio_transfers",
+      "post_transfer_sla",
+      "triage_funnel_hitl",
+      "marketing_attribution_roi",
+      "quality_nps_recurrences",
+      "stalled_pipeline_followup",
     ]);
 
     const restrictedUser = makeSession({});

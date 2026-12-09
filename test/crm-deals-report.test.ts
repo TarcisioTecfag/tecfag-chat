@@ -164,7 +164,7 @@ describe("CRM Deals Report — Helpers Puros, Decodificação, RBAC e Design Sys
       },
     });
 
-    // Admin acessa todos os relatórios do catálogo
+    // Admin acessa todos os 8 relatórios do catálogo
     const admin = makeSession("admin", false, false, false);
     expect(canAccessDealsReport(admin)).toBe(true);
     expect(canAccessAnyCrmReport(admin)).toBe(true);
@@ -172,23 +172,38 @@ describe("CRM Deals Report — Helpers Puros, Decodificação, RBAC e Design Sys
       "conversations_full_history",
       "deals_full_export",
       "rodizio_transfers",
+      "post_transfer_sla",
+      "triage_funnel_hitl",
+      "marketing_attribution_roi",
+      "quality_nps_recurrences",
+      "stalled_pipeline_followup",
     ]);
 
-    // Operador com canExportDeals + canViewAllDeals (sem canViewAllChats): negociações + rodízio
+    // Operador com canExportDeals + canViewAllDeals (sem canViewAllChats)
     const dealsOnly = makeSession("agent", true, true, false);
     expect(canAccessDealsReport(dealsOnly)).toBe(true);
     expect(canAccessAnyCrmReport(dealsOnly)).toBe(true);
-    expect(getAllowedCrmReportIds(dealsOnly)).toEqual(["deals_full_export", "rodizio_transfers"]);
+    expect(getAllowedCrmReportIds(dealsOnly)).toEqual([
+      "deals_full_export",
+      "rodizio_transfers",
+      "post_transfer_sla",
+      "triage_funnel_hitl",
+      "marketing_attribution_roi",
+      "stalled_pipeline_followup",
+    ]);
     expect(requireDealsReportAccess(dealsOnly)).toBeNull();
     expect(requireAnyCrmReportAccess(dealsOnly)).toBeNull();
 
-    // Operador com canExportDeals + canViewAllChats (sem canViewAllDeals): conversas + rodízio
+    // Operador com canExportDeals + canViewAllChats (sem canViewAllDeals)
     const chatsOnly = makeSession("agent", true, false, true);
     expect(canAccessDealsReport(chatsOnly)).toBe(false);
     expect(canAccessAnyCrmReport(chatsOnly)).toBe(true);
     expect(getAllowedCrmReportIds(chatsOnly)).toEqual([
       "conversations_full_history",
       "rodizio_transfers",
+      "post_transfer_sla",
+      "triage_funnel_hitl",
+      "quality_nps_recurrences",
     ]);
     expect(requireDealsReportAccess(chatsOnly)?.status).toBe(403);
 
@@ -203,6 +218,7 @@ describe("CRM Deals Report — Helpers Puros, Decodificação, RBAC e Design Sys
     const files = [
       "src/components/crm/CrmDealsReportPanel.tsx",
       "src/components/crm/CrmRodizioTransfersReportPanel.tsx",
+      "src/components/crm/CrmExecutiveReportPanel.tsx",
       "src/components/crm/CrmReportsModal.tsx",
     ];
     for (const relPath of files) {
@@ -652,6 +668,11 @@ describe("CRM Deals Report — Integração Real PostgreSQL (PGlite): Multi-Tena
       "conversations_full_history",
       "deals_full_export",
       "rodizio_transfers",
+      "post_transfer_sla",
+      "triage_funnel_hitl",
+      "marketing_attribution_roi",
+      "quality_nps_recurrences",
+      "stalled_pipeline_followup",
     ]);
     expect(optsAll.totals.totalDeals).toBe(2); // exclui is_test = true e exclui tenant valem
     expect(optsAll.pipelines.map((p) => p.id)).toEqual(["pipe-tf-1", "pipe-tf-2"]);

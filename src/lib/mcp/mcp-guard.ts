@@ -69,6 +69,7 @@ export const HEAVY_MCP_TOOLS = new Set<string>([
   "get_gestao_highlights_and_deck_preview",
   "batch_upsert_crm_deals",
   "query_knowledge_rag",
+  "export_system_report",
 ]);
 
 export function normalizeMcpKeyLimitOverrides(raw: unknown): McpKeyLimitOverrides | undefined {

@@ -79,6 +79,11 @@ import {
   GET_CRM_DEALS_BATCH_TOOL_SCHEMA,
   executeGetCrmDealsBatch,
 } from "./valem-tecfag-mcp-batch-tools";
+import {
+  REPORT_MCP_TOOLS,
+  REPORT_MCP_TOOL_NAMES,
+  executeReportMcpTool,
+} from "./valem-tecfag-mcp-report-tools";
 import { buildPhoneQueryPlan } from "../utils";
 
 function buildMcpContactPhoneMatchSql(
@@ -670,6 +675,10 @@ export function summarizeMcpToolResult(toolName: string, data: any): string {
         return `Prévia Destaques & Deck 1:1 (${data.mode || "team"} · ${data.scopeLabel || ""} · ${data.period?.periodLabel || ""}): ${Number(data.operators?.length ?? 0)} operador(es), NPS ${data.executive?.npsIndex ?? "—"}, mediana ${data.executive?.medianResponseSeconds ?? "—"}s`;
       case "manage_quality_audit_operations":
         return `Operação Qualidade (${data.action || ""}) concluída${data.enqueuedCount !== undefined ? ` · ${Number(data.enqueuedCount)} conversa(s) enfileirada(s)` : data.updatedCount !== undefined ? ` · ${Number(data.updatedCount)} sinal(is) atualizado(s)` : data.conversationId ? ` · conversa ${data.conversationId}` : ""}`;
+      case "list_system_reports":
+        return `${Number(data.totalReports ?? 0)} relatório(s) oficial(is) listado(s) para download direto (Excel/CSV/JSON)`;
+      case "export_system_report":
+        return `Relatório "${data.reportTitle || data.reportId}" (${data.format || "xlsx"} · ${data.periodLabel || ""}): ${Number(data.totalRows ?? 0)} registro(s) · link assinado gerado (15 min)`;
       case "create_crm_deal":
         return `Negociação "${data.title || data.dealId}" criada na etapa "${data.stageName || data.stageId}" (${data.dealId})`;
       case "update_crm_deal_stage":
@@ -2525,6 +2534,10 @@ export const MCP_TOOLS: McpToolDefinition[] = [
     ...tool,
     access: "read" as const,
   })),
+  ...REPORT_MCP_TOOLS.map((tool) => ({
+    ...tool,
+    access: "read" as const,
+  })),
   ...MCP_EXTENDED_TOOLS,
 ];
 
@@ -2567,6 +2580,14 @@ export async function executeMcpTool(
   };
 
   return await runWithAuditContext(auditCtx, async () => {
+    if (REPORT_MCP_TOOL_NAMES.has(toolName)) {
+      return await executeReportMcpTool({
+        toolName,
+        args,
+        tenantId,
+        actorName: auditCtx.actorName,
+      });
+    }
     if (isExtendedMcpTool(toolName)) {
       return await executeExtendedMcpTool(toolName, args, tenantId, {
         keyId: access?.keyId,

@@ -1,13 +1,17 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertOctagon,
   AlertTriangle,
   ArrowLeft,
   ArrowRightLeft,
+  Award,
+  Bot,
   Briefcase,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Clock,
   Database,
   Download,
   FileJson,
@@ -20,6 +24,7 @@ import {
   RotateCcw,
   Search,
   Sparkles,
+  TrendingUp,
   Upload,
   X,
 } from "lucide-react";
@@ -37,6 +42,8 @@ import {
 import { CrmDatePicker } from "./CrmDatePicker";
 import { CrmDealsReportPanel } from "./CrmDealsReportPanel";
 import { CrmRodizioTransfersReportPanel } from "./CrmRodizioTransfersReportPanel";
+import { CrmExecutiveReportPanel } from "./CrmExecutiveReportPanel";
+import type { ExecutiveReportId } from "@/lib/crm/excel-report-kit";
 import type {
   ConversationReportChannelFilter,
   ConversationReportDateTarget,
@@ -45,6 +52,39 @@ import type {
   CrmReportId,
   CrmReportOptionsResponse,
 } from "@/lib/crm/reports-service";
+
+const EXECUTIVE_REPORT_ID_SET = new Set<string>([
+  "post_transfer_sla",
+  "triage_funnel_hitl",
+  "marketing_attribution_roi",
+  "quality_nps_recurrences",
+  "stalled_pipeline_followup",
+]);
+
+function isExecutiveReport(id: CrmReportId): id is ExecutiveReportId {
+  return EXECUTIVE_REPORT_ID_SET.has(id);
+}
+
+function renderReportIcon(reportId: CrmReportId) {
+  switch (reportId) {
+    case "deals_full_export":
+      return <Briefcase className="h-4 w-4" />;
+    case "rodizio_transfers":
+      return <ArrowRightLeft className="h-4 w-4" />;
+    case "post_transfer_sla":
+      return <Clock className="h-4 w-4" />;
+    case "triage_funnel_hitl":
+      return <Bot className="h-4 w-4" />;
+    case "marketing_attribution_roi":
+      return <TrendingUp className="h-4 w-4" />;
+    case "quality_nps_recurrences":
+      return <Award className="h-4 w-4" />;
+    case "stalled_pipeline_followup":
+      return <AlertOctagon className="h-4 w-4" />;
+    default:
+      return <MessageSquareText className="h-4 w-4" />;
+  }
+}
 
 const ALL_SENTINEL = "__all__";
 const UNASSIGNED_SENTINEL = "__unassigned__";
@@ -147,6 +187,7 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
   );
   const [dealsRefreshSignal, setDealsRefreshSignal] = useState(0);
   const [rodizioRefreshSignal, setRodizioRefreshSignal] = useState(0);
+  const [executiveRefreshSignal, setExecutiveRefreshSignal] = useState(0);
   const [options, setOptions] = useState<CrmReportOptionsResponse | null>(null);
   const [loadingOptions, setLoadingOptions] = useState(false);
   const [optionsError, setOptionsError] = useState("");
@@ -352,6 +393,8 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
         setDealsRefreshSignal((prev) => prev + 1);
       } else if (effectiveReportId === "rodizio_transfers") {
         setRodizioRefreshSignal((prev) => prev + 1);
+      } else if (isExecutiveReport(effectiveReportId)) {
+        setExecutiveRefreshSignal((prev) => prev + 1);
       }
     });
     return () => {
@@ -757,6 +800,51 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
       badge: "Excel Executivo + Links",
       supportedFormats: ["xlsx", "csv", "json"] as CrmReportExportFormat[],
     },
+    {
+      id: "post_transfer_sla" as CrmReportId,
+      title: "SLA Pós-Transferência & Leads Sem Resposta (h=0)",
+      shortTitle: "SLA Pós-Transf. & h=0",
+      description:
+        "Mede o tempo real de 1ª resposta humana (corrido e horário comercial 08h–18h) após cada transferência do rodízio, destaca a fila prioritária de leads no vácuo (h=0), alerta janelas Meta 24h expirando/expiradas e entrega ranking por operador/setor com links clicáveis.",
+      badge: "Fila h=0 + Meta 24h",
+      supportedFormats: ["xlsx", "csv", "json"] as CrmReportExportFormat[],
+    },
+    {
+      id: "triage_funnel_hitl" as CrmReportId,
+      title: `Funil de Triagem IA & Assertividade HITL (${aiPersonaName})`,
+      shortTitle: "Funil Triagem IA & HITL",
+      description:
+        "Funil completo de triagens engajadas (WhatsApp + Site, separando outbound frio): conversão por desfecho, assertividade HITL (Setor, Linha e Operador sugeridos pela IA vs. aprovação do SDR), completude média, motivos de auto-descarte/abandono e ponte Site → WhatsApp.",
+      badge: "IA × SDR + Funil Real",
+      supportedFormats: ["xlsx", "csv", "json"] as CrmReportExportFormat[],
+    },
+    {
+      id: "marketing_attribution_roi" as CrmReportId,
+      title: "Atribuição de Marketing & ROI por Fonte / Campanha",
+      shortTitle: "Marketing & ROI",
+      description:
+        "Funil ponta a ponta por Fonte × Campanha × UTM: leads gerados, classificação Semi × Personnalité, propostas emitidas, pipeline aberto, vendas ganhas (R$), ticket médio, máquina mais pedida e resumo de deduplicações RD × WhatsApp.",
+      badge: "Fonte × Campanha × R$",
+      supportedFormats: ["xlsx", "csv", "json"] as CrmReportExportFormat[],
+    },
+    {
+      id: "quality_nps_recurrences" as CrmReportId,
+      title: "Qualidade, NPS Implícito IA & Matriz Máquina × Recorrências",
+      shortTitle: "Qualidade, NPS & Máquinas",
+      description:
+        "Planilha executiva manipulável em Excel complementar ao Deck 1:1: ranking de Índice NPS IA e Score QA por operador/setor, base completa de atendimentos auditados (com status Visto/Pendente e links), Matriz Máquina × Recorrência e consolidação de Peças Faltantes.",
+      badge: "NPS + Matriz + Peças",
+      supportedFormats: ["xlsx", "csv", "json"] as CrmReportExportFormat[],
+    },
+    {
+      id: "stalled_pipeline_followup" as CrmReportId,
+      title: "Carteira Parada & Disciplina de Follow-up",
+      shortTitle: "Carteira Parada & Tarefas",
+      description:
+        "Auditoria completa da carteira aberta: cards parados há X+ dias sem atividade no CRM ou chat, valor em risco (R$), cards sem próxima tarefa agendada, ranking de tarefas atrasadas vs. concluídas por vendedor e gargalos por funil/etapa com links clicáveis.",
+      badge: "Valor em Risco + Tarefas",
+      supportedFormats: ["xlsx", "csv", "json"] as CrmReportExportFormat[],
+    },
   ];
 
   const activeReport = catalogReports.find((r) => r.id === selectedReportId) ?? catalogReports[0];
@@ -823,8 +911,10 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                   void runPreview();
                 } else if (selectedReportId === "deals_full_export") {
                   setDealsRefreshSignal((prev) => prev + 1);
-                } else {
+                } else if (selectedReportId === "rodizio_transfers") {
                   setRodizioRefreshSignal((prev) => prev + 1);
+                } else {
+                  setExecutiveRefreshSignal((prev) => prev + 1);
                 }
               }}
               disabled={
@@ -871,8 +961,6 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
           <div className="space-y-2">
             {catalogReports.map((report) => {
               const active = report.id === selectedReportId;
-              const isDealsReport = report.id === "deals_full_export";
-              const isRodizioReport = report.id === "rodizio_transfers";
               return (
                 <button
                   key={report.id}
@@ -892,13 +980,7 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                           : "bg-muted text-muted-foreground border border-border/80"
                       }`}
                     >
-                      {isDealsReport ? (
-                        <Briefcase className="h-4 w-4" />
-                      ) : isRodizioReport ? (
-                        <ArrowRightLeft className="h-4 w-4" />
-                      ) : (
-                        <MessageSquareText className="h-4 w-4" />
-                      )}
+                      {renderReportIcon(report.id)}
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className="text-xs font-bold text-foreground leading-snug">
@@ -924,10 +1006,12 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
             <div className="rounded-xl border border-dashed border-border bg-muted/25 p-3.5 text-[11px] text-muted-foreground leading-relaxed">
               <div className="flex items-center gap-1.5 font-semibold text-foreground mb-1">
                 <Sparkles className="h-3.5 w-3.5 text-primary" />
-                Central expansível
+                Download via UI, API v1 e MCP
               </div>
-              Novos relatórios do CRM e do sistema serão adicionados aqui. Todas as exportações
-              ficam registradas no <strong className="text-foreground">Histórico de ações</strong>.
+              Todos os relatórios ficam disponíveis também em 1 chamada pela{" "}
+              <strong className="text-foreground">REST API v1</strong> e pelo{" "}
+              <strong className="text-foreground">MCP</strong>, com registro automático no{" "}
+              <strong className="text-foreground">Histórico de ações</strong>.
             </div>
           </div>
         </aside>
@@ -942,8 +1026,6 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                   <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
                     {catalogReports.map((report) => {
                       const active = report.id === selectedReportId;
-                      const isDealsReport = report.id === "deals_full_export";
-                      const isRodizioReport = report.id === "rodizio_transfers";
                       return (
                         <button
                           key={report.id}
@@ -962,13 +1044,7 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                                 : "bg-muted text-muted-foreground border border-border/80"
                             }`}
                           >
-                            {isDealsReport ? (
-                              <Briefcase className="h-4 w-4" />
-                            ) : isRodizioReport ? (
-                              <ArrowRightLeft className="h-4 w-4" />
-                            ) : (
-                              <MessageSquareText className="h-4 w-4" />
-                            )}
+                            {renderReportIcon(report.id)}
                           </div>
                           <div className="min-w-0 flex-1">
                             <p className="text-xs font-bold text-foreground truncate">
@@ -1031,6 +1107,13 @@ export function CrmReportsModal({ isOpen, onClose }: { isOpen: boolean; onClose:
                 options={options}
                 reportMeta={activeReport}
                 refreshSignal={rodizioRefreshSignal}
+              />
+            ) : isExecutiveReport(selectedReportId) ? (
+              <CrmExecutiveReportPanel
+                reportId={selectedReportId}
+                options={options}
+                reportMeta={activeReport}
+                refreshSignal={executiveRefreshSignal}
               />
             ) : (
               <>

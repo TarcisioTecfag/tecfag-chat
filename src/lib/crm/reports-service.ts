@@ -23,7 +23,12 @@ const MESSAGE_STREAM_CHUNK_SIZE = 5_000;
 export type CrmReportId =
   | "conversations_full_history"
   | "deals_full_export"
-  | "rodizio_transfers";
+  | "rodizio_transfers"
+  | "post_transfer_sla"
+  | "triage_funnel_hitl"
+  | "marketing_attribution_roi"
+  | "quality_nps_recurrences"
+  | "stalled_pipeline_followup";
 export type CrmReportExportFormat = "xlsx" | "csv" | "json";
 export type ConversationReportChannelFilter =
   "all" | "whatsapp_official" | "whatsapp_baileys" | "site";
@@ -67,6 +72,51 @@ export function getCrmReportsCatalog(tenantId: string): CrmReportCatalogItem[] {
       badge: "Excel Formatado + Links",
       supportedFormats: ["xlsx", "csv", "json"],
     },
+    {
+      id: "post_transfer_sla",
+      title: "SLA Pós-Transferência & Leads Sem Resposta (h=0)",
+      shortTitle: "SLA Pós-Transf. & h=0",
+      description:
+        "Mede o tempo real de 1ª resposta humana (corrido e horário comercial 08h–18h) após cada transferência do rodízio, destaca a fila prioritária de leads no vácuo (h=0), alerta janelas Meta 24h expirando/expiradas e entrega ranking por operador/setor com links clicáveis.",
+      badge: "Fila h=0 + Meta 24h",
+      supportedFormats: ["xlsx", "csv", "json"],
+    },
+    {
+      id: "triage_funnel_hitl",
+      title: `Funil de Triagem IA & Assertividade HITL (${aiPersona.name})`,
+      shortTitle: "Funil Triagem IA & HITL",
+      description:
+        "Funil completo de triagens engajadas (WhatsApp + Site, separando outbound frio): conversão por desfecho, assertividade HITL (Setor, Linha e Operador sugeridos pela IA vs. aprovação do SDR), completude média, motivos de auto-descarte/abandono e ponte Site → WhatsApp.",
+      badge: "IA × SDR + Funil Real",
+      supportedFormats: ["xlsx", "csv", "json"],
+    },
+    {
+      id: "marketing_attribution_roi",
+      title: "Atribuição de Marketing & ROI por Fonte / Campanha",
+      shortTitle: "Marketing & ROI",
+      description:
+        "Funil ponta a ponta por Fonte × Campanha × UTM: leads gerados, classificação Semi × Personnalité, propostas emitidas, pipeline aberto, vendas ganhas (R$), ticket médio, máquina mais pedida e resumo de deduplicações RD × WhatsApp.",
+      badge: "Fonte × Campanha × R$",
+      supportedFormats: ["xlsx", "csv", "json"],
+    },
+    {
+      id: "quality_nps_recurrences",
+      title: "Qualidade, NPS Implícito IA & Matriz Máquina × Recorrências",
+      shortTitle: "Qualidade, NPS & Máquinas",
+      description:
+        "Planilha executiva manipulável em Excel complementar ao Deck 1:1: ranking de Índice NPS IA e Score QA por operador/setor, base completa de atendimentos auditados (com status Visto/Pendente e links), Matriz Máquina × Recorrência e consolidação de Peças Faltantes.",
+      badge: "NPS + Matriz + Peças",
+      supportedFormats: ["xlsx", "csv", "json"],
+    },
+    {
+      id: "stalled_pipeline_followup",
+      title: "Carteira Parada & Disciplina de Follow-up",
+      shortTitle: "Carteira Parada & Tarefas",
+      description:
+        "Auditoria completa da carteira aberta: cards parados há X+ dias sem atividade no CRM ou chat, valor em risco (R$), cards sem próxima tarefa agendada, ranking de tarefas atrasadas vs. concluídas por vendedor e gargalos por funil/etapa com links clicáveis.",
+      badge: "Valor em Risco + Tarefas",
+      supportedFormats: ["xlsx", "csv", "json"],
+    },
   ];
 }
 
@@ -105,13 +155,52 @@ export function canAccessRodizioTransfersReport(
   );
 }
 
+export function canAccessExecutiveReport(
+  session: Pick<AuthSessionContext, "operator" | "permissions"> | null | undefined,
+  reportId:
+    | "post_transfer_sla"
+    | "triage_funnel_hitl"
+    | "marketing_attribution_roi"
+    | "quality_nps_recurrences"
+    | "stalled_pipeline_followup",
+): boolean {
+  if (!session?.operator) return false;
+  if (session.operator.role === "admin") return true;
+  const p = session.permissions;
+  switch (reportId) {
+    case "post_transfer_sla":
+      return Boolean(canAccessRodizioTransfersReport(session) || p?.analytics?.canAccessSla);
+    case "triage_funnel_hitl":
+      return Boolean(
+        canAccessRodizioTransfersReport(session) ||
+          p?.valentina?.canAccessSdr ||
+          p?.valentina?.canManageSdr,
+      );
+    case "marketing_attribution_roi":
+      return Boolean(canAccessDealsReport(session) || p?.monitor?.canAccessMarketingAudit);
+    case "quality_nps_recurrences":
+      return Boolean(
+        canAccessCrmReports(session) ||
+          p?.analytics?.canAccessQuality ||
+          p?.monitor?.canAccessAudits,
+      );
+    case "stalled_pipeline_followup":
+      return Boolean(canAccessDealsReport(session));
+  }
+}
+
 export function canAccessAnyCrmReport(
   session: Pick<AuthSessionContext, "operator" | "permissions"> | null | undefined,
 ): boolean {
   return (
     canAccessCrmReports(session) ||
     canAccessDealsReport(session) ||
-    canAccessRodizioTransfersReport(session)
+    canAccessRodizioTransfersReport(session) ||
+    canAccessExecutiveReport(session, "post_transfer_sla") ||
+    canAccessExecutiveReport(session, "triage_funnel_hitl") ||
+    canAccessExecutiveReport(session, "marketing_attribution_roi") ||
+    canAccessExecutiveReport(session, "quality_nps_recurrences") ||
+    canAccessExecutiveReport(session, "stalled_pipeline_followup")
   );
 }
 
@@ -122,7 +211,37 @@ export function getAllowedCrmReportIds(
   if (canAccessCrmReports(session)) allowed.push("conversations_full_history");
   if (canAccessDealsReport(session)) allowed.push("deals_full_export");
   if (canAccessRodizioTransfersReport(session)) allowed.push("rodizio_transfers");
+  if (canAccessExecutiveReport(session, "post_transfer_sla")) allowed.push("post_transfer_sla");
+  if (canAccessExecutiveReport(session, "triage_funnel_hitl")) allowed.push("triage_funnel_hitl");
+  if (canAccessExecutiveReport(session, "marketing_attribution_roi")) {
+    allowed.push("marketing_attribution_roi");
+  }
+  if (canAccessExecutiveReport(session, "quality_nps_recurrences")) {
+    allowed.push("quality_nps_recurrences");
+  }
+  if (canAccessExecutiveReport(session, "stalled_pipeline_followup")) {
+    allowed.push("stalled_pipeline_followup");
+  }
   return allowed;
+}
+
+export function requireExecutiveReportAccess(
+  session: Pick<AuthSessionContext, "operator" | "permissions"> | null | undefined,
+  reportId:
+    | "post_transfer_sla"
+    | "triage_funnel_hitl"
+    | "marketing_attribution_roi"
+    | "quality_nps_recurrences"
+    | "stalled_pipeline_followup",
+): Response | null {
+  if (canAccessExecutiveReport(session, reportId)) return null;
+  return Response.json(
+    {
+      error: "Permissão insuficiente para acessar ou exportar este relatório executivo.",
+      code: "FORBIDDEN",
+    },
+    { status: 403 },
+  );
 }
 
 export function requireRodizioTransfersReportAccess(

@@ -450,7 +450,16 @@ export function resolveReportPublicOrigin(
     }
   }
 
-  return normalizeBase(tenantPublicBaseUrl) || "";
+  const fromSetting = normalizeBase(tenantPublicBaseUrl);
+  if (fromSetting) return fromSetting;
+
+  const fromEnv =
+    normalizeBase(process.env.PUBLIC_APP_URL) ||
+    normalizeBase(process.env.APP_URL) ||
+    normalizeBase(
+      process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : "",
+    );
+  return fromEnv || "";
 }
 
 export function buildRodizioTransfersReportFilename(
