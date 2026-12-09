@@ -75,7 +75,13 @@ export interface MatchedTemplateReplyRule {
 export interface TemplateReplyRoutingResult {
   routed: boolean;
   suppressSdr: boolean;
-  mode: "assigned_rodizio" | "assigned_dedicated_rodizio" | "suppressed_ura" | "skipped";
+  mode:
+    | "assigned_rodizio"
+    | "assigned_dedicated_rodizio"
+    | "assigned_wallet"
+    | "assigned_dedicated_wallet"
+    | "suppressed_ura"
+    | "skipped";
   reason?: string;
   ruleId?: string;
   ruleName?: string;
@@ -617,41 +623,8 @@ export async function routeTemplateReplyInTx(
     };
   }
 
-  // 5. Resolve operadores válidos no tenant estritamente dentro de `rule.operatorIds`
-  const dbOps = rule.operatorIds.length
-    ? await tx
-        .select({
-          id: operators.id,
-          name: operators.name,
-          role: operators.role,
-        })
-        .from(operators)
-        .where(and(eq(operators.tenantId, tenantId), inArray(operators.id, rule.operatorIds)))
-        .orderBy(asc(operators.name))
-    : [];
-
-  const validOpsById = new Map<string, { id: string; name: string }>(
-    dbOps.map((op: { id: string; name: string }) => [op.id, { id: op.id, name: op.name }]),
-  );
-
-  const picked = pickNextTemplateReplyOperator(rule, validOpsById);
-  if (!picked) {
-    return {
-      routed: false,
-      suppressSdr: rule.bypassAiSdr,
-      mode: "skipped",
-      reason: "no_valid_operators_in_rule",
-      ruleId: rule.id,
-      ruleName: rule.name,
-      templateName,
-      conversation: conv,
-      operator: null,
-      sectorId: conv.sectorId ?? null,
-      systemMessageId: null,
-    };
-  }
-
-  const chosen = picked.operator;
+  // 5. Carrega contato e prioriza carteira pré-atribuída quando `rule.respectExistingWallet === true`;
+  // caso contrário (ou sem carteira), aplica rodízio estrito dentro de `rule.operatorIds`.
   const resolvedContactId = input.contactId || conv.contactId;
   const [contactRow] = resolvedContactId
     ? await tx
@@ -665,6 +638,64 @@ export async function routeTemplateReplyInTx(
         .where(and(eq(contacts.tenantId, tenantId), eq(contacts.id, resolvedContactId)))
         .for("update")
     : [];
+
+  let chosen: { id: string; name: string } | null = null;
+  let nextCursorIndex = rule.cursorIndex;
+  let routedViaExistingWallet = false;
+
+  if (rule.respectExistingWallet && contactRow?.walletOperatorId) {
+    const [walletOp] = await tx
+      .select({
+        id: operators.id,
+        name: operators.name,
+      })
+      .from(operators)
+      .where(and(eq(operators.tenantId, tenantId), eq(operators.id, contactRow.walletOperatorId)))
+      .limit(1);
+
+    if (walletOp) {
+      chosen = { id: walletOp.id, name: walletOp.name };
+      routedViaExistingWallet = true;
+    }
+  }
+
+  if (!chosen) {
+    const dbOps = rule.operatorIds.length
+      ? await tx
+          .select({
+            id: operators.id,
+            name: operators.name,
+            role: operators.role,
+          })
+          .from(operators)
+          .where(and(eq(operators.tenantId, tenantId), inArray(operators.id, rule.operatorIds)))
+          .orderBy(asc(operators.name))
+      : [];
+
+    const validOpsById = new Map<string, { id: string; name: string }>(
+      dbOps.map((op: { id: string; name: string }) => [op.id, { id: op.id, name: op.name }]),
+    );
+
+    const picked = pickNextTemplateReplyOperator(rule, validOpsById);
+    if (!picked) {
+      return {
+        routed: false,
+        suppressSdr: rule.bypassAiSdr,
+        mode: "skipped",
+        reason: "no_valid_operators_in_rule",
+        ruleId: rule.id,
+        ruleName: rule.name,
+        templateName,
+        conversation: conv,
+        operator: null,
+        sectorId: conv.sectorId ?? null,
+        systemMessageId: null,
+      };
+    }
+
+    chosen = picked.operator;
+    nextCursorIndex = picked.nextCursorIndex;
+  }
 
   const displayClientName = (input.clientName || contactRow?.name || "Cliente").trim() || "Cliente";
   const resolvedSectorId = rule.sectorId || conv.sectorId || null;
@@ -715,7 +746,9 @@ export async function routeTemplateReplyInTx(
   let updatedConv = conv;
   let dedicatedRedirect: RouteMetaInboundToDedicatedResult | undefined;
   let systemMessageId: string | null = null;
-  let mode: TemplateReplyRoutingResult["mode"] = "assigned_rodizio";
+  let mode: TemplateReplyRoutingResult["mode"] = routedViaExistingWallet
+    ? "assigned_wallet"
+    : "assigned_rodizio";
 
   if (dedicatedConn && (conv.whatsappConnectionId ?? null) !== dedicatedConn.id) {
     const handoff = await handoffConversationAcrossChannels(tx, {
@@ -733,7 +766,7 @@ export async function routeTemplateReplyInTx(
     });
     updatedConv = handoff.sourceConversation;
     systemMessageId = handoff.targetSystemMessageId;
-    mode = "assigned_dedicated_rodizio";
+    mode = routedViaExistingWallet ? "assigned_dedicated_wallet" : "assigned_dedicated_rodizio";
     dedicatedRedirect = {
       redirected: true,
       corporateConversation: handoff.sourceConversation,
@@ -803,7 +836,9 @@ export async function routeTemplateReplyInTx(
         conversationId: conv.id,
         senderType: "system",
         senderName: "Sistema",
-        content: `🎯 ${rule.name} — Cliente respondeu ao template "${templateName}". Direcionado automaticamente via rodízio exclusivo para ${chosen.name} (sem triagem IA).`,
+        content: routedViaExistingWallet
+          ? `🎯 ${rule.name} — Cliente respondeu ao template "${templateName}". Direcionado automaticamente para ${chosen.name} (carteira pré-atribuída, sem triagem IA).`
+          : `🎯 ${rule.name} — Cliente respondeu ao template "${templateName}". Direcionado automaticamente via rodízio exclusivo para ${chosen.name} (sem triagem IA).`,
         isInternalNote: true,
         direction: "outbound",
         provider: "system",
@@ -816,7 +851,8 @@ export async function routeTemplateReplyInTx(
           templateName,
           allocatedOperatorId: chosen.id,
           allocatedOperatorName: chosen.name,
-          isolatedRodizio: true,
+          routedViaExistingWallet,
+          isolatedRodizio: !routedViaExistingWallet,
         },
         sentAt: noteTimestamp,
         updatedAt: now,
@@ -847,7 +883,7 @@ export async function routeTemplateReplyInTx(
       ? item
       : {
           ...item,
-          cursorIndex: picked.nextCursorIndex,
+          cursorIndex: nextCursorIndex,
           countsByOperatorId: nextCounts,
           lastAssignedAt: now.toISOString(),
           history: nextHistory,
@@ -931,7 +967,10 @@ export async function deliverTemplateReplyRoutingEffects(params: {
       temperature: "quente",
       transferSource: "rodizio_reassignment",
       cycle: routing.systemMessageId || `tpl-route:${targetConv.id}:${targetConv.version}`,
-      triageBriefing: `Cliente respondeu ao disparo da campanha *${routing.ruleName || "ABM"}* (template \`${routing.templateName || ""}\`). Encaminhado diretamente pelo rodízio exclusivo sem passar pela triagem IA.`,
+      triageBriefing:
+        routing.mode === "assigned_wallet" || routing.mode === "assigned_dedicated_wallet"
+          ? `Cliente respondeu ao disparo da campanha *${routing.ruleName || "ABM"}* (template \`${routing.templateName || ""}\`). Encaminhado diretamente pela carteira pré-atribuída sem passar pela triagem IA.`
+          : `Cliente respondeu ao disparo da campanha *${routing.ruleName || "ABM"}* (template \`${routing.templateName || ""}\`). Encaminhado diretamente pelo rodízio exclusivo sem passar pela triagem IA.`,
     });
   } catch (notifErr: unknown) {
     console.warn(

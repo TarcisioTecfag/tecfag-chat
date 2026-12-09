@@ -230,7 +230,9 @@ function createMockTx(state: MockDbState) {
               sample && (!vals.tenant_id || sample.tenantId === vals.tenant_id) ? [sample] : [];
           } else if (table === operators) {
             rows = state.operatorRows.filter(
-              (r) => !vals.tenant_id || r.tenantId === vals.tenant_id,
+              (r) =>
+                (!vals.tenant_id || r.tenantId === vals.tenant_id) &&
+                (!vals.id || r.id === vals.id),
             );
           } else if (table === contacts) {
             rows = state.contactRows.filter(
@@ -663,5 +665,74 @@ describe("template-reply-routing — execução transacional (ABM Dezembro 2026)
     expect(otherTenantRes.routed).toBe(false);
     expect(otherTenantRes.suppressSdr).toBe(false);
     expect(otherTenantRes.reason).toBe("routing_disabled_or_missing");
+  });
+
+  test("quando respectExistingWallet=true e contato tem walletOperatorId, direciona ao dono da carteira sem Fagner e sem girar o rodízio", async () => {
+    const state = makeBaseState();
+    state.configRows[0].config.rules[0].respectExistingWallet = true;
+    // Cliente 1 pré-atribuído na carteira da Pamela (ex.: campanha de e-mail ABM)
+    state.contactRows[0].walletOperatorId = PAMELA_ID;
+    state.contactRows[0].responsibleName = "Pamela Titato";
+    const tx = createMockTx(state);
+
+    const rWallet = await routeTemplateReplyInTx(tx, {
+      tenantId: "tenant-a",
+      conversationId: "conv-1",
+      contactId: "c-1",
+      clientName: "Cliente 1",
+      incomingText: "Recebi o e-mail da Pamela, quero falar sobre a condição 36x",
+      now: baseTime,
+    });
+
+    expect(rWallet.routed).toBe(true);
+    expect(rWallet.mode).toBe("assigned_wallet");
+    expect(rWallet.suppressSdr).toBe(true);
+    expect(rWallet.operator?.id).toBe(PAMELA_ID);
+    expect(rWallet.operator?.name).toBe("Pamela Titato");
+    expect(rWallet.conversation?.queueState).toBe("meus");
+    expect(rWallet.conversation?.operatorId).toBe(PAMELA_ID);
+    expect(rWallet.conversation?.sectorId).toBe(PERSONNALITE_SECTOR_ID);
+    // Fluxo SDR residual encerrado
+    expect(state.activeFlowRows[0].outcome).toBe("stopped");
+    // Cursor do rodízio NÃO foi avançado
+    expect(state.configRows[0].config.rules[0].cursorIndex).toBe(0);
+    expect(state.insertedMessages[0].content).toContain("carteira pré-atribuída");
+    expect(state.insertedMessages[0].metaDetails.routedViaExistingWallet).toBe(true);
+
+    // Cliente 2 SEM carteira continua caindo normalmente no 1º do rodízio (Diana, cursor 0 -> 1)
+    const rRodizio = await routeTemplateReplyInTx(tx, {
+      tenantId: "tenant-a",
+      conversationId: "conv-2",
+      contactId: "c-2",
+      clientName: "Cliente 2",
+      incomingText: "Tenho interesse",
+      now: baseTime,
+    });
+
+    expect(rRodizio.routed).toBe(true);
+    expect(rRodizio.mode).toBe("assigned_rodizio");
+    expect(rRodizio.operator?.id).toBe(DIANA_ID);
+    expect(state.configRows[0].config.rules[0].cursorIndex).toBe(1);
+  });
+
+  test("quando respectExistingWallet=false, ignora walletOperatorId e mantém o rodízio exclusivo", async () => {
+    const state = makeBaseState();
+    state.configRows[0].config.rules[0].respectExistingWallet = false;
+    state.contactRows[0].walletOperatorId = PAMELA_ID;
+    const tx = createMockTx(state);
+
+    const r = await routeTemplateReplyInTx(tx, {
+      tenantId: "tenant-a",
+      conversationId: "conv-1",
+      contactId: "c-1",
+      clientName: "Cliente 1",
+      incomingText: "Quero falar sobre a máquina",
+      now: baseTime,
+    });
+
+    expect(r.routed).toBe(true);
+    expect(r.mode).toBe("assigned_rodizio");
+    expect(r.operator?.id).toBe(DIANA_ID);
+    expect(state.configRows[0].config.rules[0].cursorIndex).toBe(1);
   });
 });

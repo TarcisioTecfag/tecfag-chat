@@ -1649,6 +1649,65 @@ if (!databaseUrl) {
       );
     }
 
+    // 10d. Atualização v2 da regra `abm_dez26_personnalite` (exclusiva tenant 'tecfag', preservando 'valem'):
+    // habilita `respectExistingWallet: true` para respeitar o vendedor nominal pré-atribuído na carteira
+    // (ex.: frente de e-mail ABM com Diana/Denis/Pamela), mantendo o rodízio exclusivo como fallback
+    // e preservando intactos cursorIndex, contadores e histórico acumulados.
+    const tecfagAbmDez26WalletMigrationName =
+      "seed_tecfag_abm_dez26_template_reply_routing_respect_wallet_v2";
+    const [abmDez26WalletAlreadyApplied] = await sql`
+      SELECT name FROM app_deploy_migrations WHERE name = ${tecfagAbmDez26WalletMigrationName}
+    `;
+    if (!abmDez26WalletAlreadyApplied) {
+      await sql.begin(async (tx) => {
+        const [existingCfg] = await tx`
+          SELECT id, config FROM agent_configs
+          WHERE tenant_id = 'tecfag'
+            AND agent_type = 'template_reply_routing'
+          LIMIT 1
+        `;
+        if (existingCfg && existingCfg.config && typeof existingCfg.config === "object") {
+          const prevRules = Array.isArray(existingCfg.config.rules) ? existingCfg.config.rules : [];
+          let updatedCount = 0;
+          const nextRules = prevRules.map((rule) => {
+            if (rule && typeof rule === "object" && rule.id === "abm_dez26_personnalite") {
+              updatedCount++;
+              return { ...rule, respectExistingWallet: true };
+            }
+            return rule;
+          });
+          if (updatedCount > 0) {
+            await tx`
+              UPDATE agent_configs
+              SET config = ${tx.json({ ...existingCfg.config, version: 1, rules: nextRules })},
+                  updated_at = NOW()
+              WHERE id = ${existingCfg.id} AND tenant_id = 'tecfag'
+            `;
+            console.log(
+              `[platform migration] ${tecfagAbmDez26WalletMigrationName} concluída (respectExistingWallet=true em abm_dez26_personnalite).`,
+            );
+          } else {
+            console.log(
+              `[platform migration] ${tecfagAbmDez26WalletMigrationName} sem alteração (regra abm_dez26_personnalite não encontrada).`,
+            );
+          }
+        } else {
+          console.log(
+            `[platform migration] ${tecfagAbmDez26WalletMigrationName} ignorada (configuração ausente neste banco).`,
+          );
+        }
+        await tx`
+          INSERT INTO app_deploy_migrations (name)
+          VALUES (${tecfagAbmDez26WalletMigrationName})
+          ON CONFLICT (name) DO NOTHING
+        `;
+      });
+    } else {
+      console.log(
+        `[platform migration] ${tecfagAbmDez26WalletMigrationName} já aplicada anteriormente.`,
+      );
+    }
+
     // 11. Higienização contínua de sectors.operator_ids (remove IDs de operadores órfãos/excluídos e deduplica por setor)
     try {
       const [allSectors, allOperators] = await Promise.all([
