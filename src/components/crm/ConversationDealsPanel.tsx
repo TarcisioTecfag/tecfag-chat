@@ -53,8 +53,18 @@ import {
 } from "./CustomFieldsEditor";
 import { isCustomFieldInactive, normalizePipelineId } from "@/lib/crm/custom-field-common";
 import { ConversationDealContext, useConversationDealContext } from "./ConversationDealContext";
-import { fetchDealContext, markConversationDealSatisfied } from "@/lib/crm/conversation-deal-client";
+import {
+  fetchDealContext,
+  invalidateDealContextCache,
+  markConversationDealSatisfied,
+} from "@/lib/crm/conversation-deal-client";
+import { invalidateDealCache } from "@/lib/crm/deal-prefetch";
 import { isTrashedDeal, sortContactDeals } from "@/lib/crm/conversation-deal-policy";
+import { ManualTransferReasonFields } from "./ManualTransferReasonFields";
+import {
+  isManualTransferReasonRequired,
+  validateManualTransferReason,
+} from "@/lib/crm/manual-transfer-reason";
 
 const conversationDealsCache = new Map<
   string,
@@ -98,6 +108,18 @@ export interface DealEditForm {
   operatorId: string;
   status: "open" | "won" | "lost" | "paused";
   customFields: Record<string, any>;
+  transferReasonCode?: string;
+  transferReasonText?: string;
+}
+
+export function doesInlineDealEditChangeOwner(
+  originalDeal: { operatorId?: string | null } | null | undefined,
+  editFormOperatorId: string,
+): boolean {
+  const nextOperatorId =
+    editFormOperatorId === "__none__" || !editFormOperatorId ? null : editFormOperatorId;
+  const currentOperatorId = originalDeal?.operatorId ?? null;
+  return nextOperatorId !== currentOperatorId;
 }
 
 export function normalizeCustomFieldDefs(raw: unknown): CustomFieldDef[] {
@@ -193,6 +215,19 @@ export function buildDealUpdatePayload(
     value: editForm.value.trim() !== "" ? Number(editForm.value) : null,
     operatorId: editForm.operatorId === "__none__" ? null : editForm.operatorId,
   };
+
+  if (doesInlineDealEditChangeOwner(originalDeal, editForm.operatorId)) {
+    const cleanReasonCode =
+      typeof editForm.transferReasonCode === "string" ? editForm.transferReasonCode.trim() : "";
+    const cleanReasonText =
+      typeof editForm.transferReasonText === "string" ? editForm.transferReasonText.trim() : "";
+    if (cleanReasonCode) {
+      payload.transferReasonCode = cleanReasonCode;
+    }
+    if (cleanReasonText) {
+      payload.transferReasonText = cleanReasonText;
+    }
+  }
 
   if (editForm.pipelineId && editForm.pipelineId !== originalDeal?.pipelineId) {
     payload.pipelineId = editForm.pipelineId;
@@ -304,6 +339,8 @@ export function ConversationDealsPanel({
     operatorId: "__none__",
     status: "open",
     customFields: {},
+    transferReasonCode: "",
+    transferReasonText: "",
   });
 
   // Cards expandidos para ver todos os campos personalizados
@@ -443,6 +480,8 @@ export function ConversationDealsPanel({
       operatorId: deal.operatorId || "__none__",
       status: (deal.status as any) || "open",
       customFields: extractDealCustomFieldsByFieldId(deal.customFields, customFieldDefinitions),
+      transferReasonCode: "",
+      transferReasonText: "",
     });
   };
 
@@ -480,9 +519,21 @@ export function ConversationDealsPanel({
       return;
     }
 
+    const currentDeal = deals.find((d) => d.id === dealId);
+    const ownerChanged = doesInlineDealEditChangeOwner(currentDeal, editForm.operatorId);
+    if (ownerChanged && isManualTransferReasonRequired(tenant)) {
+      const reasonCheck = validateManualTransferReason({
+        reasonCode: editForm.transferReasonCode,
+        reasonText: editForm.transferReasonText,
+      });
+      if (!reasonCheck.ok) {
+        toast.error(reasonCheck.error);
+        return;
+      }
+    }
+
     setSavingDealId(dealId);
     try {
-      const currentDeal = deals.find((d) => d.id === dealId);
       const payload = buildDealUpdatePayload(currentDeal, editForm, customFieldDefinitions);
 
       const res = await fetch(`/api/crm/deals/${dealId}`, {
@@ -496,6 +547,10 @@ export function ConversationDealsPanel({
         throw new Error(errData.error || "Erro ao atualizar negociação.");
       }
 
+      invalidateDealCache(dealId);
+      invalidateDealContextCache(conversationId);
+      window.dispatchEvent(new Event("crm-deals-changed"));
+      window.dispatchEvent(new Event("conversation-deal-context-changed"));
       toast.success("Negociação atualizada com sucesso!");
       setEditingDealId(null);
       fetchLinkedDeals(true);
@@ -847,6 +902,23 @@ export function ConversationDealsPanel({
             const currentEditStages = Array.isArray(currentEditPipeline?.stages)
               ? currentEditPipeline.stages
               : [];
+            const inlineOwnerChanged =
+              isEditing && doesInlineDealEditChangeOwner(deal, editForm.operatorId);
+            const requiresInlineTransferReason = Boolean(
+              inlineOwnerChanged && isManualTransferReasonRequired(tenant),
+            );
+            const inlineTransferReasonValidation = requiresInlineTransferReason
+              ? validateManualTransferReason({
+                  reasonCode: editForm.transferReasonCode,
+                  reasonText: editForm.transferReasonText,
+                })
+              : null;
+            const isSaveBlockedByTransferReason = Boolean(
+              requiresInlineTransferReason && !inlineTransferReasonValidation?.ok,
+            );
+            const saveButtonTooltip = isSaveBlockedByTransferReason
+              ? "Selecione um motivo na lista e complemente por escrito para transferir o responsável"
+              : "Salvar alterações";
 
             return (
               <React.Fragment key={deal.id}>
@@ -892,14 +964,14 @@ export function ConversationDealsPanel({
                             <X className="h-3.5 w-3.5" />
                           </button>
                         </SystemTooltip>
-                        <SystemTooltip content="Salvar alterações">
+                        <SystemTooltip content={saveButtonTooltip}>
                           <button
                             type="button"
                             aria-label="Salvar alterações"
                             data-training-save="true"
                             onClick={() => handleSaveEdit(deal.id)}
-                            disabled={isSaving}
-                            className="inline-flex min-h-9 min-w-9 md:min-h-0 md:min-w-0 items-center justify-center p-1 rounded-lg text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 transition cursor-pointer disabled:opacity-50"
+                            disabled={isSaving || isSaveBlockedByTransferReason}
+                            className="inline-flex min-h-9 min-w-9 md:min-h-0 md:min-w-0 items-center justify-center p-1 rounded-lg text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                           >
                             {isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
                           </button>
@@ -1057,6 +1129,22 @@ export function ConversationDealsPanel({
                           </Select>
                         </div>
                       </div>
+
+                      {/* R5: Motivo obrigatório ao transferir responsável do card pelo painel lateral do chat */}
+                      {requiresInlineTransferReason && (
+                        <ManualTransferReasonFields
+                          compact
+                          reasonCode={editForm.transferReasonCode || ""}
+                          reasonText={editForm.transferReasonText || ""}
+                          onReasonCodeChange={(val) =>
+                            setEditForm((prev) => ({ ...prev, transferReasonCode: val }))
+                          }
+                          onReasonTextChange={(val) =>
+                            setEditForm((prev) => ({ ...prev, transferReasonText: val }))
+                          }
+                          disabled={isSaving}
+                        />
+                      )}
 
                       {/* Campos Personalizados Ativos do Tenant */}
                       {customFieldDefinitions.some(
@@ -1262,16 +1350,18 @@ export function ConversationDealsPanel({
                         >
                           Cancelar
                         </button>
-                        <button
-                          type="button"
-                          data-training-save="true"
-                          onClick={() => handleSaveEdit(deal.id)}
-                          disabled={isSaving}
-                          className="flex-1 h-8 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:opacity-90 transition cursor-pointer flex items-center justify-center gap-1.5 shadow-xs"
-                        >
-                          {isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-                          <span>Salvar</span>
-                        </button>
+                        <SystemTooltip content={saveButtonTooltip}>
+                          <button
+                            type="button"
+                            data-training-save="true"
+                            onClick={() => handleSaveEdit(deal.id)}
+                            disabled={isSaving || isSaveBlockedByTransferReason}
+                            className="flex-1 h-8 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:opacity-90 transition cursor-pointer flex items-center justify-center gap-1.5 shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
+                          >
+                            {isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                            <span>Salvar</span>
+                          </button>
+                        </SystemTooltip>
                       </div>
                     </div>
                   </div>

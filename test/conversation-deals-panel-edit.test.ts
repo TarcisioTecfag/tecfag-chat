@@ -2,11 +2,16 @@ import { describe, expect, test } from "bun:test";
 import {
   buildDealUpdatePayload,
   doesDealFieldApplyToPipeline,
+  doesInlineDealEditChangeOwner,
   extractDealCustomFieldsByFieldId,
   normalizeCustomFieldDefs,
   normalizeDealCustomFields,
   type CustomFieldDef,
 } from "../src/components/crm/ConversationDealsPanel";
+import {
+  isManualTransferReasonRequired,
+  validateManualTransferReason,
+} from "../src/lib/crm/manual-transfer-reason";
 import { parseJsonArray, validateFieldValues } from "../src/lib/crm/custom-fields";
 
 describe("ConversationDealsPanel inline edit resilience", () => {
@@ -272,5 +277,74 @@ describe("ConversationDealsPanel inline edit resilience", () => {
 
     expect(payloadDirectWin.status).toBe("won");
     expect(payloadDirectWin.value).toBe(14900);
+  });
+
+  test("R5 inline owner transfer: includes transferReasonCode/Text only when operator changes and enforces tecfag vs valem isolation", () => {
+    const originalDeal = {
+      id: "deal-r5",
+      title: "Pedro Gomes",
+      value: "0",
+      pipelineId: "pipe-1793994432208-hydey",
+      stageId: "stg-1793994508179-bvbn",
+      operatorId: "op-sdr",
+      status: "open",
+      customFields: {},
+    };
+
+    expect(doesInlineDealEditChangeOwner(originalDeal, "op-sdr")).toBe(false);
+    expect(doesInlineDealEditChangeOwner(originalDeal, "op-seller")).toBe(true);
+    expect(doesInlineDealEditChangeOwner(originalDeal, "__none__")).toBe(true);
+    expect(doesInlineDealEditChangeOwner({ operatorId: null }, "__none__")).toBe(false);
+    expect(doesInlineDealEditChangeOwner({ operatorId: null }, "op-seller")).toBe(true);
+
+    // Tenant isolation: industrial (tecfag) requires reason, valem does not
+    expect(isManualTransferReasonRequired("tecfag")).toBe(true);
+    expect(isManualTransferReasonRequired("valem")).toBe(false);
+
+    // When owner changes with valid R5 reason, payload carries transferReasonCode and transferReasonText
+    const payloadOwnerChanged = buildDealUpdatePayload(
+      originalDeal,
+      {
+        title: "Pedro Gomes",
+        value: "0",
+        pipelineId: "pipe-1793994432208-hydey",
+        stageId: "stg-1794403548284-0wds",
+        operatorId: "op-seller",
+        status: "open",
+        customFields: {},
+        transferReasonCode: "qualificacao_sdr_concluida",
+        transferReasonText: "  Lead qualificado para máquina semi  ",
+      },
+      [],
+    );
+    expect(payloadOwnerChanged.operatorId).toBe("op-seller");
+    expect(payloadOwnerChanged.stageId).toBe("stg-1794403548284-0wds");
+    expect(payloadOwnerChanged.transferReasonCode).toBe("qualificacao_sdr_concluida");
+    expect(payloadOwnerChanged.transferReasonText).toBe("Lead qualificado para máquina semi");
+
+    const check = validateManualTransferReason({
+      reasonCode: payloadOwnerChanged.transferReasonCode,
+      reasonText: payloadOwnerChanged.transferReasonText,
+    });
+    expect(check.ok).toBe(true);
+
+    // When owner does NOT change, residual transfer reason fields are NOT sent
+    const payloadSameOwner = buildDealUpdatePayload(
+      originalDeal,
+      {
+        title: "Pedro Gomes (Editado)",
+        value: "0",
+        pipelineId: "pipe-1793994432208-hydey",
+        stageId: "stg-1793994508179-bvbn",
+        operatorId: "op-sdr",
+        status: "open",
+        customFields: {},
+        transferReasonCode: "qualificacao_sdr_concluida",
+        transferReasonText: "Texto residual",
+      },
+      [],
+    );
+    expect(payloadSameOwner.transferReasonCode).toBeUndefined();
+    expect(payloadSameOwner.transferReasonText).toBeUndefined();
   });
 });
