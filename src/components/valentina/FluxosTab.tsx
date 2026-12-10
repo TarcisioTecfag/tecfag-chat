@@ -846,24 +846,27 @@ export function FluxosTab() {
         </div>
 
         {/* Ações do Topo */}
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <SystemTooltip content="Adicionar um colaborador cadastrado no sistema à escala de rodízio">
             <button
+              type="button"
               onClick={() => {
                 setPreselectedAreaForAdd("maquinas");
                 setIsAddModalOpen(true);
               }}
-              className="px-3.5 py-2 rounded-xl bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-extrabold flex items-center gap-1.5 shadow-soft transition cursor-pointer"
+              className="min-h-10 md:min-h-9 px-3.5 py-2 rounded-xl bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-extrabold whitespace-nowrap flex items-center gap-1.5 shadow-soft transition cursor-pointer"
             >
-              <UserPlus className="h-4 w-4" />
+              <UserPlus className="h-4 w-4 shrink-0" />
               <span>Adicionar Operador</span>
             </button>
           </SystemTooltip>
 
           <SystemTooltip content="Atualizar escala e contadores em tempo real">
             <button
+              type="button"
+              aria-label="Atualizar escala e contadores"
               onClick={fetchRodizioData}
-              className="p-2 rounded-xl border border-border hover:bg-muted text-muted-foreground hover:text-foreground transition cursor-pointer"
+              className="min-h-10 min-w-10 md:min-h-9 md:min-w-9 p-2 inline-flex items-center justify-center rounded-xl border border-border hover:bg-muted text-muted-foreground hover:text-foreground transition cursor-pointer"
             >
               <RefreshCw className={`h-4 w-4 ${isLoading ? "animate-spin text-primary" : ""}`} />
             </button>
@@ -871,11 +874,12 @@ export function FluxosTab() {
 
           <SystemTooltip content="Zerar os contadores de leads recebidos hoje por todos os operadores">
             <button
+              type="button"
               onClick={handleResetCounters}
               disabled={isResetting}
-              className="px-3 py-2 rounded-xl border border-border hover:bg-muted text-xs font-extrabold text-muted-foreground hover:text-foreground transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              className="min-h-10 md:min-h-9 px-3 py-2 rounded-xl border border-border hover:bg-muted text-xs font-extrabold whitespace-nowrap text-muted-foreground hover:text-foreground transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
-              <RotateCcw className={`h-3.5 w-3.5 ${isResetting ? "animate-spin text-primary" : ""}`} />
+              <RotateCcw className={`h-3.5 w-3.5 shrink-0 ${isResetting ? "animate-spin text-primary" : ""}`} />
               <span>{isResetting ? "Zerando..." : "Zerar Leads"}</span>
             </button>
           </SystemTooltip>
@@ -951,8 +955,9 @@ export function FluxosTab() {
         <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none py-0.5">
           <SystemTooltip content="Exibir operadores de todas as áreas">
             <button
+              type="button"
               onClick={() => setSelectedAreaFilter("all")}
-              className={`px-3 py-1.5 rounded-xl text-[11px] font-extrabold transition cursor-pointer shrink-0 border ${
+              className={`min-h-9 md:min-h-7 px-3 py-1.5 rounded-xl text-[11px] font-extrabold whitespace-nowrap transition cursor-pointer shrink-0 border ${
                 selectedAreaFilter === "all"
                   ? "bg-primary text-primary-foreground border-primary shadow-xs"
                   : "bg-card text-muted-foreground hover:bg-muted border-border"
@@ -971,8 +976,9 @@ export function FluxosTab() {
             return (
               <SystemTooltip key={area.id} content={`Filtrar apenas rodízio de ${area.name}`}>
                 <button
+                  type="button"
                   onClick={() => setSelectedAreaFilter(area.id)}
-                  className={`px-3 py-1.5 rounded-xl text-[11px] font-extrabold transition cursor-pointer shrink-0 border flex items-center gap-1.5 ${
+                  className={`min-h-9 md:min-h-7 px-3 py-1.5 rounded-xl text-[11px] font-extrabold whitespace-nowrap transition cursor-pointer shrink-0 border flex items-center gap-1.5 ${
                     isSelected
                       ? "bg-primary text-primary-foreground border-primary shadow-xs"
                       : "bg-card text-muted-foreground hover:bg-muted border-border"
@@ -1021,56 +1027,59 @@ export function FluxosTab() {
                 {/* Cabeçalho da Área */}
                 <div
                   onClick={() => toggleAreaCollapse(area.id)}
-                  className="px-5 py-3.5 border-b border-line flex items-center justify-between gap-3 cursor-pointer hover:bg-muted/30 transition select-none"
+                  className="px-3.5 sm:px-5 py-3.5 border-b border-line flex flex-wrap sm:flex-nowrap items-start sm:items-center justify-between gap-2.5 sm:gap-3 cursor-pointer hover:bg-muted/30 transition select-none"
                 >
-                  <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="flex items-start sm:items-center gap-2.5 min-w-0 w-full sm:w-auto sm:flex-1">
                     {/* Ícone de Pasta Vermelha como na referência */}
                     <div className="p-2 rounded-xl bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/20 shrink-0">
                       <Folder className="h-4.5 w-4.5 fill-red-500/20" />
                     </div>
 
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2 flex-wrap">
                         <h2 className="text-sm font-extrabold text-foreground">{area.name}</h2>
-                        <span className="text-[11px] font-bold text-muted-foreground">
+                        <span className="text-[11px] font-bold text-muted-foreground whitespace-nowrap">
                           ({activeInArea} ativos / {areaOperators.length} total)
                         </span>
                         {isIndustrialPolicy && destKey && currentPipelineName && (
                           <SystemTooltip content="Funil e etapa do CRM pré-selecionados na Aprovação SDR para esta área">
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 max-w-full">
+                            <span className="inline-flex flex-wrap items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 max-w-full">
                               <Kanban className="h-2.5 w-2.5 shrink-0" />
-                              <span className="truncate">{currentPipelineName}</span>
+                              <span className="break-words">{currentPipelineName}</span>
                               {currentStageName && (
                                 <>
                                   <ArrowRight className="h-2.5 w-2.5 opacity-60 shrink-0" />
-                                  <span className="truncate">{currentStageName}</span>
+                                  <span className="break-words">{currentStageName}</span>
                                 </>
                               )}
                             </span>
                           </SystemTooltip>
                         )}
                       </div>
-                      <p className="text-[10px] text-muted-foreground">{area.description}</p>
+                      <p className="text-[10px] text-muted-foreground mt-0.5">{area.description}</p>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
+                  <div className="flex items-center gap-2 shrink-0 ml-auto sm:ml-0" onClick={(e) => e.stopPropagation()}>
                     <SystemTooltip content={`Adicionar operador especificamente no rodízio de ${area.name}`}>
                       <button
+                        type="button"
                         onClick={() => {
                           setPreselectedAreaForAdd(area.id);
                           setIsAddModalOpen(true);
                         }}
-                        className="px-2.5 py-1 rounded-xl text-[11px] font-extrabold text-primary hover:text-primary-hover bg-primary-soft/80 hover:bg-primary-soft border border-primary/20 transition flex items-center gap-1 cursor-pointer"
+                        className="min-h-9 md:min-h-7 px-2.5 py-1 rounded-xl text-[11px] font-extrabold whitespace-nowrap text-primary hover:text-primary-hover bg-primary-soft/80 hover:bg-primary-soft border border-primary/20 transition flex items-center gap-1 cursor-pointer"
                       >
-                        <Plus className="h-3.5 w-3.5" />
+                        <Plus className="h-3.5 w-3.5 shrink-0" />
                         <span>Adicionar</span>
                       </button>
                     </SystemTooltip>
 
                     <button
+                      type="button"
+                      aria-label={isCollapsed ? `Expandir área ${area.name}` : `Recolher área ${area.name}`}
                       onClick={() => toggleAreaCollapse(area.id)}
-                      className="p-1 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition cursor-pointer"
+                      className="min-h-9 min-w-9 md:min-h-7 md:min-w-7 p-1 inline-flex items-center justify-center rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition cursor-pointer"
                     >
                       {isCollapsed ? (
                         <ChevronDown className="h-4 w-4" />
@@ -1396,7 +1405,7 @@ export function FluxosTab() {
                               </div>
 
                               {/* ── COLUNA DIREITA: Compensações, Folga & Ações ── */}
-                              <div className="flex items-center gap-4 shrink-0 pt-3 xl:pt-0 border-t xl:border-t-0 border-line justify-end">
+                              <div className="flex flex-wrap items-center gap-2.5 sm:gap-4 shrink-0 pt-3 xl:pt-0 border-t xl:border-t-0 border-line justify-between sm:justify-end">
                                 {/* Saldo de Compensações */}
                                 <div className="flex flex-col items-center">
                                   <span className="text-[9px] font-extrabold uppercase tracking-wider text-muted-foreground">
@@ -1404,11 +1413,12 @@ export function FluxosTab() {
                                   </span>
                                   <SystemTooltip content="Clique para ajustar o saldo de compensação de leads deste operador">
                                     <button
+                                      type="button"
                                       onClick={() => {
                                         setOperatorForCompensation(op);
                                         setTempCompValue(op.compensation || 0);
                                       }}
-                                      className="flex items-center gap-1 text-xs font-black text-foreground hover:text-primary transition cursor-pointer mt-0.5 px-2 py-0.5 rounded-lg hover:bg-muted"
+                                      className="min-h-8 flex items-center gap-1 text-xs font-black text-foreground hover:text-primary transition cursor-pointer mt-0.5 px-2 py-0.5 rounded-lg hover:bg-muted"
                                     >
                                       <span>
                                         {op.compensation && op.compensation > 0
@@ -1420,36 +1430,41 @@ export function FluxosTab() {
                                   </SystemTooltip>
                                 </div>
 
-                                {/* Botão Colocar/Retirar Folga */}
-                                <SystemTooltip
-                                  content={
-                                    op.isOnLeave
-                                      ? "Retirar operador da folga do dia e reativar recebimento de leads hoje"
-                                      : "Colocar operador em folga hoje (remove do rodízio apenas no dia, sem alterar compensação)"
-                                  }
-                                >
-                                  <button
-                                    onClick={() => handleToggleLeave(op.id)}
-                                    className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer flex items-center gap-1.5 shadow-xs border ${
+                                <div className="flex items-center gap-2 shrink-0">
+                                  {/* Botão Colocar/Retirar Folga */}
+                                  <SystemTooltip
+                                    content={
                                       op.isOnLeave
-                                        ? "bg-amber-500/10 hover:bg-amber-500/20 text-amber-600 dark:text-amber-400 border-amber-500/30"
-                                        : "bg-primary hover:bg-primary-hover text-primary-foreground border-primary"
-                                    }`}
+                                        ? "Retirar operador da folga do dia e reativar recebimento de leads hoje"
+                                        : "Colocar operador em folga hoje (remove do rodízio apenas no dia, sem alterar compensação)"
+                                    }
                                   >
-                                    <Palmtree className="h-3.5 w-3.5" />
-                                    <span>{op.isOnLeave ? "Retirar Folga" : "Colocar Folga"}</span>
-                                  </button>
-                                </SystemTooltip>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleToggleLeave(op.id)}
+                                      className={`min-h-9 px-3.5 py-2 rounded-xl text-xs font-extrabold whitespace-nowrap transition cursor-pointer flex items-center gap-1.5 shadow-xs border shrink-0 ${
+                                        op.isOnLeave
+                                          ? "bg-amber-500/10 hover:bg-amber-500/20 text-amber-600 dark:text-amber-400 border-amber-500/30"
+                                          : "bg-primary hover:bg-primary-hover text-primary-foreground border-primary"
+                                      }`}
+                                    >
+                                      <Palmtree className="h-3.5 w-3.5 shrink-0" />
+                                      <span>{op.isOnLeave ? "Retirar Folga" : "Colocar Folga"}</span>
+                                    </button>
+                                  </SystemTooltip>
 
-                                {/* Ações Extras / Excluir da Escala */}
-                                <SystemTooltip content="Remover este operador da escala do fluxo">
-                                  <button
-                                    onClick={() => setOperatorToRemove(op)}
-                                    className="p-2 rounded-xl border border-border hover:bg-red-500/10 hover:border-red-500/30 text-muted-foreground hover:text-red-500 transition cursor-pointer"
-                                  >
-                                    <Trash2 className="h-4 w-4" />
-                                  </button>
-                                </SystemTooltip>
+                                  {/* Ações Extras / Excluir da Escala */}
+                                  <SystemTooltip content="Remover este operador da escala do fluxo">
+                                    <button
+                                      type="button"
+                                      aria-label={`Remover ${op.name} da escala`}
+                                      onClick={() => setOperatorToRemove(op)}
+                                      className="min-h-9 min-w-9 p-2 inline-flex items-center justify-center rounded-xl border border-border hover:bg-red-500/10 hover:border-red-500/30 text-muted-foreground hover:text-red-500 transition cursor-pointer shrink-0"
+                                    >
+                                      <Trash2 className="h-4 w-4" />
+                                    </button>
+                                  </SystemTooltip>
+                                </div>
                               </div>
                             </div>
                           );

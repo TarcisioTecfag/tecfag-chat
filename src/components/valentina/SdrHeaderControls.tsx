@@ -154,7 +154,7 @@ export const SdrHeaderControls = React.memo(function SdrHeaderControls({
 
   return (
     <div className="flex flex-col sm:flex-row sm:items-center gap-2 flex-wrap w-full sm:w-auto">
-      <div className="flex items-center justify-between gap-1.5 w-full sm:w-auto sm:contents">
+      <div className="flex flex-wrap items-center justify-between gap-1.5 w-full sm:w-auto sm:contents">
         {/* ── ALTERNADOR DE VISÃO: KANBAN | AO VIVO (com pill deslizante suave) ── */}
         <div className="inline-flex items-center rounded-lg border border-border bg-muted/40 p-0.5 shadow-2xs shrink-0">
           <SystemTooltip content="Visualizar quadro Kanban de funis em tela cheia">
@@ -163,8 +163,9 @@ export const SdrHeaderControls = React.memo(function SdrHeaderControls({
                 buildAppRoutePath("valentina", { tabId: channelScope === "site" ? "site" : "sdr" }),
                 { view: null },
               )}
+              isActive={viewMode === "kanban"}
               onNavigate={() => onViewModeChange("kanban")}
-              className={`relative px-2.5 py-1.5 sm:py-1 rounded-md text-[11px] font-bold transition-colors duration-200 flex items-center gap-1.5 cursor-pointer active:scale-[0.97] ${
+              className={`relative min-h-9 md:min-h-6 px-2.5 py-1.5 sm:py-1 rounded-md text-[11px] font-bold transition-colors duration-200 flex items-center gap-1.5 cursor-pointer active:scale-[0.97] ${
                 viewMode === "kanban"
                   ? "text-primary-foreground"
                   : "text-muted-foreground hover:text-foreground"
@@ -187,8 +188,9 @@ export const SdrHeaderControls = React.memo(function SdrHeaderControls({
                 buildAppRoutePath("valentina", { tabId: channelScope === "site" ? "site" : "sdr" }),
                 { view: "live" },
               )}
+              isActive={viewMode === "live"}
               onNavigate={() => onViewModeChange("live")}
-              className={`relative px-2.5 py-1.5 sm:py-1 rounded-md text-[11px] font-bold transition-colors duration-200 flex items-center gap-1.5 cursor-pointer active:scale-[0.97] ${
+              className={`relative min-h-9 md:min-h-6 px-2.5 py-1.5 sm:py-1 rounded-md text-[11px] font-bold transition-colors duration-200 flex items-center gap-1.5 cursor-pointer active:scale-[0.97] ${
                 viewMode === "live"
                   ? "text-primary-foreground"
                   : "text-muted-foreground hover:text-foreground"
@@ -216,7 +218,7 @@ export const SdrHeaderControls = React.memo(function SdrHeaderControls({
                 type="button"
                 onClick={() => setIsFilterOpen(!isFilterOpen)}
                 aria-label="Filtros da triagem"
-                className={`px-2.5 py-1.5 sm:py-1 rounded-lg text-xs font-bold transition flex items-center gap-1.5 border cursor-pointer shadow-soft ${
+                className={`min-h-10 min-w-10 md:min-h-7 md:min-w-7 justify-center px-2.5 py-1.5 sm:py-1 rounded-lg text-xs font-bold transition flex items-center gap-1.5 border cursor-pointer shadow-soft ${
                   isFilterOpen || hasActiveFilter
                     ? "bg-primary text-primary-foreground border-primary"
                     : "bg-card text-foreground border-border hover:bg-muted/60"
@@ -534,7 +536,7 @@ export const SdrHeaderControls = React.memo(function SdrHeaderControls({
                 type="button"
                 onClick={onRefresh}
                 aria-label="Atualizar conversas e kanban"
-                className="px-2.5 py-1.5 sm:py-1 rounded-lg text-xs font-bold transition flex items-center gap-1.5 border border-border bg-card text-foreground hover:bg-muted/60 cursor-pointer shadow-soft"
+                className="min-h-10 min-w-10 md:min-h-7 md:min-w-7 justify-center px-2.5 py-1.5 sm:py-1 rounded-lg text-xs font-bold transition flex items-center gap-1.5 border border-border bg-card text-foreground hover:bg-muted/60 cursor-pointer shadow-soft"
               >
                 <RefreshCw className={`h-3.5 w-3.5 text-primary ${isLoading ? "animate-spin" : ""}`} />
                 <span className="hidden sm:inline">Atualizar</span>
@@ -550,9 +552,10 @@ export const SdrHeaderControls = React.memo(function SdrHeaderControls({
         <input
           type="text"
           placeholder="Nome, empresa, fone ou msg..."
+          aria-label="Buscar triagens por nome, empresa, telefone ou mensagem"
           value={filterState.searchQuery}
           onChange={(e) => handleUpdate({ searchQuery: e.target.value })}
-          className="w-full pl-8 pr-7 py-1.5 sm:py-1 rounded-lg border border-border bg-muted/30 text-xs focus:outline-none focus:ring-2 focus:ring-primary/20 placeholder:text-muted-foreground/60 text-foreground transition"
+          className="w-full h-10 md:h-7 pl-8 pr-7 py-1.5 sm:py-1 rounded-lg border border-border bg-muted/30 text-xs focus:outline-none focus:ring-2 focus:ring-primary/20 placeholder:text-muted-foreground/60 text-foreground transition"
         />
         {filterState.searchQuery && (
           <SystemTooltip content="Limpar busca">

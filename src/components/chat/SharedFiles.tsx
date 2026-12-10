@@ -1095,7 +1095,7 @@ export function SharedFiles() {
   };
 
   return (
-    <aside className="flex h-full w-full flex-col rounded-3xl bg-card px-4.5 py-5 shadow-soft border border-border select-none overflow-hidden">
+    <aside className="flex h-full w-full flex-col rounded-3xl bg-card px-3.5 py-4 md:px-4.5 md:py-5 shadow-soft border border-border select-none overflow-hidden">
       {/* Sidebar Header with Minimize Button */}
       <div className="flex items-center justify-between mb-3 px-1">
         <span className="text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground">
@@ -1104,10 +1104,12 @@ export function SharedFiles() {
         <Tooltip>
           <TooltipTrigger asChild>
             <button
+              type="button"
+              aria-label="Fechar painel de informações"
               onClick={() => setRightSidebarOpen(false)}
-              className="grid h-6 w-6 place-items-center rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition cursor-pointer"
+              className="grid h-11 w-11 md:h-8 md:w-8 shrink-0 place-items-center rounded-xl md:rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition cursor-pointer"
             >
-              <ChevronRight className="h-4 w-4" strokeWidth={2.5} />
+              <ChevronRight className="h-4.5 w-4.5 md:h-4 md:w-4" strokeWidth={2.5} />
             </button>
           </TooltipTrigger>
           <TooltipContent side="top">Minimizar Painel</TooltipContent>
@@ -1117,8 +1119,9 @@ export function SharedFiles() {
       {/* Header Tabs (3 segments for Details, Shared Files and Channel Integration) */}
       <div data-tour="details.tabs" className="flex rounded-xl bg-muted p-1 relative">
         <button
+          type="button"
           onClick={() => handleTabChange("details")}
-          className={`relative flex-1 rounded-lg py-1.5 text-center text-[10px] font-bold transition-colors duration-200 cursor-pointer z-10 ${
+          className={`relative flex-1 min-h-10 md:min-h-7 inline-flex items-center justify-center rounded-lg py-1.5 text-center text-[11px] md:text-[10px] font-bold transition-colors duration-200 cursor-pointer z-10 ${
             activeTab === "details"
               ? "text-foreground"
               : "text-muted-foreground hover:text-foreground"
@@ -1137,8 +1140,9 @@ export function SharedFiles() {
           </span>
         </button>
         <button
+          type="button"
           data-tour="details.files" onClick={() => handleTabChange("files")}
-          className={`relative flex-1 rounded-lg py-1.5 text-center text-[10px] font-bold transition-colors duration-200 cursor-pointer z-10 ${
+          className={`relative flex-1 min-h-10 md:min-h-7 inline-flex items-center justify-center rounded-lg py-1.5 text-center text-[11px] md:text-[10px] font-bold transition-colors duration-200 cursor-pointer z-10 ${
             activeTab === "files"
               ? "text-foreground"
               : "text-muted-foreground hover:text-foreground"
@@ -1157,8 +1161,9 @@ export function SharedFiles() {
           </span>
         </button>
         <button
+          type="button"
           data-tour="details.events" onClick={() => handleTabChange("events")}
-          className={`relative flex-1 rounded-lg py-1.5 text-center text-[10px] font-bold transition-colors duration-200 cursor-pointer z-10 ${
+          className={`relative flex-1 min-h-10 md:min-h-7 inline-flex items-center justify-center rounded-lg py-1.5 text-center text-[11px] md:text-[10px] font-bold transition-colors duration-200 cursor-pointer z-10 ${
             activeTab === "events"
               ? "text-foreground"
               : "text-muted-foreground hover:text-foreground"
@@ -1196,17 +1201,20 @@ export function SharedFiles() {
                   {isEditingInfo && (
                     <button
                       type="button"
+                      aria-label="Cancelar edição do contato"
                       onClick={() => setIsEditingInfo(false)}
                       disabled={savingInfo}
-                      className="text-[10px] font-bold text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                      className="inline-flex min-h-9 md:min-h-0 items-center justify-center px-2 md:px-0 rounded-lg text-[11px] md:text-[10px] font-bold text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
                     >
                       Cancelar
                     </button>
                   )}
                   <button
+                    type="button"
+                    aria-label={isEditingInfo ? "Salvar informações do contato" : "Editar informações do contato"}
                     data-tour="details.contact-editor" data-training-save="true" onClick={isEditingInfo ? handleSaveInfo : startEditing}
                     disabled={savingInfo}
-                    className="text-[10px] font-bold text-primary hover:underline cursor-pointer"
+                    className="inline-flex min-h-9 md:min-h-0 items-center justify-center px-2 md:px-0 rounded-lg text-[11px] md:text-[10px] font-bold text-primary hover:underline cursor-pointer"
                   >
                     {isEditingInfo ? "Salvar" : "Editar"}
                   </button>
@@ -1283,26 +1291,28 @@ export function SharedFiles() {
                         <SystemTooltip content="Salvar nome (Enter)">
                           <button
                             type="button"
+                            aria-label="Salvar nome"
                             onMouseDown={(e) => e.preventDefault()}
                             onClick={() => void handleSaveInlineName()}
                             disabled={savingInlineName}
-                            className="grid h-5 w-5 shrink-0 place-items-center rounded-md bg-primary text-primary-foreground hover:opacity-90 transition cursor-pointer"
+                            className="grid h-8 w-8 md:h-5 md:w-5 shrink-0 place-items-center rounded-md bg-primary text-primary-foreground hover:opacity-90 transition cursor-pointer"
                           >
-                            <Check className="h-3 w-3" />
+                            <Check className="h-3.5 w-3.5 md:h-3 md:w-3" />
                           </button>
                         </SystemTooltip>
                         <SystemTooltip content="Cancelar (Esc)">
                           <button
                             type="button"
+                            aria-label="Cancelar edição do nome"
                             onMouseDown={(e) => e.preventDefault()}
                             onClick={() => {
                               setIsEditingNameInline(false);
                               setInlineNameValue(activeChat.name || "");
                             }}
                             disabled={savingInlineName}
-                            className="grid h-5 w-5 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground hover:text-foreground transition cursor-pointer"
+                            className="grid h-8 w-8 md:h-5 md:w-5 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground hover:text-foreground transition cursor-pointer"
                           >
-                            <X className="h-3 w-3" />
+                            <X className="h-3.5 w-3.5 md:h-3 md:w-3" />
                           </button>
                         </SystemTooltip>
                       </div>
@@ -1328,10 +1338,11 @@ export function SharedFiles() {
                         <SystemTooltip content="Editar nome do contato">
                           <button
                             type="button"
+                            aria-label="Editar nome do contato"
                             onClick={startInlineNameEdit}
-                            className="grid h-5 w-5 place-items-center rounded-md text-muted-foreground/60 hover:text-primary hover:bg-muted/80 transition-colors cursor-pointer"
+                            className="grid h-9 w-9 md:h-5 md:w-5 place-items-center rounded-md text-muted-foreground/60 hover:text-primary hover:bg-muted/80 transition-colors cursor-pointer"
                           >
-                            <Pencil className="h-3 w-3" />
+                            <Pencil className="h-3.5 w-3.5 md:h-3 md:w-3" />
                           </button>
                         </SystemTooltip>
                       )}
@@ -1339,13 +1350,14 @@ export function SharedFiles() {
                         <SystemTooltip content="Copiar nome">
                           <button
                             type="button"
+                            aria-label="Copiar nome"
                             onClick={() => handleCopyValue("name", activeChat.name, "Nome")}
-                            className="grid h-5 w-5 place-items-center rounded-md text-muted-foreground/60 hover:text-foreground hover:bg-muted/80 transition-colors cursor-pointer"
+                            className="grid h-9 w-9 md:h-5 md:w-5 place-items-center rounded-md text-muted-foreground/60 hover:text-foreground hover:bg-muted/80 transition-colors cursor-pointer"
                           >
                             {copiedKey === "name" ? (
-                              <Check className="h-3 w-3 text-emerald-500" />
+                              <Check className="h-3.5 w-3.5 md:h-3 md:w-3 text-emerald-500" />
                             ) : (
-                              <Copy className="h-3 w-3" />
+                              <Copy className="h-3.5 w-3.5 md:h-3 md:w-3" />
                             )}
                           </button>
                         </SystemTooltip>
@@ -1451,14 +1463,15 @@ export function SharedFiles() {
                                 >
                                   <button
                                     type="button"
+                                    aria-label={`Abrir atendimento do número ${formatPhoneNumber(p.phone)}`}
                                     disabled={isOpeningThis}
                                     onClick={() => void handleOpenPhoneChat(p)}
-                                    className="grid h-5 w-5 shrink-0 place-items-center rounded-md text-muted-foreground/70 hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer disabled:opacity-50"
+                                    className="grid h-9 w-9 md:h-5 md:w-5 shrink-0 place-items-center rounded-md text-muted-foreground/70 hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer disabled:opacity-50"
                                   >
                                     {isOpeningThis ? (
-                                      <Loader2 className="h-3 w-3 animate-spin text-primary" />
+                                      <Loader2 className="h-3.5 w-3.5 md:h-3 md:w-3 animate-spin text-primary" />
                                     ) : (
-                                      <MessageSquare className="h-3 w-3" />
+                                      <MessageSquare className="h-3.5 w-3.5 md:h-3 md:w-3" />
                                     )}
                                   </button>
                                 </SystemTooltip>
@@ -1466,15 +1479,16 @@ export function SharedFiles() {
                               <SystemTooltip content="Copiar telefone">
                                 <button
                                   type="button"
+                                  aria-label="Copiar telefone"
                                   onClick={() =>
                                     handleCopyValue(copyKey, formatPhoneNumber(p.phone), "Telefone")
                                   }
-                                  className="grid h-5 w-5 shrink-0 place-items-center rounded-md text-muted-foreground/60 hover:text-foreground hover:bg-muted/80 transition-colors cursor-pointer"
+                                  className="grid h-9 w-9 md:h-5 md:w-5 shrink-0 place-items-center rounded-md text-muted-foreground/60 hover:text-foreground hover:bg-muted/80 transition-colors cursor-pointer"
                                 >
                                   {copiedKey === copyKey ? (
-                                    <Check className="h-3 w-3 text-emerald-500" />
+                                    <Check className="h-3.5 w-3.5 md:h-3 md:w-3 text-emerald-500" />
                                   ) : (
-                                    <Copy className="h-3 w-3" />
+                                    <Copy className="h-3.5 w-3.5 md:h-3 md:w-3" />
                                   )}
                                 </button>
                               </SystemTooltip>
@@ -1529,13 +1543,14 @@ export function SharedFiles() {
                             <SystemTooltip content="Copiar e-mail">
                               <button
                                 type="button"
+                                aria-label="Copiar e-mail"
                                 onClick={() => handleCopyValue(copyId, em, "E-mail")}
-                                className="grid h-5 w-5 shrink-0 place-items-center rounded-md text-muted-foreground/60 hover:text-foreground hover:bg-muted/80 transition-colors cursor-pointer"
+                                className="grid h-9 w-9 md:h-5 md:w-5 shrink-0 place-items-center rounded-md text-muted-foreground/60 hover:text-foreground hover:bg-muted/80 transition-colors cursor-pointer"
                               >
                                 {copiedKey === copyId ? (
-                                  <Check className="h-3 w-3 text-emerald-500" />
+                                  <Check className="h-3.5 w-3.5 md:h-3 md:w-3 text-emerald-500" />
                                 ) : (
-                                  <Copy className="h-3 w-3" />
+                                  <Copy className="h-3.5 w-3.5 md:h-3 md:w-3" />
                                 )}
                               </button>
                             </SystemTooltip>
@@ -1559,13 +1574,14 @@ export function SharedFiles() {
                           <SystemTooltip content="Copiar empresa">
                             <button
                               type="button"
+                              aria-label="Copiar empresa"
                               onClick={() => handleCopyValue("company", linkedAccount.name, "Empresa")}
-                              className="grid h-5 w-5 shrink-0 place-items-center rounded-md text-muted-foreground/60 hover:text-foreground hover:bg-muted/80 transition-colors cursor-pointer"
+                              className="grid h-9 w-9 md:h-5 md:w-5 shrink-0 place-items-center rounded-md text-muted-foreground/60 hover:text-foreground hover:bg-muted/80 transition-colors cursor-pointer"
                             >
                               {copiedKey === "company" ? (
-                                <Check className="h-3 w-3 text-emerald-500" />
+                                <Check className="h-3.5 w-3.5 md:h-3 md:w-3 text-emerald-500" />
                               ) : (
-                                <Copy className="h-3 w-3" />
+                                <Copy className="h-3.5 w-3.5 md:h-3 md:w-3" />
                               )}
                             </button>
                           </SystemTooltip>
@@ -1583,6 +1599,7 @@ export function SharedFiles() {
                           >
                             <button
                               type="button"
+                              aria-label={linkedAccount.type === "company" ? "Copiar CNPJ" : "Copiar CPF"}
                               onClick={() =>
                                 handleCopyValue(
                                   "document",
@@ -1592,12 +1609,12 @@ export function SharedFiles() {
                                   linkedAccount.type === "company" ? "CNPJ" : "CPF",
                                 )
                               }
-                              className="grid h-4.5 w-4.5 shrink-0 place-items-center rounded-md text-muted-foreground/60 hover:text-foreground hover:bg-muted/80 transition-colors cursor-pointer"
+                              className="grid h-8 w-8 md:h-4.5 md:w-4.5 shrink-0 place-items-center rounded-md text-muted-foreground/60 hover:text-foreground hover:bg-muted/80 transition-colors cursor-pointer"
                             >
                               {copiedKey === "document" ? (
-                                <Check className="h-2.5 w-2.5 text-emerald-500" />
+                                <Check className="h-3 w-3 md:h-2.5 md:w-2.5 text-emerald-500" />
                               ) : (
-                                <Copy className="h-2.5 w-2.5" />
+                                <Copy className="h-3 w-3 md:h-2.5 md:w-2.5" />
                               )}
                             </button>
                           </SystemTooltip>
@@ -1683,8 +1700,10 @@ export function SharedFiles() {
           <div className="space-y-2.5">
             <button
               type="button"
+              aria-expanded={isTasksExpanded}
+              aria-label="Expandir ou recolher tarefas"
               onClick={() => setIsTasksExpanded((prev) => !prev)}
-              className="w-full flex items-center justify-between gap-2 py-0.5 text-left group cursor-pointer"
+              className="w-full min-h-10 md:min-h-0 flex items-center justify-between gap-2 py-0.5 text-left group cursor-pointer"
             >
               <h4 className="text-xs font-bold text-foreground flex items-center gap-1.5">
                 <ListTodo className="h-3.5 w-3.5 text-primary" />
@@ -1710,10 +1729,11 @@ export function SharedFiles() {
                   {/* Nome da tarefa */}
                   <input
                     type="text"
+                    aria-label="Nome da tarefa"
                     placeholder="Nome da tarefa..."
                     value={taskSubject}
                     onChange={(e) => setTaskSubject(e.target.value)}
-                    className="w-full h-8 rounded-lg bg-muted px-2.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary border border-transparent focus:border-primary/30 transition"
+                    className="w-full h-10 md:h-8 rounded-lg bg-muted px-2.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary border border-transparent focus:border-primary/30 transition"
                   />
 
                   {/* Tipo da tarefa — dropdown customizado com ícones */}
@@ -1735,8 +1755,9 @@ export function SharedFiles() {
                             <TooltipTrigger asChild>
                               <button
                                 type="button"
+                                aria-label="Selecionar tipo de tarefa"
                                 onClick={() => setTaskTypeOpen((o) => !o)}
-                                className="w-full h-8 flex items-center gap-2 rounded-lg bg-muted px-2.5 text-xs text-foreground border border-transparent hover:border-primary/20 focus:outline-none focus:ring-1 focus:ring-primary/40 transition-all cursor-pointer"
+                                className="w-full h-10 md:h-8 flex items-center gap-2 rounded-lg bg-muted px-2.5 text-xs text-foreground border border-transparent hover:border-primary/20 focus:outline-none focus:ring-1 focus:ring-primary/40 transition-all cursor-pointer"
                               >
                                 <selected.Icon className="h-3.5 w-3.5 text-primary shrink-0" />
                                 <span className="flex-1 text-left font-medium">{selected.label}</span>
@@ -1792,8 +1813,9 @@ export function SharedFiles() {
                           <button
                             key={label}
                             type="button"
+                            aria-label={`Definir data para ${label}`}
                             onClick={() => setTaskDueDate(targetYMD)}
-                            className={`flex-1 py-1 rounded-md text-[10px] font-semibold transition-all cursor-pointer text-center ${
+                            className={`flex-1 min-h-9 md:min-h-0 inline-flex items-center justify-center py-1 rounded-md text-[10px] font-semibold transition-all cursor-pointer text-center ${
                               isSelected
                                 ? "bg-primary text-primary-foreground shadow-xs"
                                 : "bg-muted text-muted-foreground hover:bg-muted/80 hover:text-foreground border border-border/40"
@@ -1813,7 +1835,8 @@ export function SharedFiles() {
                           <PopoverTrigger asChild>
                             <button
                               type="button"
-                              className="w-full h-8 px-2.5 rounded-lg bg-muted text-[11px] font-semibold text-foreground border border-border/40 hover:border-primary/40 focus:outline-none focus:ring-1 focus:ring-primary flex items-center justify-between transition-all cursor-pointer group"
+                              aria-label="Selecionar data de vencimento"
+                              className="w-full h-10 md:h-8 px-2.5 rounded-lg bg-muted text-[11px] font-semibold text-foreground border border-border/40 hover:border-primary/40 focus:outline-none focus:ring-1 focus:ring-primary flex items-center justify-between transition-all cursor-pointer group"
                             >
                               <div className="flex items-center gap-1.5 min-w-0">
                                 <CalendarDays className="h-3.5 w-3.5 text-primary shrink-0 group-hover:scale-105 transition-transform" />
@@ -1828,8 +1851,9 @@ export function SharedFiles() {
                           <div className="flex items-center justify-between mb-2 px-1">
                             <button
                               type="button"
+                              aria-label="Mês anterior"
                               onClick={prevMonth}
-                              className="h-6 w-6 flex items-center justify-center rounded-lg text-primary hover:bg-muted transition-colors cursor-pointer"
+                              className="h-8 w-8 md:h-6 md:w-6 flex items-center justify-center rounded-lg text-primary hover:bg-muted transition-colors cursor-pointer"
                             >
                               <ChevronLeft className="h-3.5 w-3.5" />
                             </button>
@@ -1838,8 +1862,9 @@ export function SharedFiles() {
                             </span>
                             <button
                               type="button"
+                              aria-label="Próximo mês"
                               onClick={nextMonth}
-                              className="h-6 w-6 flex items-center justify-center rounded-lg text-primary hover:bg-muted transition-colors cursor-pointer"
+                              className="h-8 w-8 md:h-6 md:w-6 flex items-center justify-center rounded-lg text-primary hover:bg-muted transition-colors cursor-pointer"
                             >
                               <ChevronRight className="h-3.5 w-3.5" />
                             </button>
@@ -1891,7 +1916,8 @@ export function SharedFiles() {
                           <PopoverTrigger asChild>
                             <button
                               type="button"
-                              className="w-full h-8 px-2.5 rounded-lg bg-muted text-[11px] font-semibold text-foreground border border-border/40 hover:border-primary/40 focus:outline-none focus:ring-1 focus:ring-primary flex items-center justify-between transition-all cursor-pointer group"
+                              aria-label="Selecionar horário de vencimento"
+                              className="w-full h-10 md:h-8 px-2.5 rounded-lg bg-muted text-[11px] font-semibold text-foreground border border-border/40 hover:border-primary/40 focus:outline-none focus:ring-1 focus:ring-primary flex items-center justify-between transition-all cursor-pointer group"
                             >
                               <div className="flex items-center gap-1.5 min-w-0">
                                 <Clock className="h-3.5 w-3.5 text-primary shrink-0 group-hover:scale-105 transition-transform" />
@@ -1960,19 +1986,20 @@ export function SharedFiles() {
                     </div>
 
                     {/* Atalhos Rápidos de Horário */}
-                    <div className="flex items-center gap-1 justify-between pt-0.5">
+                    <div className="flex flex-wrap items-center gap-1 justify-between pt-0.5">
                       <span className="text-[9px] text-muted-foreground/80 font-medium uppercase tracking-wider pl-0.5">
                         Horário:
                       </span>
-                      <div className="flex items-center gap-1">
+                      <div className="flex flex-wrap items-center gap-1">
                         {["09:00", "11:00", "14:00", "16:00", "18:00"].map((timeStr) => {
                           const isSelected = taskDueTime === timeStr;
                           return (
                             <button
                               key={timeStr}
                               type="button"
+                              aria-label={`Definir horário para ${timeStr}`}
                               onClick={() => setTaskDueTime(timeStr)}
-                              className={`px-1.5 py-0.5 rounded text-[10px] font-medium transition cursor-pointer ${
+                              className={`inline-flex min-h-8 md:min-h-0 items-center justify-center px-2 md:px-1.5 py-1 md:py-0.5 rounded text-[10px] font-medium transition cursor-pointer ${
                                 isSelected
                                   ? "bg-primary/15 text-primary font-bold border border-primary/30"
                                   : "text-muted-foreground hover:text-foreground hover:bg-muted"
@@ -1989,8 +2016,9 @@ export function SharedFiles() {
                   {/* Botão criar */}
                   <button
                     type="submit"
+                    aria-label="Criar tarefa"
                     disabled={!taskSubject.trim() || taskCreating}
-                    className="w-full h-8 flex items-center justify-center gap-1.5 rounded-lg bg-primary text-primary-foreground text-xs font-bold hover:opacity-90 transition disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                    className="w-full h-10 md:h-8 flex items-center justify-center gap-1.5 rounded-lg bg-primary text-primary-foreground text-xs font-bold hover:opacity-90 transition disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
                   >
                     {taskCreating ? (
                       <RefreshCw className="h-3.5 w-3.5 animate-spin" />

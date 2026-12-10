@@ -22,6 +22,8 @@ import { CommercialConsultantsView, type ConsultantRow } from "./CommercialConsu
 import { CommercialProfilesView } from "./CommercialProfilesView";
 import { CommercialCalendarView } from "./CommercialCalendarView";
 import { SystemTooltip } from "@/components/ui/tooltip";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { CrmDatePicker } from "@/components/crm/CrmDatePicker";
 import { useNavigate } from "@tanstack/react-router";
 import { CommercialDiretrizesTableView } from "./CommercialDiretrizesTableView";
 import { CommercialDiretrizesDetailModal } from "./CommercialDiretrizesDetailModal";
@@ -367,28 +369,28 @@ export function CommercialManagementView() {
   return (
     <div className="flex flex-col h-full min-w-0 flex-1 bg-card dark:bg-[#0c0d12] rounded-[4px] border border-border/80 dark:border-zinc-800 shadow-sm overflow-hidden">
       {/* Header */}
-      <div className="flex items-center justify-between px-6 py-4 border-b border-border/80 dark:border-zinc-800 shrink-0 bg-card/60 dark:bg-zinc-950/40 backdrop-blur-sm">
-        <div>
+      <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-border/80 dark:border-zinc-800 shrink-0 bg-card/60 dark:bg-zinc-950/40 backdrop-blur-sm">
+        <div className="min-w-0">
           <div className="text-[9px] font-bold uppercase tracking-[.22em] text-primary font-mono">
             WAR ROOM OPERACIONAL
           </div>
           <h1 className="font-mono text-xl sm:text-2xl font-bold tracking-[-.04em] text-foreground dark:text-zinc-50 flex items-center gap-2.5 mt-0.5">
-            <BriefcaseBusiness className="h-5 w-5 text-primary" />
-            Gestão Comercial
+            <BriefcaseBusiness className="h-5 w-5 text-primary shrink-0" />
+            <span className="truncate">Gestão Comercial</span>
             <span className="text-primary animate-pulse">.</span>
           </h1>
           <p className="text-xs text-muted-foreground dark:text-zinc-400 mt-0.5">
             Operação do War Room — consultores, metas, calendário e diretrizes táticas
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <SystemTooltip content="Abrir cockpit executivo do War Room">
             <AppNavLink
               href={buildAppRoutePath("commercialBi")}
               onNavigate={() => setActiveView("commercialBi")}
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-[4px] bg-primary text-primary-foreground text-xs font-bold hover:brightness-110 transition shadow-sm cursor-pointer"
+              className="flex items-center gap-1.5 px-3.5 py-2 min-h-10 md:min-h-0 rounded-[4px] bg-primary text-primary-foreground text-xs font-bold whitespace-nowrap hover:brightness-110 transition shadow-sm cursor-pointer"
             >
-              <BarChart2 className="h-3.5 w-3.5" />
+              <BarChart2 className="h-3.5 w-3.5 shrink-0" />
               <span>Abrir War Room</span>
             </AppNavLink>
           </SystemTooltip>
@@ -397,9 +399,9 @@ export function CommercialManagementView() {
             <button
               onClick={() => void load()}
               disabled={loading}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-[4px] border border-border/80 dark:border-zinc-800 bg-card dark:bg-zinc-950/70 text-xs font-bold font-mono text-muted-foreground hover:text-foreground hover:border-zinc-700 transition cursor-pointer disabled:opacity-50 shadow-sm"
+              className="flex items-center gap-1.5 px-3 py-2 min-h-10 md:min-h-0 rounded-[4px] border border-border/80 dark:border-zinc-800 bg-card dark:bg-zinc-950/70 text-xs font-bold font-mono whitespace-nowrap text-muted-foreground hover:text-foreground hover:border-zinc-700 transition cursor-pointer disabled:opacity-50 shadow-sm"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin text-primary" : ""}`} />
+              <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${loading ? "animate-spin text-primary" : ""}`} />
               <span>Atualizar</span>
             </button>
           </SystemTooltip>
@@ -407,7 +409,7 @@ export function CommercialManagementView() {
       </div>
 
       {/* Internal Tab Bar */}
-      <div className="flex items-center gap-1.5 px-6 py-2.5 border-b border-border/80 dark:border-zinc-800 bg-muted/20 dark:bg-zinc-950/60 shrink-0 overflow-x-auto scrollbar-none font-mono">
+      <div className="flex items-center gap-1.5 px-4 sm:px-6 py-2.5 border-b border-border/80 dark:border-zinc-800 bg-muted/20 dark:bg-zinc-950/60 shrink-0 overflow-x-auto scrollbar-none font-mono">
         {COMMERCIAL_TABS.map((t) => {
           const Icon = t.icon;
           const isActive = tab === t.id;
@@ -415,14 +417,15 @@ export function CommercialManagementView() {
             <SystemTooltip key={t.id} content={`Acessar aba ${t.label}`}>
               <AppNavLink
                 href={buildAppRoutePath("commercialManagement", { tabId: t.id })}
+                isActive={isActive}
                 onNavigate={() => setTab(t.id)}
-                className={`relative flex items-center gap-2 px-3 py-1.5 rounded-[4px] text-xs font-bold transition-all cursor-pointer whitespace-nowrap border shadow-sm ${
+                className={`relative flex items-center gap-2 px-3 py-1.5 min-h-10 md:min-h-8 rounded-[4px] text-xs font-bold transition-all cursor-pointer whitespace-nowrap border shadow-sm ${
                   isActive
                     ? "border-primary bg-primary text-primary-foreground"
                     : "border-border/60 bg-card/60 dark:border-zinc-800 dark:bg-zinc-900/60 text-muted-foreground hover:border-zinc-600 hover:text-foreground dark:text-zinc-400 dark:hover:text-zinc-100"
                 }`}
               >
-                <Icon className="h-3.5 w-3.5" />
+                <Icon className="h-3.5 w-3.5 shrink-0" />
                 {t.label}
               </AppNavLink>
             </SystemTooltip>
@@ -458,6 +461,7 @@ export function CommercialManagementView() {
               consultants={consultants}
               onRefresh={load}
               initialOperatorId={activeProfileOperatorId}
+              onSelectConsultantId={setActiveProfileOperatorId}
             />
           )}
         </div>
@@ -490,7 +494,7 @@ export function CommercialManagementView() {
           />
         </div>
       ) : (
-        <div className="flex-1 overflow-y-auto scrollbar-thin p-6">
+        <div className="flex-1 overflow-y-auto scrollbar-thin p-4 sm:p-6">
           <div className="w-full space-y-6">
             {error && (
               <p
@@ -547,7 +551,7 @@ export function CommercialManagementView() {
                           return next;
                         });
                       }}
-                      className="rounded-[3px] border border-zinc-800 bg-zinc-900/60 px-3 py-1.5 font-mono text-xs font-semibold text-zinc-300 hover:bg-zinc-800 hover:text-white transition-colors cursor-pointer"
+                      className="min-h-10 md:min-h-8 rounded-[3px] border border-zinc-800 bg-zinc-900/60 px-3 py-1.5 font-mono text-xs font-semibold text-zinc-300 hover:bg-zinc-800 hover:text-white transition-colors cursor-pointer"
                     >
                       {showManualDirectiveForm
                         ? "▲ Ocultar Atribuição Manual"
@@ -559,15 +563,13 @@ export function CommercialManagementView() {
                     <>
                       <form
                         onSubmit={(event) => void saveDirective(event)}
-                        className="grid gap-3 rounded-[4px] border border-border/80 bg-card dark:border-zinc-800 dark:bg-zinc-950/70 p-5 sm:grid-cols-2 shadow-sm"
+                        className="grid gap-3 rounded-[4px] border border-border/80 bg-card dark:border-zinc-800 dark:bg-zinc-950/70 p-4 sm:p-5 sm:grid-cols-2 shadow-sm"
                       >
-                        <label className={labelClass}>
-                          Negociação aberta
-                          <select
-                            required
+                        <div className={labelClass}>
+                          <span>Negociação aberta</span>
+                          <Select
                             value={directiveForm.dealId}
-                            onChange={(event) => {
-                              const dealId = event.target.value;
+                            onValueChange={(dealId) => {
                               const deal = deals.find((item) => item.id === dealId);
                               setDirectiveForm((current) => ({
                                 ...current,
@@ -575,79 +577,93 @@ export function CommercialManagementView() {
                                 assignedToOperatorId: deal?.operatorId || "",
                               }));
                             }}
-                            className={`${fieldClass} mt-1`}
                           >
-                            <option value="">
-                              {loadingDeals ? "Carregando negociações abertas..." : "Selecionar negociação"}
-                            </option>
-                            {deals.map((deal) => (
-                              <option key={deal.id} value={deal.id}>
-                                {deal.title}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                        <label className={labelClass}>
-                          Consultor responsável
-                          <select
-                            required
-                            value={directiveForm.assignedToOperatorId}
-                            onChange={(event) =>
-                              setDirectiveForm((current) => ({
-                                ...current,
-                                assignedToOperatorId: event.target.value,
-                              }))
-                            }
-                            className={`${fieldClass} mt-1`}
-                          >
-                            <option value="">Selecionar consultor</option>
-                            {consultants
-                              .filter(
-                                (item) =>
-                                  item.division &&
-                                  item.operatorId ===
-                                    deals.find((deal) => deal.id === directiveForm.dealId)
-                                      ?.operatorId,
-                              )
-                              .map((item) => (
-                                <option key={item.operatorId} value={item.operatorId}>
-                                  {item.name}
-                                </option>
+                            <SelectTrigger className={`${fieldClass} mt-1 h-10`}>
+                              <SelectValue
+                                placeholder={
+                                  loadingDeals ? "Carregando negociações abertas..." : "Selecionar negociação"
+                                }
+                              />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {deals.map((deal) => (
+                                <SelectItem key={deal.id} value={deal.id}>
+                                  {deal.title}
+                                </SelectItem>
                               ))}
-                          </select>
-                        </label>
-                        <label className={labelClass}>
-                          Data
-                          <input
-                            required
-                            type="date"
-                            value={directiveForm.assignedDate}
-                            onChange={(event) =>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <div className={labelClass}>
+                          <span>Consultor responsável</span>
+                          <Select
+                            value={directiveForm.assignedToOperatorId}
+                            onValueChange={(val) =>
                               setDirectiveForm((current) => ({
                                 ...current,
-                                assignedDate: event.target.value,
+                                assignedToOperatorId: val,
                               }))
                             }
-                            className={`${fieldClass} mt-1`}
-                          />
-                        </label>
-                        <label className={labelClass}>
-                          Prioridade
-                          <select
-                            value={directiveForm.priority}
-                            onChange={(event) =>
-                              setDirectiveForm((current) => ({
-                                ...current,
-                                priority: event.target.value,
-                              }))
-                            }
-                            className={`${fieldClass} mt-1`}
                           >
-                            <option value="normal">Normal</option>
-                            <option value="high">Alta</option>
-                            <option value="critical">Crítica</option>
-                          </select>
-                        </label>
+                            <SelectTrigger className={`${fieldClass} mt-1 h-10`}>
+                              <SelectValue placeholder="Selecionar consultor" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {consultants
+                                .filter(
+                                  (item) =>
+                                    item.division &&
+                                    (!directiveForm.dealId ||
+                                      item.operatorId ===
+                                        deals.find((deal) => deal.id === directiveForm.dealId)
+                                          ?.operatorId),
+                                )
+                                .map((item) => (
+                                  <SelectItem key={item.operatorId} value={item.operatorId}>
+                                    {item.name}
+                                  </SelectItem>
+                                ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <div className={labelClass}>
+                          <span>Data</span>
+                          <div className="mt-1">
+                            <CrmDatePicker
+                              value={directiveForm.assignedDate}
+                              onChange={(val) =>
+                                setDirectiveForm((current) => ({
+                                  ...current,
+                                  assignedDate: val || saoPauloDay(),
+                                }))
+                              }
+                              placeholder="Selecionar data..."
+                              tooltipText="Selecionar data da diretriz"
+                              className="w-full"
+                            />
+                          </div>
+                        </div>
+                        <div className={labelClass}>
+                          <span>Prioridade</span>
+                          <Select
+                            value={directiveForm.priority}
+                            onValueChange={(val) =>
+                              setDirectiveForm((current) => ({
+                                ...current,
+                                priority: val,
+                              }))
+                            }
+                          >
+                            <SelectTrigger className={`${fieldClass} mt-1 h-10`}>
+                              <SelectValue placeholder="Prioridade" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="normal">Normal</SelectItem>
+                              <SelectItem value="high">Alta</SelectItem>
+                              <SelectItem value="critical">Crítica</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
                         <label className={`${labelClass} sm:col-span-2`}>
                           Instrução
                           <textarea
@@ -666,8 +682,8 @@ export function CommercialManagementView() {
                         </label>
                         <button
                           type="submit"
-                          disabled={saving}
-                          className="rounded-[4px] bg-primary px-4 py-2 text-xs font-mono font-bold text-white hover:opacity-95 disabled:opacity-50 sm:col-span-2 sm:justify-self-end shadow-sm cursor-pointer"
+                          disabled={saving || !directiveForm.dealId || !directiveForm.assignedToOperatorId}
+                          className="min-h-10 md:min-h-8 rounded-[4px] bg-primary px-4 py-2 text-xs font-mono font-bold text-white hover:opacity-95 disabled:opacity-50 sm:col-span-2 sm:justify-self-end shadow-sm cursor-pointer"
                         >
                           {saving ? "Atribuindo..." : "Atribuir diretriz"}
                         </button>

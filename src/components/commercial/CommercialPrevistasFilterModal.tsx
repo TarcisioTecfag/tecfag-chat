@@ -210,7 +210,10 @@ export function CommercialPrevistasFilterModal({
 
                 {/* Botão Abrir Perfil */}
                 <AppNavLink
-                  href={buildAppRoutePath("commercialManagement", { tabId: "profiles" })}
+                  href={buildAppRoutePath("commercialManagement", {
+                    tabId: "profiles",
+                    extraParam: sellerId,
+                  })}
                   onNavigate={() => onOpenProfile?.(sellerId)}
                   className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white transition-colors cursor-pointer font-mono ml-1"
                 >

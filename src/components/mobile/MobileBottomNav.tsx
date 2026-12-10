@@ -120,25 +120,25 @@ export const MobileBottomNav: React.FC = () => {
                     </div>
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="button"
                     onClick={() => {
                       setDrawerOpen(false);
                       setIsProfileModalOpen(true);
                     }}
-                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-muted/60 hover:bg-muted text-xs font-semibold text-foreground transition cursor-pointer"
+                    className="flex items-center gap-1.5 min-h-11 px-3.5 py-2 rounded-xl bg-muted/60 hover:bg-muted text-xs font-semibold text-foreground transition cursor-pointer"
                   >
-                    <Settings2 className="h-3.5 w-3.5 text-primary" />
+                    <Settings2 className="h-4 w-4 text-primary" />
                     <span>Perfil</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setDrawerOpen(false)}
-                    className="p-1.5 rounded-full bg-muted/60 text-muted-foreground hover:text-foreground transition cursor-pointer"
+                    className="inline-flex items-center justify-center min-h-11 min-w-11 rounded-full bg-muted/60 text-muted-foreground hover:text-foreground transition cursor-pointer"
                     aria-label="Fechar menu"
                   >
-                    <X className="h-4 w-4" />
+                    <X className="h-4.5 w-4.5" />
                   </button>
                 </div>
               </div>
@@ -153,7 +153,7 @@ export const MobileBottomNav: React.FC = () => {
                     <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground mb-1.5 px-1">
                       Status de Atendimento
                     </div>
-                    <div className="grid grid-cols-3 gap-1">
+                    <div className="grid grid-cols-3 gap-1.5">
                       {(
                         [
                           { id: "disponivel", label: "Online", dot: "bg-primary" },
@@ -167,7 +167,7 @@ export const MobileBottomNav: React.FC = () => {
                             key={st.id}
                             type="button"
                             onClick={() => handleStatusChange(st.id)}
-                            className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-xl text-[11px] font-semibold transition cursor-pointer ${
+                            className={`flex items-center justify-center gap-1.5 min-h-11 py-2 px-2 rounded-xl text-[11px] font-semibold transition cursor-pointer ${
                               active
                                 ? "bg-card text-foreground shadow-xs border border-border"
                                 : "text-muted-foreground hover:text-foreground"
@@ -185,7 +185,7 @@ export const MobileBottomNav: React.FC = () => {
                     <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground mb-1.5 px-1">
                       Aparência
                     </div>
-                    <div className="grid grid-cols-3 gap-1">
+                    <div className="grid grid-cols-3 gap-1.5">
                       {(
                         [
                           { id: "light", label: "Claro", icon: Sun },
@@ -200,7 +200,7 @@ export const MobileBottomNav: React.FC = () => {
                             key={t.id}
                             type="button"
                             onClick={() => setTheme(t.id)}
-                            className={`flex items-center justify-center gap-1 py-1.5 px-2 rounded-xl text-[11px] font-semibold transition cursor-pointer ${
+                            className={`flex items-center justify-center gap-1 min-h-11 py-2 px-2 rounded-xl text-[11px] font-semibold transition cursor-pointer ${
                               active
                                 ? "bg-card text-foreground shadow-xs border border-border"
                                 : "text-muted-foreground hover:text-foreground"
@@ -229,7 +229,7 @@ export const MobileBottomNav: React.FC = () => {
                             setTenant("tecfag");
                             setDrawerOpen(false);
                           }}
-                          className={`flex items-center gap-2.5 rounded-xl p-2 text-left text-xs font-semibold transition cursor-pointer border ${
+                          className={`flex items-center gap-2.5 rounded-xl min-h-11 p-2.5 text-left text-xs font-semibold transition cursor-pointer border ${
                             tenant === "tecfag"
                               ? "bg-primary/10 text-primary border-primary/30"
                               : "bg-card text-foreground border-border/60 hover:bg-muted"
@@ -251,7 +251,7 @@ export const MobileBottomNav: React.FC = () => {
                             setTenant("valem");
                             setDrawerOpen(false);
                           }}
-                          className={`flex items-center gap-2.5 rounded-xl p-2 text-left text-xs font-semibold transition cursor-pointer border ${
+                          className={`flex items-center gap-2.5 rounded-xl min-h-11 p-2.5 text-left text-xs font-semibold transition cursor-pointer border ${
                             tenant === "valem"
                               ? "bg-primary/10 text-primary border-primary/30"
                               : "bg-card text-foreground border-border/60 hover:bg-muted"
@@ -276,7 +276,7 @@ export const MobileBottomNav: React.FC = () => {
                     <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground mb-2 px-1">
                       Operação & Comercial
                     </div>
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-2 gap-2">
                       {drawerPrimaryItems.map((item) => {
                         const Icon = item.icon;
                         const isActive = activeView === item.id;
@@ -286,14 +286,14 @@ export const MobileBottomNav: React.FC = () => {
                             href={buildAppRoutePath(item.id as ViewId)}
                             data-tour={`nav.${item.id}`}
                             onNavigate={() => handleTabClick(item.id)}
-                            className={`flex flex-col items-center justify-center gap-1.5 rounded-2xl p-3 border text-center transition cursor-pointer ${
+                            className={`flex items-center gap-2.5 rounded-2xl min-h-12 px-3 py-2.5 border text-left transition cursor-pointer ${
                               isActive
                                 ? "bg-primary/10 border-primary/30 text-primary font-bold"
                                 : "bg-muted/20 border-border/60 text-foreground hover:bg-muted/50 font-medium"
                             }`}
                           >
-                            <Icon className="h-5 w-5" strokeWidth={isActive ? 2.25 : 1.8} />
-                            <span className="text-[11px] leading-tight line-clamp-1">
+                            <Icon className="h-5 w-5 shrink-0" strokeWidth={isActive ? 2.25 : 1.8} />
+                            <span className="text-xs leading-snug line-clamp-2">
                               {item.label}
                             </span>
                           </AppNavLink>
@@ -309,7 +309,7 @@ export const MobileBottomNav: React.FC = () => {
                     <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground mb-2 px-1">
                       Gestão, Inteligência & Sistema
                     </div>
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-2 gap-2">
                       {drawerSecondaryItems.map((item) => {
                         const Icon = item.icon;
                         const isActive = activeView === item.id;
@@ -318,14 +318,14 @@ export const MobileBottomNav: React.FC = () => {
                             key={item.id}
                             href={buildAppRoutePath(item.id as ViewId)}
                             onNavigate={() => handleTabClick(item.id)}
-                            className={`flex flex-col items-center justify-center gap-1.5 rounded-2xl p-3 border text-center transition cursor-pointer ${
+                            className={`flex items-center gap-2.5 rounded-2xl min-h-12 px-3 py-2.5 border text-left transition cursor-pointer ${
                               isActive
                                 ? "bg-primary/10 border-primary/30 text-primary font-bold"
                                 : "bg-muted/20 border-border/60 text-foreground hover:bg-muted/50 font-medium"
                             }`}
                           >
-                            <Icon className="h-5 w-5" strokeWidth={isActive ? 2.25 : 1.8} />
-                            <span className="text-[11px] leading-tight line-clamp-1">
+                            <Icon className="h-5 w-5 shrink-0" strokeWidth={isActive ? 2.25 : 1.8} />
+                            <span className="text-xs leading-snug line-clamp-2">
                               {item.label}
                             </span>
                           </AppNavLink>
@@ -343,7 +343,7 @@ export const MobileBottomNav: React.FC = () => {
                       setDrawerOpen(false);
                       logout();
                     }}
-                    className="w-full flex items-center justify-center gap-2 py-2.5 rounded-2xl border border-red-500/20 bg-red-500/10 text-red-500 text-xs font-bold hover:bg-red-500/15 transition cursor-pointer"
+                    className="w-full flex items-center justify-center gap-2 min-h-11 py-3 rounded-2xl border border-red-500/20 bg-red-500/10 text-red-500 text-xs font-bold hover:bg-red-500/15 transition cursor-pointer"
                   >
                     <LogOut className="h-4 w-4" />
                     <span>Encerrar Sessão</span>

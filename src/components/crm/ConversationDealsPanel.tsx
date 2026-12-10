@@ -252,6 +252,47 @@ export function ConversationDealsPanel({
   const [isLinkingOpen, setIsLinkingOpen] = useState(false);
   const [selectingDealId, setSelectingDealId] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!isLinkingOpen || typeof document === "undefined") return;
+    const applyMobileLinkModalFixes = () => {
+      const dialogEl = document.querySelector<HTMLElement>(
+        '[data-crm-interactive-portal] [role="dialog"][aria-label*="Vincular negociação"]',
+      );
+      if (!dialogEl) return;
+      dialogEl.setAttribute("role", "dialog");
+      dialogEl.setAttribute("aria-modal", "true");
+      dialogEl.classList.add("max-md:max-h-[88dvh]");
+
+      const closeBtn = dialogEl.querySelector<HTMLButtonElement>(
+        ":scope > div:first-child > div:first-child > button",
+      );
+      if (closeBtn) {
+        if (!closeBtn.getAttribute("aria-label")) {
+          closeBtn.setAttribute("aria-label", "Fechar");
+        }
+        closeBtn.classList.add("max-md:h-10", "max-md:w-10");
+      }
+
+      dialogEl.querySelectorAll<HTMLElement>(".md\\:grid-cols-12").forEach((gridEl) => {
+        gridEl.classList.add("max-md:block", "max-md:overflow-y-auto");
+        Array.from(gridEl.children).forEach((child) => {
+          if (child instanceof HTMLElement) {
+            child.classList.add("max-md:overflow-visible");
+          }
+        });
+      });
+    };
+
+    applyMobileLinkModalFixes();
+    const rafId = window.requestAnimationFrame(applyMobileLinkModalFixes);
+    const observer = new MutationObserver(applyMobileLinkModalFixes);
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      observer.disconnect();
+    };
+  }, [isLinkingOpen]);
+
   // Estados de Edição Inline
   const [editingDealId, setEditingDealId] = useState<string | null>(null);
   const [savingDealId, setSavingDealId] = useState<string | null>(null);
@@ -708,23 +749,25 @@ export function ConversationDealsPanel({
         <div className="flex items-center gap-1">
           <SystemTooltip content="Vincular negociação existente">
             <button
+              type="button"
               onClick={() => {
                 handleSearchDeals();
                 setIsLinkingOpen(true);
               }}
               data-tour="linked-deals.link" aria-label="Vincular negociação existente"
-              className="flex h-6 w-6 items-center justify-center rounded-lg text-muted-foreground hover:bg-card hover:text-foreground transition-colors cursor-pointer"
+              className="flex h-9 w-9 md:h-6 md:w-6 items-center justify-center rounded-lg text-muted-foreground hover:bg-card hover:text-foreground transition-colors cursor-pointer"
             >
-              <Link2 className="h-3 w-3" />
+              <Link2 className="h-3.5 w-3.5 md:h-3 md:w-3" />
             </button>
           </SystemTooltip>
           <SystemTooltip content="Criar nova negociação para este atendimento">
             <button
+              type="button"
               onClick={() => setIsCreateOpen(true)}
               data-tour="linked-deals.create" aria-label="Criar nova negociação para este atendimento"
-              className="flex h-6 w-6 items-center justify-center rounded-lg bg-primary text-primary-foreground hover:opacity-90 transition-opacity cursor-pointer shadow-xs"
+              className="flex h-9 w-9 md:h-6 md:w-6 items-center justify-center rounded-lg bg-primary text-primary-foreground hover:opacity-90 transition-opacity cursor-pointer shadow-xs"
             >
-              <Plus className="h-3.5 w-3.5" />
+              <Plus className="h-4 w-4 md:h-3.5 md:w-3.5" />
             </button>
           </SystemTooltip>
         </div>
@@ -817,7 +860,7 @@ export function ConversationDealsPanel({
                   </p>
                 )}
                 <div
-                  className={`group relative rounded-2xl border bg-card p-3 shadow-xs transition-all duration-150 ${
+                  className={`group relative min-w-0 overflow-hidden rounded-2xl border bg-card p-3 shadow-xs transition-all duration-150 ${
                     isCurrentDeal
                       ? "border-red-500/80 ring-1 ring-red-500/25"
                       : "border-border/80 hover:border-primary/40"
@@ -841,9 +884,10 @@ export function ConversationDealsPanel({
                         <SystemTooltip content="Cancelar alterações">
                           <button
                             type="button"
+                            aria-label="Cancelar alterações"
                             onClick={handleCancelEdit}
                             disabled={isSaving}
-                            className="p-1 rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground transition cursor-pointer"
+                            className="inline-flex min-h-9 min-w-9 md:min-h-0 md:min-w-0 items-center justify-center p-1 rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground transition cursor-pointer"
                           >
                             <X className="h-3.5 w-3.5" />
                           </button>
@@ -851,10 +895,11 @@ export function ConversationDealsPanel({
                         <SystemTooltip content="Salvar alterações">
                           <button
                             type="button"
+                            aria-label="Salvar alterações"
                             data-training-save="true"
                             onClick={() => handleSaveEdit(deal.id)}
                             disabled={isSaving}
-                            className="p-1 rounded-lg text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 transition cursor-pointer disabled:opacity-50"
+                            className="inline-flex min-h-9 min-w-9 md:min-h-0 md:min-w-0 items-center justify-center p-1 rounded-lg text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 transition cursor-pointer disabled:opacity-50"
                           >
                             {isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
                           </button>
@@ -893,6 +938,7 @@ export function ConversationDealsPanel({
                             <SystemTooltip content="Diminuir valor (-100)">
                               <button
                                 type="button"
+                                aria-label="Diminuir valor"
                                 onClick={() => {
                                   const cur = parseFloat(String(editForm.value || "0").replace(",", ".")) || 0;
                                   setEditForm({ ...editForm, value: String(Math.max(0, cur - 100)) });
@@ -905,6 +951,7 @@ export function ConversationDealsPanel({
                             <SystemTooltip content="Aumentar valor (+100)">
                               <button
                                 type="button"
+                                aria-label="Aumentar valor"
                                 onClick={() => {
                                   const cur = parseFloat(String(editForm.value || "0").replace(",", ".")) || 0;
                                   setEditForm({ ...editForm, value: String(cur + 100) });
@@ -1232,8 +1279,8 @@ export function ConversationDealsPanel({
                   /* ── MODO VISUALIZAÇÃO DO CARD (ENRIQUECIDO E ELEGANTE) ── */
                   <div className="space-y-2.5">
                     {/* Linha Superior: Status, Protocolo/Prioridade (Pós-Venda) ou Rating (Comercial) e Ações */}
-                    <div className="flex items-center justify-between gap-1.5">
-                      <div className="flex items-center gap-1.5 flex-wrap">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5 min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap min-w-0">
                         {renderStatusBadge(deal.status, dealPipelineMode)}
 
                         {isServiceDeal ? (
@@ -1263,12 +1310,12 @@ export function ConversationDealsPanel({
                       </div>
 
                       {/* Barra de Ações Rápidas + Botão "Escolher essa" */}
-                      <div className="flex items-center gap-1 shrink-0">
+                      <div className="flex flex-wrap items-center gap-1 min-w-0 max-w-full ml-auto">
                         {(deal.status === "open" || deal.status === "paused") && (
                           isCurrentDeal ? (
-                            <span className="inline-flex items-center gap-1 rounded-lg bg-red-600/15 border border-red-500/40 px-2.5 py-1 text-[11px] font-bold text-red-500 mr-0.5">
+                            <span className="inline-flex items-center gap-1 rounded-lg bg-red-600/15 border border-red-500/40 px-2 md:px-2.5 py-1 text-[10px] md:text-[11px] font-bold text-red-500 mr-0.5 max-w-full">
                               <CheckCircle2 className="h-3 w-3 shrink-0" />
-                              <span>Negociação atual</span>
+                              <span className="truncate">Negociação atual</span>
                             </span>
                           ) : (
                             <SystemTooltip content="Definir esta oportunidade como a negociação atual deste atendimento">
@@ -1279,7 +1326,7 @@ export function ConversationDealsPanel({
                                   selectingDealId !== null ||
                                   (dealContext.data?.editable === false && deal.isLinked !== false)
                                 }
-                                className="inline-flex items-center gap-1 rounded-lg bg-red-600 hover:bg-red-700 active:bg-red-800 px-2.5 py-1 text-[11px] font-bold text-white shadow-xs transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed mr-0.5"
+                                className="inline-flex min-h-9 md:min-h-0 items-center gap-1 rounded-lg bg-red-600 hover:bg-red-700 active:bg-red-800 px-2.5 py-1 text-[11px] font-bold text-white shadow-xs transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed mr-0.5"
                               >
                                 {selectingDealId === deal.id ? (
                                   <Loader2 className="h-3 w-3 animate-spin shrink-0" />
@@ -1298,9 +1345,9 @@ export function ConversationDealsPanel({
                             type="button"
                             onClick={() => handleStartEdit(deal)}
                             aria-label="Editar negociação"
-                            className="p-1 rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground transition cursor-pointer"
+                            className="inline-flex min-h-9 min-w-9 md:min-h-0 md:min-w-0 items-center justify-center p-1 rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground transition cursor-pointer"
                           >
-                            <Pencil className="h-3 w-3" />
+                            <Pencil className="h-3.5 w-3.5 md:h-3 md:w-3" />
                           </button>
                         </SystemTooltip>
                         )}
@@ -1316,9 +1363,9 @@ export function ConversationDealsPanel({
                               })
                             }
                             aria-label="Abrir negociação no CRM"
-                            className="p-1 rounded-lg text-muted-foreground hover:bg-muted hover:text-primary transition cursor-pointer inline-flex items-center justify-center"
+                            className="inline-flex min-h-9 min-w-9 md:min-h-0 md:min-w-0 items-center justify-center p-1 rounded-lg text-muted-foreground hover:bg-muted hover:text-primary transition cursor-pointer"
                           >
-                            <ExternalLink className="h-3 w-3" />
+                            <ExternalLink className="h-3.5 w-3.5 md:h-3 md:w-3" />
                           </AppNavLink>
                         </SystemTooltip>
 
@@ -1327,9 +1374,9 @@ export function ConversationDealsPanel({
                             type="button"
                             onClick={() => handleUnlink(deal.id)}
                             aria-label="Desvincular negociação"
-                            className="p-1 rounded-lg text-muted-foreground/60 hover:text-red-500 hover:bg-red-500/10 transition cursor-pointer"
+                            className="inline-flex min-h-9 min-w-9 md:min-h-0 md:min-w-0 items-center justify-center p-1 rounded-lg text-muted-foreground/60 hover:text-red-500 hover:bg-red-500/10 transition cursor-pointer"
                           >
-                            <Unlink className="h-3 w-3" />
+                            <Unlink className="h-3.5 w-3.5 md:h-3 md:w-3" />
                           </button>
                         </SystemTooltip>}
                       </div>

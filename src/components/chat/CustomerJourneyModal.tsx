@@ -32,7 +32,12 @@ import {
 import { SystemTooltip } from "@/components/ui/tooltip";
 import { useTrainingSurface } from "@/hooks/useTrainingSurface";
 import { AppNavLink } from "@/components/ui/AppNavLink";
-import { buildChatRoutePath } from "@/lib/app-routes";
+import {
+  buildChatRoutePath,
+  buildUrlWithSearchParams,
+  readUrlSearchParam,
+  useSyncSearchParamWithState,
+} from "@/lib/app-routes";
 
 export interface CustomerJourneyModalProps {
   open: boolean;
@@ -341,7 +346,25 @@ export const CustomerJourneyModal: React.FC<CustomerJourneyModalProps> = ({
   const [data, setData] = useState<JourneyDetailResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<"info" | "pages" | "journey" | "chats">("pages");
+  const JOURNEY_TABS = ["info", "pages", "journey", "chats"] as const;
+  type JourneyModalTab = (typeof JOURNEY_TABS)[number];
+  const [activeTab, setActiveTab] = useState<JourneyModalTab>(
+    () =>
+      readUrlSearchParam<JourneyModalTab>("journeyTab", {
+        allowed: JOURNEY_TABS,
+        fallback: "pages",
+      }) || "pages",
+  );
+  useSyncSearchParamWithState<JourneyModalTab>(
+    "journeyTab",
+    open ? activeTab : null,
+    setActiveTab,
+    {
+      defaultValue: "pages",
+      allowed: JOURNEY_TABS,
+      enabled: open,
+    },
+  );
   const [tabKey, setTabKey] = useState(0);
   useTrainingSurface("journey", (step) => {
     if (loading || !data) return false;
@@ -658,12 +681,24 @@ export const CustomerJourneyModal: React.FC<CustomerJourneyModalProps> = ({
         <div className="px-6 pt-2 shrink-0 border-b border-border flex gap-1">
           {tabs.map((tab) => {
             const isActive = activeTab === tab.id;
+            const currentPath =
+              typeof window !== "undefined" ? window.location.pathname : "/clientes";
+            const currentSearch =
+              typeof window !== "undefined" ? window.location.search : "";
+            const journeyTabHref = buildUrlWithSearchParams(
+              currentPath,
+              {
+                ...(visitorId ? { visitor: visitorId } : contactId ? { journey: contactId } : {}),
+                journeyTab: tab.id === "pages" ? null : tab.id,
+              },
+              currentSearch,
+            );
             return (
-              <button
+              <AppNavLink
                 data-tour={`journey.${tab.id === "journey" ? "timeline" : tab.id}`}
                 key={tab.id}
-                type="button"
-                onClick={() => handleTabChange(tab.id)}
+                href={journeyTabHref}
+                onNavigate={() => handleTabChange(tab.id)}
                 className={`relative px-3.5 py-2 text-xs font-semibold rounded-t-lg transition-colors duration-150 flex items-center gap-1.5 cursor-pointer ${
                   isActive
                     ? "text-primary"
@@ -685,7 +720,7 @@ export const CustomerJourneyModal: React.FC<CustomerJourneyModalProps> = ({
                 {isActive && (
                   <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-primary rounded-full" />
                 )}
-              </button>
+              </AppNavLink>
             );
           })}
         </div>

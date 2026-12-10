@@ -14,7 +14,7 @@ function PositionBadge({ position }: { position: number }) {
     return (
       <div
         className="absolute -top-1.5 -left-1.5 h-5 w-5 rounded-[2px] bg-gradient-to-br from-amber-300 via-amber-500 to-amber-600 text-black font-black font-mono text-[10px] flex items-center justify-center shadow-[0_0_10px_rgba(245,158,11,0.5)] border border-amber-200"
-        title="1º Lugar - Líder de Agilidade"
+        aria-label="1º Lugar - Líder de Agilidade"
       >
         1
       </div>
@@ -24,7 +24,7 @@ function PositionBadge({ position }: { position: number }) {
     return (
       <div
         className="absolute -top-1.5 -left-1.5 h-4.5 w-4.5 rounded-[2px] bg-gradient-to-br from-zinc-200 to-zinc-400 text-black font-black font-mono text-[9.5px] flex items-center justify-center shadow-xs border border-zinc-200"
-        title="2º Lugar"
+        aria-label="2º Lugar"
       >
         2
       </div>
@@ -34,7 +34,7 @@ function PositionBadge({ position }: { position: number }) {
     return (
       <div
         className="absolute -top-1.5 -left-1.5 h-4.5 w-4.5 rounded-[2px] bg-gradient-to-br from-amber-700 to-amber-900 text-amber-200 font-black font-mono text-[9.5px] flex items-center justify-center shadow-xs border border-amber-600"
-        title="3º Lugar"
+        aria-label="3º Lugar"
       >
         3
       </div>
@@ -43,7 +43,7 @@ function PositionBadge({ position }: { position: number }) {
   return (
     <div
       className="absolute -top-1.5 -left-1.5 h-4 w-4 sm:h-4.5 sm:w-4.5 rounded-[2px] bg-slate-200 text-slate-700 font-bold font-mono text-[8.5px] sm:text-[9.5px] flex items-center justify-center border border-slate-300 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400"
-      title={`${position}º Lugar`}
+      aria-label={`${position}º Lugar`}
     >
       {position}
     </div>
@@ -74,20 +74,20 @@ export const CommercialRankingTableView = React.memo(function CommercialRankingT
         whileTap={{ scale: 0.992 }}
         transition={{ duration: 0.15 }}
         onClick={() => onOperatorClick?.(op)}
-        className={`flex-1 w-full rounded-[4px] px-3 py-2 sm:px-3.5 sm:py-2.5 xl:px-4 xl:py-3 flex items-center justify-between transition-colors cursor-pointer select-none group ${
+        className={`flex-1 w-full rounded-[4px] px-3 py-2.5 sm:px-3.5 sm:py-2.5 xl:px-4 xl:py-3 grid grid-cols-[1fr_auto] lg:flex lg:items-center lg:justify-between gap-2.5 lg:gap-0 overflow-hidden transition-colors cursor-pointer select-none group ${
           isFirst
             ? "border border-amber-500/80 shadow-[0_0_16px_rgba(245,158,11,0.2)] bg-amber-50/40 dark:bg-zinc-950/90"
             : "border border-slate-200 bg-white hover:bg-slate-50 dark:border-zinc-800/80 dark:bg-zinc-950/70 dark:hover:bg-zinc-900/50"
         }`}
       >
         {/* ─── ESQUERDA: AVATAR COM BADGE DE POSIÇÃO + NOME + DIVISÃO ─── */}
-        <div className="flex items-center gap-3 shrink-0 min-w-[150px] sm:min-w-[180px] xl:min-w-[210px]">
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 lg:shrink-0 lg:min-w-[180px] xl:min-w-[210px]">
           {/* Avatar com badge de posição no topo esquerdo */}
-          <div className="relative h-11 w-11 sm:h-12 sm:w-12 xl:h-13 xl:w-13 shrink-0 rounded-[4px] overflow-hidden border border-slate-200 bg-slate-100 dark:border-zinc-800 dark:bg-zinc-900 shadow-sm">
+          <div className="relative h-10 w-10 sm:h-12 sm:w-12 xl:h-13 xl:w-13 shrink-0 rounded-[4px] overflow-visible border border-slate-200 bg-slate-100 dark:border-zinc-800 dark:bg-zinc-900 shadow-sm">
             <img
               src={op.avatarUrl || getDeterministicConsultantAvatar(op.name)}
               alt={op.name}
-              className="h-full w-full object-cover"
+              className="h-full w-full object-cover rounded-[3px]"
               onError={(e) => {
                 const img = e.currentTarget;
                 const fallback = getDeterministicConsultantAvatar(op.name);
@@ -105,31 +105,40 @@ export const CommercialRankingTableView = React.memo(function CommercialRankingT
               {op.name}
             </span>
             <div className="flex items-center gap-1.5 mt-0.5">
-              <span className="font-mono text-[9px] sm:text-[9.5px] uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+              <span className="font-mono text-[9px] sm:text-[9.5px] uppercase tracking-wider text-slate-500 dark:text-zinc-400 truncate">
                 {op.division}
               </span>
             </div>
           </div>
         </div>
 
-        {/* ─── CENTRO: DUAL TELEMETRY MODULES (MELHOR VS PIOR) PREENCHENDO O ESPAÇO HARMONIOSAMENTE ─── */}
-        <div className="flex-1 mx-2 sm:mx-3 xl:mx-5 flex items-center justify-center min-w-0">
-          <div className="flex items-center gap-2 sm:gap-2.5 xl:gap-3.5 w-full max-w-[540px] justify-center">
+        {/* ─── DIREITA NO MOBILE (LINHA 1) / DIREITA NO DESKTOP (ORDEM 3): TMA MÉDIO + BADGE SLA ─── */}
+        <div className="lg:order-3 flex flex-col items-end justify-center shrink-0 lg:min-w-[95px] text-right leading-tight">
+          <span className="font-mono text-sm sm:text-base xl:text-lg font-black text-emerald-600 dark:text-emerald-400 tracking-tight whitespace-nowrap">
+            {op.averageTime}
+          </span>
+          <div className="mt-1 rounded-[2px] bg-emerald-50 border border-emerald-300 text-emerald-700 dark:bg-emerald-950/40 dark:border-emerald-500/30 dark:text-emerald-400 px-2 py-0.5 whitespace-nowrap">
+            <span className="font-mono text-[9px] sm:text-[10px] font-bold">
+              {op.slaPercent}% no SLA
+            </span>
+          </div>
+        </div>
+
+        {/* ─── CENTRO NO DESKTOP (ORDEM 2) / LINHA INTEIRA NO MOBILE: DUAL TELEMETRY (MELHOR VS PIOR) ─── */}
+        <div className="col-span-2 lg:col-span-1 lg:order-2 lg:flex-1 lg:mx-3 xl:mx-5 flex items-center justify-center min-w-0">
+          <div className="grid grid-cols-[1fr_auto_1fr] lg:flex items-center gap-1.5 sm:gap-2.5 xl:gap-3.5 w-full max-w-[540px] justify-center min-w-0">
             {/* Bloco 1: Melhor Atendimento (Recorde de Agilidade) */}
-            <div className="flex-1 min-w-[125px] max-w-[245px] rounded-[3px] bg-emerald-50 border border-emerald-300 dark:bg-emerald-950/20 dark:border-emerald-500/30 px-2 sm:px-2.5 py-1 sm:py-1.5 flex flex-col justify-center shadow-xs">
+            <div className="min-w-0 lg:flex-1 lg:min-w-[125px] lg:max-w-[245px] rounded-[3px] bg-emerald-50 border border-emerald-300 dark:bg-emerald-950/20 dark:border-emerald-500/30 px-2 sm:px-2.5 py-1 sm:py-1.5 flex flex-col justify-center shadow-xs">
               <div className="flex items-center justify-between gap-1">
                 <span className="flex items-center gap-1 text-[8.5px] sm:text-[9.5px] font-mono font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-400">
-                  <Zap className="h-3 w-3 fill-emerald-600 text-emerald-600 dark:fill-emerald-400 dark:text-emerald-400" />
+                  <Zap className="h-3 w-3 shrink-0 fill-emerald-600 text-emerald-600 dark:fill-emerald-400 dark:text-emerald-400" />
                   <span>MELHOR</span>
                 </span>
-                <span className="font-mono text-xs sm:text-[13px] xl:text-sm font-black text-emerald-700 dark:text-emerald-300">
+                <span className="font-mono text-[11px] sm:text-[13px] xl:text-sm font-black text-emerald-700 dark:text-emerald-300 whitespace-nowrap">
                   {op.bestTime}
                 </span>
               </div>
-              <span
-                className="font-mono text-[8.5px] sm:text-[9.5px] text-slate-600 dark:text-zinc-400 truncate mt-0.5"
-                title={op.bestClient}
-              >
+              <span className="font-mono text-[8.5px] sm:text-[9.5px] text-slate-600 dark:text-zinc-400 truncate mt-0.5">
                 {op.bestClient}
               </span>
             </div>
@@ -142,35 +151,20 @@ export const CommercialRankingTableView = React.memo(function CommercialRankingT
             </div>
 
             {/* Bloco 2: Pior Atendimento (Maior Tempo de Espera) */}
-            <div className="flex-1 min-w-[125px] max-w-[245px] rounded-[3px] bg-amber-50 border border-amber-300 dark:bg-amber-950/20 dark:border-amber-500/30 px-2 sm:px-2.5 py-1 sm:py-1.5 flex flex-col justify-center shadow-xs">
+            <div className="min-w-0 lg:flex-1 lg:min-w-[125px] lg:max-w-[245px] rounded-[3px] bg-amber-50 border border-amber-300 dark:bg-amber-950/20 dark:border-amber-500/30 px-2 sm:px-2.5 py-1 sm:py-1.5 flex flex-col justify-center shadow-xs">
               <div className="flex items-center justify-between gap-1">
                 <span className="flex items-center gap-1 text-[8.5px] sm:text-[9.5px] font-mono font-bold uppercase tracking-wide text-amber-700 dark:text-amber-400">
-                  <AlertTriangle className="h-3 w-3 text-amber-600 dark:text-amber-400" />
+                  <AlertTriangle className="h-3 w-3 shrink-0 text-amber-600 dark:text-amber-400" />
                   <span>PIOR</span>
                 </span>
-                <span className="font-mono text-xs sm:text-[13px] xl:text-sm font-black text-amber-700 dark:text-amber-300">
+                <span className="font-mono text-[11px] sm:text-[13px] xl:text-sm font-black text-amber-700 dark:text-amber-300 whitespace-nowrap">
                   {op.worstTime}
                 </span>
               </div>
-              <span
-                className="font-mono text-[8.5px] sm:text-[9.5px] text-slate-600 dark:text-zinc-400 truncate mt-0.5"
-                title={op.worstClient}
-              >
+              <span className="font-mono text-[8.5px] sm:text-[9.5px] text-slate-600 dark:text-zinc-400 truncate mt-0.5">
                 {op.worstClient}
               </span>
             </div>
-          </div>
-        </div>
-
-        {/* ─── DIREITA: TMA MÉDIO + BADGE SLA ─── */}
-        <div className="flex flex-col items-end justify-center shrink-0 min-w-[75px] sm:min-w-[95px] text-right leading-tight">
-          <span className="font-mono text-sm sm:text-base xl:text-lg font-black text-emerald-600 dark:text-emerald-400 tracking-tight">
-            {op.averageTime}
-          </span>
-          <div className="mt-1 rounded-[2px] bg-emerald-50 border border-emerald-300 text-emerald-700 dark:bg-emerald-950/40 dark:border-emerald-500/30 dark:text-emerald-400 px-2 py-0.5">
-            <span className="font-mono text-[9px] sm:text-[10px] font-bold">
-              {op.slaPercent}% no SLA
-            </span>
           </div>
         </div>
       </motion.div>
@@ -178,9 +172,9 @@ export const CommercialRankingTableView = React.memo(function CommercialRankingT
   };
 
   return (
-    <div className="flex h-full w-full flex-col justify-between overflow-hidden select-none">
+    <div className="flex h-auto md:h-full w-full flex-col justify-start md:justify-between overflow-visible md:overflow-hidden select-none">
       {/* ─── HEADER DA SEÇÃO: RANKING GERAL DE RESPOSTA & SLA ─── */}
-      <div className="mb-2 flex items-center justify-between shrink-0 border-b border-slate-200 dark:border-zinc-800/80 pb-2">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2 shrink-0 border-b border-slate-200 dark:border-zinc-800/80 pb-2">
         <div className="flex flex-col gap-0.5">
           <div className="flex items-center gap-2">
             <Trophy className="h-4 w-4 text-red-600 dark:text-[#df3d3d]" />
@@ -214,8 +208,13 @@ export const CommercialRankingTableView = React.memo(function CommercialRankingT
         </div>
       </div>
 
-      {/* ─── GRID DE 10 CONSULTORES EM 2 COLUNAS DE 5 LINHAS (ZERO SCROLLBAR) ─── */}
-      <div className="flex-1 min-h-0 w-full grid grid-cols-2 gap-2.5 sm:gap-3 xl:gap-3.5 overflow-hidden">
+      {/* ─── MOBILE (< md): EMPILHAMENTO VERTICAL ORDENADO (1º, 2º, 3º...) SEM SOBREPOSIÇÃO ─── */}
+      <div className="md:hidden flex flex-col gap-2 w-full">
+        {operators.map(renderOperatorCard)}
+      </div>
+
+      {/* ─── DESKTOP / TV (md+): GRID DE 10 CONSULTORES EM 2 COLUNAS DE 5 LINHAS ─── */}
+      <div className="hidden md:grid flex-1 min-h-0 w-full md:grid-cols-2 gap-2.5 sm:gap-3 xl:gap-3.5 overflow-hidden">
         {/* Coluna 1 (Ímpares: 1, 3, 5, 7, 9) */}
         <div className="flex flex-col justify-between gap-1.5 sm:gap-2 xl:gap-2.5 h-full min-h-0 overflow-hidden">
           {col1.map(renderOperatorCard)}

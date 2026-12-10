@@ -16,25 +16,53 @@ import { SystemTooltip } from "@/components/ui/tooltip";
 import { type ConsultantRow } from "./CommercialConsultantsView";
 import { CommercialHomeView } from "./CommercialHomeView";
 import { getDeterministicConsultantAvatar } from "@/lib/commercial/avatar-matcher";
+import { AppNavLink, MotionAppNavLink } from "@/components/ui/AppNavLink";
+import {
+  buildAppRoutePath,
+  buildUrlWithSearchParams,
+  readUrlSearchParam,
+  useSyncSearchParamWithState,
+} from "@/lib/app-routes";
 
 interface CommercialProfilesViewProps {
   consultants: ConsultantRow[];
   onRefresh?: () => Promise<void> | void;
   initialOperatorId?: string | null;
+  onSelectConsultantId?: (operatorId: string | null) => void;
 }
+
+const PROFILE_TEAM_FILTERS = ["all", "maquinas", "personnalite"] as const;
+type ProfileTeamFilter = (typeof PROFILE_TEAM_FILTERS)[number];
 
 export const CommercialProfilesView = React.memo(function CommercialProfilesView({
   consultants,
   onRefresh,
   initialOperatorId = null,
+  onSelectConsultantId,
 }: CommercialProfilesViewProps) {
   const [selectedConsultantId, setSelectedConsultantId] = useState<string | null>(initialOperatorId);
   const [searchTerm, setSearchTerm] = useState("");
-  const [teamFilter, setTeamFilter] = useState<"all" | "maquinas" | "personnalite">("all");
+  const [teamFilter, setTeamFilter] = useState<ProfileTeamFilter>(
+    () =>
+      readUrlSearchParam<ProfileTeamFilter>("team", {
+        allowed: PROFILE_TEAM_FILTERS,
+        fallback: "all",
+      }) || "all",
+  );
+  useSyncSearchParamWithState<ProfileTeamFilter>("team", teamFilter, setTeamFilter, {
+    defaultValue: "all",
+    allowed: PROFILE_TEAM_FILTERS,
+    enabled: !selectedConsultantId,
+  });
   const [refreshing, setRefreshing] = useState(false);
 
+  const selectConsultant = (operatorId: string | null) => {
+    setSelectedConsultantId(operatorId);
+    onSelectConsultantId?.(operatorId);
+  };
+
   useEffect(() => {
-    if (initialOperatorId) {
+    if (initialOperatorId !== undefined) {
       setSelectedConsultantId(initialOperatorId);
     }
   }, [initialOperatorId]);
@@ -94,14 +122,14 @@ export const CommercialProfilesView = React.memo(function CommercialProfilesView
         <div className="shrink-0 border-b border-border/80 bg-card/95 px-4 sm:px-6 py-2.5 sm:py-3 dark:border-zinc-800 dark:bg-zinc-950/95 shadow-sm flex flex-wrap items-center justify-between gap-3 z-10 backdrop-blur-md">
           <div className="flex flex-wrap items-center gap-3">
             <SystemTooltip content="Voltar para a listagem de perfis">
-              <button
-                type="button"
-                onClick={() => setSelectedConsultantId(null)}
-                className="flex items-center gap-1.5 rounded-[4px] border border-border/80 bg-muted/60 dark:border-zinc-800 dark:bg-zinc-900 px-3 py-1.5 font-mono text-xs font-bold text-foreground hover:bg-muted dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+              <AppNavLink
+                href={buildAppRoutePath("commercialManagement", { tabId: "profiles" })}
+                onNavigate={() => selectConsultant(null)}
+                className="min-h-10 md:min-h-0 flex items-center gap-1.5 rounded-[4px] border border-border/80 bg-muted/60 dark:border-zinc-800 dark:bg-zinc-900 px-3 py-1.5 font-mono text-xs font-bold text-foreground hover:bg-muted dark:hover:bg-zinc-800 transition-colors cursor-pointer"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
                 Voltar aos Consultores
-              </button>
+              </AppNavLink>
             </SystemTooltip>
 
             <div className="h-4 w-[1px] bg-border dark:bg-zinc-800 hidden sm:block" />
@@ -157,9 +185,12 @@ export const CommercialProfilesView = React.memo(function CommercialProfilesView
               const pillAvatar = c.avatar || getDeterministicConsultantAvatar(c.name);
               return (
                 <SystemTooltip key={c.operatorId} content={`Ver início de ${c.name}`}>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedConsultantId(c.operatorId)}
+                  <AppNavLink
+                    href={buildAppRoutePath("commercialManagement", {
+                      tabId: "profiles",
+                      extraParam: c.operatorId,
+                    })}
+                    onNavigate={() => selectConsultant(c.operatorId)}
                     className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-mono font-medium transition-all shrink-0 cursor-pointer ${
                       isCurrent
                         ? "border border-primary bg-primary text-primary-foreground font-bold shadow-sm"
@@ -176,7 +207,7 @@ export const CommercialProfilesView = React.memo(function CommercialProfilesView
                       }}
                     />
                     <span className="truncate max-w-[100px]">{c.name.split(" ")[0]}</span>
-                  </button>
+                  </AppNavLink>
                 </SystemTooltip>
               );
             })}
@@ -232,26 +263,29 @@ export const CommercialProfilesView = React.memo(function CommercialProfilesView
 
           {/* Filtros de Equipe na Paleta Oficial do Sistema */}
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex rounded-[4px] border border-border/80 bg-card dark:border-zinc-800 dark:bg-zinc-900/60 p-0.5 gap-0.5">
+            <div className="flex flex-wrap rounded-[4px] border border-border/80 bg-card dark:border-zinc-800 dark:bg-zinc-900/60 p-0.5 gap-0.5">
               <SystemTooltip content="Exibir todos os consultores">
-                <button
-                  type="button"
-                  onClick={() => setTeamFilter("all")}
-                  className={`rounded-[3px] px-3 py-1 font-mono text-xs font-semibold transition-colors cursor-pointer ${
+                <AppNavLink
+                  href={buildAppRoutePath("commercialManagement", { tabId: "profiles" })}
+                  onNavigate={() => setTeamFilter("all")}
+                  className={`min-h-9 md:min-h-0 flex items-center rounded-[3px] px-3 py-1 font-mono text-xs font-semibold transition-colors cursor-pointer ${
                     teamFilter === "all"
                       ? "bg-primary text-primary-foreground font-bold shadow-sm"
                       : "text-muted-foreground hover:text-foreground hover:bg-muted/40 dark:hover:bg-zinc-800/60"
                   }`}
                 >
                   Todos ({commercialConsultants.length})
-                </button>
+                </AppNavLink>
               </SystemTooltip>
 
               <SystemTooltip content="Filtrar consultores da equipe Personnalité">
-                <button
-                  type="button"
-                  onClick={() => setTeamFilter("personnalite")}
-                  className={`flex items-center gap-1.5 rounded-[3px] px-3 py-1 font-mono text-xs font-semibold transition-colors cursor-pointer ${
+                <AppNavLink
+                  href={buildUrlWithSearchParams(
+                    buildAppRoutePath("commercialManagement", { tabId: "profiles" }),
+                    { team: "personnalite" },
+                  )}
+                  onNavigate={() => setTeamFilter("personnalite")}
+                  className={`min-h-9 md:min-h-0 flex items-center gap-1.5 rounded-[3px] px-3 py-1 font-mono text-xs font-semibold transition-colors cursor-pointer ${
                     teamFilter === "personnalite"
                       ? "bg-primary text-primary-foreground font-bold shadow-sm"
                       : "text-muted-foreground hover:text-foreground hover:bg-muted/40 dark:hover:bg-zinc-800/60"
@@ -259,14 +293,17 @@ export const CommercialProfilesView = React.memo(function CommercialProfilesView
                 >
                   <Gem className="h-3 w-3" />
                   <span>Personnalité ({personnaliteCount})</span>
-                </button>
+                </AppNavLink>
               </SystemTooltip>
 
               <SystemTooltip content="Filtrar consultores da equipe Máquinas">
-                <button
-                  type="button"
-                  onClick={() => setTeamFilter("maquinas")}
-                  className={`flex items-center gap-1.5 rounded-[3px] px-3 py-1 font-mono text-xs font-semibold transition-colors cursor-pointer ${
+                <AppNavLink
+                  href={buildUrlWithSearchParams(
+                    buildAppRoutePath("commercialManagement", { tabId: "profiles" }),
+                    { team: "maquinas" },
+                  )}
+                  onNavigate={() => setTeamFilter("maquinas")}
+                  className={`min-h-9 md:min-h-0 flex items-center gap-1.5 rounded-[3px] px-3 py-1 font-mono text-xs font-semibold transition-colors cursor-pointer ${
                     teamFilter === "maquinas"
                       ? "bg-primary text-primary-foreground font-bold shadow-sm"
                       : "text-muted-foreground hover:text-foreground hover:bg-muted/40 dark:hover:bg-zinc-800/60"
@@ -274,18 +311,18 @@ export const CommercialProfilesView = React.memo(function CommercialProfilesView
                 >
                   <Settings className="h-3 w-3" />
                   <span>Máquinas ({maquinasCount})</span>
-                </button>
+                </AppNavLink>
               </SystemTooltip>
             </div>
 
-            <div className="relative">
+            <div className="relative flex-1 sm:flex-initial">
               <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
               <input
                 type="text"
                 placeholder="Buscar consultor..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="rounded-[4px] border border-border/80 bg-card dark:border-zinc-800 dark:bg-zinc-900/80 pl-8 pr-3 py-1 text-xs font-mono text-foreground placeholder:text-muted-foreground focus:border-primary outline-none"
+                className="w-full min-h-10 md:min-h-0 rounded-[4px] border border-border/80 bg-card dark:border-zinc-800 dark:bg-zinc-900/80 pl-8 pr-3 py-1 text-xs font-mono text-foreground placeholder:text-muted-foreground focus:border-primary outline-none"
               />
             </div>
           </div>
@@ -310,14 +347,18 @@ export const CommercialProfilesView = React.memo(function CommercialProfilesView
               const isPersonnalite = consultant.division === "personnalite";
 
               return (
-                <motion.div
+                <MotionAppNavLink
                   key={consultant.operatorId}
+                  href={buildAppRoutePath("commercialManagement", {
+                    tabId: "profiles",
+                    extraParam: consultant.operatorId,
+                  })}
                   initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.2, delay: index * 0.03 }}
                   whileHover={{ y: -3, transition: { duration: 0.15 } }}
-                  onClick={() => setSelectedConsultantId(consultant.operatorId)}
-                  className="group relative flex flex-col justify-between rounded-[4px] border border-border/80 bg-card p-4 shadow-sm hover:border-primary/60 hover:shadow-md dark:border-zinc-800 dark:bg-zinc-950/70 transition-all cursor-pointer"
+                  onNavigate={() => selectConsultant(consultant.operatorId)}
+                  className="group relative flex flex-col justify-between rounded-[4px] border border-border/80 bg-card p-4 shadow-sm hover:border-primary/60 hover:shadow-md dark:border-zinc-800 dark:bg-zinc-950/70 transition-all cursor-pointer text-left"
                 >
                   {/* Linha Superior: Avatar, Nome e Equipe na Paleta Oficial do Sistema */}
                   <div>
@@ -382,7 +423,7 @@ export const CommercialProfilesView = React.memo(function CommercialProfilesView
                       <ExternalLink className="h-3 w-3" />
                     </div>
                   </div>
-                </motion.div>
+                </MotionAppNavLink>
               );
             })}
           </div>

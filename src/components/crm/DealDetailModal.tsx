@@ -77,7 +77,7 @@ import { DealLinkAccountDrawer } from "./DealLinkAccountDrawer";
 import { SupervisorWhisperModal } from "../chat/SupervisorWhisperModal";
 import { DealStatusBadge } from "./deal-status-config";
 import { AudioWithSpeed } from "@/components/ui/audio-with-speed";
-import { AppNavLink } from "@/components/ui/AppNavLink";
+import { AppNavLink, useHorizontalActiveTabScroll } from "@/components/ui/AppNavLink";
 import {
   buildChatRoutePath,
   buildDealRoutePath,
@@ -1050,6 +1050,44 @@ export function DealDetailModal({
     return "history";
   });
 
+  const [mobileSection, setMobileSection] = useState<"summary" | "workspace">(() => {
+    if (initialTab && DEAL_DETAIL_TABS.includes(initialTab)) return "workspace";
+    if (isStandaloneDealRoute) {
+      const urlTab = readUrlSearchParam<DealDetailTabId>("tab", {
+        allowed: DEAL_DETAIL_TABS,
+      });
+      if (urlTab) return "workspace";
+    }
+    return "summary";
+  });
+  const [isMobileStagesExpanded, setIsMobileStagesExpanded] = useState(false);
+  const mobileNavScrollRef = useHorizontalActiveTabScroll<HTMLDivElement>(
+    mobileSection === "summary" ? "summary" : activeTab,
+  );
+
+  useEffect(() => {
+    setIsMobileStagesExpanded(false);
+    if (initialTab && DEAL_DETAIL_TABS.includes(initialTab)) {
+      setMobileSection("workspace");
+      return;
+    }
+    if (isStandaloneDealRoute) {
+      const urlTab = readUrlSearchParam<DealDetailTabId>("tab", {
+        allowed: DEAL_DETAIL_TABS,
+      });
+      setMobileSection(urlTab ? "workspace" : "summary");
+      return;
+    }
+    setMobileSection("summary");
+  }, [dealId]);
+
+  useEffect(() => {
+    if (initialTab && DEAL_DETAIL_TABS.includes(initialTab)) {
+      setActiveTab(initialTab);
+      setMobileSection("workspace");
+    }
+  }, [initialTab]);
+
   useSyncSearchParamWithState<DealDetailTabId>("tab", activeTab, setActiveTab, {
     defaultValue: "history",
     allowed: DEAL_DETAIL_TABS,
@@ -1061,8 +1099,8 @@ export function DealDetailModal({
       from:
         typeof window !== "undefined"
           ? ((readUrlSearchParam("from", {
-              allowed: ["crm", "chat", "valentina"] as const,
-            }) as "crm" | "chat" | "valentina" | undefined) ?? undefined)
+              allowed: ["crm", "chat", "valentina", "tasks", "contacts"] as const,
+            }) as "crm" | "chat" | "valentina" | "tasks" | "contacts" | undefined) ?? undefined)
           : undefined,
       tab,
     });
@@ -1291,6 +1329,20 @@ export function DealDetailModal({
   useTrainingSurface("deal", (step) => {
     if (loading || !deal) return false;
     const id = step.id;
+    const isSummaryStep = [
+      "crm.detail-edit",
+      "crm.participants",
+      "crm.account",
+      "crm.custom-fields",
+      "deal.core",
+      "deal.participant-chats",
+      "deal.account",
+      "deal.custom-fields",
+    ].includes(id);
+    if (id === "crm.stages" || id === "deal.stages") {
+      setIsMobileStagesExpanded(true);
+    }
+    setMobileSection(isSummaryStep ? "summary" : "workspace");
     setActiveTab(["crm.next-task", "crm.task-tabs", "crm.task-actions", "tasks.reschedule"].includes(id) ? "tasks" : id === "crm.conversations" ? "conversations" : id === "crm.evidence" ? "evidence" : id === "crm.products" ? "products" : ["crm.files", "crm.file-preview"].includes(id) ? "files" : "history");
     setIsAddContactDrawerOpen(id === "crm.participants");
     setIsLinkAccountDrawerOpen(id === "crm.account");
@@ -4058,16 +4110,17 @@ export function DealDetailModal({
     <div className="crm-deal-detail bg-card h-full flex flex-col overflow-hidden">
       <div className="relative flex flex-col h-full w-full bg-card overflow-hidden">
         {/* Cabeçalho Superior Unificado */}
-        <div data-tour="deal.header" className="border-b border-border bg-card px-5 py-3 shrink-0">
-          <div className="flex items-center justify-between gap-4 flex-wrap">
+        <div data-tour="deal.header" className="border-b border-border bg-card px-3.5 py-2 md:px-5 md:py-3 shrink-0">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 md:gap-4 md:flex-wrap">
             {/* Esquerda: Voltar ao CRM + Nome da Negociação + Metas (Funil, Empresa, Status, IA Avaliar) */}
-            <div className="flex items-center gap-3 min-w-0 flex-wrap">
+            <div className="flex items-center gap-2 md:gap-3 min-w-0 flex-wrap">
               <SystemTooltip content={backLabel || "Voltar ao CRM"}>
                 {backHref ? (
                   <AppNavLink
                     href={backHref}
                     onNavigate={onClose}
-                    className="inline-flex items-center gap-1.5 text-xs font-bold text-muted-foreground hover:text-foreground hover:bg-muted py-1.5 px-2.5 rounded-lg transition-colors cursor-pointer shrink-0"
+                    aria-label={backLabel || "Voltar ao CRM"}
+                    className="inline-flex min-h-10 min-w-10 md:min-h-0 md:min-w-0 items-center justify-center gap-1.5 text-xs font-bold text-muted-foreground hover:text-foreground hover:bg-muted py-1.5 px-2.5 rounded-lg transition-colors cursor-pointer shrink-0"
                   >
                     <ArrowLeft className="h-4 w-4" />
                     <span className="hidden sm:inline">{backLabel || "Voltar ao CRM"}</span>
@@ -4076,7 +4129,8 @@ export function DealDetailModal({
                   <button
                     type="button"
                     onClick={onClose}
-                    className="inline-flex items-center gap-1.5 text-xs font-bold text-muted-foreground hover:text-foreground hover:bg-muted py-1.5 px-2.5 rounded-lg transition-colors cursor-pointer shrink-0"
+                    aria-label={backLabel || "Voltar ao CRM"}
+                    className="inline-flex min-h-10 min-w-10 md:min-h-0 md:min-w-0 items-center justify-center gap-1.5 text-xs font-bold text-muted-foreground hover:text-foreground hover:bg-muted py-1.5 px-2.5 rounded-lg transition-colors cursor-pointer shrink-0"
                   >
                     <ArrowLeft className="h-4 w-4" />
                     <span className="hidden sm:inline">{backLabel || "Voltar ao CRM"}</span>
@@ -4088,13 +4142,13 @@ export function DealDetailModal({
 
               {/* Nome da Negociação */}
               <SystemTooltip content={deal?.title || dealPreview?.title || "Negociação"}>
-                <h2 className="text-base font-extrabold text-foreground truncate max-w-xs sm:max-w-md cursor-default">
+                <h2 className="text-sm sm:text-base font-extrabold text-foreground truncate max-w-[calc(100%-3.5rem)] sm:max-w-md cursor-default">
                   {deal?.title || dealPreview?.title || (loading ? "Carregando negociação..." : "")}
                 </h2>
               </SystemTooltip>
 
               {!loading && deal && (
-                <div className="flex items-center gap-2 flex-wrap">
+                <div className="flex items-center gap-1.5 md:gap-2 flex-wrap">
                   {/* Protocolo / OS copiável (modo Pós-Venda / Suporte) */}
                   {isServiceMode && deal.protocolNumber && (
                     <SystemTooltip content="Clique para copiar o número de protocolo">
@@ -4159,7 +4213,7 @@ export function DealDetailModal({
                       <DropdownMenuTrigger asChild>
                         <button
                           type="button"
-                          className="inline-flex items-center gap-1 rounded-md bg-primary/10 px-2 py-0.5 text-[11px] font-bold text-primary hover:bg-primary/20 transition-colors cursor-pointer"
+                          className="inline-flex min-h-8 md:min-h-0 items-center gap-1 rounded-md bg-primary/10 px-2.5 md:px-2 py-0.5 text-[11px] font-bold text-primary hover:bg-primary/20 transition-colors cursor-pointer"
                         >
                           <span>{deal.pipeline?.name || "Funil Comercial"}</span>
                           <ChevronDown className="h-3 w-3 opacity-70" />
@@ -4233,7 +4287,7 @@ export function DealDetailModal({
                       type="button"
                       disabled={calculatingPriority}
                       data-tour="deal.priority" onClick={handleCalculateAiPriority}
-                      className="inline-flex items-center gap-1 text-[11px] font-bold text-primary hover:underline cursor-pointer disabled:opacity-50"
+                      className="inline-flex min-h-8 md:min-h-0 items-center gap-1 px-1.5 md:px-0 text-[11px] font-bold text-primary hover:underline cursor-pointer disabled:opacity-50"
                     >
                       {calculatingPriority ? (
                         <Loader2 className="h-3 w-3 animate-spin" />
@@ -4260,154 +4314,160 @@ export function DealDetailModal({
               )}
             </div>
 
-            {/* Direita: Ações Terminais no mesmo cabeçalho */}
-            <div className="flex items-center gap-2 shrink-0 flex-wrap">
-              {!loading && deal && (
-                <>
-                  {canDuplicateDeal && (
-                    <SystemTooltip content="Duplicar negociação">
-                      <button
-                        type="button"
-                        onClick={() => setIsDuplicateModalOpen(true)}
-                        className="flex h-8 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-bold text-foreground hover:bg-muted transition-colors cursor-pointer"
-                      >
-                        <Copy className="h-3.5 w-3.5 text-muted-foreground" />
-                        <span>Duplicar</span>
-                      </button>
-                    </SystemTooltip>
-                  )}
+            {/* Direita: Ações Terminais no mesmo cabeçalho (com rolagem horizontal + pista visual no mobile) */}
+            <div className="relative -mx-1 px-1 md:mx-0 md:px-0 min-w-0">
+              <div className="flex items-center gap-1.5 md:gap-2 overflow-x-auto md:overflow-visible scrollbar-none pr-8 md:pr-0 md:flex-wrap">
+                {!loading && deal && (
+                  <>
+                    {canDuplicateDeal && (
+                      <SystemTooltip content="Duplicar negociação">
+                        <button
+                          type="button"
+                          onClick={() => setIsDuplicateModalOpen(true)}
+                          className="flex h-9 min-h-9 md:h-8 md:min-h-0 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-bold text-foreground hover:bg-muted transition-colors cursor-pointer"
+                        >
+                          <Copy className="h-3.5 w-3.5 text-muted-foreground" />
+                          <span>Duplicar</span>
+                        </button>
+                      </SystemTooltip>
+                    )}
 
-                  {canDeleteDeal && (
-                    <SystemTooltip content="Excluir negociação">
-                      <button
-                        type="button"
-                        onClick={() => setIsDeleteModalOpen(true)}
-                        className="flex h-8 items-center gap-1.5 rounded-full border border-destructive/30 bg-destructive/10 px-3 text-xs font-bold text-destructive hover:bg-destructive/20 transition-colors cursor-pointer"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        <span>Excluir</span>
-                      </button>
-                    </SystemTooltip>
-                  )}
+                    {canDeleteDeal && (
+                      <SystemTooltip content="Excluir negociação">
+                        <button
+                          type="button"
+                          onClick={() => setIsDeleteModalOpen(true)}
+                          className="flex h-9 min-h-9 md:h-8 md:min-h-0 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-full border border-destructive/30 bg-destructive/10 px-3 text-xs font-bold text-destructive hover:bg-destructive/20 transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>Excluir</span>
+                        </button>
+                      </SystemTooltip>
+                    )}
 
-                  {isServiceMode && commercialTargetPipelines.length > 0 && (
-                    <SystemTooltip content="Criar oportunidade no funil comercial vinculada a este chamado (peças, upgrade ou nova venda)">
-                      <button
-                        type="button"
-                        onClick={handleOpenConvertModal}
-                        className="flex h-8 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-bold text-foreground hover:border-primary/40 hover:bg-primary/[0.06] hover:text-primary transition-colors cursor-pointer"
-                      >
-                        <ArrowUpRight className="h-3.5 w-3.5 text-primary" />
-                        <span>Gerar oportunidade</span>
-                      </button>
-                    </SystemTooltip>
-                  )}
+                    {isServiceMode && commercialTargetPipelines.length > 0 && (
+                      <SystemTooltip content="Criar oportunidade no funil comercial vinculada a este chamado (peças, upgrade ou nova venda)">
+                        <button
+                          type="button"
+                          onClick={handleOpenConvertModal}
+                          className="flex h-9 min-h-9 md:h-8 md:min-h-0 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-bold text-foreground hover:border-primary/40 hover:bg-primary/[0.06] hover:text-primary transition-colors cursor-pointer"
+                        >
+                          <ArrowUpRight className="h-3.5 w-3.5 text-primary" />
+                          <span>Gerar oportunidade</span>
+                        </button>
+                      </SystemTooltip>
+                    )}
 
-                  {deal.status === "open" && (
-                    <SystemTooltip
-                      content={
-                        isServiceMode
-                          ? "Colocar chamado em Aguardando (pausa o relógio de SLA)"
-                          : "Pausar negociação"
-                      }
-                    >
-                      <button
-                        onClick={() => {
-                          if (!requireLinkedContactBeforeMutation()) return;
-                          setShowWinPrompt(false);
-                          setShowLossPrompt(false);
-                          setShowPausePrompt(true);
-                        }}
-                        className="flex h-8 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-bold text-foreground hover:bg-muted transition-colors cursor-pointer"
+                    {deal.status === "open" && (
+                      <SystemTooltip
+                        content={
+                          isServiceMode
+                            ? "Colocar chamado em Aguardando (pausa o relógio de SLA)"
+                            : "Pausar negociação"
+                        }
                       >
-                        <PauseCircle className="h-3.5 w-3.5 text-muted-foreground" />
-                        <span>{isServiceMode ? "Aguardar" : "Pausar"}</span>
-                      </button>
-                    </SystemTooltip>
-                  )}
-
-                  {deal.status === "paused" && (
-                    <SystemTooltip
-                      content={
-                        isServiceMode
-                          ? "Retomar chamado (volta para Em atendimento e reativa SLA)"
-                          : "Retomar negociação (voltar para Em andamento)"
-                      }
-                    >
-                      <button
-                        onClick={handleReopen}
-                        className="flex h-8 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-bold text-foreground hover:bg-muted transition-colors cursor-pointer"
-                      >
-                        <RotateCcw className="h-3.5 w-3.5 text-muted-foreground" />
-                        <span>{isServiceMode ? "Retomar Chamado" : "Retomar Negociação"}</span>
-                      </button>
-                    </SystemTooltip>
-                  )}
-
-                  {(deal.status === "open" || deal.status === "paused") && (
-                    <>
-                      <SystemTooltip content={isServiceMode ? "Cancelar chamado / encerrar como improcedente" : "Marcar como Perdido"}>
                         <button
                           onClick={() => {
                             if (!requireLinkedContactBeforeMutation()) return;
                             setShowWinPrompt(false);
-                            setShowPausePrompt(false);
-                            setPendingWinStage(null);
-                            setPendingLossStage(null);
-                            setLossReason("");
-                            setShowLossPrompt(true);
-                          }}
-                          className="flex h-8 items-center gap-1.5 rounded-full bg-primary/10 px-3 text-xs font-bold text-primary hover:bg-primary/20 transition-colors cursor-pointer"
-                        >
-                          <XCircle className="h-3.5 w-3.5" />
-                          <span>{isServiceMode ? "Cancelar chamado" : "Marcar perda"}</span>
-                        </button>
-                      </SystemTooltip>
-                      <SystemTooltip content={isServiceMode ? "Finalizar / resolver chamado" : "Marcar como Ganho"}>
-                        <button
-                          onClick={() => {
-                            if (!requireLinkedContactBeforeMutation()) return;
                             setShowLossPrompt(false);
-                            setShowPausePrompt(false);
-                            setPendingWinStage(null);
-                            if (isServiceMode) {
-                              setResolutionOutcome(deal.resolutionOutcome || "");
-                              setIsRetentionSaved(Boolean(deal.isRetentionSaved));
-                            }
-                            setShowWinPrompt(true);
+                            setShowPausePrompt(true);
                           }}
-                          className="flex h-8 items-center gap-1.5 rounded-full bg-primary px-3 text-xs font-bold text-primary-foreground shadow-sm hover:opacity-90 transition-opacity cursor-pointer"
+                          className="flex h-9 min-h-9 md:h-8 md:min-h-0 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-bold text-foreground hover:bg-muted transition-colors cursor-pointer"
                         >
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                          <span>{isServiceMode ? "Finalizar chamado" : "Marcar venda"}</span>
+                          <PauseCircle className="h-3.5 w-3.5 text-muted-foreground" />
+                          <span>{isServiceMode ? "Aguardar" : "Pausar"}</span>
                         </button>
                       </SystemTooltip>
-                    </>
-                  )}
+                    )}
 
-                  {(deal.status === "won" || deal.status === "lost") && (
+                    {deal.status === "paused" && (
+                      <SystemTooltip
+                        content={
+                          isServiceMode
+                            ? "Retomar chamado (volta para Em atendimento e reativa SLA)"
+                            : "Retomar negociação (voltar para Em andamento)"
+                        }
+                      >
+                        <button
+                          onClick={handleReopen}
+                          className="flex h-9 min-h-9 md:h-8 md:min-h-0 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-bold text-foreground hover:bg-muted transition-colors cursor-pointer"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5 text-muted-foreground" />
+                          <span>{isServiceMode ? "Retomar Chamado" : "Retomar Negociação"}</span>
+                        </button>
+                      </SystemTooltip>
+                    )}
+
+                    {(deal.status === "open" || deal.status === "paused") && (
+                      <>
+                        <SystemTooltip content={isServiceMode ? "Cancelar chamado / encerrar como improcedente" : "Marcar como Perdido"}>
+                          <button
+                            onClick={() => {
+                              if (!requireLinkedContactBeforeMutation()) return;
+                              setShowWinPrompt(false);
+                              setShowPausePrompt(false);
+                              setPendingWinStage(null);
+                              setPendingLossStage(null);
+                              setLossReason("");
+                              setShowLossPrompt(true);
+                            }}
+                            className="flex h-9 min-h-9 md:h-8 md:min-h-0 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-full bg-primary/10 px-3 text-xs font-bold text-primary hover:bg-primary/20 transition-colors cursor-pointer"
+                          >
+                            <XCircle className="h-3.5 w-3.5" />
+                            <span>{isServiceMode ? "Cancelar chamado" : "Marcar perda"}</span>
+                          </button>
+                        </SystemTooltip>
+                        <SystemTooltip content={isServiceMode ? "Finalizar / resolver chamado" : "Marcar como Ganho"}>
+                          <button
+                            onClick={() => {
+                              if (!requireLinkedContactBeforeMutation()) return;
+                              setShowLossPrompt(false);
+                              setShowPausePrompt(false);
+                              setPendingWinStage(null);
+                              if (isServiceMode) {
+                                setResolutionOutcome(deal.resolutionOutcome || "");
+                                setIsRetentionSaved(Boolean(deal.isRetentionSaved));
+                              }
+                              setShowWinPrompt(true);
+                            }}
+                            className="flex h-9 min-h-9 md:h-8 md:min-h-0 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-full bg-primary px-3 text-xs font-bold text-primary-foreground shadow-sm hover:opacity-90 transition-opacity cursor-pointer"
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            <span>{isServiceMode ? "Finalizar chamado" : "Marcar venda"}</span>
+                          </button>
+                        </SystemTooltip>
+                      </>
+                    )}
+
+                    {(deal.status === "won" || deal.status === "lost") && (
+                      <button
+                        onClick={handleReopen}
+                        className="flex h-9 min-h-9 md:h-8 md:min-h-0 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted transition-colors cursor-pointer"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5 text-muted-foreground" />
+                        <span>{isServiceMode ? "Reabrir Chamado" : "Reabrir Negociação"}</span>
+                      </button>
+                    )}
+                  </>
+                )}
+                {canSendSupervisorWhisper && deal?.id && (
+                  <SystemTooltip content="Enviar sussurro / cobrança ao vendedor sobre esta negociação">
                     <button
-                      onClick={handleReopen}
-                      className="flex h-8 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted transition-colors cursor-pointer"
+                      type="button"
+                      onClick={() => setIsWhisperModalOpen(true)}
+                      className="flex h-9 min-h-9 md:h-8 md:min-h-0 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-full border border-primary/35 bg-primary/10 px-3 text-xs font-bold text-primary hover:bg-primary/20 transition-colors cursor-pointer"
                     >
-                      <RotateCcw className="h-3.5 w-3.5 text-muted-foreground" />
-                      <span>{isServiceMode ? "Reabrir Chamado" : "Reabrir Negociação"}</span>
+                      <Megaphone className="h-3.5 w-3.5" />
+                      <span>Sussurrar</span>
                     </button>
-                  )}
-                </>
-              )}
-              {canSendSupervisorWhisper && deal?.id && (
-                <SystemTooltip content="Enviar sussurro / cobrança ao vendedor sobre esta negociação">
-                  <button
-                    type="button"
-                    onClick={() => setIsWhisperModalOpen(true)}
-                    className="flex h-8 items-center gap-1.5 rounded-full border border-primary/35 bg-primary/10 px-3 text-xs font-bold text-primary hover:bg-primary/20 transition-colors cursor-pointer"
-                  >
-                    <Megaphone className="h-3.5 w-3.5" />
-                    <span>Sussurrar</span>
-                  </button>
-                </SystemTooltip>
-              )}
+                  </SystemTooltip>
+                )}
+              </div>
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 right-0 w-7 bg-gradient-to-l from-card to-transparent md:hidden"
+              />
             </div>
           </div>
 
@@ -4477,23 +4537,23 @@ export function DealDetailModal({
                   </label>
                 </div>
               ) : (
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <input
                     type="text"
-                    placeholder="Motivo do ganho (opcional, ex: Melhor preço / Atendimento rápido)..."
+                    placeholder="Motivo do ganho (opcional, ex: Melhor preço)..."
                     value={winReason}
                     onChange={(e) => setWinReason(e.target.value)}
-                    className="h-8 flex-1 rounded-lg border border-border bg-card px-2.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                    className="h-9 md:h-8 min-w-[200px] flex-1 rounded-lg border border-border bg-card px-2.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
                   />
                   <button
                     data-tour="deal.outcomes" data-training-save="true" onClick={handleConfirmWin}
-                    className="h-8 px-4 rounded-lg bg-primary text-xs font-bold text-primary-foreground hover:opacity-90 cursor-pointer"
+                    className="h-9 md:h-8 px-4 rounded-lg bg-primary text-xs font-bold text-primary-foreground hover:opacity-90 cursor-pointer"
                   >
                     Confirmar Venda
                   </button>
                   <button
                     onClick={() => setShowWinPrompt(false)}
-                    className="h-8 px-3 rounded-lg border border-border text-xs text-muted-foreground hover:bg-muted cursor-pointer"
+                    className="h-9 md:h-8 px-3 rounded-lg border border-border text-xs text-muted-foreground hover:bg-muted cursor-pointer"
                   >
                     Cancelar
                   </button>
@@ -4505,7 +4565,7 @@ export function DealDetailModal({
           {/* Modal / Prompt de Perda (Comercial) ou Cancelamento (Pós-Venda / Suporte) */}
           {showLossPrompt && (
             <div className="mt-3 rounded-xl border border-red-500/30 bg-red-500/10 p-3 animate-in fade-in">
-              <div className="flex items-center justify-between gap-2 mb-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
                 <span className="text-xs font-bold text-red-800 dark:text-red-300">
                   {isServiceMode
                     ? "Cancelar / Encerrar Chamado como Improcedente"
@@ -4516,14 +4576,14 @@ export function DealDetailModal({
                   Motivo obrigatório *
                 </span>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <CatalogSelect
                   kind={isServiceMode ? "cancel_reason" : "loss_reason"}
                   value={lossReason}
                   onChange={setLossReason}
                   pipelineId={deal?.pipelineId || deal?.pipeline?.id}
                   stageId={pendingLossStage?.id || deal?.stageId}
-                  className="h-8 flex-1 rounded-lg border-red-500/40 bg-card text-xs"
+                  className="h-9 md:h-8 min-w-[200px] flex-1 rounded-lg border-red-500/40 bg-card text-xs"
                   placeholder={
                     isServiceMode
                       ? "Selecione o motivo do cancelamento *"
@@ -4545,7 +4605,7 @@ export function DealDetailModal({
                     type="button"
                     onClick={handleConfirmLoss}
                     disabled={!lossReason.trim()}
-                    className="h-8 px-4 rounded-lg bg-red-600 text-xs font-bold text-white hover:bg-red-700 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-red-600"
+                    className="h-9 md:h-8 px-4 rounded-lg bg-red-600 text-xs font-bold text-white hover:bg-red-700 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-red-600"
                   >
                     {isServiceMode ? "Confirmar Cancelamento" : "Confirmar Perda"}
                   </button>
@@ -4557,7 +4617,7 @@ export function DealDetailModal({
                     setLossReason("");
                     setPendingLossStage(null);
                   }}
-                  className="h-8 px-3 rounded-lg border border-border text-xs text-muted-foreground hover:bg-muted cursor-pointer"
+                  className="h-9 md:h-8 px-3 rounded-lg border border-border text-xs text-muted-foreground hover:bg-muted cursor-pointer"
                 >
                   Cancelar
                 </button>
@@ -4573,7 +4633,7 @@ export function DealDetailModal({
                   ? "Colocar Chamado em Aguardando (pausa o relógio de SLA)"
                   : "Confirmar Pausa da Negociação"}
               </span>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 {isServiceMode ? (
                   <CatalogSelect
                     kind="pause_reason"
@@ -4581,27 +4641,27 @@ export function DealDetailModal({
                     onChange={setPauseReason}
                     pipelineId={deal?.pipelineId || deal?.pipeline?.id}
                     stageId={deal?.stageId}
-                    className="h-8 flex-1 rounded-lg border-border bg-card text-xs"
+                    className="h-9 md:h-8 min-w-[200px] flex-1 rounded-lg border-border bg-card text-xs"
                     placeholder="Motivo da espera (ex: Aguardando retorno do cliente / peça)..."
                   />
                 ) : (
                   <input
                     type="text"
-                    placeholder="Motivo da pausa (opcional, ex: Aguardando aprovação orçamentária do cliente)..."
+                    placeholder="Motivo da pausa (opcional, ex: Aguardando aprovação)..."
                     value={pauseReason}
                     onChange={(e) => setPauseReason(e.target.value)}
-                    className="h-8 flex-1 rounded-lg border border-border bg-card px-2.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                    className="h-9 md:h-8 min-w-[200px] flex-1 rounded-lg border border-border bg-card px-2.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
                   />
                 )}
                 <button
                   onClick={handleConfirmPause}
-                  className="h-8 px-4 rounded-lg bg-primary text-xs font-bold text-primary-foreground hover:opacity-90 cursor-pointer"
+                  className="h-9 md:h-8 px-4 rounded-lg bg-primary text-xs font-bold text-primary-foreground hover:opacity-90 cursor-pointer"
                 >
                   {isServiceMode ? "Confirmar Aguardando" : "Confirmar Pausa"}
                 </button>
                 <button
                   onClick={() => setShowPausePrompt(false)}
-                  className="h-8 px-3 rounded-lg border border-border text-xs text-muted-foreground hover:bg-muted cursor-pointer"
+                  className="h-9 md:h-8 px-3 rounded-lg border border-border text-xs text-muted-foreground hover:bg-muted cursor-pointer"
                 >
                   Cancelar
                 </button>
@@ -4609,51 +4669,96 @@ export function DealDetailModal({
             </div>
           )}
 
-          {/* Trilha de Etapas do Funil */}
-          {!loading && deal && sortedStages.length > 0 && (
-            <div data-tour="deal.stages" className="crm-stage-track mt-3 flex items-stretch gap-1 overflow-x-auto pb-1 scrollbar-none">
-              {sortedStages.map((stage, idx) => {
-                const isPassed = idx < currentStageIndex;
-                const isCurrent = stage.id === deal.stageId;
-                const isHiddenStage = stage.isVisible === false;
-                const isDense = sortedStages.length >= 6;
-                return (
-                  <SystemTooltip
-                    key={stage.id}
-                    content={
-                      isHiddenStage
-                        ? `${stage.name} (Etapa sem visualização — ao mover para cá, você precisará confirmar a transferência)`
-                        : stage.name
-                    }
-                  >
-                    <button
-                      type="button"
-                      onClick={() => handleStageChange(stage.id)}
-                      className={`crm-stage flex flex-1 min-w-0 items-center justify-center gap-1 ${
-                        isDense ? "px-2 py-1.5 text-[11px]" : "px-3 py-2 text-xs"
-                      } font-bold transition-all cursor-pointer ${
-                        isCurrent
-                          ? "bg-primary text-primary-foreground shadow-sm"
-                          : isHiddenStage
-                          ? "border border-dashed border-amber-500/40 bg-amber-500/5 text-muted-foreground hover:bg-amber-500/10 hover:text-foreground"
-                          : isPassed
-                          ? "bg-primary/10 text-primary hover:bg-primary/20"
-                          : "bg-muted text-muted-foreground hover:text-foreground"
-                      }`}
-                    >
-                      {isHiddenStage && <EyeOff className="h-3 w-3 text-amber-500 shrink-0" />}
-                      <span className="line-clamp-2 text-center leading-tight break-words min-w-0">
-                        {stage.name}
-                      </span>
-                      {idx < sortedStages.length - 1 && !isDense && (
-                        <ChevronRight className="h-3 w-3 opacity-40 shrink-0 ml-0.5" />
-                      )}
-                    </button>
-                  </SystemTooltip>
-                );
-              })}
-            </div>
-          )}
+          {/* Trilha de Etapas do Funil (recolhida por padrão no mobile < md para economizar ~280px de altura) */}
+          {!loading && deal && sortedStages.length > 0 && (() => {
+            const currentStageObj =
+              sortedStages[currentStageIndex] ||
+              sortedStages.find((s) => s.id === deal.stageId) ||
+              sortedStages[0];
+            const stageOrdinal = currentStageIndex >= 0 ? currentStageIndex + 1 : 1;
+            return (
+              <div className="mt-2 md:mt-3">
+                <button
+                  type="button"
+                  aria-expanded={isMobileStagesExpanded}
+                  onClick={() => setIsMobileStagesExpanded((prev) => !prev)}
+                  className="flex md:hidden min-h-10 w-full items-center justify-between gap-2 rounded-xl border border-primary/25 bg-primary/[0.06] px-3 py-2 text-left text-xs font-bold text-foreground transition-colors hover:bg-primary/10 cursor-pointer"
+                >
+                  <span className="min-w-0 truncate">
+                    <span className="text-muted-foreground font-semibold">Etapa atual: </span>
+                    <span className="text-primary font-extrabold">
+                      {currentStageObj?.name || "Sem etapa"}
+                    </span>{" "}
+                    <span className="text-muted-foreground font-semibold tabular-nums">
+                      ({stageOrdinal}/{sortedStages.length})
+                    </span>
+                  </span>
+                  <span className="inline-flex items-center gap-1 shrink-0 text-[11px] font-bold text-primary">
+                    <span>{isMobileStagesExpanded ? "Recolher" : "Etapas"}</span>
+                    {isMobileStagesExpanded ? (
+                      <ChevronUp className="h-4 w-4 shrink-0" />
+                    ) : (
+                      <ChevronDown className="h-4 w-4 shrink-0" />
+                    )}
+                  </span>
+                </button>
+
+                <div
+                  className={`${
+                    isMobileStagesExpanded
+                      ? "mt-2 block max-h-52 overflow-y-auto rounded-xl border border-border/60 bg-muted/15 p-1.5"
+                      : "hidden"
+                  } md:block md:mt-0 md:max-h-none md:overflow-visible md:rounded-none md:border-0 md:bg-transparent md:p-0`}
+                >
+                  <div data-tour="deal.stages" className="crm-stage-track flex items-stretch gap-1 overflow-x-auto pb-1 scrollbar-none">
+                    {sortedStages.map((stage, idx) => {
+                      const isPassed = idx < currentStageIndex;
+                      const isCurrent = stage.id === deal.stageId;
+                      const isHiddenStage = stage.isVisible === false;
+                      const isDense = sortedStages.length >= 6;
+                      return (
+                        <SystemTooltip
+                          key={stage.id}
+                          content={
+                            isHiddenStage
+                              ? `${stage.name} (Etapa sem visualização — ao mover para cá, você precisará confirmar a transferência)`
+                              : stage.name
+                          }
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              handleStageChange(stage.id);
+                              setIsMobileStagesExpanded(false);
+                            }}
+                            className={`crm-stage flex flex-1 min-w-0 items-center justify-center gap-1 min-h-9 md:min-h-0 ${
+                              isDense ? "px-2 py-1.5 text-[11px]" : "px-3 py-2 text-xs"
+                            } font-bold transition-all cursor-pointer ${
+                              isCurrent
+                                ? "bg-primary text-primary-foreground shadow-sm"
+                                : isHiddenStage
+                                ? "border border-dashed border-amber-500/40 bg-amber-500/5 text-muted-foreground hover:bg-amber-500/10 hover:text-foreground"
+                                : isPassed
+                                ? "bg-primary/10 text-primary hover:bg-primary/20"
+                                : "bg-muted text-muted-foreground hover:text-foreground"
+                            }`}
+                          >
+                            {isHiddenStage && <EyeOff className="h-3 w-3 text-amber-500 shrink-0" />}
+                            <span className="line-clamp-2 text-center leading-tight break-words min-w-0">
+                              {stage.name}
+                            </span>
+                            {idx < sortedStages.length - 1 && !isDense && (
+                              <ChevronRight className="h-3 w-3 opacity-40 shrink-0 ml-0.5" />
+                            )}
+                          </button>
+                        </SystemTooltip>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
         </div>
 
         {/* Alerta de bloqueio em cards legados sem contato vinculado */}
@@ -4701,9 +4806,211 @@ export function DealDetailModal({
             <button type="button" onClick={onClose} className="text-sm font-semibold text-primary hover:underline">Voltar ao CRM</button>
           </div>
         ) : (
-          <div className="flex flex-1 min-h-0 max-lg:flex-col overflow-hidden">
-            {/* Painel Esquerdo: Dados da Negociação, Contatos, Empresa e Campos Personalizados */}
-            <div className="crm-deal-sidebar w-80 shrink-0 flex flex-col gap-3 border-r border-border bg-muted/20 p-4 overflow-y-auto scrollbar-none max-lg:w-full max-lg:h-auto">
+          <>
+            {/* Barra Mobile (< lg) de navegação entre Resumo & Campos (coluna esquerda) e todas as abas da coluna direita */}
+            <div
+              ref={mobileNavScrollRef}
+              role="tablist"
+              aria-label="Seções da negociação"
+              className="lg:hidden flex items-center gap-1 overflow-x-auto scrollbar-none border-b border-border bg-card px-2.5 shrink-0"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mobileSection === "summary"}
+                data-active-tab={mobileSection === "summary" ? "true" : undefined}
+                onClick={() => setMobileSection("summary")}
+                className={`min-h-10 px-3 text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0 border-b-2 ${
+                  mobileSection === "summary"
+                    ? "border-primary text-primary font-bold"
+                    : "border-transparent text-muted-foreground hover:text-foreground font-medium"
+                }`}
+              >
+                Resumo &amp; Campos
+              </button>
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mobileSection === "workspace" && activeTab === "history"}
+                data-active-tab={mobileSection === "workspace" && activeTab === "history" ? "true" : undefined}
+                onClick={() => {
+                  setActiveTab("history");
+                  setMobileSection("workspace");
+                }}
+                className={`min-h-10 px-3 text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0 border-b-2 ${
+                  mobileSection === "workspace" && activeTab === "history"
+                    ? "border-primary text-primary font-bold"
+                    : "border-transparent text-muted-foreground hover:text-foreground font-medium"
+                }`}
+              >
+                Histórico
+              </button>
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mobileSection === "workspace" && activeTab === "tasks"}
+                data-active-tab={mobileSection === "workspace" && activeTab === "tasks" ? "true" : undefined}
+                onClick={() => {
+                  setActiveTab("tasks");
+                  setMobileSection("workspace");
+                }}
+                className={`min-h-10 px-3 text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0 border-b-2 ${
+                  mobileSection === "workspace" && activeTab === "tasks"
+                    ? "border-primary text-primary font-bold"
+                    : "border-transparent text-muted-foreground hover:text-foreground font-medium"
+                }`}
+              >
+                Tarefas &amp; Notas
+              </button>
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mobileSection === "workspace" && activeTab === "products"}
+                data-active-tab={mobileSection === "workspace" && activeTab === "products" ? "true" : undefined}
+                onClick={() => {
+                  setActiveTab("products");
+                  setMobileSection("workspace");
+                }}
+                className={`min-h-10 px-3 text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0 border-b-2 ${
+                  mobileSection === "workspace" && activeTab === "products"
+                    ? "border-primary text-primary font-bold"
+                    : "border-transparent text-muted-foreground hover:text-foreground font-medium"
+                }`}
+              >
+                {isServiceMode ? "Equipamento / Peças" : "Produtos & Propostas"}
+              </button>
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mobileSection === "workspace" && activeTab === "files"}
+                data-active-tab={mobileSection === "workspace" && activeTab === "files" ? "true" : undefined}
+                onClick={() => {
+                  setActiveTab("files");
+                  setMobileSection("workspace");
+                }}
+                className={`min-h-10 px-3 text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0 border-b-2 ${
+                  mobileSection === "workspace" && activeTab === "files"
+                    ? "border-primary text-primary font-bold"
+                    : "border-transparent text-muted-foreground hover:text-foreground font-medium"
+                }`}
+              >
+                Arquivos
+              </button>
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mobileSection === "workspace" && activeTab === "conversations"}
+                data-active-tab={mobileSection === "workspace" && activeTab === "conversations" ? "true" : undefined}
+                onClick={() => {
+                  setActiveTab("conversations");
+                  setMobileSection("workspace");
+                }}
+                className={`min-h-10 px-3 text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0 border-b-2 ${
+                  mobileSection === "workspace" && activeTab === "conversations"
+                    ? "border-primary text-primary font-bold"
+                    : "border-transparent text-muted-foreground hover:text-foreground font-medium"
+                }`}
+              >
+                Conversas
+              </button>
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mobileSection === "workspace" && activeTab === "evidence"}
+                data-active-tab={mobileSection === "workspace" && activeTab === "evidence" ? "true" : undefined}
+                onClick={() => {
+                  setActiveTab("evidence");
+                  setMobileSection("workspace");
+                }}
+                className={`min-h-10 px-3 text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0 border-b-2 ${
+                  mobileSection === "workspace" && activeTab === "evidence"
+                    ? "border-primary text-primary font-bold"
+                    : "border-transparent text-muted-foreground hover:text-foreground font-medium"
+                }`}
+              >
+                Evidências
+              </button>
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mobileSection === "workspace" && activeTab === "deals"}
+                data-active-tab={mobileSection === "workspace" && activeTab === "deals" ? "true" : undefined}
+                onClick={() => {
+                  setActiveTab("deals");
+                  setMobileSection("workspace");
+                }}
+                className={`inline-flex min-h-10 items-center gap-1.5 px-3 text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0 border-b-2 ${
+                  mobileSection === "workspace" && activeTab === "deals"
+                    ? "border-primary text-primary font-bold"
+                    : "border-transparent text-muted-foreground hover:text-foreground font-medium"
+                }`}
+              >
+                <span>{isServiceMode ? "Chamados & Negócios" : "Negociações"}</span>
+                {Array.isArray(deal?.contactDeals) && deal.contactDeals.length > 0 && (
+                  <span className="rounded-full bg-primary/10 px-1.5 py-0.2 text-[10px] font-bold text-primary">
+                    {deal.contactDeals.length}
+                  </span>
+                )}
+              </button>
+
+              {isTecfagTenant && (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mobileSection === "workspace" && activeTab === "freight"}
+                  data-active-tab={mobileSection === "workspace" && activeTab === "freight" ? "true" : undefined}
+                  onClick={() => {
+                    setActiveTab("freight");
+                    setMobileSection("workspace");
+                  }}
+                  className={`inline-flex min-h-10 items-center gap-1.5 px-3 text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0 border-b-2 ${
+                    mobileSection === "workspace" && activeTab === "freight"
+                      ? "border-primary text-primary font-bold"
+                      : "border-transparent text-muted-foreground hover:text-foreground font-medium"
+                  }`}
+                >
+                  <span>{isServiceMode ? "Frete / Remessa" : "Cotação de Frete"}</span>
+                  {freightQuotesCount > 0 && (
+                    <span className="rounded-full bg-primary/10 px-1.5 py-0.2 text-[10px] font-bold text-primary">
+                      {freightQuotesCount}
+                    </span>
+                  )}
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setDevFeatureModal("E-mail")}
+                className="min-h-10 px-3 text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0 border-b-2 border-transparent text-muted-foreground hover:text-foreground font-medium"
+              >
+                E-mail
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setDevFeatureModal("Questionários")}
+                className="min-h-10 px-3 text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0 border-b-2 border-transparent text-muted-foreground hover:text-foreground font-medium"
+              >
+                Questionários
+              </button>
+            </div>
+
+            <div className="flex flex-1 min-h-0 max-lg:flex-col overflow-hidden">
+              {/* Painel Esquerdo: Dados da Negociação, Contatos, Empresa e Campos Personalizados */}
+              <div
+                className={`crm-deal-sidebar lg:w-80 lg:shrink-0 flex flex-col gap-3 lg:border-r border-border bg-muted/20 p-3.5 sm:p-4 pb-24 lg:pb-6 overflow-y-auto scrollbar-none ${
+                  mobileSection === "summary"
+                    ? "max-lg:flex max-lg:w-full max-lg:flex-1 max-lg:min-h-0"
+                    : "max-lg:hidden"
+                }`}
+              >
               {/* 1. Card Negociação / Chamado */}
               <div className="crm-side-deal order-1 rounded-sm border border-border bg-card p-3.5 space-y-3 scrollbar-none">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block">
@@ -4740,7 +5047,7 @@ export function DealDetailModal({
                           type="text"
                           data-tour="deal.core" value={editTitle}
                           onChange={(e) => setEditTitle(e.target.value)}
-                          className="h-7 flex-1 rounded-lg border border-primary bg-card px-2 text-xs font-bold text-foreground focus:outline-none"
+                          className="h-10 md:h-7 flex-1 rounded-lg border border-primary bg-card px-2.5 md:px-2 text-xs font-bold text-foreground focus:outline-none"
                           autoFocus
                           onKeyDown={(e) => {
                             if (e.key === "Enter") handleSaveTitle();
@@ -4749,18 +5056,20 @@ export function DealDetailModal({
                         />
                         <button
                           type="button"
+                          aria-label="Salvar nome"
                           onClick={handleSaveTitle}
-                          className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary text-primary-foreground hover:opacity-90 shrink-0"
+                          className="flex h-10 w-10 md:h-7 md:w-7 items-center justify-center rounded-lg bg-primary text-primary-foreground hover:opacity-90 shrink-0"
                         >
                           <Check className="h-3.5 w-3.5" />
                         </button>
                         <button
                           type="button"
+                          aria-label="Cancelar edição de nome"
                           onClick={() => {
                             setEditTitle(deal.title);
                             setIsEditingTitle(false);
                           }}
-                          className="flex h-7 w-7 items-center justify-center rounded-lg border border-border text-muted-foreground hover:bg-muted shrink-0"
+                          className="flex h-10 w-10 md:h-7 md:w-7 items-center justify-center rounded-lg border border-border text-muted-foreground hover:bg-muted shrink-0"
                         >
                           <X className="h-3.5 w-3.5" />
                         </button>
@@ -4775,14 +5084,15 @@ export function DealDetailModal({
                         <SystemTooltip content="Editar nome">
                           <button
                             type="button"
+                            aria-label="Editar nome"
                             onClick={() => {
                               if (!requireLinkedContactBeforeMutation()) return;
                               setEditTitle(deal?.title || "");
                               setIsEditingTitle(true);
                             }}
-                            className="p-1 text-muted-foreground hover:text-foreground opacity-60 group-hover:opacity-100 transition-opacity cursor-pointer shrink-0"
+                            className="flex h-8 w-8 md:h-6 md:w-6 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground opacity-80 md:opacity-60 group-hover:opacity-100 transition-opacity cursor-pointer shrink-0"
                           >
-                            <Edit2 className="h-3 w-3" />
+                            <Edit2 className="h-3.5 w-3.5 md:h-3 md:w-3" />
                           </button>
                         </SystemTooltip>
                       </div>
@@ -4802,7 +5112,7 @@ export function DealDetailModal({
                             updateDeal({ servicePriority: val as ServicePriority })
                           }
                         >
-                          <SelectTrigger className="h-7 w-full text-xs rounded-lg border border-border bg-card px-2 font-semibold text-foreground">
+                          <SelectTrigger className="h-10 md:h-7 min-h-10 md:min-h-7 w-full text-xs rounded-lg border border-border bg-card px-2.5 md:px-2 font-semibold text-foreground">
                             <SelectValue placeholder="Prioridade" />
                           </SelectTrigger>
                           <SelectContent>
@@ -4917,7 +5227,7 @@ export function DealDetailModal({
                               value={editValue}
                               onChange={(e) => setEditValue(e.target.value)}
                               placeholder="0,00"
-                              className="h-7 flex-1 rounded-lg border border-primary bg-card px-2 text-xs font-extrabold text-foreground focus:outline-none"
+                              className="h-10 md:h-7 flex-1 rounded-lg border border-primary bg-card px-2.5 md:px-2 text-xs font-extrabold text-foreground focus:outline-none"
                               autoFocus
                               onKeyDown={(e) => {
                                 if (e.key === "Enter") handleSaveValue();
@@ -4926,15 +5236,17 @@ export function DealDetailModal({
                             />
                             <button
                               type="button"
+                              aria-label="Salvar valor"
                               onClick={handleSaveValue}
-                              className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary text-primary-foreground hover:opacity-90 shrink-0"
+                              className="flex h-10 w-10 md:h-7 md:w-7 items-center justify-center rounded-lg bg-primary text-primary-foreground hover:opacity-90 shrink-0"
                             >
                               <Check className="h-3.5 w-3.5" />
                             </button>
                             <button
                               type="button"
+                              aria-label="Cancelar edição de valor"
                               onClick={() => setIsEditingValue(false)}
-                              className="flex h-7 w-7 items-center justify-center rounded-lg border border-border text-muted-foreground hover:bg-muted shrink-0"
+                              className="flex h-10 w-10 md:h-7 md:w-7 items-center justify-center rounded-lg border border-border text-muted-foreground hover:bg-muted shrink-0"
                             >
                               <X className="h-3.5 w-3.5" />
                             </button>
@@ -4947,14 +5259,15 @@ export function DealDetailModal({
                             <SystemTooltip content="Editar valor">
                               <button
                                 type="button"
+                                aria-label="Editar valor"
                                 onClick={() => {
                                   if (!requireLinkedContactBeforeMutation()) return;
                                   setEditValue(deal?.value ? String(deal.value).replace(".", ",") : "");
                                   setIsEditingValue(true);
                                 }}
-                                className="p-1 text-muted-foreground hover:text-foreground opacity-60 group-hover:opacity-100 transition-opacity cursor-pointer shrink-0"
+                                className="flex h-8 w-8 md:h-6 md:w-6 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground opacity-80 md:opacity-60 group-hover:opacity-100 transition-opacity cursor-pointer shrink-0"
                               >
-                                <Edit2 className="h-3 w-3" />
+                                <Edit2 className="h-3.5 w-3.5 md:h-3 md:w-3" />
                               </button>
                             </SystemTooltip>
                           </div>
@@ -5008,7 +5321,7 @@ export function DealDetailModal({
                         void updateDeal({ operatorId: nextOpId });
                       }}
                     >
-                      <SelectTrigger className="h-7 w-full text-xs rounded-lg border border-border bg-card px-2 font-semibold text-foreground">
+                      <SelectTrigger className="h-10 md:h-7 min-h-10 md:min-h-7 w-full text-xs rounded-lg border border-border bg-card px-2.5 md:px-2 font-semibold text-foreground">
                         <SelectValue
                           placeholder={isServiceMode ? "Sem técnico atribuído" : "Sem vendedor atribuído"}
                         />
@@ -5071,14 +5384,14 @@ export function DealDetailModal({
                     <label className="text-[10px] text-muted-foreground font-semibold block">
                       {isServiceMode ? "Canal de Abertura" : "Fonte"}
                     </label>
-                    <CatalogSelect kind="source" value={deal?.source || ""} onChange={(val) => updateDeal({ source: val })} className="w-full h-7 rounded-lg border-border bg-card px-2 text-xs" />
+                    <CatalogSelect kind="source" value={deal?.source || ""} onChange={(val) => updateDeal({ source: val })} className="w-full h-10 md:h-7 min-h-10 md:min-h-7 rounded-lg border-border bg-card px-2.5 md:px-2 text-xs" />
                   </div>
 
                   {/* Campanha (apenas comercial) */}
                   {!isServiceMode && (
                     <div className="space-y-1">
                       <label className="text-[10px] text-muted-foreground font-semibold block">Campanha</label>
-                      <CatalogSelect kind="campaign" value={deal?.campaign || ""} onChange={(val) => updateDeal({ campaign: val })} className="w-full h-7 rounded-lg border-border bg-card px-2 text-xs" />
+                      <CatalogSelect kind="campaign" value={deal?.campaign || ""} onChange={(val) => updateDeal({ campaign: val })} className="w-full h-10 md:h-7 min-h-10 md:min-h-7 rounded-lg border-border bg-card px-2.5 md:px-2 text-xs" />
                     </div>
                   )}
 
@@ -5153,9 +5466,9 @@ export function DealDetailModal({
                       setEditingContactIdForDrawer(null);
                       setIsAddContactDrawerOpen(true);
                     }}
-                    className="text-[10px] font-medium text-primary hover:underline flex items-center gap-1 cursor-pointer"
+                    className="min-h-8 md:min-h-0 px-2 md:px-0 -mr-2 md:mr-0 rounded-md text-[11px] md:text-[10px] font-semibold text-primary hover:underline flex items-center gap-1 cursor-pointer"
                   >
-                    <Plus className="h-3 w-3" />
+                    <Plus className="h-3.5 w-3.5 md:h-3 md:w-3" />
                     <span>Adicionar</span>
                   </button>
                 </div>
@@ -5428,7 +5741,7 @@ export function DealDetailModal({
                       setLinkAccountDrawerMode("search");
                       setIsLinkAccountDrawerOpen(true);
                     }}
-                    className="text-[10px] font-medium text-primary hover:underline flex items-center gap-1 cursor-pointer"
+                    className="min-h-8 md:min-h-0 px-2 md:px-0 -mr-2 md:mr-0 rounded-md text-[11px] md:text-[10px] font-semibold text-primary hover:underline flex items-center gap-1 cursor-pointer"
                   >
                     {deal?.account ? (
                       <>
@@ -5560,7 +5873,11 @@ export function DealDetailModal({
             </div>
 
             {/* Painel Direito: Próximas Tarefas (Topo) + Abas Compactas + Conteúdo */}
-            <div className="flex-1 min-w-0 flex flex-col overflow-hidden bg-background">
+            <div
+              className={`flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden bg-background ${
+                mobileSection === "workspace" ? "max-lg:flex max-lg:w-full" : "max-lg:hidden"
+              }`}
+            >
               {/* Bloco de Próximas Tarefas no topo da coluna direita (até 3 tarefas) */}
               {!loading && deal && (() => {
                 const upcomingTasks = (
@@ -5572,7 +5889,7 @@ export function DealDetailModal({
                 ).slice(0, 3);
 
                 return (
-                  <div className="p-4 border-b border-border/60 bg-card shrink-0 space-y-2.5">
+                  <div className="p-3 sm:p-4 border-b border-border/60 bg-card shrink-0 space-y-2.5">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
                         <h3 className="text-xs font-bold text-foreground">
@@ -5588,7 +5905,7 @@ export function DealDetailModal({
                             setEditingDealTask(null);
                             setIsCreateTaskModalOpen(true);
                           }}
-                          className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline cursor-pointer"
+                          className="inline-flex min-h-8 md:min-h-0 items-center gap-1 text-xs font-semibold text-primary hover:underline cursor-pointer"
                         >
                           <Plus className="h-3.5 w-3.5" />
                           <span>Nova tarefa</span>
@@ -5604,10 +5921,10 @@ export function DealDetailModal({
                           return (
                             <div
                               key={taskItem.id}
-                              className="rounded-xl border border-border bg-card p-3 shadow-2xs flex items-center justify-between gap-4 transition-all"
+                              className="rounded-xl border border-border bg-card p-3 shadow-2xs flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 sm:gap-4 transition-all"
                             >
                               {/* Left: Tipo + Assunto + Descrição */}
-                              <div className="flex items-start gap-3 min-w-0 flex-1">
+                              <div className="flex items-start gap-2.5 sm:gap-3 min-w-0 flex-1">
                                 <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground/80 mt-0.5">
                                   <TaskIcon className="h-4 w-4" />
                                 </div>
@@ -5629,8 +5946,8 @@ export function DealDetailModal({
                               </div>
 
                               {/* Right: Badge ATRASADA/VENCE HOJE/NO PRAZO + Data/Hora + Ações */}
-                              <div className="flex items-center gap-3 shrink-0">
-                                <div className="text-right">
+                              <div className="flex items-center justify-between sm:justify-end gap-3 w-full sm:w-auto shrink-0">
+                                <div className="text-left sm:text-right">
                                   <div>
                                     <span
                                       className={`inline-block rounded px-2 py-0.5 text-[9px] font-black uppercase tracking-wider ${
@@ -5663,12 +5980,13 @@ export function DealDetailModal({
                                   )}
                                 </div>
 
-                                <div className="flex items-center gap-1 shrink-0">
+                                <div className="flex items-center gap-1.5 sm:gap-1 shrink-0">
                                   <SystemTooltip content="Editar tarefa">
                                     <button
                                       type="button"
+                                      aria-label="Editar tarefa"
                                       onClick={() => handleOpenEditDealActivity(taskItem)}
-                                      className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors cursor-pointer"
+                                      className="flex h-9 w-9 md:h-8 md:w-8 items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors cursor-pointer"
                                     >
                                       <Pencil className="h-4 w-4" />
                                     </button>
@@ -5677,14 +5995,16 @@ export function DealDetailModal({
                                   <SystemTooltip content="Reagendar prazo da tarefa">
                                     <button
                                       type="button"
+                                      aria-label="Reagendar prazo da tarefa"
                                       onClick={() => {
                                         if (!requireLinkedContactBeforeMutation()) return;
                                         setReschedulingActivityId(taskItem.id);
                                         setRescheduleDueDate(taskItem.dueDate ? taskItem.dueDate.slice(0, 16) : "");
                                         setActiveTab("tasks");
+                                        setMobileSection("workspace");
                                         setTasksSubTab("pending");
                                       }}
-                                      className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors cursor-pointer"
+                                      className="flex h-9 w-9 md:h-8 md:w-8 items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors cursor-pointer"
                                     >
                                       <Clock className="h-4 w-4" />
                                     </button>
@@ -5693,8 +6013,9 @@ export function DealDetailModal({
                                   <SystemTooltip content="Concluir tarefa">
                                     <button
                                       type="button"
+                                      aria-label="Concluir tarefa"
                                       onClick={() => handleCompleteActivity(taskItem.id)}
-                                      className="h-8 w-8 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground flex items-center justify-center transition-colors shadow-xs cursor-pointer"
+                                      className="h-9 w-9 md:h-8 md:w-8 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground flex items-center justify-center transition-colors shadow-xs cursor-pointer"
                                     >
                                       <Check className="h-4 w-4 stroke-[2.5]" />
                                     </button>
@@ -5706,12 +6027,12 @@ export function DealDetailModal({
                         })}
                       </div>
                     ) : (
-                      <div className="flex items-center justify-between gap-4 rounded-xl border border-border/80 bg-card p-3.5 shadow-2xs">
-                        <div className="flex items-center gap-4 min-w-0">
+                      <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 sm:gap-4 rounded-xl border border-border/80 bg-card p-3 sm:p-3.5 shadow-2xs">
+                        <div className="flex items-center gap-3 sm:gap-4 min-w-0">
                           <img
                             src="/illustrations/empty-tasks-v2.png"
                             alt="Sem tarefas pendentes"
-                            className="h-14 sm:h-16 w-auto object-contain shrink-0"
+                            className="hidden sm:block h-14 sm:h-16 w-auto object-contain shrink-0"
                           />
                           <span className="text-xs font-medium text-foreground">
                             {isServiceMode
@@ -5726,7 +6047,7 @@ export function DealDetailModal({
                             setEditingDealTask(null);
                             setIsCreateTaskModalOpen(true);
                           }}
-                          className="flex items-center gap-1.5 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground px-3.5 py-1.5 text-xs font-semibold shadow-xs transition-colors cursor-pointer shrink-0"
+                          className="flex min-h-9 md:min-h-0 items-center gap-1.5 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground px-3.5 py-1.5 text-xs font-semibold shadow-xs transition-colors cursor-pointer shrink-0"
                         >
                           <Plus className="h-3.5 w-3.5" />
                           <span>Criar tarefa</span>
@@ -5737,8 +6058,8 @@ export function DealDetailModal({
                 );
               })()}
 
-              {/* Barra de Abas Compactas */}
-              <div data-tour="deal.task-tabs" className="crm-deal-tabs flex overflow-x-auto scrollbar-none border-b border-border bg-card px-4 shrink-0 gap-1">
+              {/* Barra de Abas Compactas (Desktop >= lg; no mobile < lg a barra superior unificada já exibe todas as abas) */}
+              <div data-tour="deal.task-tabs" className="crm-deal-tabs hidden lg:flex overflow-x-auto scrollbar-none border-b border-border bg-card px-4 shrink-0 gap-1">
                 <AppNavLink
                   href={buildTabHref("history")}
                   data-tour="deal.history"
@@ -5873,7 +6194,7 @@ export function DealDetailModal({
               </div>
 
               {/* Conteúdo da Aba */}
-              <div className="crm-deal-tab-content flex-1 min-h-0 p-5 overflow-y-auto scrollbar-none">
+              <div className="crm-deal-tab-content flex-1 min-h-0 p-3.5 sm:p-5 pb-24 lg:pb-6 overflow-y-auto scrollbar-none">
                 {/* ABA COTAÇÃO DE FRETE INTELIPOST (TECFAG) */}
                 {activeTab === "freight" && isTecfagTenant && (
                   <DealFreightQuoteTab
@@ -8985,7 +9306,10 @@ export function DealDetailModal({
                                       </div>
                                       <AppNavLink
                                         href={buildTabHref("conversations")}
-                                        onNavigate={() => setActiveTab("conversations")}
+                                        onNavigate={() => {
+                                          setActiveTab("conversations");
+                                          setMobileSection("workspace");
+                                        }}
                                         className="inline-flex items-center gap-1 text-[11px] font-bold text-primary hover:underline cursor-pointer"
                                       >
                                         <span>Abrir na aba Conversas</span>
@@ -9034,6 +9358,7 @@ export function DealDetailModal({
               </div>
             </div>
           </div>
+          </>
         )}
       </div>
 

@@ -308,7 +308,7 @@ export function OverviewAndQueueSubtab({
               <AppNavLink
                 href={buildUrlWithSearchParams(mktBase, { subtab: "settings", section: "attribution_depara" })}
                 onNavigate={() => onNavigateSettings("attribution_depara")}
-                className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl border border-border bg-card hover:bg-muted text-xs font-bold text-foreground transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 min-h-10 md:min-h-8 px-3 rounded-xl border border-border bg-card hover:bg-muted text-xs font-bold text-foreground transition cursor-pointer"
               >
                 <Settings2 className="h-3.5 w-3.5 text-muted-foreground" />
                 <span>Regras &amp; De-Para</span>
@@ -319,7 +319,7 @@ export function OverviewAndQueueSubtab({
               <AppNavLink
                 href={buildUrlWithSearchParams(mktBase, { subtab: "attribution" })}
                 onNavigate={() => onNavigateSubtab("attribution")}
-                className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 min-h-10 md:min-h-8 px-3.5 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold transition cursor-pointer"
               >
                 <span>Abrir Campanhas &amp; Duplicidades</span>
                 <ArrowRight className="h-3.5 w-3.5" />
@@ -468,7 +468,7 @@ export function OverviewAndQueueSubtab({
               <AppNavLink
                 href={buildUrlWithSearchParams(mktBase, { subtab: "settings", section: "cwr_triggers" })}
                 onNavigate={() => onNavigateSettings("cwr_triggers")}
-                className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl border border-border bg-card hover:bg-muted text-xs font-bold text-foreground transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 min-h-10 md:min-h-8 px-3 rounded-xl border border-border bg-card hover:bg-muted text-xs font-bold text-foreground transition cursor-pointer"
               >
                 <Settings2 className="h-3.5 w-3.5 text-muted-foreground" />
                 <span>Gatilhos &amp; Confiança</span>
@@ -479,7 +479,7 @@ export function OverviewAndQueueSubtab({
               <AppNavLink
                 href={buildUrlWithSearchParams(mktBase, { subtab: "classification" })}
                 onNavigate={() => onNavigateSubtab("classification")}
-                className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 min-h-10 md:min-h-8 px-3.5 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold transition cursor-pointer"
               >
                 <span>Abrir Semi × Personnalité</span>
                 <ArrowRight className="h-3.5 w-3.5" />

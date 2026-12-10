@@ -194,7 +194,7 @@ export function ContactPhonesEditor({
 
   return (
     <div className={cn("space-y-2.5", className)}>
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
         <div className="flex items-center gap-2">
           <span className="text-xs font-semibold text-foreground">
             Telefones do Contato
@@ -227,87 +227,86 @@ export function ContactPhonesEditor({
                     : "bg-muted/25 border-border/80 hover:border-border",
                 )}
               >
-                <div className="flex items-center justify-between gap-2 mb-2">
-                  <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                    <SystemTooltip
-                      content={
+                <div className="flex flex-wrap items-center gap-1.5 min-w-0 mb-2">
+                  <SystemTooltip
+                    content={
+                      isPrimary
+                        ? "Número principal deste contato"
+                        : "Definir como número principal do contato"
+                    }
+                  >
+                    <button
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => handleSetPrimary(index)}
+                      className={cn(
+                        "inline-flex min-h-9 sm:min-h-7 items-center gap-1 rounded-lg px-2.5 sm:px-2 py-1 text-[11px] font-semibold border transition-all cursor-pointer shrink-0",
                         isPrimary
-                          ? "Número principal deste contato"
-                          : "Definir como número principal do contato"
+                          ? "bg-primary/15 text-primary border-primary/30 shadow-2xs"
+                          : "bg-card text-muted-foreground border-border hover:text-foreground hover:border-primary/40",
+                      )}
+                    >
+                      <Star
+                        className={cn(
+                          "h-3 w-3 transition-transform shrink-0",
+                          isPrimary ? "fill-primary text-primary scale-105" : "text-muted-foreground",
+                        )}
+                      />
+                      <span>{isPrimary ? "Principal" : "Tornar principal"}</span>
+                    </button>
+                  </SystemTooltip>
+
+                  <div className="min-w-[128px] flex-1 sm:w-[165px] sm:flex-none">
+                    <Select
+                      disabled={disabled}
+                      value={currentType}
+                      onValueChange={(val) =>
+                        handleUpdateRow(index, { type: val as ContactPhoneType })
                       }
                     >
-                      <button
-                        type="button"
-                        disabled={disabled}
-                        onClick={() => handleSetPrimary(index)}
-                        className={cn(
-                          "inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold border transition-all cursor-pointer shrink-0",
-                          isPrimary
-                            ? "bg-primary/15 text-primary border-primary/30 shadow-2xs"
-                            : "bg-card text-muted-foreground border-border hover:text-foreground hover:border-primary/40",
-                        )}
-                      >
-                        <Star
-                          className={cn(
-                            "h-3 w-3 transition-transform",
-                            isPrimary ? "fill-primary text-primary scale-105" : "text-muted-foreground",
-                          )}
-                        />
-                        <span>{isPrimary ? "Principal" : "Tornar principal"}</span>
-                      </button>
-                    </SystemTooltip>
-
-                    <div className="w-[165px] shrink-0">
-                      <Select
-                        disabled={disabled}
-                        value={currentType}
-                        onValueChange={(val) =>
-                          handleUpdateRow(index, { type: val as ContactPhoneType })
-                        }
-                      >
-                        <SelectTrigger className="h-7 rounded-lg px-2.5 py-1 text-[11px] font-semibold bg-card border-border">
-                          <SelectValue placeholder="Tipo" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {CONTACT_PHONE_TYPES.map((opt) => (
-                            <SelectItem
-                              key={opt.value}
-                              value={opt.value}
-                              className="text-xs font-medium"
-                            >
-                              <span className="inline-flex items-center gap-2">
-                                {getPhoneTypeIcon(opt.value, "h-3.5 w-3.5 text-primary")}
-                                <span>{opt.label}</span>
-                              </span>
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-
-                    {!compact && (
-                      <input
-                        type="text"
-                        disabled={disabled}
-                        value={item.label || ""}
-                        onChange={(e) => handleUpdateRow(index, { label: e.target.value })}
-                        placeholder="Identificação (ex: Ramal, Direto)..."
-                        className="flex-1 min-w-[90px] h-7 rounded-lg border border-border bg-card px-2.5 text-[11px] text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-                      />
-                    )}
+                      <SelectTrigger className="h-9 sm:h-7 rounded-lg px-2.5 py-1 text-[11px] font-semibold bg-card border-border">
+                        <SelectValue placeholder="Tipo" />
+                      </SelectTrigger>
+                      <SelectContent className="z-[140]">
+                        {CONTACT_PHONE_TYPES.map((opt) => (
+                          <SelectItem
+                            key={opt.value}
+                            value={opt.value}
+                            className="text-xs font-medium"
+                          >
+                            <span className="inline-flex items-center gap-2">
+                              {getPhoneTypeIcon(opt.value, "h-3.5 w-3.5 text-primary")}
+                              <span>{opt.label}</span>
+                            </span>
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
 
                   {safePhones.length > 1 && (
                     <SystemTooltip content="Remover este número do contato">
                       <button
                         type="button"
+                        aria-label="Remover este número do contato"
                         disabled={disabled}
                         onClick={() => handleRemovePhone(index)}
-                        className="h-7 w-7 inline-flex items-center justify-center rounded-lg border border-transparent text-muted-foreground hover:text-destructive hover:bg-destructive/10 hover:border-destructive/20 transition-colors cursor-pointer shrink-0"
+                        className="h-9 w-9 sm:h-7 sm:w-7 inline-flex items-center justify-center rounded-lg border border-transparent text-muted-foreground hover:text-destructive hover:bg-destructive/10 hover:border-destructive/20 transition-colors cursor-pointer shrink-0 sm:order-last"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     </SystemTooltip>
+                  )}
+
+                  {!compact && (
+                    <input
+                      type="text"
+                      disabled={disabled}
+                      value={item.label || ""}
+                      onChange={(e) => handleUpdateRow(index, { label: e.target.value })}
+                      placeholder="Identificação (ex: Ramal, Direto)..."
+                      className="w-full sm:w-auto sm:flex-1 sm:min-w-[110px] h-9 sm:h-7 rounded-lg border border-border bg-card px-2.5 text-[11px] text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                    />
                   )}
                 </div>
 
@@ -342,7 +341,7 @@ export function ContactPhonesEditor({
         type="button"
         disabled={disabled}
         onClick={handleAddPhone}
-        className="w-full flex items-center justify-center gap-1.5 rounded-xl border border-dashed border-primary/40 bg-primary/[0.04] hover:bg-primary/10 hover:border-primary/60 px-3 py-2 text-xs font-semibold text-primary transition-all cursor-pointer disabled:opacity-50"
+        className="w-full min-h-10 sm:min-h-9 flex items-center justify-center gap-1.5 rounded-xl border border-dashed border-primary/40 bg-primary/[0.04] hover:bg-primary/10 hover:border-primary/60 px-3 py-2 text-xs font-semibold text-primary transition-all cursor-pointer disabled:opacity-50"
       >
         <Plus className="h-3.5 w-3.5" />
         <span>Adicionar outro número</span>

@@ -48,7 +48,7 @@ import {
   useSyncModuleTabWithUrl,
   useSyncSearchParamWithState,
 } from "@/lib/app-routes";
-import { AppNavLink } from "@/components/ui/AppNavLink";
+import { AppNavLink, useHorizontalActiveTabScroll } from "@/components/ui/AppNavLink";
 import { parseSdrTargetFromSearch, type SdrTargetLookup } from "@/lib/rodizio-external-links";
 import { isSiteConversationId } from "@/lib/livechat/site-channel-policy";
 
@@ -108,6 +108,9 @@ export function ValentinaView() {
     return getInitialTabFromUrl("valentina", allowedTabs[0]?.id || "chat", allowedTabIds);
   });
   const [showMobileFeed, setShowMobileFeed] = useState(false);
+  const tabsScrollRef = useHorizontalActiveTabScroll<HTMLDivElement>(
+    showMobileFeed ? "mobile-feed" : activeTab,
+  );
 
   // Estado e Controle de SDR Triagem Automática (inicializado como null para não piscar "SDR Ativo")
   const [sdrEnabled, setSdrEnabled] = useState<boolean | null>(null);
@@ -487,7 +490,7 @@ export function ValentinaView() {
                   type="button"
                   onClick={handleToggleSdr}
                   disabled={!isAdmin || sdrEnabled === null || isSavingSdrConfig}
-                  className={`px-2.5 py-1.5 rounded-lg text-[10px] font-extrabold transition flex items-center gap-1.5 shadow-soft border ${
+                  className={`min-h-9 px-2.5 py-1.5 rounded-lg text-[10px] font-extrabold whitespace-nowrap transition flex items-center gap-1.5 shadow-soft border ${
                     sdrEnabled === true
                       ? "bg-primary text-primary-foreground border-primary hover:bg-primary-hover"
                       : "bg-muted text-muted-foreground border-border hover:bg-muted/80"
@@ -521,7 +524,7 @@ export function ValentinaView() {
                   type="button"
                   onClick={handleToggleSiteChannel}
                   disabled={!isAdmin || siteChannelEnabled === null || isSavingSiteChannel}
-                  className={`px-2.5 py-1.5 rounded-lg text-[10px] font-extrabold transition flex items-center gap-1.5 shadow-soft border ${
+                  className={`min-h-9 px-2.5 py-1.5 rounded-lg text-[10px] font-extrabold whitespace-nowrap transition flex items-center gap-1.5 shadow-soft border ${
                     siteChannelEnabled === true
                       ? "bg-primary text-primary-foreground border-primary hover:bg-primary-hover"
                       : "bg-muted text-muted-foreground border-border hover:bg-muted/80"
@@ -657,7 +660,10 @@ export function ValentinaView() {
       </div>
 
       {/* Internal Tab Bar */}
-      <div className="flex items-center gap-1 px-3 md:px-5 py-2 md:py-2.5 border-b border-line bg-muted/30 shrink-0 overflow-x-auto scrollbar-none">
+      <div
+        ref={tabsScrollRef}
+        className="flex items-center gap-1 px-3 md:px-5 py-2 md:py-2.5 border-b border-line bg-muted/30 shrink-0 overflow-x-auto scrollbar-none"
+      >
         {allowedTabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = !showMobileFeed && activeTab === tab.id;
@@ -672,11 +678,13 @@ export function ValentinaView() {
             <AppNavLink
               key={tab.id}
               href={buildAppRoutePath("valentina", { tabId: tab.id })}
+              isActive={isActive}
+              data-active-tab={isActive ? "true" : undefined}
               onNavigate={() => {
                 setShowMobileFeed(false);
                 setActiveTab(tab.id);
               }}
-              className={`relative flex items-center gap-1.5 px-3 md:px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer shrink-0 whitespace-nowrap ${
+              className={`relative flex items-center gap-1.5 px-3 md:px-3.5 py-1.5 min-h-10 md:min-h-7 rounded-xl text-xs font-semibold transition-all cursor-pointer shrink-0 whitespace-nowrap ${
                 isActive
                   ? "bg-primary text-primary-foreground shadow-soft"
                   : "text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -708,8 +716,9 @@ export function ValentinaView() {
         })}
         <button
           type="button"
+          data-active-tab={showMobileFeed ? "true" : undefined}
           onClick={() => setShowMobileFeed((prev) => !prev)}
-          className={`md:hidden relative flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer shrink-0 whitespace-nowrap ${
+          className={`md:hidden relative flex items-center gap-1.5 px-3 py-1.5 min-h-10 rounded-xl text-xs font-semibold transition-all cursor-pointer shrink-0 whitespace-nowrap ${
             showMobileFeed
               ? "bg-primary text-primary-foreground shadow-soft"
               : "text-muted-foreground hover:bg-muted hover:text-foreground"

@@ -42,8 +42,15 @@ import {
   useCheckDuplicateDocument,
 } from "../../lib/crm/use-check-duplicate-document";
 import { AlertCircle } from "lucide-react";
-import { AppNavLink } from "@/components/ui/AppNavLink";
-import { buildChatRoutePath, buildDealRoutePath } from "@/lib/app-routes";
+import { AppNavLink, useHorizontalActiveTabScroll } from "@/components/ui/AppNavLink";
+import {
+  buildAppRoutePath,
+  buildChatRoutePath,
+  buildDealRoutePath,
+  buildUrlWithSearchParams,
+  readUrlSearchParam,
+  useSyncSearchParamWithState,
+} from "@/lib/app-routes";
 
 interface AccountDetailModalProps {
   accountId: string | null;
@@ -85,11 +92,30 @@ export function AccountDetailModal({
   onOpenDeal,
   onOpenChat,
 }: AccountDetailModalProps) {
-  const [activeTab, setActiveTab] = useState<"details" | "contacts" | "deals" | "conversations" | "history">("details");
+  const ACCOUNT_TABS = ["details", "contacts", "deals", "conversations", "history"] as const;
+  type AccountModalTab = (typeof ACCOUNT_TABS)[number];
+  const [activeTab, setActiveTab] = useState<AccountModalTab>(
+    () =>
+      readUrlSearchParam<AccountModalTab>("accountTab", {
+        allowed: ACCOUNT_TABS,
+        fallback: "details",
+      }) || "details",
+  );
+  useSyncSearchParamWithState<AccountModalTab>(
+    "accountTab",
+    isOpen && accountId ? activeTab : null,
+    setActiveTab,
+    {
+      defaultValue: "details",
+      allowed: ACCOUNT_TABS,
+      enabled: Boolean(isOpen && accountId),
+    },
+  );
   useTrainingSurface("contacts.account-detail", (step) => {
     const tab = step.id === "contacts.account-contacts" ? "contacts" : step.id === "contacts.account-deals" ? "deals" : step.id === "contacts.account-chats" ? "conversations" : step.id === "contacts.account-history" ? "history" : "details";
     setActiveTab(tab); return true;
   });
+  const tabsScrollRef = useHorizontalActiveTabScroll<HTMLDivElement>(activeTab);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [accountData, setAccountData] = useState<CrmAccountDetailDTO | null>(null);
@@ -369,21 +395,26 @@ export function AccountDetailModal({
 
   return (
     <div
-      className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-black/60 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[150] flex items-center justify-center p-2.5 sm:p-4 bg-black/60 backdrop-blur-[2px]"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget && !saving) onClose();
       }}
     >
-      <div className="bg-card text-foreground border border-slate-300/70 dark:border-slate-800 ring-1 ring-black/5 dark:ring-white/10 rounded-[14px] shadow-2xl w-full max-w-3xl max-h-[88vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="account-detail-modal-title"
+        className="bg-card text-foreground border border-slate-300/70 dark:border-slate-800 ring-1 ring-black/5 dark:ring-white/10 rounded-[14px] shadow-2xl w-full max-w-3xl max-h-[92vh] sm:max-h-[88vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+      >
         {/* Cabeçalho */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-border bg-card shrink-0">
+        <div className="flex items-center justify-between gap-2 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-border bg-card shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-primary/10 text-primary border border-primary/20">
               {type === "company" ? <Building2 className="w-5 h-5" /> : <User className="w-5 h-5" />}
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-base font-extrabold text-foreground truncate max-w-md">
+                <h2 id="account-detail-modal-title" className="text-sm sm:text-base font-extrabold text-foreground truncate max-w-[210px] sm:max-w-md">
                   {name || "Carregando..."}
                 </h2>
                 <span className="rounded-[6px] bg-primary/10 border border-primary/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-primary">
@@ -392,7 +423,7 @@ export function AccountDetailModal({
               </div>
               <div className="flex items-center gap-2 text-[11px] text-muted-foreground mt-0.5 flex-wrap">
                 {tradeName && (
-                  <span>
+                  <span className="truncate max-w-[220px] sm:max-w-none">
                     Fantasia: <strong className="font-semibold text-foreground">{tradeName}</strong>
                   </span>
                 )}
@@ -410,7 +441,7 @@ export function AccountDetailModal({
             <button
               type="button"
               onClick={onClose}
-              className="flex h-8 w-8 items-center justify-center rounded-[8px] text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer shrink-0"
+              className="flex h-10 w-10 sm:h-8 sm:w-8 items-center justify-center rounded-[8px] text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer shrink-0"
               aria-label="Fechar modal"
             >
               <X className="w-4 h-4" />
@@ -419,17 +450,29 @@ export function AccountDetailModal({
         </div>
 
         {/* Barra de Abas */}
-        <div className="flex items-center px-6 border-b border-border bg-muted/20 gap-5 overflow-x-auto shrink-0">
+        <div
+          ref={tabsScrollRef}
+          className="flex items-center px-4 sm:px-6 border-b border-border bg-muted/20 gap-4 sm:gap-5 overflow-x-auto scrollbar-none shrink-0"
+        >
           {tabs.map((t) => {
             const TabIcon = t.icon;
             const isActive = activeTab === t.id;
+            const tabHref = buildUrlWithSearchParams(
+              buildAppRoutePath("contacts", { tabId: "companies" }),
+              {
+                account: accountId,
+                accountTab: t.id === "details" ? null : t.id,
+              },
+            );
             return (
-              <button
+              <AppNavLink
                 key={t.id}
-                type="button"
+                href={tabHref}
+                isActive={isActive}
+                data-active-tab={isActive ? "true" : undefined}
                 data-tour={`account.${t.id === "details" ? "details-tab" : t.id}`}
-                onClick={() => setActiveTab(t.id)}
-                className={`py-3 flex items-center gap-2 border-b-2 text-xs transition-colors whitespace-nowrap cursor-pointer ${
+                onNavigate={() => setActiveTab(t.id)}
+                className={`min-h-10 py-2.5 sm:py-3 shrink-0 flex items-center gap-2 border-b-2 text-xs transition-colors whitespace-nowrap cursor-pointer ${
                   isActive
                     ? "border-primary text-primary font-bold"
                     : "border-transparent text-muted-foreground hover:text-foreground font-semibold"
@@ -448,13 +491,13 @@ export function AccountDetailModal({
                     {t.count}
                   </span>
                 )}
-              </button>
+              </AppNavLink>
             );
           })}
         </div>
 
         {/* Conteúdo das Abas */}
-        <div className="flex-1 overflow-y-auto p-6 bg-muted/15">
+        <div className="flex-1 overflow-y-auto p-3.5 sm:p-6 pb-8 sm:pb-6 bg-muted/15">
           {loading ? (
             <div className="flex flex-col items-center justify-center h-56 space-y-3">
               <Loader2 className="w-7 h-7 animate-spin text-primary" />
@@ -470,42 +513,42 @@ export function AccountDetailModal({
                   {/* Bloco 1: Dados Principais & Canais de Contato */}
                   <div className="rounded-[10px] border border-slate-200/90 dark:border-slate-800 bg-card p-4 shadow-2xs space-y-4">
                     {/* Barra de Seção + Seletor Tipo PF/PJ */}
-                    <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border/70">
+                    <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2.5 sm:gap-3 pb-3 border-b border-border/70">
                       <div className="flex items-center gap-2">
-                        <FileText className="w-3.5 h-3.5 text-primary" />
+                        <FileText className="w-3.5 h-3.5 text-primary shrink-0" />
                         <span className="text-[11px] font-bold uppercase tracking-wider text-foreground">
                           Identificação Cadastral
                         </span>
                       </div>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
                         <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
                           Tipo de Cliente:
                         </span>
                         <SystemTooltip content="O tipo de cliente (PJ/PF) é definido na criação e não pode ser alterado depois.">
-                          <div className="inline-flex rounded-[8px] border border-slate-300/80 dark:border-slate-700/80 p-0.5 bg-muted/50 opacity-90">
+                          <div className="grid grid-cols-1 min-[420px]:grid-cols-2 sm:inline-flex w-full sm:w-auto gap-1 sm:gap-0 rounded-[8px] border border-slate-300/80 dark:border-slate-700/80 p-0.5 bg-muted/50 opacity-90">
                             <button
                               type="button"
                               disabled
-                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] rounded-[6px] transition-all cursor-not-allowed ${
+                              className={`inline-flex min-h-9 sm:min-h-0 items-center justify-center gap-1.5 px-2.5 py-1 text-[11px] rounded-[6px] whitespace-nowrap transition-all cursor-not-allowed ${
                                 type === "company"
                                   ? "bg-primary text-primary-foreground font-bold shadow-2xs"
                                   : "text-muted-foreground/50 font-medium"
                               }`}
                             >
-                              <Building2 className="w-3 h-3" />
+                              <Building2 className="w-3 h-3 shrink-0" />
                               <span>Pessoa Jurídica (PJ)</span>
                             </button>
                             <button
                               type="button"
                               disabled
-                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] rounded-[6px] transition-all cursor-not-allowed ${
+                              className={`inline-flex min-h-9 sm:min-h-0 items-center justify-center gap-1.5 px-2.5 py-1 text-[11px] rounded-[6px] whitespace-nowrap transition-all cursor-not-allowed ${
                                 type === "person"
                                   ? "bg-primary text-primary-foreground font-bold shadow-2xs"
                                   : "text-muted-foreground/50 font-medium"
                               }`}
                             >
-                              <User className="w-3 h-3" />
+                              <User className="w-3 h-3 shrink-0" />
                               <span>Pessoa Física (PF)</span>
                             </button>
                           </div>
@@ -550,7 +593,7 @@ export function AccountDetailModal({
                           {type === "company" ? "CNPJ (14 dígitos)" : "CPF (11 dígitos)"}{" "}
                           <span className="text-primary">*</span>
                         </label>
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                           <input
                             type="text"
                             value={document}
@@ -570,7 +613,7 @@ export function AccountDetailModal({
                               }
                             }}
                             placeholder={type === "company" ? "00.000.000/0000-00" : "000.000.000-00"}
-                            className={`${UNIFORM_INPUT_CLASS} font-mono flex-1`}
+                            className={`${UNIFORM_INPUT_CLASS} min-h-10 sm:min-h-9 h-10 sm:h-9 font-mono w-full sm:flex-1`}
                           />
                           {type === "company" && (
                             <SystemTooltip content="Consultar dados na Receita Federal pelo CNPJ">
@@ -578,7 +621,7 @@ export function AccountDetailModal({
                                 type="button"
                                 onClick={() => void handleQueryReceita()}
                                 disabled={isSearchingCnpj}
-                                className="h-9 px-3 rounded-[8px] border border-primary/30 bg-primary/10 hover:bg-primary/20 text-primary text-[11px] font-bold inline-flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer disabled:opacity-50"
+                                className="min-h-10 sm:min-h-9 h-10 sm:h-9 w-full sm:w-auto justify-center px-3 rounded-[8px] border border-primary/30 bg-primary/10 hover:bg-primary/20 text-primary text-[11px] font-bold inline-flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer disabled:opacity-50"
                               >
                                 {isSearchingCnpj ? (
                                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1241,22 +1284,22 @@ export function AccountDetailModal({
 
         {/* Rodapé Fixo de Ações (Sempre visível na aba de Dados Cadastrais) */}
         {!loading && activeTab === "details" && (
-          <div className="flex items-center justify-between gap-3 px-6 py-3.5 border-t border-border bg-card shrink-0">
+          <div className="flex flex-col-reverse sm:flex-row flex-wrap items-stretch sm:items-center justify-between gap-2 sm:gap-3 px-4 sm:px-6 py-3 sm:py-3.5 border-t border-border bg-card shrink-0">
             <button
               type="button"
               onClick={handleArchive}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-rose-600 dark:text-rose-400 border border-rose-500/25 bg-rose-500/5 hover:bg-rose-500/15 rounded-[8px] transition-colors cursor-pointer"
+              className="inline-flex min-h-10 sm:min-h-9 w-full sm:w-auto items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-rose-600 dark:text-rose-400 border border-rose-500/25 bg-rose-500/5 hover:bg-rose-500/15 rounded-[8px] transition-colors cursor-pointer"
             >
-              <Trash2 className="w-3.5 h-3.5" />
+              <Trash2 className="w-3.5 h-3.5 shrink-0" />
               <span>Arquivar Cliente</span>
             </button>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 w-full sm:w-auto">
               <button
                 type="button"
                 onClick={onClose}
                 disabled={saving}
-                className="px-3.5 py-2 text-xs font-semibold text-muted-foreground hover:text-foreground border border-border bg-card hover:bg-muted rounded-[8px] transition-colors cursor-pointer disabled:opacity-50"
+                className="min-h-10 sm:min-h-9 flex-1 sm:flex-none px-3.5 py-2 text-xs font-semibold text-muted-foreground hover:text-foreground border border-border bg-card hover:bg-muted rounded-[8px] transition-colors cursor-pointer disabled:opacity-50"
               >
                 Cancelar
               </button>
@@ -1264,9 +1307,9 @@ export function AccountDetailModal({
                 type="submit"
                 form="account-detail-form"
                 disabled={saving || Boolean(duplicateAccount) || checkingDuplicate}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-primary-foreground bg-primary hover:opacity-90 rounded-[8px] shadow-xs transition-opacity cursor-pointer disabled:opacity-50"
+                className="inline-flex min-h-10 sm:min-h-9 flex-1 sm:flex-none items-center justify-center gap-1.5 px-4 py-2 text-xs font-bold text-primary-foreground bg-primary hover:opacity-90 rounded-[8px] shadow-xs transition-opacity cursor-pointer disabled:opacity-50 whitespace-nowrap"
               >
-                {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" /> : <Save className="w-3.5 h-3.5 shrink-0" />}
                 <span>Salvar Alterações</span>
               </button>
             </div>

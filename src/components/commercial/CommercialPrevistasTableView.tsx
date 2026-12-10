@@ -86,7 +86,7 @@ export const CommercialPrevistasTableView = React.memo(function CommercialPrevis
             <span>{team.teamName}</span>
           </div>
 
-          <div className={`flex items-center gap-2 font-mono ${density.teamSummary}`}>
+          <div className={`flex flex-wrap items-center gap-x-2 gap-y-1 font-mono ${density.teamSummary}`}>
             <span className="text-slate-500 dark:text-zinc-400">Meta:</span>
             <span className="font-bold text-slate-800 dark:text-zinc-200">{formatDeparaMeta(team.metaTotal)}</span>
             <span className="text-slate-300 dark:text-zinc-600">-</span>
@@ -99,28 +99,28 @@ export const CommercialPrevistasTableView = React.memo(function CommercialPrevis
         </div>
 
         {/* Tabela de Dados com colunas escalonadas */}
-        <div className="overflow-x-auto rounded-[4px] border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/70 shadow-sm scrollbar-none">
-          <table className="table-fixed w-full border-collapse text-left text-xs">
+        <div className="w-full overflow-x-auto rounded-[4px] border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/70 shadow-sm scrollbar-thin md:scrollbar-none">
+          <table className="table-auto lg:table-fixed w-full min-w-[880px] border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-slate-200 dark:border-zinc-800 bg-slate-100 dark:bg-zinc-900/90 text-[10px] font-mono font-bold uppercase tracking-wider text-slate-600 dark:text-zinc-400">
-                <th className={`${density.headerPy} px-2 sm:px-3 font-semibold text-slate-800 dark:text-zinc-300 w-[11%] min-w-[120px]`}>
+                <th className={`${density.headerPy} px-2 sm:px-3 font-semibold text-slate-800 dark:text-zinc-300 lg:w-[11%] min-w-[180px] lg:min-w-[120px] whitespace-nowrap`}>
                   VENDEDOR / META
                 </th>
                 {PREVISTAS_TIERS.map((tier) => (
                   <th
                     key={tier.key}
                     onClick={() => onHeaderTierClick?.(tier.key)}
-                    className={`${density.headerPy} px-1 text-center font-mono hover:text-slate-900 dark:hover:text-white cursor-pointer transition-colors ${tier.colWidth}`}
+                    className={`${density.headerPy} px-1.5 lg:px-1 text-center font-mono hover:text-slate-900 dark:hover:text-white cursor-pointer transition-colors min-w-[100px] lg:min-w-0 ${tier.colWidth}`}
                   >
-                    <div className="font-bold text-slate-800 dark:text-zinc-200 tracking-wider text-[10px] sm:text-[11px] xl:text-xs">
+                    <div className="font-bold text-slate-800 dark:text-zinc-200 tracking-wider text-[10px] sm:text-[11px] xl:text-xs whitespace-nowrap">
                       {tier.daysLabel}
                     </div>
-                    <div className="text-[8.5px] sm:text-[9px] font-medium text-slate-500 dark:text-zinc-400 tracking-normal mt-0.5">
+                    <div className="text-[8.5px] sm:text-[9px] font-medium text-slate-500 dark:text-zinc-400 tracking-normal mt-0.5 whitespace-nowrap">
                       {tier.subLabel}
                     </div>
                   </th>
                 ))}
-                <th className={`${density.headerPy} px-1.5 sm:px-2 text-center font-mono font-bold text-cyan-800 dark:text-cyan-300 bg-cyan-50 dark:bg-cyan-950/30 border-l border-slate-200 dark:border-zinc-800 w-[6%] min-w-[70px]`}>
+                <th className={`${density.headerPy} px-2 text-center font-mono font-bold text-cyan-800 dark:text-cyan-300 bg-cyan-50 dark:bg-cyan-950/30 border-l border-slate-200 dark:border-zinc-800 lg:w-[6%] min-w-[115px] lg:min-w-[70px] whitespace-nowrap`}>
                   TOTAL A FATURAR
                 </th>
               </tr>
@@ -131,7 +131,7 @@ export const CommercialPrevistasTableView = React.memo(function CommercialPrevis
                   {/* Coluna Vendedor / Meta */}
                   <td
                     onClick={() => onCellClick(seller, "all")}
-                    className={`${density.rowPy} px-2 sm:px-3 cursor-pointer hover:bg-slate-100/50 dark:hover:bg-zinc-800/30 transition-colors w-[11%] min-w-[120px]`}
+                    className={`${density.rowPy} px-2 sm:px-3 cursor-pointer hover:bg-slate-100/50 dark:hover:bg-zinc-800/30 transition-colors lg:w-[11%] min-w-[180px] lg:min-w-[120px]`}
                   >
                     <div className="flex items-center gap-2">
                       {/* Avatar Angular */}
@@ -178,7 +178,7 @@ export const CommercialPrevistasTableView = React.memo(function CommercialPrevis
                     return (
                       <td
                         key={tier.key}
-                        className={`${density.tierPy} px-1 text-center align-middle ${tier.colWidth}`}
+                        className={`${density.tierPy} px-1 text-center align-middle min-w-[100px] lg:min-w-0 ${tier.colWidth}`}
                       >
                         <motion.button
                           type="button"
@@ -186,7 +186,7 @@ export const CommercialPrevistasTableView = React.memo(function CommercialPrevis
                           whileTap={{ scale: 0.975 }}
                           transition={{ duration: 0.12 }}
                           onClick={() => onCellClick(seller, tier.key)}
-                          className={`w-full ${tier.colorClass} ${density.tierBtnPy} rounded-[2px] shadow-sm font-mono font-bold text-xs xl:text-sm tracking-wide uppercase cursor-pointer text-center flex items-center justify-center`}
+                          className={`w-full ${tier.colorClass} ${density.tierBtnPy} rounded-[2px] shadow-sm font-mono font-bold text-xs xl:text-sm tracking-wide uppercase cursor-pointer text-center flex items-center justify-center whitespace-nowrap`}
                         >
                           {tierData.formatted}
                         </motion.button>
@@ -197,7 +197,7 @@ export const CommercialPrevistasTableView = React.memo(function CommercialPrevis
                   {/* Coluna Total A Faturar */}
                   <td
                     onClick={() => onCellClick(seller, "all")}
-                    className={`${density.tierPy} px-1.5 text-center bg-cyan-50/50 dark:bg-cyan-950/15 border-l border-slate-200 dark:border-zinc-800 hover:bg-cyan-100/60 dark:hover:bg-cyan-950/30 cursor-pointer transition-all align-middle w-[6%] min-w-[70px]`}
+                    className={`${density.tierPy} px-1.5 text-center bg-cyan-50/50 dark:bg-cyan-950/15 border-l border-slate-200 dark:border-zinc-800 hover:bg-cyan-100/60 dark:hover:bg-cyan-950/30 cursor-pointer transition-all align-middle lg:w-[6%] min-w-[115px] lg:min-w-[70px] whitespace-nowrap`}
                   >
                     <div className={`font-mono font-black ${density.totalText} text-cyan-700 dark:text-cyan-400 leading-tight`}>
                       {formatDeparaMeta(seller.totalAFaturarValue)}
@@ -218,7 +218,7 @@ export const CommercialPrevistasTableView = React.memo(function CommercialPrevis
   };
 
   return (
-    <div className="w-full h-full flex flex-col justify-between py-1 select-none">
+    <div className="w-full h-auto md:h-full flex flex-col justify-start md:justify-between gap-3 md:gap-0 py-1 select-none">
       {/* ─── TAG DA TELA 3 ─── */}
       <div className="shrink-0 flex items-center gap-2 px-1 pt-0.5 pb-0.5">
         <span className="flex h-4 w-4 items-center justify-center rounded-[2px] bg-red-950/40 border border-red-500/30 text-red-500 font-mono text-[10px] font-black">

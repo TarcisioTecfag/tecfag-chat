@@ -43,6 +43,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { SystemTooltip } from "@/components/ui/tooltip";
+import { useHorizontalActiveTabScroll } from "@/components/ui/AppNavLink";
 
 const entities: Array<{ id: CustomFieldEntity; label: string }> = [
   { id: "deal", label: "Negociação" },
@@ -265,6 +266,8 @@ export function CustomFieldsSettingsModal({
     setSelectedIds(new Set());
     setSearchQuery("");
   }, [entity]);
+
+  const entityTabsRef = useHorizontalActiveTabScroll<HTMLElement>(`${isOpen}:${entity}`);
 
   const counts = useMemo(() => {
     const inactive = fields.filter((f) => isCustomFieldInactive(f)).length;
@@ -541,24 +544,38 @@ export function CustomFieldsSettingsModal({
       aria-modal="true"
       aria-label="Configurar campos de cadastro"
     >
-      <header className="flex items-center justify-between border-b border-border bg-card px-5 py-4">
-        <div className="flex items-center gap-3">
-          <SystemTooltip content="Voltar para Configurações">
+      <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 border-b border-border bg-card px-4 sm:px-5 py-3.5 sm:py-4">
+        <div className="flex items-center justify-between gap-2 min-w-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <SystemTooltip content="Voltar para Configurações">
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Voltar ao CRM"
+                className="inline-flex min-h-10 min-w-10 sm:min-h-8 sm:min-w-8 items-center justify-center rounded-lg p-2 text-primary hover:bg-primary/10 cursor-pointer shrink-0"
+              >
+                <ArrowLeft className="h-4 w-4" />
+              </button>
+            </SystemTooltip>
+            <div className="min-w-0">
+              <p className="text-[10px] text-muted-foreground">Configurações do CRM</p>
+              <h2 className="text-base sm:text-lg font-bold leading-tight">
+                Configurar campos de cadastro
+              </h2>
+            </div>
+          </div>
+          <SystemTooltip content="Fechar janela">
             <button
               type="button"
               onClick={onClose}
-              aria-label="Voltar ao CRM"
-              className="rounded-lg p-2 text-primary hover:bg-primary/10 cursor-pointer"
+              aria-label="Fechar"
+              className="inline-flex sm:hidden min-h-10 min-w-10 items-center justify-center rounded-lg p-2 text-muted-foreground hover:bg-muted cursor-pointer shrink-0"
             >
-              <ArrowLeft className="h-4 w-4" />
+              <X className="h-4 w-4" />
             </button>
           </SystemTooltip>
-          <div>
-            <p className="text-[10px] text-muted-foreground">Configurações do CRM</p>
-            <h2 className="text-lg font-bold">Configurar campos de cadastro</h2>
-          </div>
         </div>
-        <div className="flex gap-2">
+        <div className="flex items-center gap-2">
           {isAdmin && (
             <button
               type="button"
@@ -566,9 +583,9 @@ export function CustomFieldsSettingsModal({
                 setShowUniqueBanner(true);
                 setDraft(emptyDraft());
               }}
-              className="flex items-center gap-1 rounded-lg bg-primary px-3 py-2 text-xs font-bold text-primary-foreground cursor-pointer hover:opacity-90"
+              className="inline-flex min-h-10 sm:min-h-9 w-full sm:w-auto items-center justify-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-bold text-primary-foreground cursor-pointer hover:opacity-90 whitespace-nowrap"
             >
-              <Plus className="h-3.5 w-3.5" /> Criar campo
+              <Plus className="h-3.5 w-3.5 shrink-0" /> Criar campo
             </button>
           )}
           <SystemTooltip content="Fechar janela">
@@ -576,7 +593,7 @@ export function CustomFieldsSettingsModal({
               type="button"
               onClick={onClose}
               aria-label="Fechar"
-              className="rounded-lg p-2 text-muted-foreground hover:bg-muted cursor-pointer"
+              className="hidden sm:inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg p-2 text-muted-foreground hover:bg-muted cursor-pointer shrink-0"
             >
               <X className="h-4 w-4" />
             </button>
@@ -584,28 +601,36 @@ export function CustomFieldsSettingsModal({
         </div>
       </header>
 
-      <main className="min-h-0 flex-1 overflow-y-auto px-5 py-6">
-        <div className="mx-auto max-w-6xl">
-          <nav className="flex gap-6 border-b border-border" aria-label="Tipo de cadastro">
-            {entities.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setEntity(item.id)}
-                className={`border-b-2 pb-3 text-xs font-semibold cursor-pointer ${
-                  entity === item.id
-                    ? "border-primary text-primary"
-                    : "border-transparent text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 sm:px-5 py-5 sm:py-6">
+        <div className="mx-auto max-w-6xl min-w-0">
+          <nav
+            ref={entityTabsRef}
+            className="flex items-center gap-5 sm:gap-6 border-b border-border overflow-x-auto scrollbar-none whitespace-nowrap"
+            aria-label="Tipo de cadastro"
+          >
+            {entities.map((item) => {
+              const active = entity === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  data-active-tab={active ? "true" : undefined}
+                  onClick={() => setEntity(item.id)}
+                  className={`shrink-0 inline-flex min-h-10 items-center border-b-2 px-1 pb-2.5 pt-1 text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                    active
+                      ? "border-primary text-primary"
+                      : "border-transparent text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
           </nav>
 
-          <section className="mt-7">
+          <section className="mt-6 sm:mt-7 min-w-0">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
                 <h3 className="text-sm font-bold">
                   Campos personalizados{" "}
                   <span className="text-muted-foreground">({filteredFields.length})</span>
@@ -631,7 +656,7 @@ export function CustomFieldsSettingsModal({
                         setStatusFilter(tab.id);
                         setSelectedIds(new Set());
                       }}
-                      className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                      className={`inline-flex min-h-9 sm:min-h-7 items-center rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
                         statusFilter === tab.id
                           ? "bg-primary text-primary-foreground shadow-2xs"
                           : "text-muted-foreground hover:text-foreground"
@@ -650,7 +675,7 @@ export function CustomFieldsSettingsModal({
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Buscar por nome ou ID..."
-                  className="h-8 w-full rounded-lg border border-border bg-card pl-8 pr-7 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
+                  className="min-h-10 sm:min-h-8 h-10 sm:h-8 w-full rounded-lg border border-border bg-card pl-8 pr-8 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
                 />
                 {searchQuery && (
                   <SystemTooltip content="Limpar busca">
@@ -658,7 +683,7 @@ export function CustomFieldsSettingsModal({
                       type="button"
                       onClick={() => setSearchQuery("")}
                       aria-label="Limpar busca"
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex min-h-7 min-w-7 items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer"
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>
@@ -752,7 +777,212 @@ export function CustomFieldsSettingsModal({
                     : `Nenhum campo personalizado criado para ${entities.find((item) => item.id === entity)?.label.toLowerCase()}.`}
               </div>
             ) : (
-              <div className="overflow-x-auto rounded-xl border border-border bg-card">
+              <>
+                {/* Visualização Mobile em Cards (< 768px) */}
+                <div className="space-y-3 md:hidden">
+                  {isAdmin && (
+                    <label className="flex min-h-10 items-center justify-between gap-2 rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-semibold cursor-pointer">
+                      <span className="flex items-center gap-2.5">
+                        <Checkbox
+                          checked={
+                            filteredFields.length > 0 &&
+                            selectedVisibleCount === filteredFields.length
+                          }
+                          onCheckedChange={(checked) => toggleSelectAllFiltered(!!checked)}
+                          aria-label="Selecionar todos os campos"
+                        />
+                        <span>Selecionar todos os campos visíveis</span>
+                      </span>
+                      <span className="text-[11px] text-muted-foreground">
+                        {selectedVisibleCount}/{filteredFields.length}
+                      </span>
+                    </label>
+                  )}
+
+                  {filteredFields.map((field) => {
+                    const inactive = isCustomFieldInactive(field);
+                    const activeIdx = activeFields.findIndex((f) => f.id === field.id);
+                    const isSelected = selectedIds.has(field.id);
+                    const typeLabel =
+                      types.find((type) => type.id === field.fieldType)?.label || field.fieldType;
+                    return (
+                      <div
+                        key={field.id}
+                        className={`rounded-xl border border-border bg-card p-3.5 space-y-2.5 text-xs transition-colors ${
+                          inactive ? "bg-muted/15 opacity-85" : ""
+                        } ${isSelected ? "border-primary/40 bg-primary/5" : ""}`}
+                      >
+                        <div className="flex items-start justify-between gap-2.5">
+                          <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                            {isAdmin && (
+                              <div className="pt-0.5 shrink-0">
+                                <Checkbox
+                                  checked={isSelected}
+                                  onCheckedChange={(checked) => {
+                                    setSelectedIds((prev) => {
+                                      const next = new Set(prev);
+                                      if (checked) next.add(field.id);
+                                      else next.delete(field.id);
+                                      return next;
+                                    });
+                                  }}
+                                  aria-label={`Selecionar ${field.name}`}
+                                />
+                              </div>
+                            )}
+                            <div className="min-w-0 flex-1">
+                              <div className="font-bold text-foreground break-words">
+                                {field.name}
+                              </div>
+                              <div className="mt-0.5 font-mono text-[10px] text-muted-foreground break-all">
+                                Chave: {field.id}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="shrink-0">
+                            {inactive ? (
+                              <span className="inline-flex items-center rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                                Inativo
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                                Ativo
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2 rounded-lg bg-muted/30 p-2.5 text-[11px]">
+                          <div>
+                            <span className="block text-[10px] uppercase tracking-wider text-muted-foreground">
+                              Tipo
+                            </span>
+                            <span className="font-semibold text-foreground">{typeLabel}</span>
+                          </div>
+                          <div>
+                            <span className="block text-[10px] uppercase tracking-wider text-muted-foreground">
+                              Obrigatoriedade
+                            </span>
+                            {field.required ? (
+                              field.requiredRule === "stage_onwards" &&
+                              field.requiredFromStageId ? (
+                                <span className="font-semibold text-amber-700 dark:text-amber-300">
+                                  A partir de etapa
+                                </span>
+                              ) : (
+                                <span className="font-semibold text-red-600 dark:text-red-400">
+                                  Sempre obrigatório
+                                </span>
+                              )
+                            ) : (
+                              <span className="text-muted-foreground">Não obrigatório</span>
+                            )}
+                          </div>
+                          <div className="col-span-2 flex flex-wrap items-center justify-between gap-1.5 border-t border-border/60 pt-1.5 text-[11px] text-muted-foreground">
+                            <span>
+                              {field.visibleOnCreate
+                                ? "Visível no cadastro"
+                                : "Visível nos detalhes"}
+                              {entity === "deal" && !field.allPipelines
+                                ? ` · ${field.pipelineIds?.length || 0} funil(is)`
+                                : ""}
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              {field.isUnique && (
+                                <span className="inline-flex items-center rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+                                  Único
+                                </span>
+                              )}
+                              <span>{new Date(field.createdAt).toLocaleDateString("pt-BR")}</span>
+                            </div>
+                          </div>
+                        </div>
+
+                        {isAdmin && (
+                          <div className="flex items-center justify-between gap-2 pt-0.5">
+                            <div>
+                              {!inactive && canReorder && (
+                                <div className="inline-flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => void move(field, -1)}
+                                    disabled={activeIdx <= 0}
+                                    aria-label={`Subir ${field.name}`}
+                                    className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg border border-border bg-background text-primary disabled:opacity-30 cursor-pointer disabled:cursor-default"
+                                  >
+                                    <ArrowUp className="h-3.5 w-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => void move(field, 1)}
+                                    disabled={activeIdx < 0 || activeIdx >= activeFields.length - 1}
+                                    aria-label={`Descer ${field.name}`}
+                                    className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg border border-border bg-background text-primary disabled:opacity-30 cursor-pointer disabled:cursor-default"
+                                  >
+                                    <ArrowDown className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+
+                            <div className="flex items-center gap-2">
+                              {inactive ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void patchField(
+                                        field,
+                                        { active: true },
+                                        `Campo "${field.name}" reativado.`,
+                                      )
+                                    }
+                                    className="inline-flex min-h-9 items-center justify-center rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-3 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 cursor-pointer"
+                                  >
+                                    Reativar
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => openEdit(field)}
+                                    className="inline-flex min-h-9 items-center justify-center rounded-lg border border-border bg-background px-3 text-xs font-semibold text-foreground hover:bg-muted cursor-pointer"
+                                  >
+                                    Editar
+                                  </button>
+                                </>
+                              ) : (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => openEdit(field)}
+                                    className="inline-flex min-h-9 items-center justify-center rounded-lg border border-primary/30 bg-primary/10 px-3 text-xs font-semibold text-primary hover:bg-primary/15 cursor-pointer"
+                                  >
+                                    Editar
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setPendingAction({
+                                        kind: "single_inactivate",
+                                        field,
+                                      })
+                                    }
+                                    className="inline-flex min-h-9 items-center justify-center rounded-lg border border-border bg-background px-3 text-xs font-semibold text-muted-foreground hover:text-amber-600 dark:hover:text-amber-400 hover:border-amber-500/40 cursor-pointer"
+                                  >
+                                    Inativar
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Tabela Desktop (>= 768px) */}
+                <div className="hidden md:block w-full max-w-full overflow-x-auto rounded-xl border border-border bg-card">
                 <table className="w-full min-w-[820px] text-left text-xs">
                   <thead className="border-b border-border bg-muted/30 text-[10px] uppercase text-muted-foreground">
                     <tr>
@@ -961,6 +1191,7 @@ export function CustomFieldsSettingsModal({
                   </tbody>
                 </table>
               </div>
+              </>
             )}
           </section>
 
@@ -983,7 +1214,7 @@ export function CustomFieldsSettingsModal({
             <ProductCatalogManager enabled={isOpen && entity === "product"} />
           )}
         </div>
-      </main>
+      </div>
 
       {draft && (
         <div
@@ -1372,14 +1603,14 @@ export function CustomFieldsSettingsModal({
                 <button
                   type="button"
                   onClick={() => setDraft(null)}
-                  className="rounded-lg bg-primary/10 px-3 py-2 font-semibold text-primary cursor-pointer"
+                  className="min-h-10 sm:min-h-9 rounded-lg bg-primary/10 px-3.5 py-2 text-xs font-semibold text-primary cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="rounded-lg bg-primary px-4 py-2 font-bold text-primary-foreground disabled:opacity-50 cursor-pointer"
+                  className="min-h-10 sm:min-h-9 rounded-lg bg-primary px-4 py-2 text-xs font-bold text-primary-foreground disabled:opacity-50 cursor-pointer"
                 >
                   {saving ? "Salvando..." : "Salvar"}
                 </button>
@@ -1434,7 +1665,7 @@ export function CustomFieldsSettingsModal({
               type="button"
               disabled={executingStatusChange}
               onClick={() => setPendingAction(null)}
-              className="rounded-lg border border-border bg-background px-3 py-2 text-xs font-semibold text-foreground hover:bg-muted cursor-pointer"
+              className="min-h-10 sm:min-h-9 rounded-lg border border-border bg-background px-3 py-2 text-xs font-semibold text-foreground hover:bg-muted cursor-pointer"
             >
               Cancelar
             </button>
@@ -1442,7 +1673,7 @@ export function CustomFieldsSettingsModal({
               type="button"
               disabled={executingStatusChange}
               onClick={() => void handleConfirmPendingAction()}
-              className={`rounded-lg px-4 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50 ${
+              className={`min-h-10 sm:min-h-9 rounded-lg px-4 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50 ${
                 pendingAction?.kind === "bulk_reactivate"
                   ? "bg-emerald-600 hover:bg-emerald-700"
                   : "bg-amber-600 hover:bg-amber-700"

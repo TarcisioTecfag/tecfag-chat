@@ -153,7 +153,10 @@ export function CommercialPacingFilterModal({
                 </span>
                 {onOpenProfile && (
                   <AppNavLink
-                    href={buildAppRoutePath("commercialManagement", { tabId: "profiles" })}
+                    href={buildAppRoutePath("commercialManagement", {
+                      tabId: "profiles",
+                      extraParam: sellerId,
+                    })}
                     onNavigate={() => onOpenProfile(sellerId)}
                     className="flex items-center gap-1 font-mono text-[10px] text-red-600 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300 underline underline-offset-2 transition-colors cursor-pointer"
                   >

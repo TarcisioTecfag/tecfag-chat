@@ -20,7 +20,11 @@ import {
 import { DealStatusBadge } from "./deal-status-config";
 import { getVigosPhoneLink } from "@/lib/utils";
 import { AppNavLink } from "@/components/ui/AppNavLink";
-import { buildDealRoutePath } from "@/lib/app-routes";
+import {
+  buildAppRoutePath,
+  buildDealRoutePath,
+  buildUrlWithSearchParams,
+} from "@/lib/app-routes";
 
 type DealResult = {
   id: string;
@@ -267,14 +271,17 @@ export function CrmSearchModal({
                     </a>
                   )}
                   {selectedContact.accountId && (
-                    <button
-                      type="button"
+                    <AppNavLink
+                      href={buildUrlWithSearchParams(
+                        buildAppRoutePath("contacts", { tabId: "companies" }),
+                        { account: selectedContact.accountId },
+                      )}
                       className="flex items-center gap-2 text-primary hover:underline"
-                      onClick={() => onOpenCompany(selectedContact.accountId!)}
+                      onNavigate={() => onOpenCompany(selectedContact.accountId!)}
                     >
                       <Building2 className="h-4 w-4" />
                       {selectedContact.accountName || "Abrir empresa"}
-                    </button>
+                    </AppNavLink>
                   )}
                 </div>
               </div>
@@ -368,16 +375,37 @@ export function CrmSearchModal({
                             </AppNavLink>
                           );
                         }
+                        if (key === "companies") {
+                          return (
+                            <AppNavLink
+                              key={item.id}
+                              href={buildUrlWithSearchParams(
+                                buildAppRoutePath("contacts", { tabId: "companies" }),
+                                { account: item.id },
+                              )}
+                              className="flex w-full items-start gap-2 rounded-lg px-2 py-2 text-left hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer"
+                              onNavigate={() => onOpenCompany(item.id)}
+                            >
+                              <Icon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+                              <span className="min-w-0 flex-1">
+                                <span className="block text-sm font-semibold text-foreground">
+                                  <Highlight text={name} query={trimmedQuery} />
+                                </span>
+                                {subtitle && (
+                                  <span className="block truncate text-xs text-muted-foreground">
+                                    {subtitle}
+                                  </span>
+                                )}
+                              </span>
+                            </AppNavLink>
+                          );
+                        }
                         return (
                           <button
                             key={item.id}
                             type="button"
                             className="flex w-full items-start gap-2 rounded-lg px-2 py-2 text-left hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer"
-                            onClick={() =>
-                              key === "companies"
-                                ? onOpenCompany(item.id)
-                                : setSelectedContact(item as ContactResult)
-                            }
+                            onClick={() => setSelectedContact(item as ContactResult)}
                           >
                             <Icon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
                             <span className="min-w-0 flex-1">

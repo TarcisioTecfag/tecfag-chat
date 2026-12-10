@@ -44,6 +44,16 @@ interface SystemTooltipProps extends Omit<
   delayDuration?: number;
 }
 
+const isTouchOrMobileViewport = (): boolean => {
+  if (typeof window === "undefined") return false;
+  if (window.innerWidth < 768) return true;
+  try {
+    return Boolean(window.matchMedia?.("(hover: none), (pointer: coarse)")?.matches);
+  } catch {
+    return false;
+  }
+};
+
 const SystemTooltip = ({
   content,
   children,
@@ -56,14 +66,26 @@ const SystemTooltip = ({
   const handleOpenChange = React.useCallback((nextOpen: boolean) => {
     if (
       nextOpen &&
-      typeof document !== "undefined" &&
-      document.body?.dataset?.crmInteracting === "true"
+      (isTouchOrMobileViewport() ||
+        (typeof document !== "undefined" &&
+          document.body?.dataset?.crmInteracting === "true"))
     ) {
       setOpen(false);
       return;
     }
     setOpen(nextOpen);
   }, []);
+
+  React.useEffect(() => {
+    if (!open || typeof window === "undefined") return;
+    const dismiss = () => setOpen(false);
+    window.addEventListener("touchstart", dismiss, { passive: true });
+    window.addEventListener("scroll", dismiss, { passive: true, capture: true });
+    return () => {
+      window.removeEventListener("touchstart", dismiss);
+      window.removeEventListener("scroll", dismiss, true);
+    };
+  }, [open]);
 
   if (!content) return <>{children}</>;
   return (

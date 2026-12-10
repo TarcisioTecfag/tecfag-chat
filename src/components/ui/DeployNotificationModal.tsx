@@ -52,15 +52,32 @@ function triggerHardReload(): void {
  * ou envio de mensagem em andamento.
  */
 export function DeployNotificationModal() {
-  const { tenant } = useChat();
+  const { tenant, isProfileModalOpen } = useChat();
   const persona = getAiPersona(tenant || "valem");
   const [hasNewDeploy, setHasNewDeploy] = useState(false);
-  const [isMinimized, setIsMinimized] = useState(false);
+  const [isMinimized, setIsMinimized] = useState(() =>
+    typeof window !== "undefined" ? window.innerWidth < 768 : false,
+  );
+  const [hasBlockingDialog, setHasBlockingDialog] = useState(false);
   const [remainingSeconds, setRemainingSeconds] = useState(DEPLOY_AUTO_RELOAD_SECONDS);
   const [isReloading, setIsReloading] = useState(false);
   const [activeHolds, setActiveHolds] = useState<ActiveDeployHold[]>(() =>
     getActiveDeployReloadHolds(),
   );
+
+  useEffect(() => {
+    if (!hasNewDeploy || typeof document === "undefined") return;
+    const checkOpenDialogs = () => {
+      const openDialog = document.querySelector(
+        '[role="dialog"], [role="alertdialog"], [data-modal-open="true"]',
+      );
+      setHasBlockingDialog(Boolean(openDialog) || Boolean(isProfileModalOpen));
+    };
+    checkOpenDialogs();
+    const observer = new MutationObserver(checkOpenDialogs);
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["role", "data-state"] });
+    return () => observer.disconnect();
+  }, [hasNewDeploy, isProfileModalOpen]);
 
   const initialVersionRef = useRef<string | null>(null);
   const deadlineMsRef = useRef<number | null>(null);
@@ -202,7 +219,7 @@ export function DeployNotificationModal() {
     return () => clearTimeout(timer);
   }, [hasNewDeploy, remainingSeconds, activeHolds, handleReload]);
 
-  if (!hasNewDeploy) return null;
+  if (!hasNewDeploy || hasBlockingDialog) return null;
 
   const isWaitingForHold = remainingSeconds === 0 && activeHolds.length > 0 && !isReloading;
   const isUrgent = remainingSeconds <= URGENT_THRESHOLD_SECONDS && !isWaitingForHold;

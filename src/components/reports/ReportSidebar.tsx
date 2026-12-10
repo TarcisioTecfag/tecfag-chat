@@ -4,6 +4,8 @@ import type { StoredReport } from "@/data/reports";
 import { groupReports, stageMeta, coverage } from "@/data/reports";
 import { signalStyles } from "./signal";
 import { SystemTooltip } from "@/components/ui/tooltip";
+import { AppNavLink } from "@/components/ui/AppNavLink";
+import { buildAppRoutePath, buildUrlWithSearchParams } from "@/lib/app-routes";
 import { cn } from "@/lib/utils";
 
 type KindFilter = "todos" | "Diário" | "Semanal";
@@ -44,31 +46,32 @@ export function ReportSidebar({
   const groups = useMemo(() => groupReports(filtered), [filtered]);
 
   return (
-    <aside className="panel flex flex-col rounded-2xl p-3">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+    <aside className="panel flex flex-col w-full max-w-full min-w-0 rounded-2xl p-3">
+      <div className="flex items-center justify-between gap-2 min-w-0">
+        <h2 className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground truncate">
           Arquivo de relatórios
         </h2>
-        <span className="font-mono text-[10px] text-muted-foreground">{coverage.total}</span>
+        <span className="font-mono text-[10px] text-muted-foreground shrink-0">{coverage.total}</span>
       </div>
 
-      <div className="relative mt-3">
+      <div className="relative mt-3 w-full max-w-full min-w-0">
         <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Buscar por período ou tema"
-          className="w-full rounded-lg border border-border bg-card/60 py-2 pl-8 pr-2 text-xs text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary/50"
+          className="w-full max-w-full min-w-0 min-h-10 md:min-h-9 rounded-lg border border-border bg-card/60 py-2 pl-8 pr-2 text-xs text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary/50"
         />
       </div>
 
-      <div className="mt-2 flex flex-wrap gap-1">
+      <div className="mt-2.5 flex flex-wrap gap-1.5">
         {(["todos", "Diário", "Semanal"] as KindFilter[]).map((k) => (
           <button
             key={k}
+            type="button"
             onClick={() => setKind(k)}
             className={cn(
-              "rounded-full border px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider transition-colors",
+              "min-h-9 inline-flex items-center justify-center rounded-full border px-3 py-1 text-[10px] font-semibold uppercase tracking-wider transition-colors",
               kind === k
                 ? "border-primary/40 bg-primary/10 text-primary"
                 : "border-border text-muted-foreground hover:text-foreground",
@@ -79,14 +82,15 @@ export function ReportSidebar({
         ))}
       </div>
       <div className="mt-1.5 flex flex-wrap items-center gap-1">
-        <Filter className="size-3 text-muted-foreground" />
+        <Filter className="size-3 text-muted-foreground shrink-0" />
         {(["todos", "pendentes", "enviados"] as StageFilter[]).map((s) => (
           <button
             key={s}
+            type="button"
             onClick={() => setStage(s)}
             className={cn(
-              "rounded-full px-2 py-0.5 text-[10px] capitalize transition-colors",
-              stage === s ? "bg-secondary text-foreground" : "text-muted-foreground hover:text-foreground",
+              "min-h-9 inline-flex items-center justify-center rounded-full px-2.5 py-1 text-[11px] capitalize transition-colors",
+              stage === s ? "bg-secondary text-foreground font-medium" : "text-muted-foreground hover:text-foreground",
             )}
           >
             {s}
@@ -94,29 +98,33 @@ export function ReportSidebar({
         ))}
       </div>
 
-      <div className="mt-3 max-h-[calc(100vh-330px)] space-y-3 overflow-y-auto pr-1">
+      <div className="mt-3 max-h-72 lg:max-h-[calc(100vh-330px)] space-y-3 overflow-y-auto overflow-x-hidden pr-1 min-w-0 max-w-full">
         {groups.map((group) => (
-          <div key={group.label}>
+          <div key={group.label} className="min-w-0 max-w-full">
             <p className="sticky top-0 z-10 bg-card/90 py-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground backdrop-blur">
               {group.label} · {group.items.length}
             </p>
-            <div className="space-y-1">
+            <div className="space-y-1 min-w-0 max-w-full">
               {group.items.map((report) => {
                 const active = report.id === activeId;
                 const Icon = report.kind === "Semanal" ? CalendarRange : CalendarDays;
                 const meta = stageMeta[report.stage];
                 return (
-                  <button
+                  <AppNavLink
                     key={report.id}
-                    onClick={() => onSelect(report.id)}
+                    href={buildUrlWithSearchParams(
+                      buildAppRoutePath("analytics", { tabId: "reports" }),
+                      { mode: "relatorio", report: report.id },
+                    )}
+                    onNavigate={() => onSelect(report.id)}
                     className={cn(
-                      "w-full rounded-lg border px-2.5 py-2 text-left transition-all",
+                      "block w-full max-w-full min-w-0 min-h-11 rounded-lg border px-2.5 py-2 text-left transition-all cursor-pointer",
                       active
                         ? "border-primary/50 bg-primary/10"
                         : "border-transparent hover:border-border hover:bg-card",
                     )}
                   >
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
                       <Icon
                         className={cn(
                           "size-3.5 shrink-0",
@@ -144,7 +152,7 @@ export function ReportSidebar({
                     <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
                       {report.headline}
                     </p>
-                  </button>
+                  </AppNavLink>
                 );
               })}
             </div>
@@ -155,8 +163,8 @@ export function ReportSidebar({
         )}
       </div>
 
-      <div className="mt-3 rounded-xl border border-dashed border-border p-2.5">
-        <div className="flex items-center justify-between gap-2">
+      <div className="mt-3 rounded-xl border border-dashed border-border p-2.5 min-w-0 max-w-full">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
             Próxima geração
           </p>
@@ -166,7 +174,7 @@ export function ReportSidebar({
                 type="button"
                 disabled={isGenerating}
                 onClick={() => onGenerateNow("daily")}
-                className="flex items-center gap-1 rounded-md border border-border bg-card/70 px-1.5 py-0.5 text-[10px] font-medium text-primary hover:border-primary/40 disabled:opacity-50"
+                className="inline-flex items-center gap-1 min-h-9 md:min-h-7 rounded-md border border-border bg-card/70 px-2.5 py-1 text-[10px] font-medium text-primary hover:border-primary/40 disabled:opacity-50"
               >
                 <RefreshCw className={cn("size-2.5", isGenerating && "animate-spin")} />
                 Gerar agora
@@ -175,7 +183,7 @@ export function ReportSidebar({
           ) : null}
         </div>
         <p className="mt-0.5 text-xs text-foreground">Hoje, 18:00 BRT · Diário</p>
-        <p className="text-[11px] text-muted-foreground">
+        <p className="text-[11px] text-muted-foreground break-words">
           Cobertura {coverage.firstDate} → {coverage.lastDate}
         </p>
       </div>

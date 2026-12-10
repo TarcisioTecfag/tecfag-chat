@@ -95,9 +95,9 @@ export function Login() {
       <motion.div
         layout
         transition={panelTransition}
-        className={`relative flex flex-col justify-between p-6 md:p-12 overflow-hidden bg-slate-950 text-white ${
+        className={`relative flex flex-col justify-between p-5 md:p-12 overflow-hidden bg-slate-950 text-white ${
           isValem ? "order-1 md:order-2" : "order-1 md:order-1"
-        } md:col-span-2 h-[36vh] min-h-[250px] max-h-[320px] md:h-full md:min-h-full md:max-h-none`}
+        } md:col-span-2 h-[23vh] min-h-[172px] max-h-[215px] md:h-full md:min-h-full md:max-h-none`}
       >
         {/* Fundo com a foto do Tecfag */}
         <div 
@@ -180,14 +180,14 @@ export function Login() {
         >
           
           {/* Cabeçalho */}
-          <div className="text-center md:text-left mb-6 md:mb-8">
+          <div className="text-center md:text-left mb-4 md:mb-8">
             {/* Logo do Tenant */}
-            <div className="relative h-14 md:h-16 w-full mb-4 md:mb-6 flex justify-center md:justify-start">
+            <div className="relative h-12 md:h-16 w-full mb-3 md:mb-6 flex justify-center md:justify-start">
               {/* Logo Tecfag */}
               <img
                 src="/logo_tecfag.png"
                 alt="Tecfag Logo"
-                className={`absolute h-14 md:h-16 w-auto object-contain rounded-xl shadow-[0_8px_30px_rgb(0,0,0,0.12)] border border-border bg-card p-2 transition-all duration-700 hover:scale-105 ${
+                className={`absolute h-12 md:h-16 w-auto object-contain rounded-xl shadow-[0_8px_30px_rgb(0,0,0,0.12)] border border-border bg-card p-1.5 md:p-2 transition-all duration-700 hover:scale-105 ${
                   activeTenant === "tecfag" ? "opacity-100 scale-100" : "opacity-0 scale-95 pointer-events-none"
                 }`}
               />
@@ -195,12 +195,12 @@ export function Login() {
               <img
                 src="/logo_valem.jpg"
                 alt="Valem Logo"
-                className={`absolute h-14 md:h-16 w-auto object-contain rounded-xl shadow-[0_8px_30px_rgb(0,0,0,0.12)] border border-border bg-card p-2 transition-all duration-700 hover:scale-105 ${
+                className={`absolute h-12 md:h-16 w-auto object-contain rounded-xl shadow-[0_8px_30px_rgb(0,0,0,0.12)] border border-border bg-card p-1.5 md:p-2 transition-all duration-700 hover:scale-105 ${
                   activeTenant === "valem" ? "opacity-100 scale-100" : "opacity-0 scale-95 pointer-events-none"
                 }`}
               />
             </div>
-            <h2 className="text-2xl md:text-3xl font-extrabold tracking-tight text-foreground mb-2 md:mb-2.5">
+            <h2 className="text-xl md:text-3xl font-extrabold tracking-tight text-foreground mb-1.5 md:mb-2.5">
               Boas-vindas de volta
             </h2>
             <p className="text-xs md:text-sm text-muted-foreground leading-relaxed">
@@ -211,7 +211,7 @@ export function Login() {
           </div>
 
           {/* Seletor Explícito de Empresa / Tenant */}
-          <div className="mb-4">
+          <div className="mb-3.5 md:mb-4">
             <label className="block text-[10px] font-extrabold uppercase text-muted-foreground tracking-wider mb-1.5 text-center md:text-left">
               Selecione a Empresa
             </label>
@@ -219,7 +219,7 @@ export function Login() {
               <button
                 type="button"
                 onClick={() => setSelectedTenant("tecfag")}
-                className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-xs font-bold transition-all duration-300 cursor-pointer ${
+                className={`flex items-center justify-center gap-2 min-h-11 md:min-h-0 py-2.5 px-3 rounded-lg text-xs font-bold transition-all duration-300 cursor-pointer ${
                   selectedTenant === "tecfag"
                     ? "bg-[#df3d3d] text-white shadow-md shadow-red-500/20"
                     : "text-muted-foreground hover:text-foreground hover:bg-muted"
@@ -231,7 +231,7 @@ export function Login() {
               <button
                 type="button"
                 onClick={() => setSelectedTenant("valem")}
-                className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-xs font-bold transition-all duration-300 cursor-pointer ${
+                className={`flex items-center justify-center gap-2 min-h-11 md:min-h-0 py-2.5 px-3 rounded-lg text-xs font-bold transition-all duration-300 cursor-pointer ${
                   selectedTenant === "valem"
                     ? "bg-[#2dc4a0] text-white shadow-md shadow-emerald-500/20"
                     : "text-muted-foreground hover:text-foreground hover:bg-muted"
@@ -244,15 +244,18 @@ export function Login() {
           </div>
 
           {/* Formulário */}
-          <form onSubmit={handleSubmit} className="space-y-3.5 md:space-y-4">
+          <form onSubmit={handleSubmit} className="space-y-3 md:space-y-4">
             
             {/* Input E-mail */}
             <div className="relative border border-border rounded-xl px-4 py-2 md:px-4 md:py-2.5 bg-muted/30 transition-all duration-500 focus-within:border-[var(--primary)] focus-within:ring-2 focus-within:ring-[var(--primary)]/10">
-              <label className="block text-[10px] font-extrabold uppercase text-muted-foreground tracking-wider mb-0.5">
+              <label htmlFor="login-email" className="block text-[10px] font-extrabold uppercase text-muted-foreground tracking-wider mb-0.5">
                 E-mail
               </label>
               <input
+                id="login-email"
                 type="email"
+                autoComplete="email"
+                inputMode="email"
                 value={email}
                 onChange={(e) => handleEmailChange(e.target.value)}
                 placeholder={activeTenant === "valem" ? "atendente@valem.com.br" : "exemplo@tecfag.com.br"}
@@ -263,13 +266,15 @@ export function Login() {
             </div>
 
             {/* Input Senha */}
-            <div className="relative border border-border rounded-xl px-4 py-2 md:px-4 md:py-2.5 bg-muted/30 transition-all duration-500 focus-within:border-[var(--primary)] focus-within:ring-2 focus-within:ring-[var(--primary)]/10">
-              <label className="block text-[10px] font-extrabold uppercase text-muted-foreground tracking-wider mb-0.5">
+            <div className="relative border border-border rounded-xl pl-4 pr-1.5 py-1.5 md:px-4 md:py-2.5 bg-muted/30 transition-all duration-500 focus-within:border-[var(--primary)] focus-within:ring-2 focus-within:ring-[var(--primary)]/10">
+              <label htmlFor="login-password" className="block text-[10px] font-extrabold uppercase text-muted-foreground tracking-wider mb-0.5">
                 Senha
               </label>
               <div className="flex items-center">
                 <input
+                  id="login-password"
                   type={showPassword ? "text" : "password"}
+                  autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
@@ -279,56 +284,66 @@ export function Login() {
                 />
                 <button
                   type="button"
+                  aria-label={showPassword ? "Ocultar senha" : "Mostrar senha"}
                   onClick={() => setShowPassword(!showPassword)}
-                  className="text-muted-foreground hover:text-foreground focus:outline-none ml-2 transition-colors duration-500"
+                  className="inline-flex items-center justify-center min-h-11 min-w-11 md:min-h-8 md:min-w-8 -my-1.5 md:my-0 rounded-lg text-muted-foreground hover:text-foreground focus:outline-none ml-1 transition-colors duration-500 cursor-pointer"
                 >
                   {showPassword ? <EyeOff className="h-4.5 w-4.5" /> : <Eye className="h-4.5 w-4.5" />}
                 </button>
               </div>
             </div>
 
-            {/* Esqueceu a Senha */}
-            <div className="text-left py-0.5 md:py-1">
+            {/* Esqueceu a Senha & Lembrar Dados de Acesso */}
+            <div className="flex items-center justify-between gap-2 border-b border-line pb-1">
               <a
                 href="https://teams.microsoft.com/l/chat/0/0?users=suporte2@tecfag.com.br&message=Olá,%20preciso%20de%20ajuda%20para%20recuperar%20minha%20senha%20no%20sistema."
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-xs font-bold text-[var(--primary)] hover:text-[var(--primary-hover)] transition-all duration-500"
+                className="inline-flex items-center min-h-11 text-xs font-bold text-[var(--primary)] hover:text-[var(--primary-hover)] transition-all duration-500"
               >
                 Esqueceu a senha?
               </a>
-            </div>
 
-            {/* Lembrar Dados de Acesso */}
-            <div className="flex items-center justify-between py-1.5 md:py-2 border-b border-line">
-              <span className="text-xs text-muted-foreground font-medium">Lembrar dados de acesso</span>
-              <button
-                type="button"
-                onClick={() => setRememberMe(!rememberMe)}
-                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-all duration-500 ease-in-out focus:outline-none ${
-                  rememberMe ? "bg-[var(--primary)]" : "bg-muted"
-                }`}
-              >
-                <span
-                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-md ring-0 transition duration-500 ease-in-out ${
-                    rememberMe ? "translate-x-5" : "translate-x-0"
-                  }`}
-                />
-              </button>
+              <div className="flex items-center gap-2">
+                <span id="remember-access-label" className="text-xs text-muted-foreground font-medium">
+                  Lembrar acesso
+                </span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={rememberMe}
+                  aria-labelledby="remember-access-label"
+                  aria-label="Lembrar dados de acesso"
+                  onClick={() => setRememberMe(!rememberMe)}
+                  className="inline-flex items-center justify-center min-h-11 min-w-11 cursor-pointer focus:outline-none"
+                >
+                  <span
+                    className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-all duration-500 ease-in-out ${
+                      rememberMe ? "bg-[var(--primary)]" : "bg-muted"
+                    }`}
+                  >
+                    <span
+                      className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-md ring-0 transition duration-500 ease-in-out ${
+                        rememberMe ? "translate-x-5" : "translate-x-0"
+                      }`}
+                    />
+                  </span>
+                </button>
+              </div>
             </div>
 
             {/* Botão Entrar */}
             <button
               type="submit"
               disabled={isLoading}
-              className="w-full bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-white text-sm font-bold py-3.5 px-4 rounded-xl md:rounded-2xl shadow-sm transition-all duration-500 ease-in-out focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/50 focus:ring-offset-2 disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer mt-4 md:mt-6"
+              className="w-full bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-white text-sm font-bold min-h-12 py-3 px-4 rounded-xl md:rounded-2xl shadow-sm transition-all duration-500 ease-in-out focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/50 focus:ring-offset-2 disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer mt-2 md:mt-6"
             >
               {isLoading ? "Entrando..." : "Entrar"}
             </button>
           </form>
 
           {/* Divisor OU */}
-          <div className="flex items-center my-4 md:my-6">
+          <div className="flex items-center my-2.5 md:my-6">
             <div className="flex-1 h-[1px] bg-line"></div>
             <span className="px-3.5 text-[10px] font-extrabold text-muted-foreground uppercase tracking-wider">
               ou
@@ -341,7 +356,7 @@ export function Login() {
             href="https://teams.microsoft.com/l/chat/0/0?users=suporte2@tecfag.com.br"
             target="_blank"
             rel="noopener noreferrer"
-            className="w-full flex items-center justify-center gap-3 bg-muted hover:bg-muted/80 text-foreground text-sm font-bold py-3.5 px-4 rounded-xl md:rounded-2xl border border-border transition-all duration-500 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:ring-offset-1 cursor-pointer decoration-none"
+            className="w-full flex items-center justify-center gap-3 bg-muted hover:bg-muted/80 text-foreground text-sm font-bold min-h-11 py-2.5 md:py-3.5 px-4 rounded-xl md:rounded-2xl border border-border transition-all duration-500 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:ring-offset-1 cursor-pointer decoration-none"
           >
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" fill="currentColor" className="text-[#6264A7] transition-colors duration-500" viewBox="0 0 16 16">
               <path d="M9.186 4.797a2.42 2.42 0 1 0-2.86-2.448h1.178c.929 0 1.682.753 1.682 1.682zm-4.295 7.738h2.613c.929 0 1.682-.753 1.682-1.682V5.58h2.783a.7.7 0 0 1 .682.716v4.294a4.197 4.197 0 0 1-4.093 4.293c-1.618-.04-3-.99-3.667-2.35Zm10.737-9.372a1.674 1.674 0 1 1-3.349 0 1.674 1.674 0 0 1 3.349 0m-2.238 9.488-.12-.002a5.2 5.2 0 0 0 .381-2.07V6.306a1.7 1.7 0 0 0-.15-.725h1.792c.39 0 .707.317.707.707v3.765a2.6 2.6 0 0 1-2.598 2.598z"/>
@@ -351,14 +366,14 @@ export function Login() {
           </a>
 
           {/* Cadastro */}
-          <div className="text-center mt-6 md:mt-8">
-            <p className="text-xs text-muted-foreground font-medium">
-              Não tem uma conta?{" "}
+          <div className="text-center mt-2 md:mt-8">
+            <p className="text-xs text-muted-foreground font-medium flex items-center justify-center">
+              <span>Não tem uma conta?</span>
               <a
                 href="https://teams.microsoft.com/l/chat/0/0?users=suporte2@tecfag.com.br&message=Olá,%20gostaria%20de%20solicitar%20a%20criação%20de%20uma%20conta%20de%20operador%20no%20sistema."
                 target="_blank"
                 rel="noopener noreferrer"
-                className="font-bold text-[var(--primary)] hover:text-[var(--primary-hover)] transition-all duration-500 ml-1"
+                className="inline-flex items-center min-h-11 px-1.5 font-bold text-[var(--primary)] hover:text-[var(--primary-hover)] transition-all duration-500 ml-0.5"
               >
                 Cadastre-se
               </a>

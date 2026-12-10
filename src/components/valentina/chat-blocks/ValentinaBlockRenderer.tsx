@@ -11,6 +11,8 @@ import {
   ArrowDownRight, ArrowUpRight, Download, Minus, MessageSquareQuote, Sparkles, AlertTriangle, UserCheck, ArrowRight, Lightbulb,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { AppNavLink } from "@/components/ui/AppNavLink";
+import { buildAppRoutePath, buildDealRoutePath } from "@/lib/app-routes";
 import type {
   ChartBlock, ExcerptBlock, InsightBlock, ValentinaMessageBlock, ReportBlock, LeadCardBlock, SlaAlertBlock,
 } from "./valentina-chat-types";
@@ -256,6 +258,9 @@ function ExcerptRender({ block }: { block: ExcerptBlock }) {
 }
 
 function LeadCardRender({ block }: { block: LeadCardBlock }) {
+  const crmHref = block.data.dealId
+    ? buildDealRoutePath(block.data.dealId, { from: "valentina" })
+    : buildAppRoutePath("crm");
   return (
     <div className="my-2 rounded-2xl border border-primary/30 bg-primary-soft/70 p-3.5 text-xs shadow-sm">
       <div className="flex items-center gap-2 mb-2">
@@ -267,9 +272,15 @@ function LeadCardRender({ block }: { block: LeadCardBlock }) {
         <p><span className="font-semibold text-muted-foreground">Empresa:</span> {block.data.company || "—"}</p>
         {block.data.score && <p><span className="font-semibold text-muted-foreground">Score:</span> {block.data.score}/100</p>}
       </div>
-      <button className="mt-2.5 flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-[11px] font-bold text-primary-foreground hover:opacity-90 transition cursor-pointer">
+      <AppNavLink
+        href={crmHref}
+        onNavigate={() => {
+          window.location.href = crmHref;
+        }}
+        className="mt-2.5 inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-[11px] font-bold text-primary-foreground hover:opacity-90 transition cursor-pointer"
+      >
         <ArrowRight className="h-3 w-3" /> Ver Detalhes no CRM
-      </button>
+      </AppNavLink>
     </div>
   );
 }

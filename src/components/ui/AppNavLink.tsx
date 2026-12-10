@@ -9,6 +9,72 @@ export interface AppNavLinkProps
   disabled?: boolean;
   /** Impede propagação para containers pai clicáveis (ex.: botão dentro de um card clicável). */
   stopPropagation?: boolean;
+  /** Sinaliza explicitamente que esta aba/link está ativo para auto-centralização horizontal no mobile. */
+  isActive?: boolean;
+}
+
+/**
+ * Centraliza horizontalmente uma aba ativa dentro do ancestral rolável horizontal mais próximo
+ * sem provocar saltos verticais na página.
+ */
+export function scrollElementIntoHorizontalStrip(el: HTMLElement | null): void {
+  if (!el || typeof window === "undefined") return;
+  let parent = el.parentElement;
+  let depth = 0;
+  while (parent && depth < 4) {
+    const overflowX = window.getComputedStyle(parent).overflowX;
+    if (
+      (overflowX === "auto" || overflowX === "scroll") &&
+      parent.scrollWidth > parent.clientWidth + 4
+    ) {
+      const parentRect = parent.getBoundingClientRect();
+      const elRect = el.getBoundingClientRect();
+      const delta =
+        elRect.left - parentRect.left - (parentRect.width / 2 - elRect.width / 2);
+      if (Math.abs(delta) > 8) {
+        parent.scrollTo({
+          left: Math.max(0, parent.scrollLeft + delta),
+          behavior: "smooth",
+        });
+      }
+      return;
+    }
+    parent = parent.parentElement;
+    depth += 1;
+  }
+}
+
+function isHrefCurrentlyActive(href: string): boolean {
+  if (typeof window === "undefined" || !href || !href.startsWith("/")) return false;
+  try {
+    const url = new URL(href, window.location.origin);
+    if (url.pathname !== window.location.pathname) return false;
+    if (url.search && url.search !== window.location.search) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Hook utilitário para barras de sub-abas baseadas em `<button>` (sem URL própria):
+ * rola suavemente o item `[data-active-tab="true"]` ou `[aria-selected="true"]` para a área visível.
+ */
+export function useHorizontalActiveTabScroll<T extends HTMLElement = HTMLDivElement>(
+  activeKey: string | number | boolean | null | undefined,
+): React.RefObject<T | null> {
+  const containerRef = React.useRef<T | null>(null);
+  React.useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const activeEl = container.querySelector<HTMLElement>(
+      '[data-active-tab="true"], [aria-selected="true"], [aria-current="page"]',
+    );
+    if (activeEl) {
+      scrollElementIntoHorizontalStrip(activeEl);
+    }
+  }, [activeKey]);
+  return containerRef;
 }
 
 /**
@@ -28,10 +94,32 @@ export const AppNavLink = React.forwardRef<HTMLAnchorElement, AppNavLinkProps>(
       disabled = false,
       draggable = false,
       stopPropagation = false,
+      isActive,
       ...rest
     },
     ref,
   ) {
+    const innerRef = React.useRef<HTMLAnchorElement | null>(null);
+    const setRefs = React.useCallback(
+      (node: HTMLAnchorElement | null) => {
+        innerRef.current = node;
+        if (typeof ref === "function") ref(node);
+        else if (ref) (ref as React.MutableRefObject<HTMLAnchorElement | null>).current = node;
+      },
+      [ref],
+    );
+
+    const resolvedActive =
+      isActive ??
+      (rest["aria-current"] === "page" || isHrefCurrentlyActive(href));
+
+    React.useEffect(() => {
+      if (!resolvedActive || !innerRef.current) return;
+      const frame = window.requestAnimationFrame(() => {
+        scrollElementIntoHorizontalStrip(innerRef.current);
+      });
+      return () => window.cancelAnimationFrame(frame);
+    }, [resolvedActive, href, rest.className]);
     const handleClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
       if (stopPropagation) {
         event.stopPropagation();
@@ -67,10 +155,11 @@ export const AppNavLink = React.forwardRef<HTMLAnchorElement, AppNavLinkProps>(
 
     return (
       <a
-        ref={ref}
+        ref={setRefs}
         href={disabled ? undefined : href}
         draggable={draggable}
         aria-disabled={disabled || undefined}
+        aria-current={resolvedActive ? "page" : rest["aria-current"]}
         tabIndex={disabled ? -1 : rest.tabIndex}
         onClick={handleClick}
         onAuxClick={handleAuxClick}

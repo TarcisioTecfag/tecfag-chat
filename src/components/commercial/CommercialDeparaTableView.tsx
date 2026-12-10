@@ -88,7 +88,7 @@ export const CommercialDeparaTableView = React.memo(function CommercialDeparaTab
             <span>{team.teamName}</span>
           </div>
 
-          <div className={`flex items-center gap-2 font-mono ${density.teamSummary}`}>
+          <div className={`flex flex-wrap items-center gap-x-2 gap-y-1 font-mono ${density.teamSummary}`}>
             <span className="text-slate-500 dark:text-zinc-400">Meta:</span>
             <span className="font-bold text-emerald-700 dark:text-emerald-400">{formatDeparaMeta(team.metaTotal)}</span>
             <span className="text-slate-300 dark:text-zinc-600">-</span>
@@ -101,28 +101,28 @@ export const CommercialDeparaTableView = React.memo(function CommercialDeparaTab
         </div>
 
         {/* Tabela de Dados De-Para com larguras proporcionais escalonadas por cor */}
-        <div className="overflow-x-auto rounded-[4px] border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/70 shadow-sm scrollbar-none">
-          <table className="table-fixed w-full border-collapse text-left text-xs">
+        <div className="w-full overflow-x-auto rounded-[4px] border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/70 shadow-sm scrollbar-thin md:scrollbar-none">
+          <table className="table-auto lg:table-fixed w-full min-w-[880px] border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-slate-200 dark:border-zinc-800 bg-slate-100 dark:bg-zinc-900/90 text-[10px] font-mono font-bold uppercase tracking-wider text-slate-600 dark:text-zinc-400">
-                <th className={`${density.headerPy} px-2 sm:px-3 font-semibold text-slate-800 dark:text-zinc-300 w-[11%] min-w-[120px]`}>
+                <th className={`${density.headerPy} px-2 sm:px-3 font-semibold text-slate-800 dark:text-zinc-300 lg:w-[11%] min-w-[180px] lg:min-w-[120px] whitespace-nowrap`}>
                   VENDEDOR / META
                 </th>
                 {DEPARA_TIERS.map((tier) => (
                   <th
                     key={tier.key}
                     onClick={() => onHeaderTierClick?.(tier.key)}
-                    className={`${density.headerPy} px-1 text-center font-mono hover:text-slate-900 dark:hover:text-white cursor-pointer transition-colors ${tier.colWidth}`}
+                    className={`${density.headerPy} px-1.5 lg:px-1 text-center font-mono hover:text-slate-900 dark:hover:text-white cursor-pointer transition-colors min-w-[96px] lg:min-w-0 ${tier.colWidth}`}
                   >
-                    <div className="font-bold text-slate-800 dark:text-zinc-200 tracking-wider text-[10px] sm:text-[11px] xl:text-xs">
+                    <div className="font-bold text-slate-800 dark:text-zinc-200 tracking-wider text-[10px] sm:text-[11px] xl:text-xs whitespace-nowrap">
                       {tier.daysLabel}
                     </div>
-                    <div className="text-[8.5px] sm:text-[9px] font-medium text-slate-500 dark:text-zinc-400 tracking-normal mt-0.5">
+                    <div className="text-[8.5px] sm:text-[9px] font-medium text-slate-500 dark:text-zinc-400 tracking-normal mt-0.5 whitespace-nowrap">
                       {tier.thresholdLabel}
                     </div>
                   </th>
                 ))}
-                <th className={`${density.headerPy} px-1.5 sm:px-2 text-center font-mono font-bold text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/25 border-l border-slate-200 dark:border-zinc-800 w-[6%] min-w-[70px]`}>
+                <th className={`${density.headerPy} px-2 text-center font-mono font-bold text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/25 border-l border-slate-200 dark:border-zinc-800 lg:w-[6%] min-w-[105px] lg:min-w-[70px] whitespace-nowrap`}>
                   TOTAL MADURO
                 </th>
               </tr>
@@ -133,7 +133,7 @@ export const CommercialDeparaTableView = React.memo(function CommercialDeparaTab
                   {/* Coluna Vendedor / Meta */}
                   <td
                     onClick={() => onCellClick(seller, "all")}
-                    className={`${density.rowPy} px-2 sm:px-3 cursor-pointer hover:bg-slate-100/50 dark:hover:bg-zinc-800/30 transition-colors w-[11%] min-w-[120px]`}
+                    className={`${density.rowPy} px-2 sm:px-3 cursor-pointer hover:bg-slate-100/50 dark:hover:bg-zinc-800/30 transition-colors lg:w-[11%] min-w-[180px] lg:min-w-[120px]`}
                   >
                     <div className="flex items-center gap-2">
                       {/* Avatar Angular */}
@@ -181,7 +181,7 @@ export const CommercialDeparaTableView = React.memo(function CommercialDeparaTab
                     return (
                       <td
                         key={tier.key}
-                        className={`${density.tierPy} px-1 text-center align-middle ${tier.colWidth}`}
+                        className={`${density.tierPy} px-1 text-center align-middle min-w-[96px] lg:min-w-0 ${tier.colWidth}`}
                       >
                         {is90d ? (
                           /* Célula 90D: Barra Verde Maior + Botão de Tarefas */
@@ -192,7 +192,7 @@ export const CommercialDeparaTableView = React.memo(function CommercialDeparaTab
                               whileTap={{ scale: 0.975 }}
                               transition={{ duration: 0.12 }}
                               onClick={() => onCellClick(seller, "tier_90d")}
-                              className={`flex-1 w-full bg-[#047857] hover:bg-[#059669] text-white ${density.tierBtnPy} rounded-[2px] shadow-sm font-mono font-bold text-xs xl:text-sm tracking-wide uppercase cursor-pointer text-center flex items-center justify-center`}
+                              className={`flex-1 w-full bg-[#047857] hover:bg-[#059669] text-white ${density.tierBtnPy} rounded-[2px] shadow-sm font-mono font-bold text-xs xl:text-sm tracking-wide uppercase cursor-pointer text-center flex items-center justify-center whitespace-nowrap`}
                             >
                               {tierData.formatted}
                             </motion.button>
@@ -210,7 +210,7 @@ export const CommercialDeparaTableView = React.memo(function CommercialDeparaTab
                                   onCellClick(seller, "all");
                                 }
                               }}
-                              title={`${seller.tasksCount} tarefas em aberto`}
+                              aria-label={`${seller.tasksCount} tarefas em aberto`}
                               className="shrink-0 inline-flex items-center justify-center gap-1 rounded-[2px] border border-slate-300 dark:border-zinc-700/60 bg-slate-100 hover:bg-slate-200 dark:bg-zinc-800/90 dark:hover:bg-zinc-700 text-slate-700 dark:text-zinc-200 px-2 py-1 sm:py-1.5 text-[10px] sm:text-xs font-mono font-bold transition-colors cursor-pointer shadow-sm"
                             >
                               <ClipboardList className="h-3 w-3 text-slate-500 dark:text-zinc-400" />
@@ -225,7 +225,7 @@ export const CommercialDeparaTableView = React.memo(function CommercialDeparaTab
                             whileTap={{ scale: 0.975 }}
                             transition={{ duration: 0.12 }}
                             onClick={() => onCellClick(seller, tier.key)}
-                            className={`w-full ${tier.colorClass} ${density.tierBtnPy} rounded-[2px] shadow-sm font-mono font-bold text-xs xl:text-sm tracking-wide uppercase cursor-pointer text-center flex items-center justify-center`}
+                            className={`w-full ${tier.colorClass} ${density.tierBtnPy} rounded-[2px] shadow-sm font-mono font-bold text-xs xl:text-sm tracking-wide uppercase cursor-pointer text-center flex items-center justify-center whitespace-nowrap`}
                           >
                             {tierData.formatted}
                           </motion.button>
@@ -237,7 +237,7 @@ export const CommercialDeparaTableView = React.memo(function CommercialDeparaTab
                   {/* Coluna Total Maduro */}
                   <td
                     onClick={() => onCellClick(seller, "all")}
-                    className={`${density.tierPy} px-1.5 text-center bg-emerald-50/50 dark:bg-emerald-950/15 border-l border-slate-200 dark:border-zinc-800 hover:bg-emerald-100/60 dark:hover:bg-emerald-950/30 cursor-pointer transition-all align-middle w-[6%] min-w-[70px]`}
+                    className={`${density.tierPy} px-1.5 text-center bg-emerald-50/50 dark:bg-emerald-950/15 border-l border-slate-200 dark:border-zinc-800 hover:bg-emerald-100/60 dark:hover:bg-emerald-950/30 cursor-pointer transition-all align-middle lg:w-[6%] min-w-[105px] lg:min-w-[70px] whitespace-nowrap`}
                   >
                     <div className={`font-mono font-black ${density.totalText} text-emerald-700 dark:text-emerald-400 leading-tight`}>
                       {formatDeparaMeta(seller.totalMaduroValue)}
@@ -258,7 +258,7 @@ export const CommercialDeparaTableView = React.memo(function CommercialDeparaTab
   };
 
   return (
-    <div className="w-full h-full flex flex-col justify-between py-1 select-none">
+    <div className="w-full h-auto md:h-full flex flex-col justify-start md:justify-between gap-3 md:gap-0 py-1 select-none">
       {/* ─── TAG DA TELA 2 ─── */}
       <div className="shrink-0 flex items-center gap-2 px-1 pt-0.5 pb-0.5">
         <span className="flex h-4 w-4 items-center justify-center rounded-[2px] bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-500/30 text-red-600 dark:text-red-500 font-mono text-[10px] font-black">

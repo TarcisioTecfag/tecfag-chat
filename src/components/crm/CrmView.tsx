@@ -16,6 +16,8 @@ import { CrmQuickCreateDialog, CrmQuickCreateKind } from "./CrmQuickCreateDialog
 import { CrmSearchModal } from "./CrmSearchModal";
 import { AccountDetailModal } from "./AccountDetailModal";
 import { AdvancedFiltersModal, AdvancedFiltersState } from "./AdvancedFiltersModal";
+import { CrmReportsModal } from "./CrmReportsModal";
+import { PipelineSettingsModal } from "./PipelineSettingsModal";
 import { SaleCelebrationModal, type SaleCelebrationData } from "./SaleCelebrationModal";
 import { toast } from "sonner";
 import { useNavigate } from "@tanstack/react-router";
@@ -150,6 +152,7 @@ const CRM_SNAPSHOT_TTL_MS = 10 * 60 * 1000;
 export function CrmView() {
   const {
     tenant,
+    sessionRole,
     currentOperatorId,
     operators: globalOperators,
     operatorProfile,
@@ -158,7 +161,30 @@ export function CrmView() {
     setActiveView,
     setSelectedChatId,
   } = useChat();
-  const { canCreateDeals, canDeleteDeals } = usePermissions();
+  const {
+    permissions,
+    canAccessView,
+    canCreateDeals,
+    canDeleteDeals,
+    canExportDeals,
+    canViewAllChats,
+    canViewAllDeals,
+    canManageRodizio,
+  } = usePermissions();
+  const canConfigurePipeline = canAccessView("settings");
+  const canAccessCrmReports =
+    sessionRole === "admin" ||
+    (canExportDeals && (canViewAllChats || canViewAllDeals)) ||
+    Boolean(
+      permissions?.valentina?.canAccessRodizio ||
+        canManageRodizio ||
+        permissions?.valentina?.canAccessSdr ||
+        permissions?.valentina?.canManageSdr ||
+        permissions?.analytics?.canAccessSla ||
+        permissions?.analytics?.canAccessQuality ||
+        permissions?.monitor?.canAccessAudits ||
+        permissions?.monitor?.canAccessMarketingAudit,
+    );
   const navigate = useNavigate();
   const snapshotKey = `${tenant}:${currentOperatorId}`;
   const initialSnapshot = useRef<CrmViewSnapshot | null>(
@@ -186,8 +212,10 @@ export function CrmView() {
   dealsRef.current = deals;
   const loadingStagesRef = useRef<Set<string>>(new Set());
 
-  // Painel de filtros
+  // Painel de filtros e modais de gestão do CRM (acessíveis também no mobile)
   const [isAdvancedFiltersOpen, setIsAdvancedFiltersOpen] = useState(false);
+  const [isReportsModalOpen, setIsReportsModalOpen] = useState(false);
+  const [isPipelineSettingsModalOpen, setIsPipelineSettingsModalOpen] = useState(false);
 
   // Filtros Globais Compartilhados entre Kanban e Lista (URL explícita tem precedência sobre localStorage)
   const [viewMode, setViewMode] = useState<"kanban" | "list">(() => {
@@ -1085,6 +1113,10 @@ export function CrmView() {
             setTaskModalDeal(null);
             setIsTaskModalOpen(true);
           }}
+          onOpenReports={canAccessCrmReports ? () => setIsReportsModalOpen(true) : undefined}
+          onOpenPipelineSettings={
+            canConfigurePipeline ? () => setIsPipelineSettingsModalOpen(true) : undefined
+          }
         />
       </div>
 
@@ -1093,7 +1125,7 @@ export function CrmView() {
         {loading && deals.length === 0 && !debouncedSearchQuery ? (
           <CrmKanbanSkeleton />
         ) : !activePipeline ? (
-          <div className="flex h-full w-full items-center justify-center p-8 text-center pr-5">
+          <div className="flex h-full w-full items-center justify-center p-8 text-center pr-0 md:pr-5">
             <div className="max-w-md space-y-3">
               <AlertCircle className="mx-auto h-10 w-10 text-muted-foreground/60" />
               <h3 className="text-sm font-bold text-foreground">Nenhum funil disponível</h3>
@@ -1135,7 +1167,7 @@ export function CrmView() {
             />
           </div>
         ) : (
-          <div key="crm-list-view" className="h-full w-full pr-5 pb-5 animate-in fade-in-50 duration-200">
+          <div key="crm-list-view" className="h-full w-full pr-0 md:pr-5 pb-16 md:pb-5 animate-in fade-in-50 duration-200">
             <DealList
               deals={deals}
               stages={activeStages}
@@ -1299,6 +1331,26 @@ export function CrmView() {
           fetchStagesSummary();
         }}
       />
+
+      {canAccessCrmReports && (
+        <CrmReportsModal
+          isOpen={isReportsModalOpen}
+          onClose={() => setIsReportsModalOpen(false)}
+        />
+      )}
+
+      {canConfigurePipeline && (
+        <PipelineSettingsModal
+          isOpen={isPipelineSettingsModalOpen}
+          onClose={() => setIsPipelineSettingsModalOpen(false)}
+          selectedPipelineId={selectedPipelineId}
+          onPipelinesChanged={() => {
+            fetchPipelines();
+            fetchDeals();
+            fetchStagesSummary();
+          }}
+        />
+      )}
     </div>
   );
 }

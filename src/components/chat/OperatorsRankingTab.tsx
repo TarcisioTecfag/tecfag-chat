@@ -3,6 +3,13 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Clock, Eye, ClipboardCheck, ChevronRight, Camera, Loader2 } from "lucide-react";
 import { enhanceLegacyAvatarSrc, compressAvatarFile } from "@/lib/avatar-image";
 import { SystemTooltip } from "@/components/ui/tooltip";
+import { AppNavLink, MotionAppNavLink } from "@/components/ui/AppNavLink";
+import {
+  buildAppRoutePath,
+  buildUrlWithSearchParams,
+  readUrlSearchParam,
+  useSyncSearchParamWithState,
+} from "@/lib/app-routes";
 import { toast } from "sonner";
 
 // ── Tipos ───────────────────────────────────────────────────────────────────
@@ -486,8 +493,22 @@ export function OperatorsRankingTab({
   onSelectAudit: (auditId: string) => void;
   onOpenHistory: (operatorId: string, operatorName: string) => void;
 }) {
-  const [selecionadoId, setSelecionadoId] = useState<string | null>(null);
-  const [showOccurrences, setShowOccurrences] = useState(false);
+  const [selecionadoId, setSelecionadoId] = useState<string | null>(
+    () => readUrlSearchParam("operator") ?? null,
+  );
+  const [showOccurrences, setShowOccurrences] = useState(
+    () => readUrlSearchParam("occurrences") === "1",
+  );
+  useSyncSearchParamWithState("operator", selecionadoId, (next) =>
+    setSelecionadoId(next || null),
+  );
+  useSyncSearchParamWithState(
+    "occurrences",
+    showOccurrences ? "1" : null,
+    (next) => setShowOccurrences(next === "1"),
+  );
+  const operatorsBasePath = buildAppRoutePath("monitor", { tabId: "operators" });
+  const auditsBasePath = buildAppRoutePath("monitor", { tabId: "audits" });
   const [localAvatarOverrides, setLocalAvatarOverrides] = useState<Record<string, string>>({});
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
 
@@ -656,11 +677,14 @@ export function OperatorsRankingTab({
 
               return (
                 <li key={op.operatorId}>
-                  <motion.button
-                    type="button"
+                  <MotionAppNavLink
+                    href={buildUrlWithSearchParams(operatorsBasePath, {
+                      operator: op.operatorId,
+                      occurrences: null,
+                    })}
                     whileHover={{ x: 2 }}
                     whileTap={{ scale: 0.99 }}
-                    onClick={() => {
+                    onNavigate={() => {
                       setSelecionadoId(op.operatorId);
                       setShowOccurrences(false);
                     }}
@@ -724,7 +748,7 @@ export function OperatorsRankingTab({
                         {trendText}
                       </span>
                     </span>
-                  </motion.button>
+                  </MotionAppNavLink>
                 </li>
               );
             })}
@@ -793,22 +817,28 @@ export function OperatorsRankingTab({
                       : (atual.roleSubtitle ?? "Consultor(a) Comercial • Comercial")}
                   </p>
                   <div className="mt-4 flex flex-wrap gap-3">
-                    <button
-                      type="button"
-                      onClick={() => setShowOccurrences(!showOccurrences)}
+                    <AppNavLink
+                      href={buildUrlWithSearchParams(operatorsBasePath, {
+                        operator: atual.operatorId,
+                        occurrences: showOccurrences ? null : "1",
+                      })}
+                      onNavigate={() => setShowOccurrences(!showOccurrences)}
                       className={`flex min-h-11 items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-bold uppercase text-primary-foreground transition-colors hover:opacity-90 cursor-pointer ${focusRing}`}
                     >
                       <Eye className="size-4 shrink-0" aria-hidden="true" />
                       {showOccurrences ? "Ocultar Ocorrências" : `Ver Ocorrências (${operatorAudits.length})`}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onOpenHistory(atual.operatorId, atual.operatorName)}
+                    </AppNavLink>
+                    <AppNavLink
+                      href={buildUrlWithSearchParams(operatorsBasePath, {
+                        operator: atual.operatorId,
+                        historyOp: atual.operatorId,
+                      })}
+                      onNavigate={() => onOpenHistory(atual.operatorId, atual.operatorName)}
                       className={`flex min-h-11 items-center gap-2 rounded-lg px-4 py-2 text-sm font-bold uppercase text-foreground ring-1 ring-border transition-colors hover:bg-muted cursor-pointer ${focusRing}`}
                     >
                       <Clock className="size-4 shrink-0" aria-hidden="true" />
                       Ver Histórico
-                    </button>
+                    </AppNavLink>
                   </div>
                 </div>
 
@@ -1037,10 +1067,11 @@ export function OperatorsRankingTab({
                     ) : (
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         {operatorAudits.map((audit) => (
-                          <div
+                          <AppNavLink
                             key={audit.id}
-                            onClick={() => onSelectAudit(audit.id)}
-                            className="p-4 rounded-xl border border-border bg-card hover:bg-muted/50 transition cursor-pointer flex flex-col gap-2 group"
+                            href={buildUrlWithSearchParams(auditsBasePath, { audit: audit.id })}
+                            onNavigate={() => onSelectAudit(audit.id)}
+                            className="p-4 rounded-xl border border-border bg-card hover:bg-muted/50 transition cursor-pointer flex flex-col gap-2 group text-left"
                           >
                             <div className="flex items-center justify-between gap-2">
                               <span className="text-xs font-bold text-foreground truncate">
@@ -1065,7 +1096,7 @@ export function OperatorsRankingTab({
                                 <p className="line-clamp-2">{audit.weaknesses}</p>
                               </div>
                             )}
-                          </div>
+                          </AppNavLink>
                         ))}
                       </div>
                     )}

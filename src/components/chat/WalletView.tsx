@@ -46,8 +46,11 @@ import { AiAvatar } from "@/components/ui/AiAvatar";
 import {
   buildAppRoutePath,
   buildChatRoutePath,
+  buildUrlWithSearchParams,
   getInitialTabFromUrl,
+  readUrlSearchParam,
   useSyncModuleTabWithUrl,
+  useSyncSearchParamWithState,
 } from "@/lib/app-routes";
 import { AppNavLink, MotionAppNavLink } from "@/components/ui/AppNavLink";
 
@@ -80,7 +83,13 @@ export function WalletView() {
   const [activeTab, setActiveTab] = useState<"wallet" | "templates">(() =>
     getInitialTabFromUrl("wallet", "wallet", WALLET_TABS),
   );
-  const [templateScopeFilter, setTemplateScopeFilter] = useState<"all" | "personal" | "global">("all");
+  const TEMPLATE_SCOPES = ["all", "personal", "global"] as const;
+  const [templateScopeFilter, setTemplateScopeFilter] = useState<"all" | "personal" | "global">(() =>
+    readUrlSearchParam<"all" | "personal" | "global">("scope", {
+      allowed: TEMPLATE_SCOPES,
+      fallback: "all",
+    }) || "all",
+  );
 
   useTabNavigation({
     tabs: WALLET_TABS,
@@ -94,6 +103,17 @@ export function WalletView() {
     setActiveTab,
     allowedTabs: WALLET_TABS,
   });
+
+  useSyncSearchParamWithState<"all" | "personal" | "global">(
+    "scope",
+    activeTab === "templates" ? templateScopeFilter : null,
+    setTemplateScopeFilter,
+    {
+      defaultValue: "all",
+      allowed: TEMPLATE_SCOPES,
+      enabled: activeTab === "templates",
+    },
+  );
 
   // KPI de inatividade — busca do servidor isolado para o operador logado (apenas para a aba carteira)
   const [inactivityKpi, setInactivityKpi] = useState<{ over50Count: number; over60Count: number } | null>(null);
@@ -318,104 +338,104 @@ export function WalletView() {
           </div>
 
           {/* Tab Toggle */}
-          <div className="flex items-center gap-1 rounded-2xl bg-muted/60 p-1 border border-border self-start sm:self-auto">
+          <div className="grid grid-cols-2 sm:flex items-center gap-1 rounded-2xl bg-muted/60 p-1 border border-border w-full sm:w-auto self-stretch sm:self-auto">
             <MotionAppNavLink
               href={buildAppRoutePath("wallet", { tabId: "wallet" })}
               whileTap={{ scale: 0.95 }}
               onNavigate={() => setActiveTab("wallet")}
-              className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition-all cursor-pointer ${
+              className={`flex min-h-10 sm:min-h-0 items-center justify-center gap-2 rounded-xl px-3 sm:px-4 py-2 text-xs font-semibold transition-all cursor-pointer ${
                 activeTab === "wallet"
                   ? "bg-card text-foreground shadow-soft"
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              <Briefcase className="h-4 w-4" />
-              Clientes da Carteira
+              <Briefcase className="h-4 w-4 shrink-0" />
+              <span className="truncate">Clientes da Carteira</span>
             </MotionAppNavLink>
             <MotionAppNavLink
               href={buildAppRoutePath("wallet", { tabId: "templates" })}
               data-tour="profile.personal-templates-tab"
               whileTap={{ scale: 0.95 }}
               onNavigate={() => setActiveTab("templates")}
-              className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition-all cursor-pointer ${
+              className={`flex min-h-10 sm:min-h-0 items-center justify-center gap-2 rounded-xl px-3 sm:px-4 py-2 text-xs font-semibold transition-all cursor-pointer ${
                 activeTab === "templates"
                   ? "bg-card text-foreground shadow-soft"
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              <LayoutTemplate className="h-4 w-4" />
-              Meus Templates
+              <LayoutTemplate className="h-4 w-4 shrink-0" />
+              <span className="truncate">Meus Templates</span>
             </MotionAppNavLink>
           </div>
         </div>
 
         {/* Stats KPI Section (Visible in Wallet Tab) */}
         {activeTab === "wallet" && (
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 shrink-0">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 shrink-0">
             <div
               data-tour="wallet.summary-total"
-              className="flex items-center gap-3 rounded-2xl border border-border bg-card p-3.5 shadow-soft"
+              className="flex items-center gap-2.5 sm:gap-3 rounded-2xl border border-border bg-card p-2.5 sm:p-3.5 shadow-soft min-w-0"
             >
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-soft text-primary border border-border">
-                <Briefcase className="h-5 w-5" />
+              <div className="flex h-8 w-8 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary border border-border">
+                <Briefcase className="h-4 w-4 sm:h-5 sm:w-5" />
               </div>
-              <div>
-                <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+              <div className="min-w-0">
+                <div className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-muted-foreground leading-tight truncate">
                   Clientes em Carteira
                 </div>
-                <div className="text-lg font-bold text-foreground">{realWalletClients.length}</div>
+                <div className="text-base sm:text-lg font-bold text-foreground">{realWalletClients.length}</div>
               </div>
             </div>
 
             <div
               data-tour="wallet.summary-active"
-              className="flex items-center gap-3 rounded-2xl border border-border bg-card p-3.5 shadow-soft"
+              className="flex items-center gap-2.5 sm:gap-3 rounded-2xl border border-border bg-card p-2.5 sm:p-3.5 shadow-soft min-w-0"
             >
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-500 border border-border">
-                <MessageSquare className="h-5 w-5" />
+              <div className="flex h-8 w-8 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-500 border border-border">
+                <MessageSquare className="h-4 w-4 sm:h-5 sm:w-5" />
               </div>
-              <div>
-                <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+              <div className="min-w-0">
+                <div className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-muted-foreground leading-tight truncate">
                   Atendimentos Ativos
                 </div>
-                <div className="text-lg font-bold text-foreground">{activeAttendancesCount}</div>
+                <div className="text-base sm:text-lg font-bold text-foreground">{activeAttendancesCount}</div>
               </div>
             </div>
 
             <div
               data-tour="wallet.summary-waiting"
-              className="flex items-center gap-3 rounded-2xl border border-border bg-card p-3.5 shadow-soft"
+              className="flex items-center gap-2.5 sm:gap-3 rounded-2xl border border-border bg-card p-2.5 sm:p-3.5 shadow-soft min-w-0"
             >
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-500/10 text-blue-500 border border-border">
-                <LayoutTemplate className="h-5 w-5" />
+              <div className="flex h-8 w-8 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl bg-blue-500/10 text-blue-500 border border-border">
+                <LayoutTemplate className="h-4 w-4 sm:h-5 sm:w-5" />
               </div>
-              <div>
-                <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+              <div className="min-w-0">
+                <div className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-muted-foreground leading-tight truncate">
                   Meus Templates
                 </div>
-                <div className="text-lg font-bold text-foreground">{templates.length}</div>
+                <div className="text-base sm:text-lg font-bold text-foreground">{templates.length}</div>
               </div>
             </div>
 
             {/* KPI de Inatividade ≥50 dias — sempre visível */}
-            <div data-tour="wallet.inactivity" className={`flex items-center gap-3 rounded-2xl border p-3.5 shadow-soft col-span-1 sm:col-span-3 transition-colors ${
+            <div data-tour="wallet.inactivity" className={`flex items-center gap-2.5 sm:gap-3 rounded-2xl border p-2.5 sm:p-3.5 shadow-soft min-w-0 transition-colors ${
               inactivityKpi === null
                 ? "border-border bg-muted/30 animate-pulse"
                 : inactivityKpi.over50Count > 0
                   ? "border-amber-500/30 bg-amber-500/5"
                   : "border-emerald-500/20 bg-emerald-500/5"
             }`}>
-              <div className={`flex h-10 w-10 items-center justify-center rounded-xl border shrink-0 ${
+              <div className={`flex h-8 w-8 sm:h-10 sm:w-10 items-center justify-center rounded-xl border shrink-0 ${
                 inactivityKpi === null
                   ? "bg-muted text-muted-foreground border-border"
                   : inactivityKpi.over50Count > 0
                     ? "bg-amber-500/15 text-amber-500 border-amber-500/20"
                     : "bg-emerald-500/10 text-emerald-500 border-emerald-500/20"
               }`}>
-                <Clock className="h-5 w-5" />
+                <Clock className="h-4 w-4 sm:h-5 sm:w-5" />
               </div>
               <div className="flex-1 min-w-0">
-                <div className={`text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5 ${
+                <div className={`text-[9px] sm:text-[10px] font-bold uppercase tracking-wider flex items-center gap-1 leading-tight ${
                   inactivityKpi === null
                     ? "text-muted-foreground"
                     : inactivityKpi.over50Count > 0
@@ -423,29 +443,30 @@ export function WalletView() {
                       : "text-emerald-600 dark:text-emerald-400"
                 }`}>
                   {inactivityKpi === null ? (
-                    <span>Carregando dados de inatividade...</span>
+                    <span className="truncate">Inatividade</span>
                   ) : inactivityKpi.over50Count > 0 ? (
-                    <><AlertTriangle className="h-3 w-3" /> Clientes sem contato há mais de 50 dias</>
+                    <><AlertTriangle className="h-3 w-3 shrink-0" /><span className="truncate">Inativos (+50d)</span></>
                   ) : (
-                    <><Clock className="h-3 w-3" /> Inatividade da Carteira</>
+                    <><Clock className="h-3 w-3 shrink-0" /><span className="truncate">Inatividade (+50d)</span></>
                   )}
                 </div>
-                <div className="text-sm font-medium mt-0.5">
+                <div className="mt-0.5 min-w-0">
                   {inactivityKpi === null ? (
                     <span className="text-muted-foreground text-xs">Verificando...</span>
                   ) : inactivityKpi.over50Count > 0 ? (
-                    <span className="text-amber-700 dark:text-amber-300">
-                      <span className="text-lg font-bold">{inactivityKpi.over50Count}</span> cliente{inactivityKpi.over50Count !== 1 ? "s" : ""} em risco de inatividade
+                    <div className="text-amber-700 dark:text-amber-300 flex flex-wrap items-baseline gap-1">
+                      <span className="text-base sm:text-lg font-bold leading-none">{inactivityKpi.over50Count}</span>
+                      <span className="text-[10px] sm:text-xs font-semibold truncate">em risco</span>
                       {inactivityKpi.over60Count > 0 && (
-                        <span className="ml-2 text-[10px] font-semibold bg-red-500/15 text-red-600 dark:text-red-400 border border-red-500/20 rounded-full px-2 py-0.5">
-                          {inactivityKpi.over60Count} acima de 60 dias → serão removidos da carteira automaticamente
+                        <span className="text-[9px] font-semibold bg-red-500/15 text-red-600 dark:text-red-400 border border-red-500/20 rounded-full px-1.5 py-0.2">
+                          {inactivityKpi.over60Count} +60d
                         </span>
                       )}
-                    </span>
+                    </div>
                   ) : (
-                    <span className="text-emerald-700 dark:text-emerald-300 text-xs flex items-center gap-1.5">
+                    <span className="text-emerald-700 dark:text-emerald-300 text-xs font-semibold flex items-center gap-1">
                       <Check className="h-3.5 w-3.5 shrink-0" />
-                      <span>Todos os clientes da carteira estão ativos. Nenhum com +50 dias sem contato.</span>
+                      <span className="truncate">0 em risco</span>
                     </span>
                   )}
                 </div>
@@ -455,9 +476,9 @@ export function WalletView() {
         )}
 
         {/* Action Bar (Search & Create) */}
-        <div className="flex items-center justify-between gap-3 shrink-0">
-          <div className="relative flex-1 max-w-md">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 sm:gap-3 shrink-0">
+          <div className="relative flex-1 sm:max-w-md">
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
             <input
               type="text"
               placeholder={
@@ -467,12 +488,14 @@ export function WalletView() {
               }
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full rounded-2xl border border-border bg-muted/40 py-2.5 pl-10 pr-4 text-xs text-foreground placeholder:text-muted-foreground outline-none transition focus:border-primary focus:bg-card focus:shadow-soft"
+              className="w-full min-h-10 rounded-2xl border border-border bg-muted/40 py-2.5 pl-10 pr-9 text-xs text-foreground placeholder:text-muted-foreground outline-none transition focus:border-primary focus:bg-card focus:shadow-soft"
             />
             {search && (
               <button
+                type="button"
+                aria-label="Limpar busca"
                 onClick={() => setSearch("")}
-                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+                className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -481,8 +504,9 @@ export function WalletView() {
 
           {activeTab === "templates" && (
             <button
+              type="button"
               onClick={handleOpenCreateModal}
-              className="flex items-center gap-2 rounded-2xl bg-primary px-4 py-2.5 text-xs font-semibold text-primary-foreground transition-all hover:opacity-95 active:scale-98 shadow-soft cursor-pointer"
+              className="flex min-h-10 w-full sm:w-auto items-center justify-center gap-2 rounded-2xl bg-primary px-4 py-2.5 text-xs font-semibold text-primary-foreground transition-all hover:opacity-95 active:scale-98 shadow-soft cursor-pointer"
             >
               <PlusCircle className="h-4 w-4" />
               Criar Template
@@ -491,7 +515,7 @@ export function WalletView() {
         </div>
 
         {/* Main Content Area */}
-        <div className="flex-1 overflow-y-auto scrollbar-thin pr-1">
+        <div className="flex-1 overflow-y-auto scrollbar-thin pr-1 pb-16 md:pb-2">
           <AnimatePresence mode="wait">
             {activeTab === "wallet" ? (
               <motion.div
@@ -693,8 +717,9 @@ export function WalletView() {
                             <div className="flex items-center gap-2 pt-1 border-t border-border/60">
                               {!isAiContact && (
                                 <button
+                                  type="button"
                                   onClick={() => setConfirmRemoveClient(c)}
-                                  className="flex-1 py-2 px-3 rounded-xl border border-red-200 text-red-600 bg-red-50 text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
+                                  className="flex-1 min-h-10 py-2 px-3 rounded-xl border border-red-200 text-red-600 bg-red-50 dark:bg-red-950/30 dark:border-red-900 dark:text-red-300 text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
                                 >
                                   <UserMinus className="h-3.5 w-3.5" />
                                   <span>Remover</span>
@@ -703,7 +728,7 @@ export function WalletView() {
                               <AppNavLink
                                 href={buildChatRoutePath(c.id)}
                                 onNavigate={() => handleGoToChat(c)}
-                                className="flex-1 py-2 px-3 rounded-xl bg-primary text-primary-foreground text-xs font-bold flex items-center justify-center gap-1.5 shadow-soft hover:opacity-90 transition cursor-pointer"
+                                className="flex-1 min-h-10 py-2 px-3 rounded-xl bg-primary text-primary-foreground text-xs font-bold flex items-center justify-center gap-1.5 shadow-soft hover:opacity-90 transition cursor-pointer"
                               >
                                 <MessageSquare className="h-3.5 w-3.5" />
                                 <span>Ir para Atendimento</span>
@@ -734,23 +759,26 @@ export function WalletView() {
                 className="h-full space-y-4"
               >
                 {/* Filtro de escopo sincronizado com Respostas Rápidas do Chat */}
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-card px-4 py-2.5 shadow-2xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-card px-3.5 sm:px-4 py-2.5 shadow-2xs">
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    <button
-                      type="button"
-                      onClick={() => setTemplateScopeFilter("all")}
-                      className={`px-3 py-1 rounded-xl text-xs font-bold transition cursor-pointer ${
+                    <AppNavLink
+                      href={buildAppRoutePath("wallet", { tabId: "templates" })}
+                      onNavigate={() => setTemplateScopeFilter("all")}
+                      className={`inline-flex min-h-9 items-center px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
                         templateScopeFilter === "all"
                           ? "bg-primary text-primary-foreground shadow-2xs"
                           : "bg-muted/60 text-muted-foreground hover:text-foreground"
                       }`}
                     >
                       Todos ({templates.length + (quickResponses?.length || 0)})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setTemplateScopeFilter("personal")}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-bold transition cursor-pointer ${
+                    </AppNavLink>
+                    <AppNavLink
+                      href={buildUrlWithSearchParams(
+                        buildAppRoutePath("wallet", { tabId: "templates" }),
+                        { scope: "personal" },
+                      )}
+                      onNavigate={() => setTemplateScopeFilter("personal")}
+                      className={`inline-flex min-h-9 items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
                         templateScopeFilter === "personal"
                           ? "bg-primary text-primary-foreground shadow-2xs"
                           : "bg-muted/60 text-muted-foreground hover:text-foreground"
@@ -758,11 +786,14 @@ export function WalletView() {
                     >
                       <User className="h-3.5 w-3.5" />
                       <span>Meus Templates ({templates.length})</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setTemplateScopeFilter("global")}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-bold transition cursor-pointer ${
+                    </AppNavLink>
+                    <AppNavLink
+                      href={buildUrlWithSearchParams(
+                        buildAppRoutePath("wallet", { tabId: "templates" }),
+                        { scope: "global" },
+                      )}
+                      onNavigate={() => setTemplateScopeFilter("global")}
+                      className={`inline-flex min-h-9 items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
                         templateScopeFilter === "global"
                           ? "bg-primary text-primary-foreground shadow-2xs"
                           : "bg-muted/60 text-muted-foreground hover:text-foreground"
@@ -770,7 +801,7 @@ export function WalletView() {
                     >
                       <Globe className="h-3.5 w-3.5" />
                       <span>Globais da Equipe ({quickResponses?.length || 0})</span>
-                    </button>
+                    </AppNavLink>
                   </div>
                   <span className="text-[11px] text-muted-foreground">
                     Digite <strong className="font-mono text-primary">/atalho</strong> no Chat para usar qualquer template
@@ -810,12 +841,13 @@ export function WalletView() {
                                   {tpl.title}
                                 </h3>
                               </div>
-                              <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
+                              <div className="flex items-center gap-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity shrink-0">
                                 <SystemTooltip content="Editar Template">
                                   <button
                                     type="button"
+                                    aria-label="Editar Template"
                                     onClick={() => handleOpenEditModal(tpl)}
-                                    className="p-1 text-muted-foreground hover:text-foreground rounded-lg hover:bg-muted transition cursor-pointer"
+                                    className="inline-flex h-9 w-9 md:h-7 md:w-7 items-center justify-center text-muted-foreground hover:text-foreground rounded-lg hover:bg-muted transition cursor-pointer"
                                   >
                                     <Edit2 className="h-3.5 w-3.5" />
                                   </button>
@@ -823,11 +855,12 @@ export function WalletView() {
                                 <SystemTooltip content="Excluir Template">
                                   <button
                                     type="button"
+                                    aria-label="Excluir Template"
                                     onClick={() => {
                                       setConfirmDeleteScope("personal");
                                       setConfirmDeleteTemplateId(tpl.id);
                                     }}
-                                    className="p-1 text-muted-foreground hover:text-red-500 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/30 transition cursor-pointer"
+                                    className="inline-flex h-9 w-9 md:h-7 md:w-7 items-center justify-center text-muted-foreground hover:text-red-500 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/30 transition cursor-pointer"
                                   >
                                     <Trash2 className="h-3.5 w-3.5" />
                                   </button>
@@ -888,12 +921,13 @@ export function WalletView() {
                                 )}
                               </div>
                               {canManageGlobalTemplates && (
-                                <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
+                                <div className="flex items-center gap-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity shrink-0">
                                   <SystemTooltip content="Editar Resposta Global">
                                     <button
                                       type="button"
+                                      aria-label="Editar Resposta Global"
                                       onClick={() => handleOpenEditGlobalModal(qr)}
-                                      className="p-1 text-muted-foreground hover:text-foreground rounded-lg hover:bg-muted transition cursor-pointer"
+                                      className="inline-flex h-9 w-9 md:h-7 md:w-7 items-center justify-center text-muted-foreground hover:text-foreground rounded-lg hover:bg-muted transition cursor-pointer"
                                     >
                                       <Edit2 className="h-3.5 w-3.5" />
                                     </button>
@@ -901,13 +935,14 @@ export function WalletView() {
                                   <SystemTooltip content="Excluir Resposta Global">
                                     <button
                                       type="button"
+                                      aria-label="Excluir Resposta Global"
                                       onClick={() => {
                                         if (qr.id) {
                                           setConfirmDeleteScope("global");
                                           setConfirmDeleteTemplateId(qr.id);
                                         }
                                       }}
-                                      className="p-1 text-muted-foreground hover:text-red-500 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/30 transition cursor-pointer"
+                                      className="inline-flex h-9 w-9 md:h-7 md:w-7 items-center justify-center text-muted-foreground hover:text-red-500 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/30 transition cursor-pointer"
                                     >
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </button>
@@ -943,8 +978,9 @@ export function WalletView() {
                       Crie respostas rápidas para economizar tempo no atendimento do dia a dia.
                     </p>
                     <button
+                      type="button"
                       onClick={handleOpenCreateModal}
-                      className="flex items-center gap-2 rounded-2xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-soft transition hover:opacity-95 cursor-pointer"
+                      className="flex min-h-10 items-center gap-2 rounded-2xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-soft transition hover:opacity-95 cursor-pointer"
                     >
                       <PlusCircle className="h-4 w-4" />
                       Criar Meu Primeiro Template
@@ -958,11 +994,14 @@ export function WalletView() {
 
         {/* ── MODAL SISTEMA: Confirmação de Remoção de Cliente ─────────────────── */}
         {confirmRemoveClient && (
-          <div data-tour="wallet.remove-dialog" className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs animate-fadeIn">
+          <div data-tour="wallet.remove-dialog" className="fixed inset-0 z-[120] flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs animate-fadeIn">
             <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Remover Cliente da Carteira"
               initial={{ scale: 0.95, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
-              className="w-full max-w-md rounded-3xl border border-border bg-card p-6 shadow-2xl space-y-4"
+              className="w-full max-w-md rounded-3xl border border-border bg-card p-5 sm:p-6 shadow-2xl space-y-4"
             >
               <div className="flex items-center gap-3">
                 <div className="h-10 w-10 rounded-2xl bg-amber-500/15 text-amber-600 grid place-items-center shrink-0">
@@ -982,12 +1021,15 @@ export function WalletView() {
 
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-line">
                 <button
+                  type="button"
                   onClick={() => setConfirmRemoveClient(null)}
-                  className="px-4 py-2 rounded-2xl border border-border bg-card hover:bg-muted text-xs font-semibold text-foreground transition cursor-pointer"
+                  className="min-h-10 px-4 py-2 rounded-2xl border border-border bg-card hover:bg-muted text-xs font-semibold text-foreground transition cursor-pointer"
                 >
                   Cancelar
                 </button>
-                <button data-training-save="true"
+                <button
+                  type="button"
+                  data-training-save="true"
                   onClick={async () => {
                     const client = confirmRemoveClient;
                     setConfirmRemoveClient(null);
@@ -997,7 +1039,7 @@ export function WalletView() {
                       toast.success(`${client.name} foi removido da carteira! Retornado para ${aiPersona.gender === "female" ? "a" : "o"} ${aiPersona.name} IA.`);
                     }
                   }}
-                  className="px-4 py-2 rounded-2xl bg-red-600 hover:bg-red-700 text-xs font-extrabold text-white transition cursor-pointer shadow-soft"
+                  className="min-h-10 px-4 py-2 rounded-2xl bg-red-600 hover:bg-red-700 text-xs font-extrabold text-white transition cursor-pointer shadow-soft"
                 >
                   Remover Cliente
                 </button>
@@ -1008,11 +1050,14 @@ export function WalletView() {
 
         {/* ── MODAL SISTEMA: Confirmação de Exclusão de Template ───────────────── */}
         {confirmDeleteTemplateId && (
-          <div data-tour="wallet.template-delete" className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs animate-fadeIn">
+          <div data-tour="wallet.template-delete" className="fixed inset-0 z-[120] flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs animate-fadeIn">
             <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Excluir Resposta Rápida"
               initial={{ scale: 0.95, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
-              className="w-full max-w-md rounded-3xl border border-border bg-card p-6 shadow-2xl space-y-4"
+              className="w-full max-w-md rounded-3xl border border-border bg-card p-5 sm:p-6 shadow-2xl space-y-4"
             >
               <div className="flex items-center gap-3">
                 <div className="h-10 w-10 rounded-2xl bg-red-500/15 text-red-600 grid place-items-center shrink-0">
@@ -1028,12 +1073,15 @@ export function WalletView() {
 
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-line">
                 <button
+                  type="button"
                   onClick={() => setConfirmDeleteTemplateId(null)}
-                  className="px-4 py-2 rounded-2xl border border-border bg-card hover:bg-muted text-xs font-semibold text-foreground transition cursor-pointer"
+                  className="min-h-10 px-4 py-2 rounded-2xl border border-border bg-card hover:bg-muted text-xs font-semibold text-foreground transition cursor-pointer"
                 >
                   Cancelar
                 </button>
-                <button data-training-save="true"
+                <button
+                  type="button"
+                  data-training-save="true"
                   onClick={async () => {
                     const id = confirmDeleteTemplateId;
                     const scope = confirmDeleteScope;
@@ -1047,7 +1095,7 @@ export function WalletView() {
                       toast.success("Template excluído com sucesso!");
                     }
                   }}
-                  className="px-4 py-2 rounded-2xl bg-red-600 hover:bg-red-700 text-xs font-extrabold text-white transition cursor-pointer shadow-soft"
+                  className="min-h-10 px-4 py-2 rounded-2xl bg-red-600 hover:bg-red-700 text-xs font-extrabold text-white transition cursor-pointer shadow-soft"
                 >
                   Excluir Template
                 </button>
@@ -1058,15 +1106,22 @@ export function WalletView() {
 
         {/* Create/Edit Template Modal */}
         {showModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs animate-fadeIn">
-            <div className="w-full max-w-lg rounded-3xl border border-border bg-card p-6 shadow-xl animate-scaleIn">
-              <div className="flex items-center justify-between border-b border-line pb-4 mb-4">
-                <h2 className="text-base font-bold text-foreground">
+          <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/50 p-3 sm:p-4 backdrop-blur-xs animate-fadeIn">
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="wallet-template-modal-title"
+              className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl border border-border bg-card p-4 sm:p-6 shadow-xl animate-scaleIn"
+            >
+              <div className="flex items-center justify-between gap-2 border-b border-line pb-3 sm:pb-4 mb-4">
+                <h2 id="wallet-template-modal-title" className="text-sm sm:text-base font-bold text-foreground">
                   {modalMode === "create" ? "Novo Template / Resposta Rápida" : "Editar Template / Resposta Rápida"}
                 </h2>
                 <button
+                  type="button"
+                  aria-label="Fechar"
                   onClick={() => setShowModal(false)}
-                  className="rounded-xl p-1 text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -1074,36 +1129,36 @@ export function WalletView() {
 
               <form data-tour="wallet.template-editor" onSubmit={handleSaveTemplate} className="space-y-4">
                 {canManageGlobalTemplates && modalMode === "create" && (
-                  <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-muted/60 border border-border">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 p-1 rounded-2xl bg-muted/60 border border-border">
                     <button
                       type="button"
                       onClick={() => setModalScope("personal")}
-                      className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-bold transition cursor-pointer ${
+                      className={`flex min-h-10 items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-bold transition cursor-pointer ${
                         modalScope === "personal"
                           ? "bg-card text-primary shadow-2xs border border-border/60"
                           : "text-muted-foreground hover:text-foreground"
                       }`}
                     >
-                      <User className="h-3.5 w-3.5" />
+                      <User className="h-3.5 w-3.5 shrink-0" />
                       <span>Meu Template (Individual)</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => setModalScope("global")}
-                      className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-bold transition cursor-pointer ${
+                      className={`flex min-h-10 items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-bold transition cursor-pointer ${
                         modalScope === "global"
                           ? "bg-card text-primary shadow-2xs border border-border/60"
                           : "text-muted-foreground hover:text-foreground"
                       }`}
                     >
-                      <Globe className="h-3.5 w-3.5" />
+                      <Globe className="h-3.5 w-3.5 shrink-0" />
                       <span>Global (Toda a Equipe)</span>
                     </button>
                   </div>
                 )}
 
                 <div>
-                  <div className="flex items-center justify-between mb-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-1 mb-1.5">
                     <label className="block text-xs font-semibold text-foreground">
                       {modalScope === "global" ? "Atalho Rápido (ex: /saudacao)" : "Título do Template (Atalho)"}
                     </label>
@@ -1118,7 +1173,7 @@ export function WalletView() {
                     placeholder={modalScope === "global" ? "Ex: /saudacao" : "Ex: Saudação Inicial"}
                     value={templateForm.title}
                     onChange={(e) => setTemplateForm({ ...templateForm, title: e.target.value })}
-                    className="w-full rounded-2xl border border-border bg-muted/40 px-3.5 py-2 text-xs text-foreground outline-none focus:border-primary focus:bg-card"
+                    className="w-full min-h-10 rounded-2xl border border-border bg-muted/40 px-3.5 py-2 text-xs text-foreground outline-none focus:border-primary focus:bg-card"
                     required
                   />
                 </div>
@@ -1133,7 +1188,7 @@ export function WalletView() {
                       placeholder="Ex: Boas-vindas ao cliente"
                       value={templateForm.description}
                       onChange={(e) => setTemplateForm({ ...templateForm, description: e.target.value })}
-                      className="w-full rounded-2xl border border-border bg-muted/40 px-3.5 py-2 text-xs text-foreground outline-none focus:border-primary focus:bg-card"
+                      className="w-full min-h-10 rounded-2xl border border-border bg-muted/40 px-3.5 py-2 text-xs text-foreground outline-none focus:border-primary focus:bg-card"
                     />
                   </div>
                 )}
@@ -1152,7 +1207,7 @@ export function WalletView() {
                       <button
                         type="button"
                         onClick={() => handleInsertTag("{{nome}}")}
-                        className="rounded-lg bg-primary-soft/60 hover:bg-primary-soft border border-primary/20 px-2.5 py-1 text-[10px] font-bold text-primary transition cursor-pointer"
+                        className="inline-flex min-h-8 items-center rounded-lg bg-primary-soft/60 hover:bg-primary-soft border border-primary/20 px-2.5 py-1 text-[10px] font-bold text-primary transition cursor-pointer"
                       >
                         + {"{{nome}}"} Cliente
                       </button>
@@ -1161,7 +1216,7 @@ export function WalletView() {
                       <button
                         type="button"
                         onClick={() => handleInsertTag("{{operador}}")}
-                        className="rounded-lg bg-primary-soft/60 hover:bg-primary-soft border border-primary/20 px-2.5 py-1 text-[10px] font-bold text-primary transition cursor-pointer"
+                        className="inline-flex min-h-8 items-center rounded-lg bg-primary-soft/60 hover:bg-primary-soft border border-primary/20 px-2.5 py-1 text-[10px] font-bold text-primary transition cursor-pointer"
                       >
                         + {"{{operador}}"} Meu Nome
                       </button>
@@ -1170,7 +1225,7 @@ export function WalletView() {
                       <button
                         type="button"
                         onClick={() => handleInsertTag("{{empresa}}")}
-                        className="rounded-lg bg-primary-soft/60 hover:bg-primary-soft border border-primary/20 px-2.5 py-1 text-[10px] font-bold text-primary transition cursor-pointer"
+                        className="inline-flex min-h-8 items-center rounded-lg bg-primary-soft/60 hover:bg-primary-soft border border-primary/20 px-2.5 py-1 text-[10px] font-bold text-primary transition cursor-pointer"
                       >
                         + {"{{empresa}}"} Empresa
                       </button>
@@ -1208,14 +1263,14 @@ export function WalletView() {
                   <button
                     type="button"
                     onClick={() => setShowModal(false)}
-                    className="rounded-2xl border border-border px-4 py-2 text-xs font-semibold text-muted-foreground hover:bg-muted cursor-pointer"
+                    className="min-h-10 rounded-2xl border border-border px-4 py-2 text-xs font-semibold text-muted-foreground hover:bg-muted cursor-pointer"
                   >
                     Cancelar
                   </button>
                   <button
                     type="submit"
                     data-training-save="true"
-                    className="rounded-2xl bg-primary px-5 py-2 text-xs font-semibold text-primary-foreground hover:opacity-95 cursor-pointer shadow-soft"
+                    className="min-h-10 rounded-2xl bg-primary px-5 py-2 text-xs font-semibold text-primary-foreground hover:opacity-95 cursor-pointer shadow-soft"
                   >
                     Salvar Template
                   </button>

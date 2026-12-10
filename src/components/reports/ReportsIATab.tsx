@@ -111,7 +111,10 @@ export function ReportsIATab({
   // Estado local (idêntico ao index.tsx do insight-navigator)
   const REPORT_MODES = ["panorama", "relatorio", "comparar"] as const;
   type ReportMode = (typeof REPORT_MODES)[number];
-  const [activeId, setActiveId] = useState("");
+  const [activeId, setActiveId] = useState<string>(() => readUrlSearchParam("report") || "");
+  useSyncSearchParamWithState("report", activeId || null, (next) => {
+    if (next) setActiveId(next);
+  });
   const [mode, setMode] = useState<ReportMode>(
     () =>
       readUrlSearchParam<ReportMode>("mode", {
@@ -663,10 +666,10 @@ export function ReportsIATab({
 
   // ── Render principal (mesma estrutura do insight-navigator/index.tsx) ──
   return (
-    <div className="w-full flex-1 min-h-0 aurora grid-lines overflow-y-auto scrollbar-thin">
-      <main className="grid items-start gap-5 p-4 lg:p-6 lg:grid-cols-[minmax(230px,250px)_minmax(0,1fr)] 2xl:grid-cols-[250px_minmax(0,1fr)_320px]">
+    <div className="w-full max-w-full min-w-0 flex-1 min-h-0 aurora grid-lines overflow-y-auto overflow-x-hidden scrollbar-thin">
+      <div className="grid grid-cols-1 min-w-0 max-w-full items-start gap-4 sm:gap-5 p-3 sm:p-4 lg:p-6 lg:grid-cols-[minmax(230px,250px)_minmax(0,1fr)] 2xl:grid-cols-[250px_minmax(0,1fr)_320px]">
           {/* ── Sidebar ── */}
-          <div className="lg:sticky lg:top-4 space-y-4">
+          <div className="w-full max-w-full min-w-0 lg:sticky lg:top-4 space-y-4">
             <ReportSidebar
               reports={reportList}
               activeId={activeId}
@@ -674,7 +677,7 @@ export function ReportsIATab({
               onGenerateNow={(t) => generateNow(t)}
               isGenerating={isSynthing}
             />
-            <div className="2xl:hidden space-y-4">
+            <div className="2xl:hidden space-y-4 min-w-0 max-w-full">
               <ApprovalPanel report={report} stage={stage} onAdvance={advance} onReject={reject} />
               <VersionHistory
                 versions={report.versions}
@@ -685,42 +688,43 @@ export function ReportsIATab({
           </div>
 
           {/* ── Área central ── */}
-          <div className="space-y-5">
+          <div className="w-full max-w-full min-w-0 space-y-5">
             {scopeKey && scopeKey !== "all" && scopeLabel && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/[0.06] px-3.5 py-2 text-xs">
-                <div className="flex items-center gap-2 min-w-0 flex-wrap">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/[0.06] px-3.5 py-2.5 text-xs min-w-0 max-w-full">
+                <div className="flex items-center gap-2 min-w-0 max-w-full flex-wrap">
                   <Crown className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-                  <span className="font-bold text-foreground truncate">
+                  <span className="font-bold text-foreground break-words min-w-0">
                     Relatório segmentado: <span className="text-amber-700 dark:text-amber-400">{scopeLabel}</span>
                   </span>
-                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-primary/10 text-primary border border-primary/20">
+                  <span className="inline-flex items-center max-w-full break-words px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-primary/10 text-primary border border-primary/20">
                     {REPORT_PROFILE_META[report.reportProfile ?? reportProfile]?.badge ?? "Funil Comercial"}
                   </span>
                   {linkedPipelineNames.length > 0 && (
-                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-secondary text-foreground border border-border">
+                    <span className="inline-flex items-center max-w-full min-w-0 break-words whitespace-normal px-2.5 py-1 rounded-xl text-[10px] font-bold bg-secondary text-foreground border border-border">
                       {linkedPipelineNames.length === 1 ? "Funil:" : "Funis:"} {linkedPipelineNames.join(", ")}
                     </span>
                   )}
                 </div>
-                <span className="text-[11px] text-muted-foreground">
+                <span className="text-[11px] text-muted-foreground break-words min-w-0">
                   {REPORT_PROFILE_META[report.reportProfile ?? reportProfile]?.description}
                 </span>
               </div>
             )}
 
             {/* Tabs de modo */}
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex flex-1 min-w-[240px] gap-1 rounded-xl border border-border bg-card/60 p-1">
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
+              <div className="flex flex-wrap sm:flex-nowrap flex-1 min-w-0 w-full sm:w-auto gap-1 rounded-xl border border-border bg-card/60 p-1">
                 {(["panorama", "relatorio", "comparar"] as const).map((m) => (
                   <AppNavLink
                     key={m}
+                    isActive={mode === m}
                     href={buildUrlWithSearchParams(
                       buildAppRoutePath("analytics", { tabId: "reports" }),
                       { mode: m === "panorama" ? null : m },
                     )}
                     onNavigate={() => setMode(m)}
                     className={cn(
-                      "flex-1 rounded-lg px-3 py-2 text-center text-sm font-medium capitalize transition-colors",
+                      "flex-1 min-h-9 inline-flex items-center justify-center rounded-lg px-2.5 sm:px-3 py-1.5 text-center text-xs sm:text-sm font-medium capitalize transition-colors",
                       mode === m
                         ? "bg-primary/12 text-primary"
                         : "text-muted-foreground hover:text-foreground",
@@ -732,14 +736,17 @@ export function ReportsIATab({
               </div>
               {onOpenOneOnOneDeck && (
                 <SystemTooltip content="Gerar apresentação executiva em PDF 16:9 com resumo mensal e fichas individuais One-on-One">
-                  <button
-                    type="button"
-                    onClick={() => onOpenOneOnOneDeck(null)}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-primary text-primary-foreground hover:opacity-90 px-3.5 py-2.5 text-xs font-bold shadow-soft transition cursor-pointer shrink-0"
+                  <AppNavLink
+                    href={buildUrlWithSearchParams(
+                      buildAppRoutePath("analytics", { tabId: "reports" }),
+                      { deck: "all" },
+                    )}
+                    onNavigate={() => onOpenOneOnOneDeck(null)}
+                    className="inline-flex items-center justify-center gap-1.5 min-h-9 w-full sm:w-auto rounded-xl bg-primary text-primary-foreground hover:opacity-90 px-3.5 py-2 text-xs font-bold shadow-soft transition cursor-pointer shrink-0"
                   >
-                    <Download className="size-3.5" />
+                    <Download className="size-3.5 shrink-0" />
                     <span>PDF Apresentação / 1:1</span>
-                  </button>
+                  </AppNavLink>
                 </SystemTooltip>
               )}
             </div>
@@ -766,10 +773,10 @@ export function ReportsIATab({
             )}
 
             {/* Relatório */}
-            <div className={cn("space-y-5", mode !== "relatorio" && "hidden")}>
+            <div className={cn("space-y-5 min-w-0 max-w-full", mode !== "relatorio" && "hidden")}>
               {/* Hero do relatório */}
-              <section className="panel relative overflow-hidden rounded-2xl p-5 sm:p-6">
-                <div className="flex flex-wrap items-center gap-3">
+              <section className="panel relative overflow-hidden rounded-2xl p-4 sm:p-6 min-w-0 max-w-full">
+                <div className="flex flex-wrap items-center gap-2 sm:gap-3 min-w-0">
                   <span className="rounded-full border border-primary/30 bg-primary/10 px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-primary">
                     Relatório {report.kind}
                   </span>
@@ -795,21 +802,21 @@ export function ReportsIATab({
                           report.code,
                         )
                       }
-                      className="ml-auto flex items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-primary disabled:opacity-50"
+                      className="sm:ml-auto min-h-9 flex items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-primary disabled:opacity-50"
                     >
-                      <Sparkles className={cn("size-3.5 text-primary", isSynthing && "animate-spin")} />
+                      <Sparkles className={cn("size-3.5 text-primary shrink-0", isSynthing && "animate-spin")} />
                       Sincronizado via IA em {report.syncedAt}
                     </button>
                   </SystemTooltip>
                 </div>
 
-                <div className="mt-4 grid gap-5 xl:grid-cols-[1.4fr_1fr]">
-                  <div>
-                    <h2 className="text-2xl font-semibold leading-snug text-foreground">
+                <div className="mt-4 grid grid-cols-1 gap-5 xl:grid-cols-[1.4fr_1fr] min-w-0">
+                  <div className="min-w-0">
+                    <h2 className="text-xl sm:text-2xl font-semibold leading-snug text-foreground break-words min-w-0">
                       {report.headline}
                     </h2>
-                    <p className="mt-1 text-sm text-muted-foreground">Período: {report.period}</p>
-                    <p className="mt-3 text-[15px] leading-relaxed text-foreground/80">
+                    <p className="mt-1 text-sm text-muted-foreground break-words">Período: {report.period}</p>
+                    <p className="mt-3 text-sm sm:text-[15px] leading-relaxed text-foreground/80 break-words">
                       {report.summary}
                     </p>
                     <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -856,7 +863,7 @@ export function ReportsIATab({
                           type="button"
                           disabled={stage !== "aprovado" || isSending}
                           onClick={dispatch}
-                          className="flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+                          className="flex items-center gap-2 min-h-10 sm:min-h-9 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
                         >
                           {isSending ? (
                             <><span className="size-4 rounded-full border-2 border-white border-t-transparent animate-spin" /> Enviando...</>
@@ -868,7 +875,7 @@ export function ReportsIATab({
                       <button
                         type="button"
                         onClick={exportPdf}
-                        className="flex items-center gap-2 rounded-lg border border-border bg-card/60 px-4 py-2 text-sm font-medium text-foreground transition-colors hover:border-primary/40"
+                        className="flex items-center gap-2 min-h-10 sm:min-h-9 rounded-lg border border-border bg-card/60 px-4 py-2 text-sm font-medium text-foreground transition-colors hover:border-primary/40"
                       >
                         <Download className="size-4" /> Exportar PDF
                       </button>
@@ -877,12 +884,12 @@ export function ReportsIATab({
                         <PopoverTrigger asChild>
                           <button
                             type="button"
-                            className="flex items-center gap-2 rounded-lg border border-border bg-card/60 px-4 py-2 text-sm font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+                            className="flex items-center gap-2 min-h-10 sm:min-h-9 rounded-lg border border-border bg-card/60 px-4 py-2 text-sm font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
                           >
                             <Bell className="size-4" /> Agendar no WhatsApp
                           </button>
                         </PopoverTrigger>
-                        <PopoverContent align="start" className="w-80 p-4 space-y-3">
+                        <PopoverContent align="start" className="w-[min(20rem,calc(100vw-2rem))] p-4 space-y-3">
                           <div className="flex items-center justify-between">
                             <p className="text-xs font-semibold text-foreground">
                               Disparo & Agendamento WhatsApp
@@ -990,11 +997,11 @@ export function ReportsIATab({
               </section>
 
               {/* Volume + sentimento */}
-              <section className="grid gap-4 xl:grid-cols-[1.7fr_1fr]">
-                <div className="panel rounded-2xl p-4">
-                  <div className="flex items-center justify-between">
+              <section className="grid grid-cols-1 gap-4 xl:grid-cols-[1.7fr_1fr] min-w-0 max-w-full">
+                <div className="panel rounded-2xl p-4 min-w-0 max-w-full overflow-hidden">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                      <TrendingUp className="size-4 text-primary" /> Distribuição de volume
+                      <TrendingUp className="size-4 text-primary shrink-0" /> Distribuição de volume
                     </h3>
                     <div className="flex items-center gap-3">
                       <span className="text-xs text-muted-foreground">
@@ -1003,12 +1010,12 @@ export function ReportsIATab({
                       <SectionFeedback {...sectionProps("volume", "Distribuição de volume")} />
                     </div>
                   </div>
-                  <div className="mt-4">
+                  <div className="mt-4 min-w-0 max-w-full">
                     <VolumeChart data={report.volumeSeries} />
                   </div>
                 </div>
 
-                <div className="panel rounded-2xl p-4">
+                <div className="panel rounded-2xl p-4 min-w-0 max-w-full">
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <h3 className="text-sm font-semibold text-foreground">Sentimento do cliente</h3>
@@ -1052,8 +1059,8 @@ export function ReportsIATab({
               </section>
 
               {/* Destaques e falhas */}
-              <section className="grid gap-4 lg:grid-cols-2">
-                <div className="space-y-3">
+              <section className="grid grid-cols-1 gap-4 lg:grid-cols-2 min-w-0 max-w-full">
+                <div className="space-y-3 min-w-0">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-[0.14em] text-muted-foreground">
                       <span className="size-1.5 rounded-full bg-positive" /> Destaques positivos
@@ -1064,7 +1071,7 @@ export function ReportsIATab({
                     <FindingCard key={f.title} finding={f} />
                   ))}
                 </div>
-                <div className="space-y-3">
+                <div className="space-y-3 min-w-0">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-[0.14em] text-muted-foreground">
                       <span className="size-1.5 rounded-full bg-warning" /> Oportunidades de melhoria
@@ -1078,10 +1085,10 @@ export function ReportsIATab({
               </section>
 
               {/* Plano de ação */}
-              <section className="rounded-2xl border border-primary/25 bg-primary/[0.04] p-4 sm:p-5">
+              <section className="rounded-2xl border border-primary/25 bg-primary/[0.04] p-4 sm:p-5 min-w-0 max-w-full">
                 <div className="flex flex-wrap items-center gap-2">
-                  <Lightbulb className="size-4 text-primary" />
-                  <h3 className="text-sm font-semibold uppercase tracking-[0.14em] text-primary">
+                  <Lightbulb className="size-4 text-primary shrink-0" />
+                  <h3 className="text-sm font-semibold uppercase tracking-[0.14em] text-primary break-words min-w-0">
                     Plano de ação recomendado pela IA
                   </h3>
                   <div className="ml-auto">
@@ -1095,7 +1102,7 @@ export function ReportsIATab({
                     ? "Recomendações priorizadas por impacto estimado sobre o SLA, a regularização de pendências financeiras e a satisfação do cliente."
                     : "Recomendações priorizadas por impacto estimado sobre o SLA e a conversão comercial do próximo ciclo."}
                 </p>
-                <div className="mt-4 grid gap-3 lg:grid-cols-2 2xl:grid-cols-3">
+                <div className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3 min-w-0">
                   {report.actions.map((action, i) => (
                     <ActionCard key={action.title} action={action} index={i} />
                   ))}
@@ -1140,7 +1147,7 @@ export function ReportsIATab({
               </div>
             </section>
           </div>
-        </main>
+        </div>
     </div>
   );
 }

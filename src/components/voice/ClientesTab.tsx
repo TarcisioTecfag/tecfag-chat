@@ -12,6 +12,7 @@ import {
   RefreshCw,
   User,
 } from "lucide-react";
+import { useChat } from "@/hooks/useChatState";
 
 // Interface retornada por /api/voice-clients
 interface VoiceClient {
@@ -117,14 +118,16 @@ function SentimentBar({
   );
 }
 
-export function ClientesTab({ tenantId = "valem" }: { tenantId?: string }) {
+export function ClientesTab({ tenantId }: { tenantId?: string }) {
+  const { tenant } = useChat();
+  const activeTenant = tenantId || tenant || "valem";
   const [clients, setClients] = useState<VoiceClient[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
 
   const fetchClients = () => {
     setLoading(true);
-    fetch(`/api/voice-clients?tenantId=${tenantId}`)
+    fetch(`/api/voice-clients?tenantId=${encodeURIComponent(activeTenant)}`)
       .then((r) => r.json())
       .then((data) => setClients(data.clients ?? data ?? []))
       .catch(() => setClients([]))
@@ -134,14 +137,14 @@ export function ClientesTab({ tenantId = "valem" }: { tenantId?: string }) {
   useEffect(() => {
     fetchClients();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tenantId]);
+  }, [activeTenant]);
 
   // Botão Ligar — outbound real
   const handleCall = async (phone: string) => {
     await fetch("/api/trigger-outbound-call", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ phone, tenantId }),
+      body: JSON.stringify({ phone, tenantId: activeTenant }),
     });
   };
 
@@ -177,10 +180,11 @@ export function ClientesTab({ tenantId = "valem" }: { tenantId?: string }) {
             />
           </div>
           <button
+            type="button"
             onClick={fetchClients}
             disabled={loading}
-            title="Atualizar lista"
-            className="p-2 bg-muted hover:bg-muted/80 border border-border rounded-xl transition disabled:opacity-50 cursor-pointer"
+            aria-label="Atualizar lista"
+            className="min-h-10 min-w-10 md:min-h-0 md:min-w-0 flex items-center justify-center p-2 bg-muted hover:bg-muted/80 border border-border rounded-xl transition disabled:opacity-50 cursor-pointer"
           >
             <RefreshCw
               className={`w-4 h-4 text-muted-foreground ${loading ? "animate-spin" : ""}`}

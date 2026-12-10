@@ -29,6 +29,8 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { useChat } from '@/hooks/useChatState'
+import { getAiPersona } from '@/lib/ai-persona'
 
 // ─── Interfaces ──────────────────────────────────────────────────────────────
 
@@ -111,14 +113,14 @@ const parseCSV = (text: string): LeadItem[] => {
 
 // ─── Template CSV Download ────────────────────────────────────────────────────
 
-const downloadTemplate = () => {
+const downloadTemplate = (agentName: string) => {
   const csv =
-    'nome,telefone,empresa,produto\nJoao Silva,5514999990000,Empresa ABC,Valvulas Aerosol'
+    'nome,telefone,empresa,produto\nJoao Silva,5514999990000,Empresa ABC,Consultoria Comercial'
   const blob = new Blob([csv], { type: 'text/csv' })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
-  a.download = 'template_campanha_valentina.csv'
+  a.download = `template_campanha_${agentName.toLowerCase()}.csv`
   a.click()
   URL.revokeObjectURL(url)
 }
@@ -161,7 +163,13 @@ function StatusBadge({ status }: { status: LeadItem['status'] }) {
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 
-export function CampanhasTab({ tenantId = 'valem' }: { tenantId?: string }) {
+export function CampanhasTab({ tenantId }: { tenantId?: string }) {
+  const { tenant } = useChat()
+  const activeTenant = tenantId || tenant || 'valem'
+  const persona = getAiPersona(activeTenant)
+  const prepDa = persona.gender === 'male' ? 'do' : 'da'
+  const artA = persona.gender === 'male' ? 'o' : 'a'
+
   const [campaignName, setCampaignName] = useState('Nova Campanha')
   const [leads, setLeads] = useState<LeadItem[]>([])
   const [campaignId, setCampaignId] = useState<string | null>(null)
@@ -186,9 +194,9 @@ export function CampanhasTab({ tenantId = 'valem' }: { tenantId?: string }) {
   // ref para controle do loop async sem re-render
   const isPausedRef = useRef(false)
 
-  // ─── Carregar Objetivos da Valentina ─────────────────────────────────────────
+  // ─── Carregar Objetivos da Persona IA ────────────────────────────────────────
   useEffect(() => {
-    fetch(`/api/voice-objectives?tenantId=${tenantId}`)
+    fetch(`/api/voice-objectives?tenantId=${activeTenant}`)
       .then(r => r.json())
       .then(data => {
         if (Array.isArray(data.objectives)) {
@@ -196,7 +204,7 @@ export function CampanhasTab({ tenantId = 'valem' }: { tenantId?: string }) {
         }
       })
       .catch(() => {})
-  }, [tenantId])
+  }, [activeTenant])
 
   // ─── Handler de Disparo Individual ─────────────────────────────────────────
   const handleSingleCall = async () => {
@@ -218,7 +226,7 @@ export function CampanhasTab({ tenantId = 'valem' }: { tenantId?: string }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           phone: singlePhone,
-          tenantId,
+          tenantId: activeTenant,
           objectiveId: singleObjectiveId || undefined,
         }),
       })
@@ -288,7 +296,7 @@ export function CampanhasTab({ tenantId = 'valem' }: { tenantId?: string }) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               phone: lead.phone,
-              tenantId,
+              tenantId: activeTenant,
               objectiveId: selectedObjectiveId || undefined,
             }),
           })
@@ -321,7 +329,7 @@ export function CampanhasTab({ tenantId = 'valem' }: { tenantId?: string }) {
         setCampaignStatus('completed')
       }
     },
-    [intervalSeconds, tenantId, selectedObjectiveId],
+    [intervalSeconds, activeTenant, selectedObjectiveId],
   )
 
   // ─── Criar Campanha + Iniciar Loop ─────────────────────────────────────────
@@ -332,7 +340,7 @@ export function CampanhasTab({ tenantId = 'valem' }: { tenantId?: string }) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          tenantId,
+          tenantId: activeTenant,
           name: campaignName,
           intervalSeconds,
           leads,
@@ -383,7 +391,7 @@ export function CampanhasTab({ tenantId = 'valem' }: { tenantId?: string }) {
       await fetch('/api/voice-campaigns', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tenantId, campaignId, status: 'cancelled' }),
+        body: JSON.stringify({ tenantId: activeTenant, campaignId, status: 'cancelled' }),
       })
     }
   }
@@ -421,7 +429,7 @@ export function CampanhasTab({ tenantId = 'valem' }: { tenantId?: string }) {
               Disparo Individual de Ligação IA
             </h3>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Dispare uma ligação imediata da Valentina para um número específico com o objetivo desejado.
+              Dispare uma ligação imediata {prepDa} {persona.name} para um número específico com o objetivo desejado.
             </p>
           </div>
         </div>
@@ -436,20 +444,20 @@ export function CampanhasTab({ tenantId = 'valem' }: { tenantId?: string }) {
               value={singlePhone}
               onChange={e => setSinglePhone(e.target.value)}
               placeholder="Ex: (14) 99888-7766 ou 5514998887766"
-              className="bg-background border border-border rounded-xl px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 font-mono"
+              className="min-h-10 md:min-h-0 bg-background border border-border rounded-xl px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 font-mono"
             />
           </div>
 
           <div className="flex flex-col gap-1">
             <label className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide flex items-center gap-1">
               <Target className="w-3 h-3 text-primary" />
-              Objetivo da Valentina
+              Objetivo {prepDa} {persona.name}
             </label>
             <Select
               value={singleObjectiveId || "default"}
               onValueChange={val => setSingleObjectiveId(val === "default" ? "" : val)}
             >
-              <SelectTrigger className="h-[38px] text-xs">
+              <SelectTrigger className="min-h-10 md:h-[38px] text-xs">
                 <SelectValue placeholder="Selecione um objetivo..." />
               </SelectTrigger>
               <SelectContent>
@@ -468,7 +476,7 @@ export function CampanhasTab({ tenantId = 'valem' }: { tenantId?: string }) {
           <button
             onClick={handleSingleCall}
             disabled={singleCalling || !singlePhone.trim()}
-            className="flex items-center justify-center gap-2 px-4 py-2 bg-primary hover:opacity-90 disabled:opacity-50 text-primary-foreground rounded-xl text-xs font-semibold cursor-pointer transition shadow-soft h-[36px]"
+            className="flex items-center justify-center gap-2 px-4 py-2 bg-primary hover:opacity-90 disabled:opacity-50 text-primary-foreground rounded-xl text-xs font-semibold cursor-pointer transition shadow-soft min-h-10 md:h-[36px]"
           >
             {singleCalling ? (
               <>
@@ -504,20 +512,20 @@ export function CampanhasTab({ tenantId = 'valem' }: { tenantId?: string }) {
 
       {/* ── Cabeçalho e Upload / Configuração da Campanha em Massa ─────── */}
       <div className="bg-card border border-border rounded-2xl p-5 shadow-soft">
-        <div className="flex items-start justify-between gap-3 mb-1">
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 mb-1">
           <div>
             <h3 className="text-base font-bold text-foreground">
               Disparo em Massa de Ligações IA
             </h3>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Importe um CSV com contatos para a Valentina discar
+              Importe um CSV com contatos para {artA} {persona.name} discar
               automaticamente em sequência.
             </p>
           </div>
           {/* Botão download template sempre visível */}
           <button
-            onClick={downloadTemplate}
-            className="flex-shrink-0 flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-muted-foreground border border-border bg-muted/40 hover:bg-muted rounded-xl transition cursor-pointer"
+            onClick={() => downloadTemplate(persona.name)}
+            className="flex-shrink-0 flex min-h-10 sm:min-h-0 items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-muted-foreground border border-border bg-muted/40 hover:bg-muted rounded-xl transition cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
             Template CSV
@@ -538,20 +546,20 @@ export function CampanhasTab({ tenantId = 'valem' }: { tenantId?: string }) {
                   value={campaignName}
                   onChange={e => setCampaignName(e.target.value)}
                   placeholder="Ex: Campanha Agosto 2026"
-                  className="bg-background border border-border rounded-xl px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                  className="min-h-10 md:min-h-0 bg-background border border-border rounded-xl px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
                 />
               </div>
 
               <div className="flex flex-col gap-1">
                 <label className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide flex items-center gap-1">
                   <Target className="w-3 h-3 text-primary" />
-                  Objetivo da Valentina
+                  Objetivo {prepDa} {persona.name}
                 </label>
                 <Select
                   value={selectedObjectiveId || "default"}
                   onValueChange={val => setSelectedObjectiveId(val === "default" ? "" : val)}
                 >
-                  <SelectTrigger className="h-[38px] text-xs">
+                  <SelectTrigger className="min-h-10 md:h-[38px] text-xs">
                     <SelectValue placeholder="Selecione o objetivo..." />
                   </SelectTrigger>
                   <SelectContent>
@@ -636,20 +644,20 @@ export function CampanhasTab({ tenantId = 'valem' }: { tenantId?: string }) {
                   type="text"
                   value={campaignName}
                   onChange={e => setCampaignName(e.target.value)}
-                  className="bg-background border border-border rounded-xl px-3 py-2 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                  className="min-h-10 md:min-h-0 bg-background border border-border rounded-xl px-3 py-2 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
                 />
               </div>
 
               <div className="flex flex-col gap-1">
                 <label className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide flex items-center gap-1">
                   <Target className="w-3 h-3 text-primary" />
-                  Objetivo da Valentina
+                  Objetivo {prepDa} {persona.name}
                 </label>
                 <Select
                   value={selectedObjectiveId || "default"}
                   onValueChange={val => setSelectedObjectiveId(val === "default" ? "" : val)}
                 >
-                  <SelectTrigger className="h-[38px] text-xs">
+                  <SelectTrigger className="min-h-10 md:h-[38px] text-xs">
                     <SelectValue placeholder="Selecione o objetivo..." />
                   </SelectTrigger>
                   <SelectContent>

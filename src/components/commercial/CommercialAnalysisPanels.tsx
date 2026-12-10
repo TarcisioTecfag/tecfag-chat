@@ -231,7 +231,7 @@ export function CommercialResponsibilitiesPanel({
               <button
                 key={value}
                 onClick={() => setFilter(value)}
-                className={`rounded-[2px] font-mono px-3 py-1 transition-all cursor-pointer ${
+                className={`min-h-9 md:min-h-0 rounded-[2px] font-mono px-3 py-1 transition-all cursor-pointer ${
                   filter === value
                     ? "bg-primary text-primary-foreground font-bold shadow-xs"
                     : "border border-border/80 bg-background/60 text-muted-foreground hover:bg-muted dark:border-zinc-800 dark:bg-zinc-900"
@@ -403,7 +403,7 @@ export function CommercialCohortsPanel({
               Sem valor · {month} · {details?.total ?? "..."} negócio(s)
             </strong>
             <button
-              className="rounded-[2px] border border-border/80 dark:border-zinc-800 px-2 py-0.5 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+              className="min-h-9 md:min-h-0 rounded-[2px] border border-border/80 dark:border-zinc-800 px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
               onClick={() => {
                 setMonth(null);
                 setDetails(null);
@@ -438,7 +438,7 @@ export function CommercialCohortsPanel({
               <button
                 disabled={page <= 1}
                 onClick={() => setPage((value) => value - 1)}
-                className="rounded-[2px] border border-border/80 dark:border-zinc-800 px-2.5 py-1 text-xs cursor-pointer disabled:opacity-40"
+                className="min-h-9 md:min-h-0 rounded-[2px] border border-border/80 dark:border-zinc-800 px-3 py-1 text-xs cursor-pointer disabled:opacity-40"
               >
                 Anterior
               </button>
@@ -446,7 +446,7 @@ export function CommercialCohortsPanel({
               <button
                 disabled={page * details.limit >= details.total}
                 onClick={() => setPage((value) => value + 1)}
-                className="rounded-[2px] border border-border/80 dark:border-zinc-800 px-2.5 py-1 text-xs cursor-pointer disabled:opacity-40"
+                className="min-h-9 md:min-h-0 rounded-[2px] border border-border/80 dark:border-zinc-800 px-3 py-1 text-xs cursor-pointer disabled:opacity-40"
               >
                 Próxima
               </button>
@@ -608,9 +608,11 @@ export function CommercialOperationalPanel({
                           />
                         )}
                       </div>
-                      <span className="font-semibold text-foreground truncate text-xs" title={operatorDisplayName}>
-                        {operatorDisplayName}
-                      </span>
+                      <SystemTooltip content={operatorDisplayName}>
+                        <span className="font-semibold text-foreground truncate text-xs">
+                          {operatorDisplayName}
+                        </span>
+                      </SystemTooltip>
                     </div>
 
                     {/* 3. Ação Tomada */}
@@ -623,16 +625,17 @@ export function CommercialOperationalPanel({
                         {event.badgeLabel || event.eventType}
                       </span>
                       <div className="min-w-0 flex-1">
-                        <span className="font-medium text-foreground text-xs truncate block" title={event.actionTitle || event.eventType}>
-                          {event.actionTitle || event.eventType}
-                        </span>
-                        {event.actionDescription && (
-                          <span
-                            className="text-[10px] text-muted-foreground truncate block"
-                            title={event.actionDescription}
-                          >
-                            {event.actionDescription}
+                        <SystemTooltip content={event.actionTitle || event.eventType}>
+                          <span className="font-medium text-foreground text-xs truncate block">
+                            {event.actionTitle || event.eventType}
                           </span>
+                        </SystemTooltip>
+                        {event.actionDescription && (
+                          <SystemTooltip content={event.actionDescription}>
+                            <span className="text-[10px] text-muted-foreground truncate block">
+                              {event.actionDescription}
+                            </span>
+                          </SystemTooltip>
                         )}
                       </div>
                     </div>
@@ -672,10 +675,10 @@ export function CommercialOperationalPanel({
                         <AppNavLink
                           href={buildDealRoutePath(event.dealId, { from: "crm" })}
                           onNavigate={() => handleOpenDeal(event.dealId)}
-                          className="inline-flex items-center justify-center h-6 w-6 rounded-[2px] border border-border/40 dark:border-zinc-800 text-muted-foreground/60 hover:text-primary hover:border-primary/50 hover:bg-primary/10 transition-colors cursor-pointer shrink-0 ml-1.5"
+                          className="inline-flex items-center justify-center h-9 w-9 md:h-6 md:w-6 rounded-[2px] border border-border/40 dark:border-zinc-800 text-muted-foreground/60 hover:text-primary hover:border-primary/50 hover:bg-primary/10 transition-colors cursor-pointer shrink-0 ml-1.5"
                           aria-label={`Abrir negociação ${cardTitle}`}
                         >
-                          <ExternalLink className="h-3 w-3" />
+                          <ExternalLink className="h-3.5 w-3.5 md:h-3 md:w-3" />
                         </AppNavLink>
                       </SystemTooltip>
                     </div>

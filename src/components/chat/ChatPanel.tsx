@@ -458,6 +458,7 @@ function AudioBubble({
             <div className={barClasses} style={{ width: `${pct}%` }} />
             <input
               type="range"
+              aria-label="Progresso de reprodução do áudio"
               min={0}
               max={duration > 0 && isFinite(duration) ? duration : 1}
               step={0.05}
@@ -885,18 +886,21 @@ export function renderMessageContent(
             />
             <div
               className="w-full h-full items-center justify-center text-muted-foreground hidden"
-              title="Figurinha"
+              aria-label="Figurinha"
             >
               <Sparkles className="h-10 w-10" />
             </div>
             {onSaveSticker && (
-              <button
-                onClick={() => onSaveSticker(messageId, mediaUrl)}
-                className="absolute -top-1 -right-1 opacity-0 group-hover:opacity-100 p-1.5 rounded-full bg-black/60 text-white hover:bg-black/80 hover:scale-110 transition-all duration-150 cursor-pointer shadow-md z-10"
-                title="Salvar Figurinha"
-              >
-                <Star className="h-4 w-4 fill-amber-400 text-amber-400" />
-              </button>
+              <SystemTooltip content="Salvar figurinha">
+                <button
+                  type="button"
+                  aria-label="Salvar figurinha"
+                  onClick={() => onSaveSticker(messageId, mediaUrl)}
+                  className="absolute -top-1 -right-1 opacity-0 group-hover:opacity-100 p-1.5 rounded-full bg-black/60 text-white hover:bg-black/80 hover:scale-110 transition-all duration-150 cursor-pointer shadow-md z-10"
+                >
+                  <Star className="h-4 w-4 fill-amber-400 text-amber-400" />
+                </button>
+              </SystemTooltip>
             )}
           </div>
         );
@@ -3585,13 +3589,13 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
         </div>
       )}
       {/* Header — flutuante com fundo sólido e sombra para melhor harmonia */}
-      <header data-tour="chat.header" className="flex items-center justify-between gap-1.5 md:gap-2 px-2.5 md:px-6 py-2 md:py-3.5 border-b border-border/50 bg-card shadow-sm rounded-t-3xl z-10 shrink-0 min-h-[52px]">
-        <div className="flex items-center gap-2 md:gap-3 min-w-0 flex-1">
+      <header data-tour="chat.header" className="flex flex-col md:flex-row md:items-center md:justify-between gap-2 px-3 md:px-6 py-2.5 md:py-3.5 border-b border-border/50 bg-card shadow-sm rounded-t-3xl z-10 shrink-0 min-h-[52px]">
+        <div className="flex items-center gap-2.5 md:gap-3 min-w-0 w-full md:w-auto md:flex-1 overflow-hidden">
           <button
             type="button"
             onClick={() => setSelectedChatId(null)}
             aria-label="Voltar para lista de conversas"
-            className="md:hidden grid h-8 w-8 shrink-0 place-items-center rounded-xl border border-border bg-card text-foreground hover:bg-muted transition cursor-pointer"
+            className="md:hidden grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-border bg-card text-foreground hover:bg-muted transition cursor-pointer"
           >
             <ArrowLeft className="h-4 w-4" />
           </button>
@@ -3632,12 +3636,13 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
             </span>
           </div>
 
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 overflow-hidden">
             {activeChat.id !== "valentina" && isEditingHeaderName ? (
               <div className="flex items-center gap-1 max-w-xs">
                 <input
                   ref={headerNameInputRef}
                   type="text"
+                  aria-label="Editar nome do contato"
                   value={headerNameDraft}
                   disabled={savingHeaderName}
                   onChange={(e) => setHeaderNameDraft(e.target.value)}
@@ -3655,15 +3660,16 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                     void handleSaveHeaderName();
                   }}
                   placeholder="Nome do contato..."
-                  className="h-6 flex-1 min-w-0 rounded-md bg-muted px-2 text-xs font-bold text-foreground border border-primary/50 focus:outline-none focus:ring-1 focus:ring-primary"
+                  className="h-7 md:h-6 flex-1 min-w-0 rounded-md bg-muted px-2 text-xs font-bold text-foreground border border-primary/50 focus:outline-none focus:ring-1 focus:ring-primary"
                 />
                 <SystemTooltip content="Salvar nome (Enter)">
                   <button
                     type="button"
+                    aria-label="Salvar nome"
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => void handleSaveHeaderName()}
                     disabled={savingHeaderName}
-                    className="grid h-5 w-5 shrink-0 place-items-center rounded-md bg-primary text-primary-foreground hover:opacity-90 transition cursor-pointer"
+                    className="grid h-7 w-7 md:h-5 md:w-5 shrink-0 place-items-center rounded-md bg-primary text-primary-foreground hover:opacity-90 transition cursor-pointer"
                   >
                     <Check className="h-3 w-3" />
                   </button>
@@ -3671,13 +3677,14 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                 <SystemTooltip content="Cancelar (Esc)">
                   <button
                     type="button"
+                    aria-label="Cancelar edição do nome"
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => {
                       setIsEditingHeaderName(false);
                       setHeaderNameDraft(activeChat.name || "");
                     }}
                     disabled={savingHeaderName}
-                    className="grid h-5 w-5 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground hover:text-foreground transition cursor-pointer"
+                    className="grid h-7 w-7 md:h-5 md:w-5 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground hover:text-foreground transition cursor-pointer"
                   >
                     <X className="h-3 w-3" />
                   </button>
@@ -3689,21 +3696,28 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                   <SystemTooltip content="Clique para editar o nome do contato">
                     <button
                       type="button"
-                      onClick={startHeaderNameEdit}
-                      className="text-sm font-bold text-foreground truncate text-left hover:text-primary transition-colors cursor-pointer"
+                      onClick={() => {
+                        if (typeof window !== "undefined" && window.innerWidth < 768) {
+                          setRightSidebarOpen(true);
+                        } else {
+                          startHeaderNameEdit();
+                        }
+                      }}
+                      className="min-w-0 text-sm font-bold text-foreground truncate text-left hover:text-primary transition-colors cursor-pointer"
                     >
                       {activeChat.name}
                     </button>
                   </SystemTooltip>
                 ) : (
-                  <h2 className="text-sm font-bold text-foreground truncate">{activeChat.name}</h2>
+                  <h2 className="min-w-0 text-sm font-bold text-foreground truncate">{activeChat.name}</h2>
                 )}
                 {activeChat.id !== "valentina" && (
-                  <div className="flex items-center gap-0.5 shrink-0">
+                  <div className="hidden md:flex items-center gap-0.5 shrink-0">
                     {canEditHeaderClientInfo && (
                       <SystemTooltip content="Editar nome do contato">
                         <button
                           type="button"
+                          aria-label="Editar nome do contato"
                           onClick={startHeaderNameEdit}
                           className="grid h-5 w-5 place-items-center rounded-md text-muted-foreground/55 hover:text-primary hover:bg-muted/80 transition-colors cursor-pointer"
                         >
@@ -3714,6 +3728,7 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                     <SystemTooltip content="Copiar nome">
                       <button
                         type="button"
+                        aria-label="Copiar nome do contato"
                         onClick={handleCopyHeaderName}
                         className="grid h-5 w-5 place-items-center rounded-md text-muted-foreground/55 hover:text-foreground hover:bg-muted/80 transition-colors cursor-pointer"
                       >
@@ -3730,6 +3745,7 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                           <PopoverTrigger asChild>
                             <button
                               type="button"
+                              aria-label="Alternar número de telefone deste contato"
                               className="ml-1 inline-flex items-center gap-1 rounded-lg border border-border bg-muted/60 hover:bg-muted hover:border-primary/40 px-1.5 py-0.5 text-[10px] font-bold text-foreground transition-colors cursor-pointer"
                             >
                               <ContactPhoneTypeBadge
@@ -3898,7 +3914,7 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
         </div>
 
         {/* Handover Operations Actions */}
-        <div className="flex items-center gap-1 md:gap-2 relative shrink-0">
+        <div className="flex items-center justify-end gap-1.5 md:gap-2 relative shrink-0 w-full md:w-auto pt-1.5 md:pt-0 border-t border-border/40 md:border-t-0">
           {!isLookupReadOnly &&
             activeChat.id !== "valentina" &&
             activeChat.channel === "whatsapp" &&
@@ -3912,42 +3928,51 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
             (sessionRole === "admin" ||
               isOwner ||
               ((!activeChat.operatorId || activeChat.queue === "finalizados") && canCapture)) && (
-              <WhatsappNumberPicker
-                key={activeChat.id}
-                conversationId={activeChat.id}
-                version={activeChat.version ?? 1}
-                connectionId={activeChat.whatsappConnectionId}
-                onPrepared={async (id, queueState, preparedOperatorId) => {
-                  await refreshConversations(id);
-                  setActiveQueue(
-                    queueState === "meus"
-                      ? preparedOperatorId && preparedOperatorId !== currentOperatorId
-                        ? "todos"
-                        : "meus"
-                      : queueState === "automacao"
-                        ? "automacao"
-                        : "fila",
-                  );
-                  setSelectedChatId(id);
-                }}
-                onChoosing={setChoosingWhatsappNumber}
-              />
+              <div className="shrink-0 [&_button[data-tour='chat.sender']]:max-md:h-10 [&_button[data-tour='chat.sender']]:max-md:w-10">
+                <WhatsappNumberPicker
+                  key={activeChat.id}
+                  conversationId={activeChat.id}
+                  version={activeChat.version ?? 1}
+                  connectionId={activeChat.whatsappConnectionId}
+                  onPrepared={async (id, queueState, preparedOperatorId) => {
+                    await refreshConversations(id);
+                    setActiveQueue(
+                      queueState === "meus"
+                        ? preparedOperatorId && preparedOperatorId !== currentOperatorId
+                          ? "todos"
+                          : "meus"
+                        : queueState === "automacao"
+                          ? "automacao"
+                          : "fila",
+                    );
+                    setSelectedChatId(id);
+                  }}
+                  onChoosing={setChoosingWhatsappNumber}
+                />
+              </div>
             )}
           {activeChat.id !== "valentina" && (
             <Tooltip>
               <TooltipTrigger asChild>
                 <button
-                  data-tour="chat.info-toggle" onClick={() => setRightSidebarOpen(!rightSidebarOpen)}
-                  className={`grid h-8 w-8 md:h-9 md:w-9 place-items-center rounded-xl border transition cursor-pointer ${
+                  type="button"
+                  data-tour="chat.info-toggle"
+                  aria-label={
+                    rightSidebarOpen
+                      ? "Ocultar painel de informações"
+                      : "Mostrar painel de informações"
+                  }
+                  onClick={() => setRightSidebarOpen(!rightSidebarOpen)}
+                  className={`grid h-10 w-10 md:h-9 md:w-9 place-items-center rounded-xl border transition cursor-pointer ${
                     rightSidebarOpen
                       ? "border-primary/40 bg-primary/10 text-primary hover:bg-primary/15"
                       : "border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted"
                   }`}
                 >
                   {rightSidebarOpen ? (
-                    <ChevronRight className="h-4 w-4 md:h-4.5 md:w-4.5" strokeWidth={2.5} />
+                    <ChevronRight className="h-4.5 w-4.5" strokeWidth={2.5} />
                   ) : (
-                    <ChevronLeft className="h-4 w-4 md:h-4.5 md:w-4.5" strokeWidth={2.5} />
+                    <ChevronLeft className="h-4.5 w-4.5" strokeWidth={2.5} />
                   )}
                 </button>
               </TooltipTrigger>
@@ -3970,13 +3995,13 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                       ? "Ocultar informações do sistema e número"
                       : "Mostrar informações do sistema e número"
                   }
-                  className={`grid h-8 w-8 md:h-9 md:w-9 place-items-center rounded-xl border transition cursor-pointer ${
+                  className={`grid h-10 w-10 md:h-9 md:w-9 place-items-center rounded-xl border transition cursor-pointer ${
                     showSystemInfo
                       ? "border-primary/40 bg-primary/10 text-primary hover:bg-primary/15"
                       : "border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted"
                   }`}
                 >
-                  <CircleHelp className="h-3.5 w-3.5 md:h-4 md:w-4" />
+                  <CircleHelp className="h-4 w-4" />
                 </button>
               </TooltipTrigger>
               <TooltipContent side="bottom">
@@ -3992,14 +4017,16 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
               <Tooltip>
                 <TooltipTrigger asChild>
                   <button
+                    type="button"
+                    aria-label={showMsgSearch ? "Fechar busca de mensagens" : "Buscar mensagem na conversa"}
                     onClick={() => setShowMsgSearch((v) => !v)}
-                    className={`grid h-8 w-8 md:h-9 md:w-9 place-items-center rounded-xl border border-border text-xs font-semibold transition cursor-pointer ${
+                    className={`grid h-10 w-10 md:h-9 md:w-9 place-items-center rounded-xl border border-border text-xs font-semibold transition cursor-pointer ${
                       showMsgSearch
                         ? "bg-primary text-primary-foreground"
                         : "bg-card text-muted-foreground hover:text-foreground hover:bg-muted"
                     }`}
                   >
-                    <Search className="h-3.5 w-3.5" />
+                    <Search className="h-4 w-4 md:h-3.5 md:w-3.5" />
                   </button>
                 </TooltipTrigger>
                 <TooltipContent side="bottom">Buscar mensagem</TooltipContent>
@@ -4012,14 +4039,17 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <button
+                        type="button"
+                        aria-pressed={showValWarnings}
+                        aria-label={`Filtrar avisos de ${aiPersona.name}`}
                         onClick={() => setShowValWarnings((v) => !v)}
-                        className={`grid h-8 w-8 md:h-9 md:w-9 place-items-center rounded-xl border border-border text-xs font-semibold transition cursor-pointer ${
+                        className={`grid h-10 w-10 md:h-9 md:w-9 place-items-center rounded-xl border border-border text-xs font-semibold transition cursor-pointer ${
                           showValWarnings
                             ? "bg-primary text-primary-foreground"
                             : "bg-card text-muted-foreground hover:text-foreground hover:bg-muted"
                         }`}
                       >
-                        <AlertCircle className="h-3.5 w-3.5" />
+                        <AlertCircle className="h-4 w-4 md:h-3.5 md:w-3.5" />
                       </button>
                     </TooltipTrigger>
                     <TooltipContent side="bottom">Avisos de {aiPersona.name}</TooltipContent>
@@ -4029,14 +4059,17 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <button
+                        type="button"
+                        aria-pressed={showValResponses}
+                        aria-label={`Filtrar conversas de ${aiPersona.name}`}
                         onClick={() => setShowValResponses((v) => !v)}
-                        className={`grid h-8 w-8 md:h-9 md:w-9 place-items-center rounded-xl border border-border text-xs font-semibold transition cursor-pointer ${
+                        className={`grid h-10 w-10 md:h-9 md:w-9 place-items-center rounded-xl border border-border text-xs font-semibold transition cursor-pointer ${
                           showValResponses
                             ? "bg-primary text-primary-foreground"
                             : "bg-card text-muted-foreground hover:text-foreground hover:bg-muted"
                         }`}
                       >
-                        <MessageSquare className="h-3.5 w-3.5" />
+                        <MessageSquare className="h-4 w-4 md:h-3.5 md:w-3.5" />
                       </button>
                     </TooltipTrigger>
                     <TooltipContent side="bottom">
@@ -4049,14 +4082,15 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                     <TooltipTrigger asChild>
                       <button
                         type="button"
+                        aria-label={`Resetar conversa de ${aiPersona.name}`}
                         onClick={() => {
                           setShowOlderValentinaDays(false);
                           setShowValOlderPrompt(false);
                           void resetValentinaChat();
                         }}
-                        className="grid h-8 w-8 md:h-9 md:w-9 place-items-center rounded-xl border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted text-xs font-semibold transition cursor-pointer"
+                        className="grid h-10 w-10 md:h-9 md:w-9 place-items-center rounded-xl border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted text-xs font-semibold transition cursor-pointer"
                       >
-                        <RotateCcw className="h-3.5 w-3.5" />
+                        <RotateCcw className="h-4 w-4 md:h-3.5 md:w-3.5" />
                       </button>
                     </TooltipTrigger>
                     <TooltipContent side="bottom">
@@ -4073,9 +4107,10 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                     <a
                       href={getVigosPhoneLink(activeChat.phone)}
                       onClick={logVigosPhoneCall}
-                      className="grid h-8 w-8 md:h-9 md:w-9 place-items-center rounded-xl border border-border bg-card text-primary hover:bg-primary/10 hover:border-primary/30 transition cursor-pointer"
+                      aria-label={`Ligar para ${activeChat.name}`}
+                      className="grid h-10 w-10 md:h-9 md:w-9 place-items-center rounded-xl border border-border bg-card text-primary hover:bg-primary/10 hover:border-primary/30 transition cursor-pointer"
                     >
-                      <PhoneCall className="h-3.5 w-3.5" />
+                      <PhoneCall className="h-4 w-4 md:h-3.5 md:w-3.5" />
                     </a>
                   </TooltipTrigger>
                   <TooltipContent side="bottom">
@@ -4088,12 +4123,14 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
               {!isLookupReadOnly && activeChat.id !== "valentina" && canTransfer && (isOwner || canOverride) && (
                 <div className="relative">
                   <button
+                    type="button"
+                    aria-label="Transferir atendimento"
                     onClick={() => setShowTransferDropdown(!showTransferDropdown)}
-                    className="grid sm:flex h-8 w-8 sm:h-9 sm:w-auto place-items-center items-center gap-1.5 rounded-xl border border-border bg-card sm:px-2.5 md:px-4 text-xs font-semibold text-foreground hover:bg-muted transition cursor-pointer"
+                    className="grid md:flex h-10 w-10 md:h-9 md:w-auto place-items-center items-center gap-1.5 rounded-xl border border-border bg-card md:px-4 text-xs font-semibold text-foreground hover:bg-muted transition cursor-pointer"
                   >
-                    <ArrowRightLeft className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">Transferir</span>
-                    <ChevronDown className="hidden sm:inline h-3.5 w-3.5" />
+                    <ArrowRightLeft className="h-4 w-4 md:h-3.5 md:w-3.5" />
+                    <span className="hidden md:inline">Transferir</span>
+                    <ChevronDown className="hidden md:inline h-3.5 w-3.5" />
                   </button>
 
                   {showTransferDropdown && (
@@ -4101,7 +4138,7 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                       <div className="fixed inset-0 z-40" onClick={closeTransferDropdown} />
                       <div
                         ref={transferDropdownListRef}
-                        className="absolute right-0 mt-1.5 z-50 w-72 max-h-96 overflow-y-auto scrollbar-thin rounded-xl bg-card p-1.5 border border-border shadow-card animate-in fade-in duration-100"
+                        className="absolute right-0 mt-1.5 z-50 w-72 max-w-[calc(100vw-24px)] max-h-96 overflow-y-auto scrollbar-thin rounded-xl bg-card p-1.5 border border-border shadow-card animate-in fade-in duration-100"
                       >
                         {!selectedTransferSectorId ? (
                           <>
@@ -4194,13 +4231,15 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                                   </div>
 
                                   {sectorOps.length > 0 && (
-                                    <OperatorInitialQuickBar
-                                      initials={transferDropdownInitials}
-                                      activeLetter={activeInitial}
-                                      matchMeta={transferInitialMeta}
-                                      onSelectLetter={handleCycleTransferDropdownInitial}
-                                      compact
-                                    />
+                                    <div className="[&_button]:max-md:min-h-8 [&_button]:max-md:min-w-8 [&_button]:max-md:h-8 [&_button]:max-md:px-2">
+                                      <OperatorInitialQuickBar
+                                        initials={transferDropdownInitials}
+                                        activeLetter={activeInitial}
+                                        matchMeta={transferInitialMeta}
+                                        onSelectLetter={handleCycleTransferDropdownInitial}
+                                        compact
+                                      />
+                                    </div>
                                   )}
                                 </div>
 
@@ -4280,11 +4319,12 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                 <SystemTooltip content="Finalizar atendimento mesmo sem negociação">
                   <button
                     type="button"
+                    aria-label="Finalizar atendimento"
                     onClick={() => setShowFinishConfirmModal(true)}
-                    className="grid sm:flex h-8 w-8 sm:h-9 sm:w-auto place-items-center items-center gap-1.5 rounded-xl bg-primary sm:px-2.5 md:px-4 text-xs font-bold text-primary-foreground hover:opacity-90 transition cursor-pointer shadow-soft"
+                    className="grid md:flex h-10 w-10 md:h-9 md:w-auto place-items-center items-center gap-1.5 rounded-xl bg-primary md:px-4 text-xs font-bold text-primary-foreground hover:opacity-90 transition cursor-pointer shadow-soft"
                   >
-                    <CheckCircle className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">Finalizar</span>
+                    <CheckCircle className="h-4 w-4 md:h-3.5 md:w-3.5" />
+                    <span className="hidden md:inline">Finalizar</span>
                   </button>
                 </SystemTooltip>
               )}
@@ -4297,11 +4337,13 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                 !activeChat.operatorId &&
                 canCapture && (
                   <button
+                    type="button"
+                    aria-label="Capturar atendimento"
                     disabled={choosingWhatsappNumber}
                     onClick={() => captureChat(activeChat.id)}
-                    className="flex h-9 items-center gap-1.5 rounded-xl bg-primary px-2.5 md:px-4 text-xs font-bold text-primary-foreground hover:opacity-90 transition cursor-pointer"
+                    className="flex min-h-10 md:min-h-0 h-10 md:h-9 items-center justify-center gap-1.5 rounded-xl bg-primary px-3 md:px-4 text-xs font-bold text-primary-foreground hover:opacity-90 transition cursor-pointer"
                   >
-                    <UserPlus className="h-3.5 w-3.5" />
+                    <UserPlus className="h-4 w-4 md:h-3.5 md:w-3.5" />
                     <span className="hidden sm:inline">Capturar Atendimento</span>
                     <span className="sm:hidden">Capturar</span>
                   </button>
@@ -4310,11 +4352,12 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                 <SystemTooltip content="Finalizar atendimento mesmo sem negociação">
                   <button
                     type="button"
+                    aria-label="Finalizar atendimento"
                     onClick={() => setShowFinishConfirmModal(true)}
-                    className="grid sm:flex h-8 w-8 sm:h-9 sm:w-auto place-items-center items-center gap-1.5 rounded-xl border border-border bg-card sm:px-2.5 md:px-3.5 text-xs font-bold text-foreground hover:bg-muted transition cursor-pointer"
+                    className="grid md:flex h-10 w-10 md:h-9 md:w-auto place-items-center items-center gap-1.5 rounded-xl border border-border bg-card md:px-3.5 text-xs font-bold text-foreground hover:bg-muted transition cursor-pointer"
                   >
-                    <CheckCircle className="h-3.5 w-3.5 text-primary" />
-                    <span className="hidden sm:inline">Finalizar</span>
+                    <CheckCircle className="h-4 w-4 md:h-3.5 md:w-3.5 text-primary" />
+                    <span className="hidden md:inline">Finalizar</span>
                   </button>
                 </SystemTooltip>
               )}
@@ -4406,19 +4449,22 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
 
       {/* In-chat search bar */}
       {showMsgSearch && (
-        <div className="flex items-center gap-2 border-b border-border/60 bg-muted/30 px-6 py-2.5 animate-in slide-in-from-top-2 duration-150">
+        <div className="flex items-center gap-2 border-b border-border/60 bg-muted/30 px-3 md:px-6 py-2.5 animate-in slide-in-from-top-2 duration-150">
           <Search className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
           <input
             autoFocus
+            aria-label="Buscar mensagem na conversa"
             value={msgSearch}
             onChange={(e) => setMsgSearch(e.target.value)}
             placeholder="Buscar mensagem..."
-            className="flex-1 bg-transparent text-xs text-foreground placeholder:text-muted-foreground outline-none"
+            className="flex-1 min-w-0 bg-transparent text-xs text-foreground placeholder:text-muted-foreground outline-none"
           />
           {msgSearch && (
             <button
+              type="button"
+              aria-label="Limpar busca"
               onClick={() => setMsgSearch("")}
-              className="text-muted-foreground hover:text-foreground transition cursor-pointer"
+              className="grid h-8 w-8 md:h-auto md:w-auto place-items-center text-muted-foreground hover:text-foreground transition cursor-pointer"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -4426,17 +4472,19 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
 
           {/* Contadores e navegação entre ocorrências */}
           {msgSearch.trim() && (
-            <div className="flex items-center gap-1.5 border-l border-border/60 pl-3 mr-1 select-none">
+            <div className="flex items-center gap-1.5 border-l border-border/60 pl-2.5 md:pl-3 mr-1 select-none shrink-0">
               <span className="text-[11px] font-bold text-muted-foreground min-w-[36px] text-center">
                 {matches.length > 0 ? `${searchMatchIndex + 1}/${matches.length}` : "0/0"}
               </span>
               <SystemTooltip content="Mensagem anterior">
                 <button
+                  type="button"
+                  aria-label="Mensagem anterior"
                   disabled={matches.length === 0}
                   onClick={() =>
                     setSearchMatchIndex((prev) => (prev - 1 + matches.length) % matches.length)
                   }
-                  className={`p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition cursor-pointer ${
+                  className={`grid h-8 w-8 md:h-auto md:w-auto place-items-center p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition cursor-pointer ${
                     matches.length === 0 ? "opacity-30 cursor-not-allowed" : ""
                   }`}
                 >
@@ -4445,9 +4493,11 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
               </SystemTooltip>
               <SystemTooltip content="Próxima mensagem">
                 <button
+                  type="button"
+                  aria-label="Próxima mensagem"
                   disabled={matches.length === 0}
                   onClick={() => setSearchMatchIndex((prev) => (prev + 1) % matches.length)}
-                  className={`p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition cursor-pointer ${
+                  className={`grid h-8 w-8 md:h-auto md:w-auto place-items-center p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition cursor-pointer ${
                     matches.length === 0 ? "opacity-30 cursor-not-allowed" : ""
                   }`}
                 >
@@ -4458,11 +4508,13 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
           )}
 
           <button
+            type="button"
+            aria-label="Fechar busca"
             onClick={() => {
               setShowMsgSearch(false);
               setMsgSearch("");
             }}
-            className="text-[10px] font-semibold text-muted-foreground hover:text-foreground transition ml-1 cursor-pointer"
+            className="inline-flex min-h-8 md:min-h-0 items-center px-1.5 text-[10px] font-semibold text-muted-foreground hover:text-foreground transition ml-1 cursor-pointer shrink-0"
           >
             Fechar
           </button>
@@ -4476,7 +4528,7 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
         onTouchStart={handleMessagesTouchStart}
         onTouchMove={handleMessagesTouchMove}
         onLoadCapture={handleMediaLoadScroll}
-        className="flex-1 overflow-y-auto px-3 py-3 md:px-6 md:py-4 scrollbar-thin"
+        className="flex-1 min-h-0 overflow-y-auto px-3 pt-3 pb-5 scroll-pb-6 md:px-6 md:py-4 scrollbar-thin"
       >
         <AnimatePresence>
           {activeChat.id === "valentina" &&
@@ -5161,7 +5213,7 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
             </motion.div>
           )}
         </AnimatePresence>
-        <div ref={messagesEndRef} />
+        <div ref={messagesEndRef} className="h-2 md:h-0 shrink-0" />
       </div>
 
       {/* Message Composer */}
@@ -5299,66 +5351,64 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                   onClose={() => setShowInlineAnnotationComposer(false)}
                 />
               )}
-              <div className="rounded-xl border border-border/80 border-l-[6px] border-l-primary bg-card p-5 shadow-xs">
-                <div className="flex items-start gap-3.5">
+              <div className="rounded-xl border border-border/80 border-l-[6px] border-l-primary bg-card p-3.5 md:p-5 shadow-xs">
+                <div className="flex items-start gap-2.5 md:gap-3.5">
                   <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
                     {isLookupReadOnly ? <Eye className="h-4.5 w-4.5" /> : <Lock className="h-4.5 w-4.5" />}
                   </div>
-                  <div className="flex-1 space-y-3">
-                    <div>
-                      <h4 className="text-sm font-bold text-foreground">
-                        {isLookupReadOnly
-                          ? `Atendimento com ${ownerOperator?.name ?? "outro operador"} (Somente Leitura)`
-                          : `Atendimento com ${ownerOperator?.name ?? "outro operador"}`}
-                      </h4>
-                      <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                        {isLookupReadOnly
-                          ? `Este atendimento está em andamento com ${ownerOperator?.name ?? "outro operador"}. Você abriu esta conversa apenas para consulta e não pode responder ou executar ações.`
-                          : `Este atendimento está sob responsabilidade de ${ownerOperator?.name ?? "outro operador"}. Somente o operador responsável pode responder mensagens nesta conversa.`}
-                      </p>
-                    </div>
-                    {!isLookupReadOnly && (canOverride || (canSendInternalNotes && activeChat.id !== "valentina")) && (
-                    <div className="flex flex-wrap items-center gap-3">
-                      {canOverride && (
-                        <button
-                          type="button"
-                          disabled={choosingWhatsappNumber}
-                          onClick={() => captureChat(activeChat.id)}
-                          className="inline-flex items-center gap-2 rounded-md border border-border/90 bg-background hover:bg-muted/70 hover:border-primary/50 px-4 py-2 text-xs font-semibold text-foreground shadow-xs transition-colors cursor-pointer"
-                        >
-                          <UserCheck className="h-3.5 w-3.5 text-primary" />
-                          <span>Assumir Atendimento</span>
-                        </button>
-                      )}
-                      {canSendInternalNotes && activeChat.id !== "valentina" && (
-                        <button
-                          type="button"
-                          data-chat-annotation-trigger="other-operator"
-                          onClick={() => setShowInlineAnnotationComposer((prev) => !prev)}
-                          className={`inline-flex items-center gap-2 rounded-md border px-4 py-2 text-xs font-semibold shadow-xs transition-colors cursor-pointer ${
-                            showInlineAnnotationComposer
-                              ? "border-amber-500 bg-amber-500/15 text-amber-700 dark:text-amber-400"
-                              : "border-border/90 bg-background hover:bg-muted/70 hover:border-amber-500/50 text-foreground"
-                          }`}
-                        >
-                          <Lock className="h-3.5 w-3.5 text-amber-500" />
-                          <span>{showInlineAnnotationComposer ? "Fechar Anotação" : "Anotação"}</span>
-                        </button>
-                      )}
-                      {canTransfer && canOverride && (
-                        <button
-                          type="button"
-                          onClick={() => setShowTransferModal(true)}
-                          className="inline-flex items-center gap-2 rounded-md border border-border/90 bg-background hover:bg-muted/70 hover:border-primary/50 px-4 py-2 text-xs font-semibold text-foreground shadow-xs transition-colors cursor-pointer"
-                        >
-                          <ArrowRightLeft className="h-3.5 w-3.5 text-primary" />
-                          <span>Transferir Atendimento</span>
-                        </button>
-                      )}
-                    </div>
-                    )}
+                  <div className="flex-1 min-w-0">
+                    <h4 className="text-sm font-bold text-foreground">
+                      {isLookupReadOnly
+                        ? `Atendimento com ${ownerOperator?.name ?? "outro operador"} (Somente Leitura)`
+                        : `Atendimento com ${ownerOperator?.name ?? "outro operador"}`}
+                    </h4>
+                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                      {isLookupReadOnly
+                        ? `Este atendimento está em andamento com ${ownerOperator?.name ?? "outro operador"}. Você abriu esta conversa apenas para consulta e não pode responder ou executar ações.`
+                        : `Este atendimento está sob responsabilidade de ${ownerOperator?.name ?? "outro operador"}. Somente o operador responsável pode responder mensagens nesta conversa.`}
+                    </p>
                   </div>
                 </div>
+                {!isLookupReadOnly && (canOverride || (canSendInternalNotes && activeChat.id !== "valentina")) && (
+                  <div className="mt-3 grid grid-cols-2 gap-2 md:pl-[42px] md:flex md:flex-wrap md:items-center md:gap-3 [&>button:first-child:nth-last-child(3)]:max-md:col-span-2 [&>button:only-child]:max-md:col-span-2">
+                    {canOverride && (
+                      <button
+                        type="button"
+                        disabled={choosingWhatsappNumber}
+                        onClick={() => captureChat(activeChat.id)}
+                        className="inline-flex min-h-11 md:min-h-0 items-center justify-center md:justify-start gap-2 rounded-md border border-border/90 bg-background hover:bg-muted/70 hover:border-primary/50 max-md:bg-primary max-md:text-primary-foreground max-md:border-primary px-2.5 md:px-4 py-2 text-xs font-semibold text-foreground text-center md:text-left leading-tight shadow-xs transition-colors cursor-pointer"
+                      >
+                        <UserCheck className="h-3.5 w-3.5 shrink-0 text-primary max-md:text-primary-foreground" />
+                        <span>Assumir Atendimento</span>
+                      </button>
+                    )}
+                    {canSendInternalNotes && activeChat.id !== "valentina" && (
+                      <button
+                        type="button"
+                        data-chat-annotation-trigger="other-operator"
+                        onClick={() => setShowInlineAnnotationComposer((prev) => !prev)}
+                        className={`inline-flex min-h-11 md:min-h-0 items-center justify-center md:justify-start gap-2 rounded-md border px-2.5 md:px-4 py-2 text-xs font-semibold text-center md:text-left leading-tight shadow-xs transition-colors cursor-pointer ${
+                          showInlineAnnotationComposer
+                            ? "border-amber-500 bg-amber-500/15 text-amber-700 dark:text-amber-400"
+                            : "border-border/90 bg-background hover:bg-muted/70 hover:border-amber-500/50 text-foreground"
+                        }`}
+                      >
+                        <Lock className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                        <span>{showInlineAnnotationComposer ? "Fechar Anotação" : "Anotação"}</span>
+                      </button>
+                    )}
+                    {canTransfer && canOverride && (
+                      <button
+                        type="button"
+                        onClick={() => setShowTransferModal(true)}
+                        className="inline-flex min-h-11 md:min-h-0 items-center justify-center md:justify-start gap-2 rounded-md border border-border/90 bg-background hover:bg-muted/70 hover:border-primary/50 px-2.5 md:px-4 py-2 text-xs font-semibold text-foreground text-center md:text-left leading-tight shadow-xs transition-colors cursor-pointer"
+                      >
+                        <ArrowRightLeft className="h-3.5 w-3.5 shrink-0 text-primary" />
+                        <span>Transferir Atendimento</span>
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           ) : !activeChat.operatorId && activeChat.queue !== "automacao" ? (
@@ -5370,76 +5420,74 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                   onClose={() => setShowInlineAnnotationComposer(false)}
                 />
               )}
-              <div className="rounded-xl border border-border/80 border-l-[6px] border-l-primary bg-card p-5 shadow-xs">
-                <div className="flex items-start gap-3.5">
+              <div className="rounded-xl border border-border/80 border-l-[6px] border-l-primary bg-card p-3.5 md:p-5 shadow-xs">
+                <div className="flex items-start gap-2.5 md:gap-3.5">
                   <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
                     {isLookupReadOnly ? <Eye className="h-4.5 w-4.5" /> : <Clock className="h-4.5 w-4.5" />}
                   </div>
-                  <div className="flex-1 space-y-3">
-                    <div>
-                      <h4 className="text-sm font-bold text-foreground">
-                        {isLookupReadOnly
-                          ? "Cliente aguardando na fila de espera (Somente Leitura)"
-                          : "Cliente aguardando na fila de espera"}
-                      </h4>
-                      <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                        {isLookupReadOnly
-                          ? "Este atendimento está na fila de espera. Você abriu esta conversa apenas para consulta e não pode capturar, responder ou transferir."
-                          : "Este atendimento está na fila aguardando atribuição. Capture o atendimento para começar a responder o cliente ou direcione-o para outro operador."}
-                      </p>
-                    </div>
-                    {!isLookupReadOnly && (
-                    <div className="flex flex-wrap items-center gap-3">
-                      {canCapture && (
-                        <button
-                          type="button"
-                          disabled={choosingWhatsappNumber}
-                          onClick={() => captureChat(activeChat.id)}
-                          className="inline-flex items-center gap-2 rounded-md border border-border/90 bg-background hover:bg-muted/70 hover:border-primary/50 px-4 py-2 text-xs font-semibold text-foreground shadow-xs transition-colors cursor-pointer"
-                        >
-                          <UserCheck className="h-3.5 w-3.5 text-primary" />
-                          <span>Capturar Atendimento</span>
-                        </button>
-                      )}
-                      {canSendInternalNotes && activeChat.id !== "valentina" && (
-                        <button
-                          type="button"
-                          data-chat-annotation-trigger="fila"
-                          onClick={() => setShowInlineAnnotationComposer((prev) => !prev)}
-                          className={`inline-flex items-center gap-2 rounded-md border px-4 py-2 text-xs font-semibold shadow-xs transition-colors cursor-pointer ${
-                            showInlineAnnotationComposer
-                              ? "border-amber-500 bg-amber-500/15 text-amber-700 dark:text-amber-400"
-                              : "border-border/90 bg-background hover:bg-muted/70 hover:border-amber-500/50 text-foreground"
-                          }`}
-                        >
-                          <Lock className="h-3.5 w-3.5 text-amber-500" />
-                          <span>{showInlineAnnotationComposer ? "Fechar Anotação" : "Anotação"}</span>
-                        </button>
-                      )}
-                      {canTransfer && (
-                        <button
-                          type="button"
-                          onClick={() => setShowTransferModal(true)}
-                          className="inline-flex items-center gap-2 rounded-md border border-border/90 bg-background hover:bg-muted/70 hover:border-primary/50 px-4 py-2 text-xs font-semibold text-foreground shadow-xs transition-colors cursor-pointer"
-                        >
-                          <ArrowRightLeft className="h-3.5 w-3.5 text-primary" />
-                          <span>Direcionar Atendimento</span>
-                        </button>
-                      )}
-                      {canFinishActiveChat && (
-                        <button
-                          type="button"
-                          onClick={() => setShowFinishConfirmModal(true)}
-                          className="inline-flex items-center gap-2 rounded-md border border-border/90 bg-background hover:bg-muted/70 hover:border-primary/50 px-4 py-2 text-xs font-semibold text-foreground shadow-xs transition-colors cursor-pointer"
-                        >
-                          <CheckCircle className="h-3.5 w-3.5 text-primary" />
-                          <span>Finalizar Atendimento</span>
-                        </button>
-                      )}
-                    </div>
-                    )}
+                  <div className="flex-1 min-w-0">
+                    <h4 className="text-sm font-bold text-foreground">
+                      {isLookupReadOnly
+                        ? "Cliente aguardando na fila de espera (Somente Leitura)"
+                        : "Cliente aguardando na fila de espera"}
+                    </h4>
+                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                      {isLookupReadOnly
+                        ? "Este atendimento está na fila de espera. Você abriu esta conversa apenas para consulta e não pode capturar, responder ou transferir."
+                        : "Este atendimento está na fila aguardando atribuição. Capture o atendimento para começar a responder o cliente ou direcione-o para outro operador."}
+                    </p>
                   </div>
                 </div>
+                {!isLookupReadOnly && (
+                  <div className="mt-3 grid grid-cols-2 gap-2 md:pl-[42px] md:flex md:flex-wrap md:items-center md:gap-3 [&>button:first-child:nth-last-child(3)]:max-md:col-span-2 [&>button:only-child]:max-md:col-span-2">
+                    {canCapture && (
+                      <button
+                        type="button"
+                        disabled={choosingWhatsappNumber}
+                        onClick={() => captureChat(activeChat.id)}
+                        className="inline-flex min-h-11 md:min-h-0 items-center justify-center md:justify-start gap-2 rounded-md border border-border/90 bg-background hover:bg-muted/70 hover:border-primary/50 max-md:bg-primary max-md:text-primary-foreground max-md:border-primary px-2.5 md:px-4 py-2 text-xs font-semibold text-foreground text-center md:text-left leading-tight shadow-xs transition-colors cursor-pointer"
+                      >
+                        <UserCheck className="h-3.5 w-3.5 shrink-0 text-primary max-md:text-primary-foreground" />
+                        <span>Capturar Atendimento</span>
+                      </button>
+                    )}
+                    {canSendInternalNotes && activeChat.id !== "valentina" && (
+                      <button
+                        type="button"
+                        data-chat-annotation-trigger="fila"
+                        onClick={() => setShowInlineAnnotationComposer((prev) => !prev)}
+                        className={`inline-flex min-h-11 md:min-h-0 items-center justify-center md:justify-start gap-2 rounded-md border px-2.5 md:px-4 py-2 text-xs font-semibold text-center md:text-left leading-tight shadow-xs transition-colors cursor-pointer ${
+                          showInlineAnnotationComposer
+                            ? "border-amber-500 bg-amber-500/15 text-amber-700 dark:text-amber-400"
+                            : "border-border/90 bg-background hover:bg-muted/70 hover:border-amber-500/50 text-foreground"
+                        }`}
+                      >
+                        <Lock className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                        <span>{showInlineAnnotationComposer ? "Fechar Anotação" : "Anotação"}</span>
+                      </button>
+                    )}
+                    {canTransfer && (
+                      <button
+                        type="button"
+                        onClick={() => setShowTransferModal(true)}
+                        className="inline-flex min-h-11 md:min-h-0 items-center justify-center md:justify-start gap-2 rounded-md border border-border/90 bg-background hover:bg-muted/70 hover:border-primary/50 px-2.5 md:px-4 py-2 text-xs font-semibold text-foreground text-center md:text-left leading-tight shadow-xs transition-colors cursor-pointer"
+                      >
+                        <ArrowRightLeft className="h-3.5 w-3.5 shrink-0 text-primary" />
+                        <span>Direcionar Atendimento</span>
+                      </button>
+                    )}
+                    {canFinishActiveChat && (
+                      <button
+                        type="button"
+                        onClick={() => setShowFinishConfirmModal(true)}
+                        className="inline-flex min-h-11 md:min-h-0 items-center justify-center md:justify-start gap-2 rounded-md border border-border/90 bg-background hover:bg-muted/70 hover:border-primary/50 px-2.5 md:px-4 py-2 text-xs font-semibold text-foreground text-center md:text-left leading-tight shadow-xs transition-colors cursor-pointer"
+                      >
+                        <CheckCircle className="h-3.5 w-3.5 shrink-0 text-primary" />
+                        <span>Finalizar Atendimento</span>
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           ) : activeChat.queue === "automacao" ? (
@@ -5451,76 +5499,74 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                   onClose={() => setShowInlineAnnotationComposer(false)}
                 />
               )}
-              <div className="rounded-xl border border-border/80 border-l-[6px] border-l-primary bg-card p-5 shadow-xs">
-                <div className="flex items-start gap-3.5">
+              <div className="rounded-xl border border-border/80 border-l-[6px] border-l-primary bg-card p-3.5 md:p-5 shadow-xs">
+                <div className="flex items-start gap-2.5 md:gap-3.5">
                   <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
                     {isLookupReadOnly ? <Eye className="h-4.5 w-4.5" /> : <Bot className="h-4.5 w-4.5" />}
                   </div>
-                  <div className="flex-1 space-y-3">
-                    <div>
-                      <h4 className="text-sm font-bold text-foreground">
-                        {isLookupReadOnly
-                          ? `Com ${aiPersona.name} (I.A) — Somente Leitura`
-                          : `Com ${aiPersona.name} (I.A)`}
-                      </h4>
-                      <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                        {isLookupReadOnly
-                          ? `${aiPersona.name} está conduzindo o atendimento inicial deste cliente. Você abriu esta conversa apenas para consulta e não pode assumir, responder ou transferir.`
-                          : `${aiPersona.name} está conduzindo o atendimento inicial deste cliente. Você pode assumir a qualquer momento para continuar o atendimento de forma humana.`}
-                      </p>
-                    </div>
-                    {!isLookupReadOnly && (
-                    <div className="flex flex-wrap items-center gap-3">
-                      {canCapture && (
-                        <button
-                          type="button"
-                          disabled={choosingWhatsappNumber}
-                          onClick={() => captureChat(activeChat.id)}
-                          className="inline-flex items-center gap-2 rounded-md border border-border/90 bg-background hover:bg-muted/70 hover:border-primary/50 px-4 py-2 text-xs font-semibold text-foreground shadow-xs transition-colors cursor-pointer"
-                        >
-                          <UserCheck className="h-3.5 w-3.5 text-primary" />
-                          <span>Assumir Atendimento</span>
-                        </button>
-                      )}
-                      {canSendInternalNotes && activeChat.id !== "valentina" && (
-                        <button
-                          type="button"
-                          data-chat-annotation-trigger="automacao"
-                          onClick={() => setShowInlineAnnotationComposer((prev) => !prev)}
-                          className={`inline-flex items-center gap-2 rounded-md border px-4 py-2 text-xs font-semibold shadow-xs transition-colors cursor-pointer ${
-                            showInlineAnnotationComposer
-                              ? "border-amber-500 bg-amber-500/15 text-amber-700 dark:text-amber-400"
-                              : "border-border/90 bg-background hover:bg-muted/70 hover:border-amber-500/50 text-foreground"
-                          }`}
-                        >
-                          <Lock className="h-3.5 w-3.5 text-amber-500" />
-                          <span>{showInlineAnnotationComposer ? "Fechar Anotação" : "Anotação"}</span>
-                        </button>
-                      )}
-                      {canTransfer && (
-                        <button
-                          type="button"
-                          onClick={() => setShowTransferModal(true)}
-                          className="inline-flex items-center gap-2 rounded-md border border-border/90 bg-background hover:bg-muted/70 hover:border-primary/50 px-4 py-2 text-xs font-semibold text-foreground shadow-xs transition-colors cursor-pointer"
-                        >
-                          <ArrowRightLeft className="h-3.5 w-3.5 text-primary" />
-                          <span>Transferir Atendimento</span>
-                        </button>
-                      )}
-                      {canFinishActiveChat && (
-                        <button
-                          type="button"
-                          onClick={() => setShowFinishConfirmModal(true)}
-                          className="inline-flex items-center gap-2 rounded-md border border-border/90 bg-background hover:bg-muted/70 hover:border-primary/50 px-4 py-2 text-xs font-semibold text-foreground shadow-xs transition-colors cursor-pointer"
-                        >
-                          <CheckCircle className="h-3.5 w-3.5 text-primary" />
-                          <span>Finalizar Atendimento</span>
-                        </button>
-                      )}
-                    </div>
-                    )}
+                  <div className="flex-1 min-w-0">
+                    <h4 className="text-sm font-bold text-foreground">
+                      {isLookupReadOnly
+                        ? `Com ${aiPersona.name} (I.A) — Somente Leitura`
+                        : `Com ${aiPersona.name} (I.A)`}
+                    </h4>
+                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                      {isLookupReadOnly
+                        ? `${aiPersona.name} está conduzindo o atendimento inicial deste cliente. Você abriu esta conversa apenas para consulta e não pode assumir, responder ou transferir.`
+                        : `${aiPersona.name} está conduzindo o atendimento inicial deste cliente. Você pode assumir a qualquer momento para continuar o atendimento de forma humana.`}
+                    </p>
                   </div>
                 </div>
+                {!isLookupReadOnly && (
+                  <div className="mt-3 grid grid-cols-2 gap-2 md:pl-[42px] md:flex md:flex-wrap md:items-center md:gap-3 [&>button:first-child:nth-last-child(3)]:max-md:col-span-2 [&>button:only-child]:max-md:col-span-2">
+                    {canCapture && (
+                      <button
+                        type="button"
+                        disabled={choosingWhatsappNumber}
+                        onClick={() => captureChat(activeChat.id)}
+                        className="inline-flex min-h-11 md:min-h-0 items-center justify-center md:justify-start gap-2 rounded-md border border-border/90 bg-background hover:bg-muted/70 hover:border-primary/50 max-md:bg-primary max-md:text-primary-foreground max-md:border-primary px-2.5 md:px-4 py-2 text-xs font-semibold text-foreground text-center md:text-left leading-tight shadow-xs transition-colors cursor-pointer"
+                      >
+                        <UserCheck className="h-3.5 w-3.5 shrink-0 text-primary max-md:text-primary-foreground" />
+                        <span>Assumir Atendimento</span>
+                      </button>
+                    )}
+                    {canSendInternalNotes && activeChat.id !== "valentina" && (
+                      <button
+                        type="button"
+                        data-chat-annotation-trigger="automacao"
+                        onClick={() => setShowInlineAnnotationComposer((prev) => !prev)}
+                        className={`inline-flex min-h-11 md:min-h-0 items-center justify-center md:justify-start gap-2 rounded-md border px-2.5 md:px-4 py-2 text-xs font-semibold text-center md:text-left leading-tight shadow-xs transition-colors cursor-pointer ${
+                          showInlineAnnotationComposer
+                            ? "border-amber-500 bg-amber-500/15 text-amber-700 dark:text-amber-400"
+                            : "border-border/90 bg-background hover:bg-muted/70 hover:border-amber-500/50 text-foreground"
+                        }`}
+                      >
+                        <Lock className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                        <span>{showInlineAnnotationComposer ? "Fechar Anotação" : "Anotação"}</span>
+                      </button>
+                    )}
+                    {canTransfer && (
+                      <button
+                        type="button"
+                        onClick={() => setShowTransferModal(true)}
+                        className="inline-flex min-h-11 md:min-h-0 items-center justify-center md:justify-start gap-2 rounded-md border border-border/90 bg-background hover:bg-muted/70 hover:border-primary/50 px-2.5 md:px-4 py-2 text-xs font-semibold text-foreground text-center md:text-left leading-tight shadow-xs transition-colors cursor-pointer"
+                      >
+                        <ArrowRightLeft className="h-3.5 w-3.5 shrink-0 text-primary" />
+                        <span>Transferir Atendimento</span>
+                      </button>
+                    )}
+                    {canFinishActiveChat && (
+                      <button
+                        type="button"
+                        onClick={() => setShowFinishConfirmModal(true)}
+                        className="inline-flex min-h-11 md:min-h-0 items-center justify-center md:justify-start gap-2 rounded-md border border-border/90 bg-background hover:bg-muted/70 hover:border-primary/50 px-2.5 md:px-4 py-2 text-xs font-semibold text-foreground text-center md:text-left leading-tight shadow-xs transition-colors cursor-pointer"
+                      >
+                        <CheckCircle className="h-3.5 w-3.5 shrink-0 text-primary" />
+                        <span>Finalizar Atendimento</span>
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           ) : isMetaWhatsappChat &&
@@ -5572,97 +5618,95 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                   <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
                     <Clock className="h-4.5 w-4.5" />
                   </div>
-                  <div className="flex-1 space-y-2 md:space-y-3">
-                    <div>
-                      <h4 className="text-sm font-bold text-foreground">
-                        Janela de 24 horas encerrada
-                      </h4>
-                      <p className="mt-0.5 md:mt-1 text-[11px] md:text-xs leading-relaxed text-muted-foreground">
-                        O prazo de 24 horas desde a última interação do cliente expirou (ou a conversa ainda não foi iniciada). Envie um template aprovado pela Meta para iniciar ou retomar o atendimento.
-                      </p>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2 md:gap-3">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (!showMetaTemplateModal && !ensureActiveDealBeforeOutbound()) {
-                            return;
-                          }
-                          const next = !showMetaTemplateModal;
-                          if (next) {
-                            setShowClosedWindowTaskComposer(false);
-                            setShowInlineAnnotationComposer(false);
-                          }
-                          setShowMetaTemplateModal(next);
-                          if (next) void loadMetaTemplates();
-                        }}
-                        className="inline-flex items-center gap-1.5 md:gap-2 rounded-md border border-border/90 bg-background hover:bg-muted/70 hover:border-primary/50 px-3 md:px-4 py-1.5 md:py-2 text-xs font-semibold text-foreground shadow-xs transition-colors cursor-pointer"
-                      >
-                        <LayoutTemplate className="h-3.5 w-3.5 text-primary" />
-                        <span>
-                          {showMetaTemplateModal ? "Fechar Templates" : "Enviar Template"}
-                        </span>
-                      </button>
-                      {canSendInternalNotes && activeChat.id !== "valentina" && (
-                        <button
-                          type="button"
-                          data-chat-annotation-trigger="meta-24h-closed"
-                          onClick={() => {
-                            const next = !showInlineAnnotationComposer;
-                            if (next) {
-                              setShowMetaTemplateModal(false);
-                              setShowClosedWindowTaskComposer(false);
-                            }
-                            setShowInlineAnnotationComposer(next);
-                          }}
-                          className={`inline-flex items-center gap-1.5 md:gap-2 rounded-md border px-3 md:px-4 py-1.5 md:py-2 text-xs font-semibold shadow-xs transition-colors cursor-pointer ${
-                            showInlineAnnotationComposer
-                              ? "border-amber-500 bg-amber-500/15 text-amber-700 dark:text-amber-400"
-                              : "border-border/90 bg-background hover:bg-muted/70 hover:border-amber-500/50 text-foreground"
-                          }`}
-                        >
-                          <Lock className="h-3.5 w-3.5 text-amber-500" />
-                          <span>
-                            {showInlineAnnotationComposer ? "Fechar Anotação" : "Anotação"}
-                          </span>
-                        </button>
-                      )}
-                      {canManageTags && activeChat.id !== "valentina" && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const next = !showClosedWindowTaskComposer;
-                            if (next) {
-                              setShowMetaTemplateModal(false);
-                              setShowInlineAnnotationComposer(false);
-                              void dealContext.refresh();
-                            }
-                            setShowClosedWindowTaskComposer(next);
-                          }}
-                          className={`inline-flex items-center gap-1.5 md:gap-2 rounded-md border px-3 md:px-4 py-1.5 md:py-2 text-xs font-semibold shadow-xs transition-colors cursor-pointer ${
-                            showClosedWindowTaskComposer
-                              ? "border-primary bg-primary/10 text-primary"
-                              : "border-border/90 bg-background hover:bg-muted/70 hover:border-primary/50 text-foreground"
-                          }`}
-                        >
-                          <ListTodo className="h-3.5 w-3.5 text-primary" />
-                          <span>
-                            {showClosedWindowTaskComposer ? "Fechar Tarefas" : "Tarefas"}
-                          </span>
-                        </button>
-                      )}
-                      {canTransfer && (
-                        <button
-                          type="button"
-                          onClick={() => setShowTransferModal(true)}
-                          className="inline-flex items-center gap-1.5 md:gap-2 rounded-md border border-border/90 bg-background hover:bg-muted/70 hover:border-primary/50 px-3 md:px-4 py-1.5 md:py-2 text-xs font-semibold text-foreground shadow-xs transition-colors cursor-pointer"
-                        >
-                          <ArrowRightLeft className="h-3.5 w-3.5 text-primary" />
-                          <span>Transferir Atendimento</span>
-                        </button>
-                      )}
-                    </div>
+                  <div className="flex-1 min-w-0">
+                    <h4 className="text-sm font-bold text-foreground">
+                      Janela de 24 horas encerrada
+                    </h4>
+                    <p className="mt-0.5 md:mt-1 text-[11px] md:text-xs leading-relaxed text-muted-foreground">
+                      O prazo de 24 horas desde a última interação do cliente expirou (ou a conversa ainda não foi iniciada). Envie um template aprovado pela Meta para iniciar ou retomar o atendimento.
+                    </p>
                   </div>
+                </div>
+                <div className="mt-3 grid grid-cols-2 gap-2 md:pl-[42px] md:flex md:flex-wrap md:items-center md:gap-3 [&>button:first-child:nth-last-child(3)]:max-md:col-span-2 [&>button:only-child]:max-md:col-span-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!showMetaTemplateModal && !ensureActiveDealBeforeOutbound()) {
+                        return;
+                      }
+                      const next = !showMetaTemplateModal;
+                      if (next) {
+                        setShowClosedWindowTaskComposer(false);
+                        setShowInlineAnnotationComposer(false);
+                      }
+                      setShowMetaTemplateModal(next);
+                      if (next) void loadMetaTemplates();
+                    }}
+                    className="inline-flex min-h-11 md:min-h-0 items-center justify-center md:justify-start gap-1.5 md:gap-2 rounded-md border border-border/90 bg-background hover:bg-muted/70 hover:border-primary/50 max-md:bg-primary max-md:text-primary-foreground max-md:border-primary px-2.5 md:px-4 py-2 text-xs font-semibold text-foreground text-center md:text-left leading-tight shadow-xs transition-colors cursor-pointer"
+                  >
+                    <LayoutTemplate className="h-3.5 w-3.5 shrink-0 text-primary max-md:text-primary-foreground" />
+                    <span>
+                      {showMetaTemplateModal ? "Fechar Templates" : "Enviar Template"}
+                    </span>
+                  </button>
+                  {canSendInternalNotes && activeChat.id !== "valentina" && (
+                    <button
+                      type="button"
+                      data-chat-annotation-trigger="meta-24h-closed"
+                      onClick={() => {
+                        const next = !showInlineAnnotationComposer;
+                        if (next) {
+                          setShowMetaTemplateModal(false);
+                          setShowClosedWindowTaskComposer(false);
+                        }
+                        setShowInlineAnnotationComposer(next);
+                      }}
+                      className={`inline-flex min-h-11 md:min-h-0 items-center justify-center md:justify-start gap-1.5 md:gap-2 rounded-md border px-2.5 md:px-4 py-2 text-xs font-semibold text-center md:text-left leading-tight shadow-xs transition-colors cursor-pointer ${
+                        showInlineAnnotationComposer
+                          ? "border-amber-500 bg-amber-500/15 text-amber-700 dark:text-amber-400"
+                          : "border-border/90 bg-background hover:bg-muted/70 hover:border-amber-500/50 text-foreground"
+                      }`}
+                    >
+                      <Lock className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                      <span>
+                        {showInlineAnnotationComposer ? "Fechar Anotação" : "Anotação"}
+                      </span>
+                    </button>
+                  )}
+                  {canManageTags && activeChat.id !== "valentina" && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !showClosedWindowTaskComposer;
+                        if (next) {
+                          setShowMetaTemplateModal(false);
+                          setShowInlineAnnotationComposer(false);
+                          void dealContext.refresh();
+                        }
+                        setShowClosedWindowTaskComposer(next);
+                      }}
+                      className={`inline-flex min-h-11 md:min-h-0 items-center justify-center md:justify-start gap-1.5 md:gap-2 rounded-md border px-2.5 md:px-4 py-2 text-xs font-semibold text-center md:text-left leading-tight shadow-xs transition-colors cursor-pointer ${
+                        showClosedWindowTaskComposer
+                          ? "border-primary bg-primary/10 text-primary"
+                          : "border-border/90 bg-background hover:bg-muted/70 hover:border-primary/50 text-foreground"
+                      }`}
+                    >
+                      <ListTodo className="h-3.5 w-3.5 shrink-0 text-primary" />
+                      <span>
+                        {showClosedWindowTaskComposer ? "Fechar Tarefas" : "Tarefas"}
+                      </span>
+                    </button>
+                  )}
+                  {canTransfer && (
+                    <button
+                      type="button"
+                      onClick={() => setShowTransferModal(true)}
+                      className="inline-flex min-h-11 md:min-h-0 items-center justify-center md:justify-start gap-1.5 md:gap-2 rounded-md border border-border/90 bg-background hover:bg-muted/70 hover:border-primary/50 px-2.5 md:px-4 py-2 text-xs font-semibold text-foreground text-center md:text-left leading-tight shadow-xs transition-colors cursor-pointer"
+                    >
+                      <ArrowRightLeft className="h-3.5 w-3.5 shrink-0 text-primary" />
+                      <span>Transferir Atendimento</span>
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
@@ -5814,7 +5858,7 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                     )}
                 </div>
               )}
-              <div className="flex flex-wrap items-center gap-3 pl-1 mb-2 text-[11px] font-bold select-none">
+              <div className="flex flex-nowrap md:flex-wrap items-center gap-1.5 md:gap-3 pl-0.5 md:pl-1 mb-2 text-[11px] font-bold select-none overflow-x-auto scrollbar-none">
                 <button
                   type="button"
                   onClick={() => {
@@ -5824,7 +5868,7 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                     setShowValentinaModal(false);
                     focusInput();
                   }}
-                  className={`pb-1 border-b-2 px-1 transition cursor-pointer ${
+                  className={`min-h-9 md:min-h-0 px-2.5 md:px-1 py-1.5 md:py-0 md:pb-1 border-b-2 shrink-0 whitespace-nowrap inline-flex items-center transition cursor-pointer ${
                     !isCatalogOpen && !showMetaTemplateModal && !showValentinaModal && msgMode === "client"
                       ? "border-primary text-primary"
                       : "border-transparent text-muted-foreground hover:text-foreground"
@@ -5840,7 +5884,7 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                     setShowMetaTemplateModal(false);
                     setShowValentinaModal(next);
                   }}
-                  className={`pb-1 border-b-2 px-1 transition cursor-pointer flex items-center gap-1.5 ${
+                  className={`min-h-9 md:min-h-0 px-2.5 md:px-1 py-1.5 md:py-0 md:pb-1 border-b-2 shrink-0 whitespace-nowrap transition cursor-pointer inline-flex items-center gap-1.5 ${
                     showValentinaModal
                       ? "border-primary text-primary font-extrabold"
                       : "border-transparent text-primary hover:opacity-85"
@@ -5862,7 +5906,7 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                       setShowValentinaModal(false);
                       focusInput();
                     }}
-                    className={`pb-1 border-b-2 px-1 transition cursor-pointer flex items-center gap-1 ${
+                    className={`min-h-9 md:min-h-0 px-2.5 md:px-1 py-1.5 md:py-0 md:pb-1 border-b-2 shrink-0 whitespace-nowrap transition cursor-pointer inline-flex items-center gap-1 ${
                       !isCatalogOpen && !showMetaTemplateModal && !showValentinaModal && msgMode === "internal"
                         ? "border-primary text-primary font-bold"
                         : "border-transparent text-muted-foreground hover:text-foreground"
@@ -5883,7 +5927,7 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                       setShowValentinaModal(false);
                       void dealContext.refresh();
                     }}
-                    className={`pb-1 border-b-2 px-1 transition cursor-pointer flex items-center gap-1 ${
+                    className={`min-h-9 md:min-h-0 px-2.5 md:px-1 py-1.5 md:py-0 md:pb-1 border-b-2 shrink-0 whitespace-nowrap transition cursor-pointer inline-flex items-center gap-1 ${
                       !isCatalogOpen && !showMetaTemplateModal && !showValentinaModal && msgMode === "task"
                         ? "border-primary text-primary font-bold"
                         : "border-transparent text-muted-foreground hover:text-foreground"
@@ -5900,7 +5944,7 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                     setShowValentinaModal(false);
                     setIsCatalogOpen((v) => !v);
                   }}
-                  className={`pb-1 border-b-2 px-1 transition cursor-pointer flex items-center gap-1 ${
+                  className={`min-h-9 md:min-h-0 px-2.5 md:px-1 py-1.5 md:py-0 md:pb-1 border-b-2 shrink-0 whitespace-nowrap transition cursor-pointer inline-flex items-center gap-1 ${
                     isCatalogOpen
                       ? "border-primary text-primary font-extrabold"
                       : "border-transparent text-muted-foreground hover:text-foreground"
@@ -5922,7 +5966,7 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                       setShowMetaTemplateModal(next);
                       if (next) void loadMetaTemplates();
                     }}
-                    className={`pb-1 border-b-2 px-1 transition cursor-pointer flex items-center gap-1 ${
+                    className={`min-h-9 md:min-h-0 px-2.5 md:px-1 py-1.5 md:py-0 md:pb-1 border-b-2 shrink-0 whitespace-nowrap transition cursor-pointer inline-flex items-center gap-1 ${
                       showMetaTemplateModal
                         ? "border-primary text-primary font-extrabold"
                         : "border-transparent text-muted-foreground hover:text-foreground"
@@ -5988,8 +6032,10 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                       <Tooltip>
                         <TooltipTrigger asChild>
                           <button
+                            type="button"
+                            aria-label="Descartar gravação de áudio"
                             onClick={discardRecording}
-                            className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-border bg-card text-muted-foreground hover:text-destructive hover:border-destructive transition cursor-pointer"
+                            className="grid h-10 w-10 md:h-9 md:w-9 shrink-0 place-items-center rounded-xl border border-border bg-card text-muted-foreground hover:text-destructive hover:border-destructive transition cursor-pointer"
                           >
                             <Trash2 className="h-4 w-4" />
                           </button>
@@ -6032,10 +6078,12 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                             </p>
                           </div>
                           <button
+                            type="button"
+                            aria-label={`Remover anexo ${file.name}`}
                             onClick={() => removeAttachment(i)}
-                            className="absolute -top-1.5 -right-1.5 h-4.5 w-4.5 grid place-items-center rounded-full bg-destructive text-white opacity-0 group-hover:opacity-100 transition shadow-sm"
+                            className="absolute -top-1.5 -right-1.5 h-6 w-6 md:h-4.5 md:w-4.5 grid place-items-center rounded-full bg-destructive text-white opacity-100 md:opacity-0 md:group-hover:opacity-100 transition shadow-sm cursor-pointer"
                           >
-                            <X className="h-2.5 w-2.5" />
+                            <X className="h-3 w-3 md:h-2.5 md:w-2.5" />
                           </button>
                         </div>
                       ))}
@@ -6053,8 +6101,10 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                       <Tooltip>
                         <TooltipTrigger asChild>
                           <button
+                            type="button"
+                            aria-label="Cancelar resposta citada"
                             onClick={() => setReplyingTo(null)}
-                            className="p-1 rounded-full hover:bg-muted text-muted-foreground transition shrink-0 cursor-pointer"
+                            className="grid h-9 w-9 md:h-auto md:w-auto place-items-center p-1 rounded-full hover:bg-muted text-muted-foreground transition shrink-0 cursor-pointer"
                           >
                             <X className="h-4 w-4" />
                           </button>
@@ -6066,14 +6116,16 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
 
                   {/* Input container com acabamento glassmorphic translúcido */}
                   <div
-                    className={`relative flex items-end gap-3 rounded-2xl px-4 py-3 border transition-all duration-200 ${
+                    className={`relative rounded-2xl border transition-all duration-200 ${
                       recordingState === "recording"
-                        ? "border-primary/40 bg-primary/5 backdrop-blur-md"
-                        : msgMode === "internal"
-                          ? "bg-amber-500/15 border-amber-500/35 dark:bg-amber-950/40 dark:border-amber-500/40 backdrop-blur-md"
-                          : isDragging
-                            ? "border-primary bg-primary/10 backdrop-blur-md"
-                            : "bg-white/80 dark:bg-muted/40 border-border/70 backdrop-blur-md focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/10 shadow-xs"
+                        ? "flex items-center gap-3 px-3.5 py-2.5 md:px-4 md:py-3 border-primary/40 bg-primary/5 backdrop-blur-md"
+                        : `flex flex-col md:flex-row md:items-end gap-2 md:gap-3 px-3 py-2.5 md:px-4 md:py-3 ${
+                            msgMode === "internal"
+                              ? "bg-amber-500/15 border-amber-500/35 dark:bg-amber-950/40 dark:border-amber-500/40 backdrop-blur-md"
+                              : isDragging
+                                ? "border-primary bg-primary/10 backdrop-blur-md"
+                                : "bg-white/80 dark:bg-muted/40 border-border/70 backdrop-blur-md focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/10 shadow-xs"
+                          }`
                     }`}
                   >
                     {/* Popover de Respostas Rápidas ancorado acima do input */}
@@ -6122,7 +6174,7 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                     {/* Recording: inline waveform */}
                     {recordingState === "recording" ? (
                       <>
-                        <div className="flex items-center gap-[3px] shrink-0 mb-1">
+                        <div className="flex items-center gap-[3px] shrink-0">
                           {[0.5, 0.9, 0.65, 1, 0.7, 1.15, 0.55, 0.85, 0.6].map((h, i) => (
                             <div
                               key={i}
@@ -6135,26 +6187,50 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                             />
                           ))}
                         </div>
-                        <span className="text-sm font-bold text-primary tabular-nums flex-1 mb-1">
+                        <span className="text-sm font-bold text-primary tabular-nums flex-1">
                           {fmtSec(recordingSeconds)}
                         </span>
                         <Tooltip>
                           <TooltipTrigger asChild>
                             <button
+                              type="button"
+                              aria-label="Parar gravação de áudio"
                               onClick={stopRecording}
-                              className="grid h-8 w-8 place-items-center rounded-xl bg-primary text-primary-foreground hover:opacity-90 transition shadow-soft cursor-pointer mb-0.5"
+                              className="grid h-10 w-10 md:h-8 md:w-8 place-items-center rounded-xl bg-primary text-primary-foreground hover:opacity-90 transition shadow-soft cursor-pointer shrink-0"
                             >
                               <Square className="h-3.5 w-3.5 fill-current" />
                             </button>
                           </TooltipTrigger>
                           <TooltipContent side="top">Parar gravação</TooltipContent>
                         </Tooltip>
+                        <motion.button
+                          type="button"
+                          aria-label="Concluir gravação de áudio"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={handleSend}
+                          whileHover={{ scale: 1.06 }}
+                          whileTap={{ scale: 0.94 }}
+                          className={`grid h-10 w-10 md:h-9 md:w-9 place-items-center rounded-xl transition cursor-pointer text-white hover:opacity-90 shadow-soft shrink-0 ${
+                            msgMode === "internal" ? "bg-amber-500" : "bg-primary"
+                          }`}
+                        >
+                          {msgMode === "internal" ? (
+                            <Lock className="h-4 w-4" />
+                          ) : (
+                            <Send className="h-4 w-4" />
+                          )}
+                        </motion.button>
                       </>
                     ) : (
                       <>
                         <textarea
                           ref={inputRef}
                           data-tour="composer.text"
+                          aria-label={
+                            msgMode === "internal"
+                              ? "Escrever nota interna"
+                              : "Escrever mensagem"
+                          }
                           placeholder={
                             msgMode === "internal"
                               ? "Escreva uma nota interna (visível apenas para vendedores)..."
@@ -6164,124 +6240,134 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                           onChange={handleInputChange}
                           onKeyDown={handleKeyDown}
                           rows={1}
-                          className="flex-1 bg-transparent text-xs text-foreground placeholder:text-muted-foreground focus:outline-none resize-none overflow-y-auto leading-relaxed py-2 max-h-[160px] min-h-[36px] scrollbar-thin"
+                          className="w-full md:flex-1 bg-transparent text-xs text-foreground placeholder:text-muted-foreground focus:outline-none resize-none overflow-y-auto leading-relaxed py-1.5 md:py-2 max-h-[140px] md:max-h-[160px] min-h-[40px] md:min-h-[36px] scrollbar-thin"
                         />
 
-                        {/* Icons container to vertically align icons with the send button */}
-                        <div className="flex items-center gap-3 shrink-0 h-9">
-                          {/* Quick Template Icon */}
-                          <Tooltip>
-                            <TooltipTrigger asChild>
-                              <motion.button
-                                type="button"
-                                data-tour="quick.open" data-quick-responses-trigger="true"
-                                onClick={() => setShowQuickMenu((prev) => !prev)}
-                                whileHover={{ scale: 1.15 }}
-                                whileTap={{ scale: 0.88 }}
-                                animate={{ rotate: showQuickMenu ? -15 : 0 }}
-                                className={`transition cursor-pointer ${
-                                  showQuickMenu
-                                    ? "text-primary"
-                                    : msgMode === "internal"
-                                      ? "text-amber-500 hover:text-amber-700"
-                                      : "text-muted-foreground hover:text-foreground"
-                                }`}
-                              >
-                                <Zap className="h-4.5 w-4.5" strokeWidth={2} />
-                              </motion.button>
-                            </TooltipTrigger>
-                            <TooltipContent side="top">Respostas Rápidas</TooltipContent>
-                          </Tooltip>
-                          {/* Emoji Picker Trigger */}
-                          <div className="relative flex items-center">
+                        {/* Barra de ações (2ª linha no mobile; alinhada à direita na mesma linha no desktop) */}
+                        <div className="flex w-full md:w-auto items-center justify-between md:justify-end gap-1.5 md:gap-3 shrink-0 pt-1.5 md:pt-0 border-t border-border/40 md:border-t-0">
+                          <div className="flex items-center gap-1 md:gap-3 md:h-9">
+                            {/* Quick Template Icon */}
                             <Tooltip>
                               <TooltipTrigger asChild>
                                 <motion.button
-                                  data-tour="composer.emoji" onClick={() => setShowEmojiPicker((v) => !v)}
+                                  type="button"
+                                  aria-label="Respostas rápidas"
+                                  data-tour="quick.open" data-quick-responses-trigger="true"
+                                  onClick={() => setShowQuickMenu((prev) => !prev)}
                                   whileHover={{ scale: 1.15 }}
                                   whileTap={{ scale: 0.88 }}
-                                  animate={{ rotate: showEmojiPicker ? 15 : 0 }}
-                                  className="text-muted-foreground hover:text-foreground cursor-pointer transition"
+                                  animate={{ rotate: showQuickMenu ? -15 : 0 }}
+                                  className={`grid h-10 w-10 md:h-auto md:w-auto place-items-center rounded-xl md:rounded-none hover:bg-muted/60 md:hover:bg-transparent transition cursor-pointer ${
+                                    showQuickMenu
+                                      ? "text-primary"
+                                      : msgMode === "internal"
+                                        ? "text-amber-500 hover:text-amber-700"
+                                        : "text-muted-foreground hover:text-foreground"
+                                  }`}
                                 >
-                                  <Smile className="h-4.5 w-4.5" strokeWidth={1.75} />
+                                  <Zap className="h-4.5 w-4.5" strokeWidth={2} />
                                 </motion.button>
                               </TooltipTrigger>
-                              <TooltipContent side="top">Emojis</TooltipContent>
+                              <TooltipContent side="top">Respostas Rápidas</TooltipContent>
                             </Tooltip>
-                            <AnimatePresence>
-                              {showEmojiPicker && (
-                                <EmojiPicker
-                                  onSelect={(emoji) => {
-                                    setText((prev) => prev + emoji);
-                                    inputRef.current?.focus();
-                                  }}
-                                  onClose={() => setShowEmojiPicker(false)}
-                                  onSelectSticker={handleSendSticker}
-                                />
-                              )}
-                            </AnimatePresence>
-                          </div>
-                          {/* Attachment Button */}
-                          <Tooltip>
-                            <TooltipTrigger asChild>
-                              <motion.button
-                                data-tour="composer.attachments" onClick={() => fileInputRef.current?.click()}
-                                whileHover={{ scale: 1.15 }}
-                                whileTap={{ scale: 0.88 }}
-                                className={`cursor-pointer transition relative ${
-                                  attachments.length > 0
-                                    ? "text-primary"
-                                    : "text-muted-foreground hover:text-foreground"
-                                }`}
-                              >
-                                <Paperclip className="h-4.5 w-4.5" strokeWidth={1.75} />
-                                {attachments.length > 0 && (
-                                  <span className="absolute -top-1.5 -right-1.5 h-3.5 w-3.5 grid place-items-center rounded-full bg-primary text-[8px] font-bold text-white">
-                                    {attachments.length}
-                                  </span>
+                            {/* Emoji Picker Trigger */}
+                            <div className="relative flex items-center">
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <motion.button
+                                    type="button"
+                                    aria-label="Inserir emoji ou figurinha"
+                                    data-tour="composer.emoji" onClick={() => setShowEmojiPicker((v) => !v)}
+                                    whileHover={{ scale: 1.15 }}
+                                    whileTap={{ scale: 0.88 }}
+                                    animate={{ rotate: showEmojiPicker ? 15 : 0 }}
+                                    className="grid h-10 w-10 md:h-auto md:w-auto place-items-center rounded-xl md:rounded-none hover:bg-muted/60 md:hover:bg-transparent text-muted-foreground hover:text-foreground cursor-pointer transition"
+                                  >
+                                    <Smile className="h-4.5 w-4.5" strokeWidth={1.75} />
+                                  </motion.button>
+                                </TooltipTrigger>
+                                <TooltipContent side="top">Emojis</TooltipContent>
+                              </Tooltip>
+                              <AnimatePresence>
+                                {showEmojiPicker && (
+                                  <EmojiPicker
+                                    onSelect={(emoji) => {
+                                      setText((prev) => prev + emoji);
+                                      inputRef.current?.focus();
+                                    }}
+                                    onClose={() => setShowEmojiPicker(false)}
+                                    onSelectSticker={handleSendSticker}
+                                  />
                                 )}
-                              </motion.button>
-                            </TooltipTrigger>
-                            <TooltipContent side="top">Anexar arquivo</TooltipContent>
-                          </Tooltip>
-                          {/* Mic button */}
-                          <Tooltip>
-                            <TooltipTrigger asChild>
-                              <motion.button
-                                data-tour="composer.record" onClick={startRecording}
-                                whileHover={{ scale: 1.15 }}
-                                whileTap={{ scale: 0.88 }}
-                                className="text-muted-foreground hover:text-primary transition cursor-pointer"
-                              >
-                                <Mic className="h-4.5 w-4.5" strokeWidth={1.75} />
-                              </motion.button>
-                            </TooltipTrigger>
-                            <TooltipContent side="top">Gravar áudio</TooltipContent>
-                          </Tooltip>
+                              </AnimatePresence>
+                            </div>
+                            {/* Attachment Button */}
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <motion.button
+                                  type="button"
+                                  aria-label="Anexar arquivo"
+                                  data-tour="composer.attachments" onClick={() => fileInputRef.current?.click()}
+                                  whileHover={{ scale: 1.15 }}
+                                  whileTap={{ scale: 0.88 }}
+                                  className={`grid h-10 w-10 md:h-auto md:w-auto place-items-center rounded-xl md:rounded-none hover:bg-muted/60 md:hover:bg-transparent cursor-pointer transition relative ${
+                                    attachments.length > 0
+                                      ? "text-primary"
+                                      : "text-muted-foreground hover:text-foreground"
+                                  }`}
+                                >
+                                  <Paperclip className="h-4.5 w-4.5" strokeWidth={1.75} />
+                                  {attachments.length > 0 && (
+                                    <span className="absolute top-0.5 right-0.5 md:-top-1.5 md:-right-1.5 h-3.5 w-3.5 grid place-items-center rounded-full bg-primary text-[8px] font-bold text-white">
+                                      {attachments.length}
+                                    </span>
+                                  )}
+                                </motion.button>
+                              </TooltipTrigger>
+                              <TooltipContent side="top">Anexar arquivo</TooltipContent>
+                            </Tooltip>
+                            {/* Mic button */}
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <motion.button
+                                  type="button"
+                                  aria-label="Gravar áudio"
+                                  data-tour="composer.record" onClick={startRecording}
+                                  whileHover={{ scale: 1.15 }}
+                                  whileTap={{ scale: 0.88 }}
+                                  className="grid h-10 w-10 md:h-auto md:w-auto place-items-center rounded-xl md:rounded-none hover:bg-muted/60 md:hover:bg-transparent text-muted-foreground hover:text-primary transition cursor-pointer"
+                                >
+                                  <Mic className="h-4.5 w-4.5" strokeWidth={1.75} />
+                                </motion.button>
+                              </TooltipTrigger>
+                              <TooltipContent side="top">Gravar áudio</TooltipContent>
+                            </Tooltip>
+                          </div>
+
+                          {/* Send — always visible & immediately responsive */}
+                          <motion.button
+                            type="button"
+                            aria-label={msgMode === "internal" ? "Salvar nota interna" : "Enviar mensagem"}
+                            onMouseDown={(e) => {
+                              // Impede que o clique do mouse tire o foco do campo de texto
+                              e.preventDefault();
+                            }}
+                            onClick={handleSend}
+                            whileHover={{ scale: 1.06 }}
+                            whileTap={{ scale: 0.94 }}
+                            className={`grid h-10 w-10 md:h-9 md:w-9 place-items-center rounded-xl transition cursor-pointer text-white hover:opacity-90 shadow-soft shrink-0 ${
+                              msgMode === "internal" ? "bg-amber-500" : "bg-primary"
+                            }`}
+                          >
+                            {msgMode === "internal" ? (
+                              <Lock className="h-4 w-4" />
+                            ) : (
+                              <Send className="h-4 w-4" />
+                            )}
+                          </motion.button>
                         </div>
                       </>
                     )}
-
-                    {/* Send — always visible & immediately responsive */}
-                    <motion.button
-                      type="button"
-                      onMouseDown={(e) => {
-                        // Impede que o clique do mouse tire o foco do campo de texto
-                        e.preventDefault();
-                      }}
-                      onClick={handleSend}
-                      whileHover={{ scale: 1.06 }}
-                      whileTap={{ scale: 0.94 }}
-                      className={`grid h-9 w-9 place-items-center rounded-xl transition cursor-pointer text-white hover:opacity-90 shadow-soft shrink-0 ${
-                        msgMode === "internal" ? "bg-amber-500" : "bg-primary"
-                      }`}
-                    >
-                      {msgMode === "internal" ? (
-                        <Lock className="h-4 w-4" />
-                      ) : (
-                        <Send className="h-4 w-4" />
-                      )}
-                    </motion.button>
                   </div>
                 </>
               )}
@@ -6301,66 +6387,64 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                 onClose={() => setShowInlineAnnotationComposer(false)}
               />
             )}
-            <div className="rounded-xl border border-border/80 border-l-[6px] border-l-primary bg-card p-5 shadow-xs">
-              <div className="flex items-start gap-3.5">
+            <div className="rounded-xl border border-border/80 border-l-[6px] border-l-primary bg-card p-3.5 md:p-5 shadow-xs">
+              <div className="flex items-start gap-2.5 md:gap-3.5">
                 <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
                   <CheckCircle2 className="h-4.5 w-4.5" />
                 </div>
-                <div className="flex-1 space-y-3">
-                  <div>
-                    <h4 className="text-sm font-bold text-foreground">
-                      {canReactivateClosed
-                        ? "Atendimento Finalizado"
-                        : "Histórico Finalizado (Somente Leitura)"}
-                    </h4>
-                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                      {canReactivateClosed
-                        ? "Este atendimento foi encerrado. Você pode reiniciar uma nova conversa com o cliente ou transferir este contato para outro operador ou setor."
-                        : "Este atendimento foi encerrado. Seu grupo possui acesso somente leitura a este histórico."}
-                    </p>
-                  </div>
-                  {(canReactivateClosed || canAnnotateClosed || canTransferClosed) && (
-                  <div className="flex flex-wrap items-center gap-3">
-                    {canReactivateClosed && (
-                      <button
-                        type="button"
-                        disabled={choosingWhatsappNumber}
-                        onClick={() => captureChat(activeChat.id)}
-                        className="inline-flex items-center gap-2 rounded-md border border-border/90 bg-background hover:bg-muted/70 hover:border-primary/50 px-4 py-2 text-xs font-semibold text-foreground shadow-xs transition-colors cursor-pointer"
-                      >
-                        <RotateCcw className="h-3.5 w-3.5 text-primary" />
-                        <span>Reativar Atendimento</span>
-                      </button>
-                    )}
-                    {canAnnotateClosed && (
-                      <button
-                        type="button"
-                        data-chat-annotation-trigger="finalizados"
-                        onClick={() => setShowInlineAnnotationComposer((prev) => !prev)}
-                        className={`inline-flex items-center gap-2 rounded-md border px-4 py-2 text-xs font-semibold shadow-xs transition-colors cursor-pointer ${
-                          showInlineAnnotationComposer
-                            ? "border-amber-500 bg-amber-500/15 text-amber-700 dark:text-amber-400"
-                            : "border-border/90 bg-background hover:bg-muted/70 hover:border-amber-500/50 text-foreground"
-                        }`}
-                      >
-                        <Lock className="h-3.5 w-3.5 text-amber-500" />
-                        <span>{showInlineAnnotationComposer ? "Fechar Anotação" : "Anotação"}</span>
-                      </button>
-                    )}
-                    {canTransferClosed && (
-                      <button
-                        type="button"
-                        onClick={() => setShowTransferModal(true)}
-                        className="inline-flex items-center gap-2 rounded-md border border-border/90 bg-background hover:bg-muted/70 hover:border-primary/50 px-4 py-2 text-xs font-semibold text-foreground shadow-xs transition-colors cursor-pointer"
-                      >
-                        <ArrowRightLeft className="h-3.5 w-3.5 text-primary" />
-                        <span>Transferir Atendimento</span>
-                      </button>
-                    )}
-                  </div>
-                  )}
+                <div className="flex-1 min-w-0">
+                  <h4 className="text-sm font-bold text-foreground">
+                    {canReactivateClosed
+                      ? "Atendimento Finalizado"
+                      : "Histórico Finalizado (Somente Leitura)"}
+                  </h4>
+                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                    {canReactivateClosed
+                      ? "Este atendimento foi encerrado. Você pode reiniciar uma nova conversa com o cliente ou transferir este contato para outro operador ou setor."
+                      : "Este atendimento foi encerrado. Seu grupo possui acesso somente leitura a este histórico."}
+                  </p>
                 </div>
               </div>
+              {(canReactivateClosed || canAnnotateClosed || canTransferClosed) && (
+                <div className="mt-3 grid grid-cols-2 gap-2 md:pl-[42px] md:flex md:flex-wrap md:items-center md:gap-3 [&>button:first-child:nth-last-child(3)]:max-md:col-span-2 [&>button:only-child]:max-md:col-span-2">
+                  {canReactivateClosed && (
+                    <button
+                      type="button"
+                      disabled={choosingWhatsappNumber}
+                      onClick={() => captureChat(activeChat.id)}
+                      className="inline-flex min-h-11 md:min-h-0 items-center justify-center md:justify-start gap-2 rounded-md border border-border/90 bg-background hover:bg-muted/70 hover:border-primary/50 max-md:bg-primary max-md:text-primary-foreground max-md:border-primary px-2.5 md:px-4 py-2 text-xs font-semibold text-foreground text-center md:text-left leading-tight shadow-xs transition-colors cursor-pointer"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5 shrink-0 text-primary max-md:text-primary-foreground" />
+                      <span>Reativar Atendimento</span>
+                    </button>
+                  )}
+                  {canAnnotateClosed && (
+                    <button
+                      type="button"
+                      data-chat-annotation-trigger="finalizados"
+                      onClick={() => setShowInlineAnnotationComposer((prev) => !prev)}
+                      className={`inline-flex min-h-11 md:min-h-0 items-center justify-center md:justify-start gap-2 rounded-md border px-2.5 md:px-4 py-2 text-xs font-semibold text-center md:text-left leading-tight shadow-xs transition-colors cursor-pointer ${
+                        showInlineAnnotationComposer
+                          ? "border-amber-500 bg-amber-500/15 text-amber-700 dark:text-amber-400"
+                          : "border-border/90 bg-background hover:bg-muted/70 hover:border-amber-500/50 text-foreground"
+                      }`}
+                    >
+                      <Lock className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                      <span>{showInlineAnnotationComposer ? "Fechar Anotação" : "Anotação"}</span>
+                    </button>
+                  )}
+                  {canTransferClosed && (
+                    <button
+                      type="button"
+                      onClick={() => setShowTransferModal(true)}
+                      className="inline-flex min-h-11 md:min-h-0 items-center justify-center md:justify-start gap-2 rounded-md border border-border/90 bg-background hover:bg-muted/70 hover:border-primary/50 px-2.5 md:px-4 py-2 text-xs font-semibold text-foreground text-center md:text-left leading-tight shadow-xs transition-colors cursor-pointer"
+                    >
+                      <ArrowRightLeft className="h-3.5 w-3.5 shrink-0 text-primary" />
+                      <span>Transferir Atendimento</span>
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -6375,6 +6459,8 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
           {/* Close button */}
           <SystemTooltip content="Fechar">
             <button
+              type="button"
+              aria-label="Fechar visualização de mídia"
               className="absolute top-4 right-4 z-50 p-2.5 rounded-full bg-white/10 hover:bg-white/20 text-white transition-all cursor-pointer hover:scale-105 active:scale-95"
               onClick={() => setActiveMedia(null)}
             >
@@ -6432,11 +6518,14 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
             onClick={() => setShowFinishConfirmModal(false)}
           >
             <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Finalizar atendimento"
               initial={{ opacity: 0, scale: 0.95, y: 15 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 15 }}
               transition={{ type: "spring", damping: 25, stiffness: 300 }}
-              className="w-full max-w-md rounded-3xl bg-card border border-border p-6 shadow-card flex flex-col gap-5"
+              className="w-full max-w-md rounded-3xl bg-card border border-border p-5 sm:p-6 shadow-card flex flex-col gap-5"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-start gap-4">
@@ -6538,24 +6627,29 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
               handleCycleModalInitial(initialKey);
             }
           }}
-          className="max-w-md p-5 bg-card text-foreground border border-border shadow-2xl"
+          className="flex flex-col w-[calc(100vw-16px)] max-w-[calc(100vw-16px)] sm:w-full sm:max-w-md max-h-[88dvh] min-w-0 overflow-hidden p-4 sm:p-5 gap-3 bg-card text-foreground border border-border shadow-2xl [&>button:last-child]:h-10 [&>button:last-child]:w-10 [&>button:last-child]:sm:h-7 [&>button:last-child]:sm:w-7 [&>button:last-child]:grid [&>button:last-child]:place-items-center [&>button:last-child]:right-3 [&>button:last-child]:top-3"
         >
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-sm font-bold">
-              <ArrowRightLeft className="h-4 w-4 text-primary" />
-              Transferir Atendimento
+          <DialogHeader className="text-left pr-10 min-w-0 shrink-0">
+            <DialogTitle className="flex items-center gap-2 text-sm font-bold min-w-0">
+              <ArrowRightLeft className="h-4 w-4 shrink-0 text-primary" />
+              <span className="truncate">Transferir Atendimento</span>
             </DialogTitle>
-            <DialogDescription className="text-xs text-muted-foreground">
+            <DialogDescription className="text-xs text-muted-foreground whitespace-normal break-words text-left">
               Selecione o operador responsável para transferir a conversa com{" "}
               <strong className="text-foreground">{activeChat?.name}</strong>.
             </DialogDescription>
           </DialogHeader>
 
-          <div className="mt-2 space-y-2.5">
-            {activeChat && <ConversationDealTransferContext conversationId={activeChat.id} onChange={setTransferDealSelection} />}
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+          <div className="mt-1 flex-1 min-h-0 min-w-0 overflow-y-auto space-y-2.5 pr-0.5 scrollbar-thin">
+            {activeChat && (
+              <div className="w-full max-w-full min-w-0 overflow-hidden [&_button]:w-full [&_button]:max-w-full [&_button]:min-w-0 [&_button]:max-md:min-h-10 [&_button]:max-md:h-auto [&_button]:max-md:py-2 [&_button>span]:min-w-0 [&_button>span]:flex-1 [&_button>span]:max-md:whitespace-normal [&_button>span]:max-md:break-words [&_button>span]:max-md:line-clamp-2 [&_button>span]:text-left [&>div>span:last-child]:whitespace-normal [&>div>span:last-child]:break-words">
+                <ConversationDealTransferContext conversationId={activeChat.id} onChange={setTransferDealSelection} />
+              </div>
+            )}
+            <div className="relative min-w-0">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
               <input
+                aria-label="Buscar operador por nome"
                 value={transferModalSearch}
                 onChange={(e) => {
                   setTransferModalSearch(e.target.value);
@@ -6563,12 +6657,12 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                   setModalInitialMeta(null);
                 }}
                 placeholder="Buscar operador por nome..."
-                className="h-8.5 w-full rounded-lg border border-border bg-background pl-8 pr-3 text-xs outline-none focus:border-primary/60 focus:ring-1 focus:ring-primary/20"
+                className="h-10 md:h-8.5 w-full rounded-lg border border-border bg-background pl-8 pr-3 text-xs outline-none focus:border-primary/60 focus:ring-1 focus:ring-primary/20"
               />
             </div>
 
             {sortedTransferSectors.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap gap-1.5 min-w-0">
                 <button
                   type="button"
                   onClick={() => {
@@ -6576,7 +6670,7 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                     setHighlightedModalOpId(null);
                     setModalInitialMeta(null);
                   }}
-                  className={`rounded-full px-2.5 py-1 text-[10px] font-bold transition cursor-pointer ${
+                  className={`inline-flex min-h-9 md:min-h-0 items-center justify-center rounded-full px-3 md:px-2.5 py-1.5 md:py-1 text-[11px] md:text-[10px] font-bold transition cursor-pointer ${
                     selectedModalSectorId === null
                       ? "bg-primary text-primary-foreground"
                       : "bg-muted text-muted-foreground hover:bg-muted/80"
@@ -6595,7 +6689,7 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                         setHighlightedModalOpId(null);
                         setModalInitialMeta(null);
                       }}
-                      className={`rounded-full px-2.5 py-1 text-[10px] font-bold transition cursor-pointer ${
+                      className={`inline-flex min-h-9 md:min-h-0 items-center justify-center rounded-full px-3 md:px-2.5 py-1.5 md:py-1 text-[11px] md:text-[10px] font-bold transition cursor-pointer ${
                         active
                           ? "bg-primary text-primary-foreground"
                           : "bg-muted text-muted-foreground hover:bg-muted/80"
@@ -6609,27 +6703,29 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
             )}
 
             {sortedModalOperators.length > 0 && (
-              <OperatorInitialQuickBar
-                initials={modalInitials}
-                activeLetter={
-                  highlightedModalOpId
-                    ? normalizeInitialLetter(
-                        sortedModalOperators.find((op) => op.id === highlightedModalOpId)?.name,
-                      )
-                    : null
-                }
-                matchMeta={modalInitialMeta}
-                onSelectLetter={handleCycleModalInitial}
-              />
+              <div className="w-full max-w-full min-w-0 [&_button]:max-md:min-h-8 [&_button]:max-md:min-w-8 [&_button]:max-md:h-8 [&_button]:max-md:px-2 [&_button]:max-md:text-[11px]">
+                <OperatorInitialQuickBar
+                  initials={modalInitials}
+                  activeLetter={
+                    highlightedModalOpId
+                      ? normalizeInitialLetter(
+                          sortedModalOperators.find((op) => op.id === highlightedModalOpId)?.name,
+                        )
+                      : null
+                  }
+                  matchMeta={modalInitialMeta}
+                  onSelectLetter={handleCycleModalInitial}
+                />
+              </div>
             )}
 
             <div
               ref={transferModalListRef}
-              className="max-h-64 overflow-y-auto space-y-3 pr-1 scrollbar-thin"
+              className="max-h-64 overflow-y-auto space-y-3 pr-1 scrollbar-thin min-w-0"
             >
               {/* Seção Operadores */}
-              <div>
-                <div className="px-1 py-1 text-[10px] font-extrabold uppercase text-muted-foreground tracking-wider mb-1">
+              <div className="min-w-0">
+                <div className="px-1 py-1 text-[10px] font-extrabold uppercase text-muted-foreground tracking-wider mb-1 truncate">
                   {selectedModalSector
                     ? `Operadores em ${selectedModalSector.name} (A–Z)`
                     : "Operadores (A–Z)"}
@@ -6644,20 +6740,20 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                         data-transfer-op-id={op.id}
                         onClick={() => void executeModalOperatorTransfer(op)}
                         disabled={transferModalSubmitting}
-                        className={`flex w-full items-center justify-between rounded-lg p-2 text-left transition cursor-pointer disabled:opacity-50 ${
+                        className={`flex w-full min-h-11 md:min-h-0 min-w-0 items-center justify-between gap-2 rounded-lg p-2 text-left transition cursor-pointer disabled:opacity-50 ${
                           isHighlighted
                             ? "bg-primary/15 ring-1 ring-primary/40 shadow-2xs"
                             : "hover:bg-muted/80"
                         }`}
                       >
-                        <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
                           <OperatorAvatarWithInitial
                             name={op.name}
                             avatar={op.avatar}
                             sizeClassName="h-7 w-7 text-[11px]"
                             highlighted={isHighlighted}
                           />
-                          <div className="min-w-0">
+                          <div className="min-w-0 flex-1">
                             <div className="truncate text-xs font-semibold text-foreground">
                               {op.name}
                             </div>
@@ -6666,7 +6762,7 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                             </div>
                           </div>
                         </div>
-                        <span className="text-[10px] font-bold text-primary flex items-center gap-1">
+                        <span className="text-[10px] font-bold text-primary flex items-center gap-1 shrink-0">
                           {transferModalSubmitting ? (
                             <Loader2 className="h-3 w-3 animate-spin" />
                           ) : isHighlighted ? (

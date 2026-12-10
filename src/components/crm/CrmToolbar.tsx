@@ -14,6 +14,7 @@ import {
   Activity,
   ChevronDown,
   Settings,
+  FileSpreadsheet,
 } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -47,6 +48,7 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuLabel,
+  DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
@@ -99,6 +101,8 @@ interface CrmToolbarProps {
   onCreateCompanyClick: () => void;
   onCreateContactClick: () => void;
   onCreateTaskClick: () => void;
+  onOpenReports?: () => void;
+  onOpenPipelineSettings?: () => void;
 }
 
 const sortOptions = [
@@ -144,6 +148,8 @@ export function CrmToolbar({
   onCreateCompanyClick,
   onCreateContactClick,
   onCreateTaskClick,
+  onOpenReports,
+  onOpenPipelineSettings,
 }: CrmToolbarProps) {
   const [compactFiltersOpen, setCompactFiltersOpen] = useState(false);
   const [isSearchFocused, setIsSearchFocused] = useState(false);
@@ -282,7 +288,7 @@ export function CrmToolbar({
         <SelectTrigger
           data-tour="crm.status"
           aria-label={isServiceMode ? "Status do chamado" : "Status da negociação"}
-          className="h-9 w-full gap-2 rounded-lg bg-background px-3 text-sm shadow-none"
+          className="min-h-10 md:min-h-9 h-10 md:h-9 w-full gap-2 rounded-lg bg-background px-3 text-sm shadow-none"
         >
           <div className="flex min-w-0 items-center gap-2">
             <CurrentStatusIcon className={`h-4 w-4 shrink-0 ${currentStatusMeta.iconColor}`} />
@@ -314,7 +320,7 @@ export function CrmToolbar({
         <SystemTooltip content="Filtrar chamados por prioridade">
           <SelectTrigger
             aria-label="Prioridade do chamado"
-            className="h-9 w-full gap-2 rounded-lg bg-background px-2.5 text-xs font-medium shadow-none"
+            className="min-h-10 md:min-h-9 h-10 md:h-9 w-full gap-2 rounded-lg bg-background px-2.5 text-xs font-medium shadow-none"
           >
             <SelectValue placeholder="Prioridade" />
           </SelectTrigger>
@@ -339,7 +345,7 @@ export function CrmToolbar({
         <SystemTooltip content="Filtrar chamados por situação do SLA">
           <SelectTrigger
             aria-label="Situação do SLA"
-            className="h-9 w-full gap-2 rounded-lg bg-background px-2.5 text-xs font-medium shadow-none"
+            className="min-h-10 md:min-h-9 h-10 md:h-9 w-full gap-2 rounded-lg bg-background px-2.5 text-xs font-medium shadow-none"
           >
             <SelectValue placeholder="SLA" />
           </SelectTrigger>
@@ -362,7 +368,7 @@ export function CrmToolbar({
             type="button"
             aria-label={`Ordenar negociações: ${selectedSort.label}`}
             data-tour="crm.sort"
-            className="flex h-9 w-full items-center justify-between gap-2 whitespace-nowrap rounded-lg px-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex min-h-10 md:min-h-9 h-10 md:h-9 w-full items-center justify-between gap-2 whitespace-nowrap rounded-lg px-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <ArrowUpDown className="h-4 w-4 shrink-0" />
             <span>
@@ -393,7 +399,7 @@ export function CrmToolbar({
           setCompactFiltersOpen(false);
           onOpenAdvancedFilters();
         }}
-        className={`flex h-9 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg border px-3 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${activeAdvancedCount ? "border-primary/30 bg-primary/5 text-primary" : "border-border hover:bg-muted"}`}
+        className={`flex min-h-10 md:min-h-9 h-10 md:h-9 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg border px-3 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${activeAdvancedCount ? "border-primary/30 bg-primary/5 text-primary" : "border-border hover:bg-muted"}`}
       >
         <Filter className="h-4 w-4" />
         Mais filtros
@@ -413,6 +419,10 @@ export function CrmToolbar({
           value={selectedPipelineId}
           onValueChange={(val) => {
             if (val === "__configure_pipeline__") {
+              if (onOpenPipelineSettings) {
+                onOpenPipelineSettings();
+                return;
+              }
               setActiveView("settings");
               navigate({ to: "/ajustes/crm/funis" as any });
               window.dispatchEvent(new CustomEvent("crm:open-pipeline-settings"));
@@ -425,7 +435,7 @@ export function CrmToolbar({
             <SelectTrigger
               data-tour="crm.pipeline-select"
               aria-label="Funil de negociações"
-              className="h-9 sm:h-10 w-full @[38rem]/crm-toolbar:w-auto min-w-0 max-w-full gap-2.5 sm:gap-3 rounded-lg border-transparent bg-transparent px-1 text-sm sm:text-base font-semibold shadow-none @[38rem]/crm-toolbar:max-w-80 cursor-pointer hover:bg-muted/30 transition-colors"
+              className="min-h-10 md:min-h-9 h-10 w-full @[38rem]/crm-toolbar:w-auto min-w-0 max-w-full gap-2.5 sm:gap-3 rounded-lg border-transparent bg-transparent px-1.5 text-sm sm:text-base font-semibold shadow-none @[38rem]/crm-toolbar:max-w-80 cursor-pointer hover:bg-muted/30 transition-colors"
             >
               <div className="flex min-w-0 items-center gap-2">
                 <Layers className="h-4 w-4 shrink-0 text-primary" />
@@ -518,7 +528,7 @@ export function CrmToolbar({
                     data-tour={mode === "kanban" ? "crm.view-board" : "crm.view-list"}
                     aria-current={viewMode === mode ? "page" : undefined}
                     onNavigate={() => onViewModeChange(mode)}
-                    className={`flex h-8 items-center gap-1.5 sm:gap-2 rounded-md px-2.5 sm:px-3 text-xs sm:text-sm font-medium transition-all duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${viewMode === mode ? "bg-card text-foreground shadow-xs font-semibold" : "text-muted-foreground hover:text-foreground"}`}
+                    className={`flex min-h-10 md:min-h-8 h-10 md:h-8 items-center gap-1.5 sm:gap-2 rounded-md px-2.5 sm:px-3 text-xs sm:text-sm font-medium transition-all duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${viewMode === mode ? "bg-card text-foreground shadow-xs font-semibold" : "text-muted-foreground hover:text-foreground"}`}
                   >
                     <Icon className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                     {mode === "kanban" ? "Quadro" : "Lista"}
@@ -534,26 +544,26 @@ export function CrmToolbar({
                 type="button"
                 data-tour="crm.new-deal"
                 onClick={onNewDealClick}
-                className="flex h-9 sm:h-10 items-center gap-1.5 sm:gap-2 rounded-l-lg px-3 sm:px-4 text-xs sm:text-sm font-semibold hover:bg-black/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 whitespace-nowrap cursor-pointer"
+                className="flex min-h-10 h-10 items-center gap-1.5 sm:gap-2 rounded-l-lg px-3 sm:px-4 text-xs sm:text-sm font-semibold hover:bg-black/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 whitespace-nowrap cursor-pointer"
               >
                 <Plus className="h-4 w-4 shrink-0" />
                 {isServiceMode ? "Novo chamado" : "Nova negociação"}
               </button>
             </SystemTooltip>
             <DropdownMenu>
-              <SystemTooltip content="Outras opções de criação (Empresa, Contato, Tarefa)">
+              <SystemTooltip content="Outras opções (Empresa, Contato, Tarefa, Relatórios e Funil)">
                 <DropdownMenuTrigger asChild>
                   <button
                     type="button"
                     data-tour="crm.quick-create-trigger"
-                    aria-label="Outras opções de criação"
-                    className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-r-lg border-l border-primary-foreground/25 hover:bg-black/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 cursor-pointer"
+                    aria-label="Outras opções"
+                    className="flex min-h-10 h-10 w-10 items-center justify-center rounded-r-lg border-l border-primary-foreground/25 hover:bg-black/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 cursor-pointer"
                   >
                     <ChevronDown className="h-4 w-4" />
                   </button>
                 </DropdownMenuTrigger>
               </SystemTooltip>
-              <DropdownMenuContent align="end">
+              <DropdownMenuContent align="end" className="min-w-52">
                 <DropdownMenuLabel>Outras criações</DropdownMenuLabel>
                 <DropdownMenuItem onSelect={onCreateCompanyClick}>
                   <Building2 />
@@ -567,6 +577,34 @@ export function CrmToolbar({
                   <ClipboardList />
                   Criar tarefa
                 </DropdownMenuItem>
+                {(onOpenReports || onOpenPipelineSettings || canConfigurePipeline) && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuLabel>Gestão do CRM</DropdownMenuLabel>
+                    {onOpenReports && (
+                      <DropdownMenuItem onSelect={onOpenReports}>
+                        <FileSpreadsheet />
+                        Relatórios
+                      </DropdownMenuItem>
+                    )}
+                    {(onOpenPipelineSettings || canConfigurePipeline) && (
+                      <DropdownMenuItem
+                        onSelect={() => {
+                          if (onOpenPipelineSettings) {
+                            onOpenPipelineSettings();
+                            return;
+                          }
+                          setActiveView("settings");
+                          navigate({ to: "/ajustes/crm/funis" as any });
+                          window.dispatchEvent(new CustomEvent("crm:open-pipeline-settings"));
+                        }}
+                      >
+                        <Settings />
+                        Configurações do Funil
+                      </DropdownMenuItem>
+                    )}
+                  </>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
@@ -581,7 +619,7 @@ export function CrmToolbar({
               searchInputRef.current?.focus();
               setIsSearchFocused(true);
             }}
-            className={`flex h-9 w-full min-w-0 items-center gap-2.5 rounded-lg border bg-background px-3 text-sm transition-all cursor-text ${
+            className={`flex min-h-10 md:min-h-9 h-10 md:h-9 w-full min-w-0 items-center gap-2.5 rounded-lg border bg-background px-3 text-sm transition-all cursor-text ${
               isSearchFocused
                 ? "border-primary/50 ring-2 ring-primary/20"
                 : searchQuery.trim()
@@ -628,10 +666,10 @@ export function CrmToolbar({
               }
               placeholder={
                 isServiceMode
-                  ? "Buscar chamado, cliente ou protocolo (#ATD-...)..."
-                  : selectedPipeline?.name && selectedPipeline.name.length <= 22
-                    ? `Buscar negociações em ${selectedPipeline.name}...`
-                    : "Buscar negociações neste funil..."
+                  ? "Buscar chamado ou protocolo..."
+                  : selectedPipeline?.name && selectedPipeline.name.length <= 16
+                    ? `Buscar em ${selectedPipeline.name}...`
+                    : "Buscar negociações..."
               }
               className="min-w-0 flex-1 bg-transparent text-xs sm:text-sm text-foreground outline-none placeholder:text-muted-foreground"
             />
@@ -645,7 +683,7 @@ export function CrmToolbar({
                   onSearchQueryChange?.("");
                   searchInputRef.current?.focus();
                 }}
-                className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+                className="flex h-8 w-8 md:h-6 md:w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -699,7 +737,7 @@ export function CrmToolbar({
               <button
                 type="button"
                 aria-label={`Filtros e ordenação, ${activeFilterCount} filtros ativos`}
-                className="flex h-9 items-center gap-2 rounded-lg border border-border px-3 text-sm font-medium hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="flex min-h-10 md:min-h-9 h-10 md:h-9 items-center gap-2 rounded-lg border border-border px-3 text-sm font-medium hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <Filter className="h-4 w-4" />
                 <span className="hidden @[24rem]/crm-toolbar:inline">Filtros</span>
@@ -752,7 +790,7 @@ export function CrmToolbar({
               type="button"
               aria-label="Limpar filtros"
               onClick={clearFilters}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex min-h-10 h-10 w-10 md:min-h-9 md:h-9 md:w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <X className="h-4 w-4" />
             </button>
@@ -772,7 +810,7 @@ export function CrmToolbar({
                 type="button"
                 aria-label={`Remover filtro: ${label}`}
                 onClick={() => removeFilter(key)}
-                className="flex min-h-7 max-w-full items-center gap-2 rounded-md bg-muted px-2 py-1 text-xs text-foreground hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="flex min-h-9 md:min-h-7 max-w-full items-center gap-2 rounded-md bg-muted px-2.5 py-1 text-xs text-foreground hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <span className="truncate">{label}</span>
                 <X className="h-3.5 w-3.5 shrink-0" />

@@ -327,8 +327,8 @@ export function DealList({
             {/* VISÃO EM CARDS MOBILE (COM SELEÇÃO EM LOTE E TODAS AS INFORMAÇÕES) */}
             <div className="md:hidden flex flex-col divide-y divide-border/60">
               {deals.length > 0 && (
-                <div className="flex items-center justify-between px-4 py-2.5 bg-muted/40 border-b border-border sticky top-0 z-10 backdrop-blur-xs">
-                  <label className="flex items-center gap-2.5 text-xs font-bold text-foreground cursor-pointer select-none">
+                <div className="flex items-center justify-between px-4 py-2 bg-muted/40 border-b border-border sticky top-0 z-10 backdrop-blur-xs">
+                  <label className="flex min-h-9 items-center gap-2.5 py-1 text-xs font-bold text-foreground cursor-pointer select-none">
                     <Checkbox
                       checked={isAllFilterSelected || isAllCurrentSelected}
                       onCheckedChange={handleToggleSelectAll}
@@ -412,7 +412,7 @@ export function DealList({
                     >
                       <div className="flex items-start gap-3">
                         <div
-                          className="pt-0.5 shrink-0"
+                          className="-m-2 flex min-h-9 min-w-9 shrink-0 items-center justify-center p-2"
                           onClick={(e) => handleToggleSelectRow(deal.id, e)}
                         >
                           <Checkbox
@@ -483,7 +483,7 @@ export function DealList({
                                     e.stopPropagation();
                                     onDealClick(deal);
                                   }}
-                                  className="text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+                                  className="inline-flex min-h-8 items-center px-1.5 text-[11px] font-semibold text-primary hover:underline cursor-pointer"
                                 >
                                   + Valor
                                 </button>
@@ -570,7 +570,7 @@ export function DealList({
                                   e.stopPropagation();
                                   onCreateTaskClick ? onCreateTaskClick(deal) : onDealClick(deal);
                                 }}
-                                className="text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+                                className="inline-flex min-h-9 items-center rounded-lg px-2.5 md:min-h-0 text-[11px] font-semibold text-primary hover:bg-primary/10 hover:underline transition-colors cursor-pointer"
                               >
                                 + Tarefa
                               </button>
@@ -939,7 +939,7 @@ export function DealList({
           {onLimitChange && (
             <Select value={String(limit)} onValueChange={(val) => onLimitChange(Number(val))}>
               <SystemTooltip content="Alterar quantidade de itens exibidos por página">
-                <SelectTrigger className="h-7 w-[68px] border-border bg-card text-xs font-bold text-foreground rounded-lg px-2 gap-1 focus:ring-1 focus:ring-primary">
+                <SelectTrigger className="min-h-9 md:min-h-7 h-9 md:h-7 w-[68px] border-border bg-card text-xs font-bold text-foreground rounded-lg px-2 gap-1 focus:ring-1 focus:ring-primary">
                   <SelectValue />
                 </SelectTrigger>
               </SystemTooltip>
@@ -957,12 +957,12 @@ export function DealList({
         </div>
 
         {/* Direita: Anterior 1 2 3 4 5 ... 309 Próxima */}
-        <div className="flex items-center gap-1 sm:gap-1.5">
+        <div className="flex flex-wrap items-center gap-1 sm:gap-1.5">
           <button
             type="button"
             onClick={() => onPageChange(Math.max(0, offset - limit))}
             disabled={offset === 0}
-            className="px-2.5 py-1 text-xs rounded-lg border border-border bg-card text-foreground font-semibold hover:bg-muted disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
+            className="inline-flex min-h-9 md:min-h-7 items-center px-2.5 py-1 text-xs rounded-lg border border-border bg-card text-foreground font-semibold hover:bg-muted disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
           >
             Anterior
           </button>
@@ -987,7 +987,7 @@ export function DealList({
                 key={`page-${item}`}
                 type="button"
                 onClick={() => onPageChange(pageOffset)}
-                className={`min-w-[28px] h-7 px-1.5 text-xs rounded-lg font-bold transition cursor-pointer ${
+                className={`min-w-9 min-h-9 md:min-w-[28px] md:min-h-0 md:h-7 px-1.5 text-xs rounded-lg font-bold transition cursor-pointer ${
                   isCurrent
                     ? "bg-primary text-primary-foreground shadow-2xs"
                     : "border border-border bg-card text-foreground hover:bg-muted"
@@ -1002,7 +1002,7 @@ export function DealList({
             type="button"
             onClick={() => onPageChange(offset + limit)}
             disabled={offset + limit >= total}
-            className="px-2.5 py-1 text-xs rounded-lg border border-border bg-card text-foreground font-semibold hover:bg-muted disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
+            className="inline-flex min-h-9 md:min-h-7 items-center px-2.5 py-1 text-xs rounded-lg border border-border bg-card text-foreground font-semibold hover:bg-muted disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
           >
             Próxima
           </button>

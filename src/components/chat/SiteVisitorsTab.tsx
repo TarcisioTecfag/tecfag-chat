@@ -1,6 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { AppNavLink } from "@/components/ui/AppNavLink";
-import { buildChatRoutePath } from "@/lib/app-routes";
+import {
+  buildAppRoutePath,
+  buildChatRoutePath,
+  buildUrlWithSearchParams,
+  readUrlSearchParam,
+  useSyncSearchParamWithState,
+} from "@/lib/app-routes";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   Globe,
@@ -194,8 +200,27 @@ export function SiteVisitorsTab({ tenantId }: SiteVisitorsTabProps) {
   const [refreshing, setRefreshing] = useState(false);
   const [permissionDenied, setPermissionDenied] = useState(false);
 
+  const SITE_FILTER_MODES: readonly FilterMode[] = [
+    "all",
+    "online",
+    "hot",
+    "attending",
+    "whatsapp",
+    "crm",
+  ];
+  const siteVisitorsBasePath = buildAppRoutePath("monitor", { tabId: "site" });
   const [search, setSearch] = useState("");
-  const [filterMode, setFilterMode] = useState<FilterMode>("all");
+  const [filterMode, setFilterMode] = useState<FilterMode>(
+    () =>
+      readUrlSearchParam<FilterMode>("filter", {
+        allowed: SITE_FILTER_MODES,
+        fallback: "all",
+      }) || "all",
+  );
+  useSyncSearchParamWithState<FilterMode>("filter", filterMode, setFilterMode, {
+    allowed: SITE_FILTER_MODES,
+    defaultValue: "all",
+  });
   const [periodMode, setPeriodMode] = useState<PeriodMode>("all");
   const [sortMode, setSortMode] = useState<SortMode>("recent");
   const [selectedSourceFilter, setSelectedSourceFilter] = useState<string | null>(null);
@@ -209,7 +234,14 @@ export function SiteVisitorsTab({ tenantId }: SiteVisitorsTabProps) {
     visitorId: string;
     contactId?: string | null;
     name?: string;
-  } | null>(null);
+  } | null>(() => {
+    const visitorId = readUrlSearchParam("visitor");
+    return visitorId ? { visitorId } : null;
+  });
+  useSyncSearchParamWithState("visitor", selectedVisitor?.visitorId ?? null, (next) => {
+    if (!next) setSelectedVisitor(null);
+    else setSelectedVisitor((prev) => (prev?.visitorId === next ? prev : { visitorId: next }));
+  });
 
   const fetchVisitors = useCallback(
     async (silent = false) => {
@@ -422,24 +454,24 @@ export function SiteVisitorsTab({ tenantId }: SiteVisitorsTabProps) {
   return (
     <div className="flex flex-col h-full overflow-hidden bg-background">
       {/* ── HEADER EXECUTIVO DA ABA ────────────────────────────────────────── */}
-      <div className="flex items-center justify-between gap-3 px-5 py-3 border-b border-border bg-card/60 shrink-0 flex-wrap">
-        <div className="flex items-center gap-2.5 min-w-0">
+      <div className="flex items-center justify-between gap-3 px-3.5 md:px-5 py-3 border-b border-border bg-card/60 shrink-0 flex-wrap">
+        <div className="flex items-start sm:items-center gap-2.5 min-w-0 flex-1">
           <div className="grid h-8 w-8 place-items-center rounded-xl bg-primary/10 text-primary border border-primary/20 shrink-0">
             <Globe className="h-4 w-4" />
           </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <h2 className="text-xs font-extrabold text-foreground truncate">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="text-xs font-extrabold text-foreground sm:truncate">
                 Cockpit Executivo de Visitantes & Conversão do Site
               </h2>
               {metrics.onlineNow > 0 && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 border border-emerald-500/25 px-2 py-0.5 text-[9px] font-extrabold text-emerald-600 dark:text-emerald-400">
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 border border-emerald-500/25 px-2 py-0.5 text-[9px] font-extrabold text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
                   {metrics.onlineNow} online
                 </span>
               )}
             </div>
-            <p className="text-[10px] text-muted-foreground truncate">
+            <p className="text-[10px] text-muted-foreground sm:truncate mt-0.5">
               Monitoramento 360º de tráfego, intenção de compra, triagem {aiPersona.name}, continuidade WhatsApp e negócios no CRM
             </p>
           </div>
@@ -452,7 +484,7 @@ export function SiteVisitorsTab({ tenantId }: SiteVisitorsTabProps) {
               <PopoverTrigger asChild>
                 <button
                   type="button"
-                  className="inline-flex items-center gap-1.5 h-7 rounded-xl border border-border bg-card px-2.5 text-[11px] font-bold text-foreground hover:bg-muted transition cursor-pointer"
+                  className="inline-flex items-center gap-1.5 min-h-9 md:min-h-7 rounded-xl border border-border bg-card px-2.5 text-[11px] font-bold text-foreground hover:bg-muted transition cursor-pointer whitespace-nowrap"
                 >
                   <Clock className="h-3 w-3 text-primary" />
                   <span>{currentPeriodOption.shortLabel}</span>
@@ -498,8 +530,9 @@ export function SiteVisitorsTab({ tenantId }: SiteVisitorsTabProps) {
           >
             <button
               type="button"
+              aria-label={showAnalyticsPanel ? "Recolher painel de inteligência" : "Expandir painel de inteligência"}
               onClick={() => setShowAnalyticsPanel((prev) => !prev)}
-              className={`inline-flex items-center gap-1.5 h-7 rounded-xl border px-2.5 text-[11px] font-bold transition cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 min-h-9 md:min-h-7 rounded-xl border px-2.5 text-[11px] font-bold transition cursor-pointer ${
                 showAnalyticsPanel
                   ? "border-primary/35 bg-primary/10 text-primary"
                   : "border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted"
@@ -519,8 +552,9 @@ export function SiteVisitorsTab({ tenantId }: SiteVisitorsTabProps) {
           <SystemTooltip content="Atualizar dados de visitantes em tempo real">
             <button
               type="button"
+              aria-label="Atualizar dados de visitantes"
               onClick={() => void fetchVisitors(true)}
-              className="grid h-7 w-7 place-items-center rounded-xl border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted transition cursor-pointer"
+              className="grid h-9 w-9 md:h-7 md:w-7 place-items-center rounded-xl border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted transition cursor-pointer"
             >
               <RefreshCw
                 className={`h-3.5 w-3.5 ${refreshing ? "animate-spin text-primary" : ""}`}
@@ -531,7 +565,7 @@ export function SiteVisitorsTab({ tenantId }: SiteVisitorsTabProps) {
       </div>
 
       {/* ── CONTEÚDO ROLÁVEL DO COCKPIT ────────────────────────────────────── */}
-      <div className="flex-1 overflow-y-auto px-5 py-3.5 space-y-3.5">
+      <div className="flex-1 overflow-y-auto px-3.5 md:px-5 py-3.5 space-y-3.5">
         {permissionDenied ? (
           <div className="flex flex-col items-center justify-center gap-3 py-12 px-6 text-center rounded-2xl border border-border bg-card">
             <div className="grid h-12 w-12 place-items-center rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/25">
@@ -551,9 +585,11 @@ export function SiteVisitorsTab({ tenantId }: SiteVisitorsTabProps) {
             {/* ── CAMADA 1: 4 CARDS EXECUTIVOS DE KPIS ──────────────────────── */}
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
               {/* KPI 1: Online Agora & Engajamento */}
-              <button
-                type="button"
-                onClick={() =>
+              <AppNavLink
+                href={buildUrlWithSearchParams(siteVisitorsBasePath, {
+                  filter: filterMode === "online" ? null : "online",
+                })}
+                onNavigate={() =>
                   setFilterMode((prev) => (prev === "online" ? "all" : "online"))
                 }
                 className={`text-left rounded-2xl border p-3 transition cursor-pointer flex flex-col justify-between gap-2 ${
@@ -595,12 +631,14 @@ export function SiteVisitorsTab({ tenantId }: SiteVisitorsTabProps) {
                     </div>
                   </div>
                 </div>
-              </button>
+              </AppNavLink>
 
               {/* KPI 2: Intenção de Compra (Leads Quentes / Cliques) */}
-              <button
-                type="button"
-                onClick={() => setFilterMode((prev) => (prev === "hot" ? "all" : "hot"))}
+              <AppNavLink
+                href={buildUrlWithSearchParams(siteVisitorsBasePath, {
+                  filter: filterMode === "hot" ? null : "hot",
+                })}
+                onNavigate={() => setFilterMode((prev) => (prev === "hot" ? "all" : "hot"))}
                 className={`text-left rounded-2xl border p-3 transition cursor-pointer flex flex-col justify-between gap-2 ${
                   filterMode === "hot"
                     ? "border-rose-500/45 bg-rose-500/8 shadow-sm"
@@ -640,12 +678,14 @@ export function SiteVisitorsTab({ tenantId }: SiteVisitorsTabProps) {
                     </div>
                   </div>
                 </div>
-              </button>
+              </AppNavLink>
 
               {/* KPI 3: Atendimento no Site (IA & Consultores) */}
-              <button
-                type="button"
-                onClick={() =>
+              <AppNavLink
+                href={buildUrlWithSearchParams(siteVisitorsBasePath, {
+                  filter: filterMode === "attending" ? null : "attending",
+                })}
+                onNavigate={() =>
                   setFilterMode((prev) => (prev === "attending" ? "all" : "attending"))
                 }
                 className={`text-left rounded-2xl border p-3 transition cursor-pointer flex flex-col justify-between gap-2 ${
@@ -690,12 +730,14 @@ export function SiteVisitorsTab({ tenantId }: SiteVisitorsTabProps) {
                     </div>
                   </div>
                 </div>
-              </button>
+              </AppNavLink>
 
               {/* KPI 4: Conversão Comercial (WhatsApp & Pipeline CRM em R$) */}
-              <button
-                type="button"
-                onClick={() => setFilterMode((prev) => (prev === "crm" ? "all" : "crm"))}
+              <AppNavLink
+                href={buildUrlWithSearchParams(siteVisitorsBasePath, {
+                  filter: filterMode === "crm" ? null : "crm",
+                })}
+                onNavigate={() => setFilterMode((prev) => (prev === "crm" ? "all" : "crm"))}
                 className={`text-left rounded-2xl border p-3 transition cursor-pointer flex flex-col justify-between gap-2 ${
                   filterMode === "crm"
                     ? "border-emerald-500/45 bg-emerald-500/8 shadow-sm"
@@ -734,7 +776,7 @@ export function SiteVisitorsTab({ tenantId }: SiteVisitorsTabProps) {
                     )}
                   </div>
                 </div>
-              </button>
+              </AppNavLink>
             </div>
 
             {/* ── CAMADA 2: PAINEL ANALÍTICO COLAPSÁVEL (FUNIL / TOP PÁGINAS / ORIGENS) ── */}
@@ -1022,11 +1064,14 @@ export function SiteVisitorsTab({ tenantId }: SiteVisitorsTabProps) {
                   ).map((pill) => {
                     const active = filterMode === pill.id;
                     return (
-                      <button
+                      <AppNavLink
                         key={pill.id}
-                        type="button"
-                        onClick={() => setFilterMode(pill.id)}
-                        className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[11px] font-bold transition cursor-pointer ${
+                        href={buildUrlWithSearchParams(siteVisitorsBasePath, {
+                          filter: pill.id === "all" ? null : pill.id,
+                        })}
+                        isActive={active}
+                        onNavigate={() => setFilterMode(pill.id)}
+                        className={`inline-flex items-center gap-1.5 min-h-9 md:min-h-7 rounded-xl border px-2.5 py-1 text-[11px] font-bold whitespace-nowrap transition cursor-pointer ${
                           active
                             ? "border-primary bg-primary text-primary-foreground shadow-xs"
                             : "border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted"
@@ -1042,7 +1087,7 @@ export function SiteVisitorsTab({ tenantId }: SiteVisitorsTabProps) {
                         >
                           {pill.count}
                         </span>
-                      </button>
+                      </AppNavLink>
                     );
                   })}
                 </div>
@@ -1053,7 +1098,7 @@ export function SiteVisitorsTab({ tenantId }: SiteVisitorsTabProps) {
                     <PopoverTrigger asChild>
                       <button
                         type="button"
-                        className="inline-flex items-center gap-1.5 h-7 rounded-xl border border-border bg-card px-2.5 text-[11px] font-bold text-foreground hover:bg-muted transition cursor-pointer"
+                        className="inline-flex items-center gap-1.5 min-h-9 md:min-h-7 rounded-xl border border-border bg-card px-2.5 text-[11px] font-bold text-foreground hover:bg-muted transition cursor-pointer"
                       >
                         <ArrowUpDown className="h-3 w-3 text-primary" />
                         <span>{currentSortOption.label}</span>
@@ -1099,7 +1144,7 @@ export function SiteVisitorsTab({ tenantId }: SiteVisitorsTabProps) {
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder="Buscar por cliente, empresa, CNPJ, equipamento, página, cidade, consultor ou campanha..."
-                    className="h-8 w-full rounded-xl border border-border bg-card pl-8 pr-8 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                    className="h-10 md:h-8 w-full rounded-xl border border-border bg-card pl-8 pr-8 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
                   />
                   {search && (
                     <button
@@ -1332,7 +1377,7 @@ export function SiteVisitorsTab({ tenantId }: SiteVisitorsTabProps) {
                                 href={buildChatRoutePath(v.conversationId)}
                                 stopPropagation
                                 onNavigate={() => handleOpenConversation(v.conversationId!)}
-                                className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500 hover:text-white px-2.5 py-1.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400 transition cursor-pointer"
+                                className="inline-flex items-center gap-1 min-h-9 md:min-h-0 rounded-xl border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500 hover:text-white px-2.5 py-1.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400 transition cursor-pointer"
                               >
                                 <MessageSquare className="h-3 w-3" />
                                 Abrir Conversa
@@ -1340,21 +1385,23 @@ export function SiteVisitorsTab({ tenantId }: SiteVisitorsTabProps) {
                             </SystemTooltip>
                           )}
 
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
+                          <AppNavLink
+                            href={buildUrlWithSearchParams(siteVisitorsBasePath, {
+                              visitor: v.id,
+                            })}
+                            stopPropagation
+                            onNavigate={() => {
                               setSelectedVisitor({
                                 visitorId: v.id,
                                 contactId: v.contactId,
                                 name: displayName,
                               });
                             }}
-                            className="inline-flex items-center gap-1 rounded-xl border border-primary/25 bg-primary/10 px-2.5 py-1.5 text-[10px] font-bold text-primary group-hover:bg-primary group-hover:text-primary-foreground transition cursor-pointer"
+                            className="inline-flex items-center gap-1 min-h-9 md:min-h-0 rounded-xl border border-primary/25 bg-primary/10 px-2.5 py-1.5 text-[10px] font-bold text-primary group-hover:bg-primary group-hover:text-primary-foreground transition cursor-pointer"
                           >
                             <Sparkles className="h-3 w-3" />
                             Jornada 360º
-                          </button>
+                          </AppNavLink>
                         </div>
                       </div>
 

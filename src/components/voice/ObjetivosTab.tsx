@@ -1,7 +1,7 @@
 // src/components/voice/ObjetivosTab.tsx
-// Gestão de Objetivos da Valentina — 100% Low-Code, Radix Select, Tooltips Oficiais, Zero Emojis
+// Gestão de Objetivos do Agente de Voz — 100% Low-Code, Radix Select, Tooltips Oficiais, Zero Emojis
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Target, Plus, Edit2, Trash2, Copy, ToggleLeft, ToggleRight,
@@ -25,8 +25,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
-
-const TENANT_ID = "valem";
+import { useChat } from "@/hooks/useChatState";
+import { getAiPersona, type AiPersona } from "@/lib/ai-persona";
 
 // ─── Mapa de Ícones Lucide disponíveis ────────────────────────────────────────
 
@@ -67,38 +67,43 @@ function RenderObjectiveIcon({ iconKey, className = "w-4 h-4" }: { iconKey?: str
 
 // ─── Ações Automáticas ────────────────────────────────────────────────────────
 
-const ACTION_DEFINITIONS: Record<string, { label: string; description: string; tooltip: string; icon: React.ComponentType<{ className?: string }> }> = {
-  collect_nps: {
-    label: "Coleta NPS & Feedback",
-    description: "Extrai nota de 0 a 10 e salva a avaliação estruturada no banco de dados.",
-    tooltip: "Analisa a resposta do cliente na ligação e salva a nota e opinião do cliente no banco.",
-    icon: Star,
-  },
-  create_rd_deal: {
-    label: "Criar Oportunidade no RD Station",
-    description: "Gera deal no funil comercial do CRM quando o cliente demonstrar interesse.",
-    tooltip: "Cria automaticamente uma negociação no CRM RD Station com os dados e produtos de interesse.",
-    icon: Sparkles,
-  },
-  send_whatsapp_catalog: {
-    label: "Disparar Catálogo no WhatsApp",
-    description: "Envia mensagem com o catálogo em PDF via WhatsApp (Baileys) após a ligação.",
-    tooltip: "Após o término da chamada, a Valentina envia uma mensagem no WhatsApp com o link do catálogo.",
-    icon: MessageSquare,
-  },
-  schedule_callback: {
-    label: "Agendamento Automático de Retorno",
-    description: "Detecta quando o cliente pede para ligar mais tarde e agenda na Agenda de Voz.",
-    tooltip: "Se o cliente disser 'me ligue amanhã às 15h', a IA entende a data/hora e salva o agendamento.",
-    icon: CalendarDays,
-  },
-  enrich_cnpj: {
-    label: "Enriquecimento de Dados por CNPJ",
-    description: "Cruza os dados da empresa antes da discagem para personalizar a abordagem.",
-    tooltip: "Busca razão social, capital e segmento da empresa para a Valentina citar durante a ligação.",
-    icon: ShieldCheck,
-  },
-};
+function buildActionDefinitions(
+  persona: AiPersona,
+): Record<string, { label: string; description: string; tooltip: string; icon: React.ComponentType<{ className?: string }> }> {
+  const artA = persona.gender === "male" ? "o" : "a";
+  return {
+    collect_nps: {
+      label: "Coleta NPS & Feedback",
+      description: "Extrai nota de 0 a 10 e salva a avaliação estruturada no banco de dados.",
+      tooltip: "Analisa a resposta do cliente na ligação e salva a nota e opinião do cliente no banco.",
+      icon: Star,
+    },
+    create_rd_deal: {
+      label: "Criar Oportunidade no RD Station",
+      description: "Gera deal no funil comercial do CRM quando o cliente demonstrar interesse.",
+      tooltip: "Cria automaticamente uma negociação no CRM RD Station com os dados e produtos de interesse.",
+      icon: Sparkles,
+    },
+    send_whatsapp_catalog: {
+      label: "Disparar Catálogo no WhatsApp",
+      description: "Envia mensagem com o catálogo em PDF via WhatsApp após a ligação.",
+      tooltip: `Após o término da chamada, ${artA} ${persona.name} envia uma mensagem no WhatsApp com o link do catálogo.`,
+      icon: MessageSquare,
+    },
+    schedule_callback: {
+      label: "Agendamento Automático de Retorno",
+      description: "Detecta quando o cliente pede para ligar mais tarde e agenda na Agenda de Voz.",
+      tooltip: "Se o cliente disser 'me ligue amanhã às 15h', a IA entende a data/hora e salva o agendamento.",
+      icon: CalendarDays,
+    },
+    enrich_cnpj: {
+      label: "Enriquecimento de Dados por CNPJ",
+      description: "Cruza os dados da empresa antes da discagem para personalizar a abordagem.",
+      tooltip: `Busca razão social, capital e segmento da empresa para ${artA} ${persona.name} citar durante a ligação.`,
+      icon: ShieldCheck,
+    },
+  };
+}
 
 // ─── Tipos de Dados Amigáveis para Leigos ─────────────────────────────────────
 
@@ -179,13 +184,20 @@ const EMPTY_OBJECTIVE: Omit<VoiceObjective, "id" | "createdAt" | "updatedAt"> = 
 
 function ObjectiveFullEditor({
   initialData,
+  persona,
+  actionDefinitions,
   onSave,
   onCancel,
 }: {
   initialData: Partial<VoiceObjective> | null;
+  persona: AiPersona;
+  actionDefinitions: ReturnType<typeof buildActionDefinitions>;
   onSave: (data: any) => Promise<void>;
   onCancel: () => void;
 }) {
+  const artA = persona.gender === "male" ? "o" : "a";
+  const prepDa = persona.gender === "male" ? "do" : "da";
+  const roleWord = persona.gender === "male" ? "consultor" : "consultora";
   const [form, setForm] = useState<typeof EMPTY_OBJECTIVE>(
     initialData
       ? { ...EMPTY_OBJECTIVE, ...initialData, emoji: initialData.emoji || "target" }
@@ -271,12 +283,13 @@ function ObjectiveFullEditor({
       >
         {/* ── Top Bar de Navegação & Ações ──────────────────────────────────── */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border bg-card/70 p-4 sm:p-5 rounded-2xl border shadow-soft">
-          <div className="flex items-center gap-3">
+          <div className="flex items-start sm:items-center gap-3">
             <Tooltip>
               <TooltipTrigger asChild>
                 <button
+                  type="button"
                   onClick={onCancel}
-                  className="flex items-center justify-center w-9 h-9 rounded-xl border border-border bg-background hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                  className="flex items-center justify-center w-10 h-10 md:w-9 md:h-9 shrink-0 rounded-xl border border-border bg-background hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
                 >
                   <ArrowLeft className="w-4 h-4" />
                 </button>
@@ -284,13 +297,13 @@ function ObjectiveFullEditor({
               <TooltipContent>Voltar para a lista de objetivos</TooltipContent>
             </Tooltip>
 
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="p-1.5 rounded-lg bg-primary/10 text-primary border border-primary/20">
                   <RenderObjectiveIcon iconKey={form.emoji} className="w-4 h-4" />
                 </span>
                 <h2 className="text-base font-extrabold text-foreground tracking-tight">
-                  {isEditing ? `Editar: ${form.name || "Objetivo"}` : "Criar Novo Objetivo da Valentina"}
+                  {isEditing ? `Editar: ${form.name || "Objetivo"}` : `Criar Novo Objetivo ${prepDa} ${persona.name}`}
                 </h2>
                 {form.isTemplate && (
                   <span className="px-2 py-0.5 rounded-md bg-muted text-muted-foreground text-[11px] font-bold border border-border">
@@ -304,24 +317,26 @@ function ObjectiveFullEditor({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 self-end sm:self-auto">
+          <div className="flex items-center gap-2 w-full sm:w-auto sm:self-auto">
             <button
+              type="button"
               onClick={onCancel}
-              className="px-4 py-2 rounded-xl border border-border text-xs font-semibold text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+              className="flex-1 sm:flex-initial min-h-11 md:min-h-9 px-4 py-2 rounded-xl border border-border text-xs font-semibold text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
             >
               Cancelar
             </button>
             <button
+              type="button"
               onClick={handleSave}
               disabled={saving}
-              className="flex items-center gap-2 px-5 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:opacity-90 disabled:opacity-50 transition shadow-soft cursor-pointer"
+              className="flex-1 sm:flex-initial min-h-11 md:min-h-9 flex items-center justify-center gap-2 px-5 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:opacity-90 disabled:opacity-50 transition shadow-soft cursor-pointer"
             >
               {saving ? (
                 <>Salvando...</>
               ) : (
                 <>
-                  <Save className="w-3.5 h-3.5" />
-                  Salvar Objetivo
+                  <Save className="w-3.5 h-3.5 shrink-0" />
+                  <span>Salvar Objetivo</span>
                 </>
               )}
             </button>
@@ -341,13 +356,13 @@ function ObjectiveFullEditor({
               </div>
 
               <div>
-                <div className="flex items-center justify-between mb-2">
+                <div className="flex flex-wrap items-center justify-between gap-1 mb-2">
                   <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
                     Ícone da Missão
                   </label>
                   <span className="text-[11px] text-muted-foreground">Escolha um ícone temático</span>
                 </div>
-                <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {AVAILABLE_ICONS.map(({ key, label, Icon }) => {
                     const isSelected = form.emoji === key;
                     return (
@@ -356,14 +371,14 @@ function ObjectiveFullEditor({
                           <button
                             type="button"
                             onClick={() => updateForm("emoji", key)}
-                            className={`flex flex-col items-center justify-center p-2.5 rounded-xl border text-xs transition cursor-pointer ${
+                            className={`min-h-14 flex flex-col items-center justify-center gap-1 p-2.5 rounded-xl border text-xs transition cursor-pointer ${
                               isSelected
                                 ? "border-primary bg-primary/10 text-primary shadow-sm ring-1 ring-primary/40 font-bold"
                                 : "border-border bg-background hover:bg-muted/50 text-muted-foreground hover:text-foreground"
                             }`}
                           >
-                            <Icon className="w-4 h-4 mb-1" />
-                            <span className="text-[10px] truncate max-w-full text-center">{label.split(" ")[0]}</span>
+                            <Icon className="w-4 h-4 shrink-0" />
+                            <span className="text-[11px] leading-tight text-center break-words">{label}</span>
                           </button>
                         </TooltipTrigger>
                         <TooltipContent>{label}</TooltipContent>
@@ -382,7 +397,7 @@ function ObjectiveFullEditor({
                     type="text"
                     value={form.name}
                     onChange={(e) => updateForm("name", e.target.value)}
-                    placeholder="Ex: Valentina NPS Pós-Venda"
+                    placeholder={`Ex: ${persona.name} NPS Pós-Venda`}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background focus:outline-none focus:ring-2 focus:ring-primary/30 text-xs font-semibold text-foreground placeholder:text-muted-foreground transition"
                   />
                 </div>
@@ -404,9 +419,9 @@ function ObjectiveFullEditor({
 
             {/* Card 2: Prompt / Roteiro da Chamada */}
             <div className="bg-card border border-border rounded-2xl p-5 shadow-soft space-y-3">
-              <div className="flex items-center justify-between border-b border-border pb-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
                 <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-primary">
-                  <FileText className="w-4 h-4" /> 2. Roteiro e Comportamento da Valentina
+                  <FileText className="w-4 h-4 shrink-0" /> 2. Roteiro e Comportamento {prepDa} {persona.name}
                 </div>
                 <span className="text-[11px] text-muted-foreground font-mono">
                   {form.prompt.length} caracteres
@@ -414,13 +429,13 @@ function ObjectiveFullEditor({
               </div>
 
               <p className="text-xs text-muted-foreground leading-relaxed">
-                Escreva exatamente o que a Valentina deve falar e como conduzir a ligação. A inteligência seguirá estas instruções à risca.
+                Escreva exatamente o que {artA} {persona.name} deve falar e como conduzir a ligação. A inteligência seguirá estas instruções à risca.
               </p>
 
               <textarea
                 value={form.prompt}
                 onChange={(e) => updateForm("prompt", e.target.value)}
-                placeholder="Você é a Valentina, consultora da Valem Válvulas...&#10;&#10;ROTEIRO:&#10;1. Apresente-se cordialmente...&#10;2. Pergunte sobre a experiência de compra...&#10;3. Solicite uma nota de 0 a 10...&#10;4. Agradeça e encerre a ligação."
+                placeholder={`Você é ${artA} ${persona.name}, ${roleWord} da ${persona.company}...\n\nROTEIRO:\n1. Apresente-se cordialmente...\n2. Pergunte sobre a experiência de compra...\n3. Solicite uma nota de 0 a 10...\n4. Agradeça e encerre a ligação.`}
                 rows={11}
                 className="w-full px-4 py-3 rounded-xl border border-border bg-background focus:outline-none focus:ring-2 focus:ring-primary/30 text-xs font-mono text-foreground leading-relaxed resize-y placeholder:text-muted-foreground/60 transition"
               />
@@ -445,7 +460,7 @@ function ObjectiveFullEditor({
               </p>
 
               <div className="grid grid-cols-1 gap-2.5">
-                {Object.entries(ACTION_DEFINITIONS).map(([key, meta]) => {
+                {Object.entries(actionDefinitions).map(([key, meta]) => {
                   const isSelected = form.actions.includes(key);
                   const ActionIcon = meta.icon;
                   return (
@@ -502,10 +517,10 @@ function ObjectiveFullEditor({
             
             {/* Card 4: Campos a Coletar */}
             <div className="bg-card border border-border rounded-2xl p-5 shadow-soft space-y-4">
-              <div className="flex items-center justify-between border-b border-border pb-3">
+              <div className="flex items-center justify-between gap-2 border-b border-border pb-3">
                 <div>
                   <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-primary">
-                    <Target className="w-4 h-4" /> 4. Informações que a Valentina Coletará
+                    <Target className="w-4 h-4 shrink-0" /> 4. Informações que {artA} {persona.name} Coletará
                   </div>
                   <p className="text-[11px] text-muted-foreground mt-0.5">
                     Defina quais dados a IA deve extrair do cliente.
@@ -514,7 +529,7 @@ function ObjectiveFullEditor({
                 <button
                   type="button"
                   onClick={addCustomField}
-                  className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-primary/10 hover:bg-primary/20 text-primary text-xs font-bold transition-colors cursor-pointer border border-primary/20 shrink-0"
+                  className="min-h-9 md:min-h-0 flex items-center gap-1 px-3 py-1.5 rounded-xl bg-primary/10 hover:bg-primary/20 text-primary text-xs font-bold transition-colors cursor-pointer border border-primary/20 shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5" /> Adicionar
                 </button>
@@ -662,15 +677,15 @@ function ObjectiveFullEditor({
             {/* Card 5: Resumo ao Vivo */}
             <div className="bg-muted/30 border border-border rounded-2xl p-5 space-y-3 shadow-soft">
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                <Sparkles className="w-4 h-4 text-primary" /> Resumo da Missão da Valentina
+                <Sparkles className="w-4 h-4 text-primary shrink-0" /> Resumo da Missão {prepDa} {persona.name}
               </div>
 
               <div className="space-y-2 text-xs text-muted-foreground">
-                <div className="flex items-center justify-between py-1.5 border-b border-border/50">
+                <div className="flex items-center justify-between gap-2 py-1.5 border-b border-border/50">
                   <span>Objetivo Selecionado:</span>
-                  <span className="font-bold text-foreground flex items-center gap-1.5">
-                    <RenderObjectiveIcon iconKey={form.emoji} className="w-3.5 h-3.5 text-primary" />
-                    {form.name || "Sem Nome Definido"}
+                  <span className="font-bold text-foreground flex items-center gap-1.5 truncate">
+                    <RenderObjectiveIcon iconKey={form.emoji} className="w-3.5 h-3.5 text-primary shrink-0" />
+                    <span className="truncate">{form.name || "Sem Nome Definido"}</span>
                   </span>
                 </div>
                 <div className="flex items-center justify-between py-1.5 border-b border-border/50">
@@ -684,7 +699,7 @@ function ObjectiveFullEditor({
               </div>
 
               <p className="text-[11px] text-muted-foreground/80 leading-relaxed pt-1">
-                Ao selecionar este objetivo em uma campanha ou ligação avulsa, a Valentina seguirá este roteiro e salvará as respostas automaticamente.
+                Ao selecionar este objetivo em uma campanha ou ligação avulsa, {artA} {persona.name} seguirá este roteiro e salvará as respostas automaticamente.
               </p>
             </div>
 
@@ -693,20 +708,22 @@ function ObjectiveFullEditor({
         </div>
 
         {/* ── Footer Fixo de Ações ──────────────────────────────────────────── */}
-        <div className="flex items-center justify-end gap-3 pt-4 border-t border-border">
+        <div className="flex flex-wrap items-center justify-end gap-3 pt-4 border-t border-border">
           <button
+            type="button"
             onClick={onCancel}
-            className="px-4 py-2 rounded-xl border border-border text-xs font-semibold text-muted-foreground hover:bg-muted transition-colors cursor-pointer"
+            className="flex-1 sm:flex-initial min-h-11 md:min-h-9 px-4 py-2 rounded-xl border border-border text-xs font-semibold text-muted-foreground hover:bg-muted transition-colors cursor-pointer"
           >
             Cancelar
           </button>
           <button
+            type="button"
             onClick={handleSave}
             disabled={saving}
-            className="flex items-center gap-2 px-6 py-2.5 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:opacity-90 disabled:opacity-50 transition shadow-soft cursor-pointer"
+            className="flex-1 sm:flex-initial min-h-11 md:min-h-9 flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:opacity-90 disabled:opacity-50 transition shadow-soft cursor-pointer"
           >
-            <Save className="w-4 h-4" />
-            {saving ? "Salvando Alterações..." : "Salvar e Ativar Objetivo"}
+            <Save className="w-4 h-4 shrink-0" />
+            <span>{saving ? "Salvando Alterações..." : "Salvar e Ativar Objetivo"}</span>
           </button>
         </div>
       </motion.div>
@@ -718,12 +735,14 @@ function ObjectiveFullEditor({
 
 function ObjectiveCard({
   obj,
+  actionDefinitions,
   onEdit,
   onDuplicate,
   onToggle,
   onDelete,
 }: {
   obj: VoiceObjective;
+  actionDefinitions: ReturnType<typeof buildActionDefinitions>;
   onEdit: () => void;
   onDuplicate: () => void;
   onToggle: () => void;
@@ -775,7 +794,7 @@ function ObjectiveCard({
               {obj.actions.length > 0 && (
                 <div className="flex flex-wrap gap-1.5 mt-2.5">
                   {obj.actions.map((actionKey) => {
-                    const meta = ACTION_DEFINITIONS[actionKey];
+                    const meta = actionDefinitions[actionKey];
                     const ActionIcon = meta?.icon || Zap;
                     return (
                       <span
@@ -909,7 +928,13 @@ function ObjectiveCard({
 
 // ─── Componente Principal da Aba de Objetivos ─────────────────────────────────
 
-export function ObjetivosTab() {
+export function ObjetivosTab({ tenantId }: { tenantId?: string }) {
+  const { tenant } = useChat();
+  const activeTenant = tenantId || tenant || "valem";
+  const persona = getAiPersona(activeTenant);
+  const prepDa = persona.gender === "male" ? "do" : "da";
+  const actionDefinitions = useMemo(() => buildActionDefinitions(persona), [persona]);
+
   const [objectives, setObjectives] = useState<VoiceObjective[]>([]);
   const [loading, setLoading] = useState(true);
   const [editingObjective, setEditingObjective] = useState<Partial<VoiceObjective> | null | undefined>(undefined);
@@ -918,7 +943,7 @@ export function ObjetivosTab() {
   const load = async () => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/voice-objectives?tenantId=${TENANT_ID}`);
+      const res = await fetch(`/api/voice-objectives?tenantId=${encodeURIComponent(activeTenant)}`);
       const data = await res.json();
       setObjectives(data.objectives ?? []);
     } catch {
@@ -929,8 +954,9 @@ export function ObjetivosTab() {
   };
 
   useEffect(() => {
-    load();
-  }, []);
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTenant]);
 
   const handleSave = async (formData: typeof EMPTY_OBJECTIVE) => {
     if ((editingObjective as VoiceObjective)?.id) {
@@ -938,7 +964,7 @@ export function ObjetivosTab() {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          tenantId: TENANT_ID,
+          tenantId: activeTenant,
           id: (editingObjective as VoiceObjective).id,
           ...formData,
         }),
@@ -947,26 +973,26 @@ export function ObjetivosTab() {
       await fetch("/api/voice-objectives", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tenantId: TENANT_ID, ...formData }),
+        body: JSON.stringify({ tenantId: activeTenant, ...formData }),
       });
     }
     setEditingObjective(undefined);
-    load();
+    await load();
   };
 
   const handleToggle = async (obj: VoiceObjective) => {
     await fetch("/api/voice-objectives", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ tenantId: TENANT_ID, id: obj.id, isActive: !obj.isActive }),
+      body: JSON.stringify({ tenantId: activeTenant, id: obj.id, isActive: !obj.isActive }),
     });
-    load();
+    await load();
   };
 
   const handleDelete = async (obj: VoiceObjective) => {
     if (!confirm(`Deseja realmente remover o objetivo "${obj.name}"?`)) return;
-    await fetch(`/api/voice-objectives?tenantId=${TENANT_ID}&id=${obj.id}`, { method: "DELETE" });
-    load();
+    await fetch(`/api/voice-objectives?tenantId=${encodeURIComponent(activeTenant)}&id=${obj.id}`, { method: "DELETE" });
+    await load();
   };
 
   const handleDuplicate = async (obj: VoiceObjective) => {
@@ -974,7 +1000,7 @@ export function ObjetivosTab() {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        tenantId: TENANT_ID,
+        tenantId: activeTenant,
         name: `${obj.name} (Cópia)`,
         description: obj.description,
         emoji: obj.emoji || "target",
@@ -985,7 +1011,7 @@ export function ObjetivosTab() {
         isTemplate: false,
       }),
     });
-    load();
+    await load();
   };
 
   const templates = objectives.filter((o) => o.isTemplate);
@@ -996,6 +1022,8 @@ export function ObjetivosTab() {
     return (
       <ObjectiveFullEditor
         initialData={editingObjective}
+        persona={persona}
+        actionDefinitions={actionDefinitions}
         onSave={handleSave}
         onCancel={() => setEditingObjective(undefined)}
       />
@@ -1014,7 +1042,7 @@ export function ObjetivosTab() {
                 <Target className="w-4 h-4" />
               </span>
               <h2 className="text-base font-extrabold text-foreground">
-                Objetivos da Valentina
+                Objetivos {prepDa} {persona.name}
               </h2>
             </div>
             <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
@@ -1023,8 +1051,9 @@ export function ObjetivosTab() {
           </div>
 
           <button
+            type="button"
             onClick={() => setEditingObjective(null)}
-            className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:opacity-90 transition-all shadow-soft cursor-pointer shrink-0"
+            className="min-h-10 flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:opacity-90 transition-all shadow-soft cursor-pointer shrink-0"
           >
             <Plus className="w-4 h-4" /> Criar Novo Objetivo
           </button>
@@ -1032,7 +1061,7 @@ export function ObjetivosTab() {
 
         {loading ? (
           <div className="flex items-center justify-center flex-1 text-muted-foreground text-xs py-12">
-            Carregando objetivos da Valentina...
+            Carregando objetivos {prepDa} {persona.name}...
           </div>
         ) : (
           <div className="space-y-6 pb-6">
@@ -1049,6 +1078,7 @@ export function ObjetivosTab() {
                     <ObjectiveCard
                       key={obj.id}
                       obj={obj}
+                      actionDefinitions={actionDefinitions}
                       onEdit={() => setEditingObjective(obj)}
                       onDuplicate={() => handleDuplicate(obj)}
                       onToggle={() => handleToggle(obj)}
@@ -1072,6 +1102,7 @@ export function ObjetivosTab() {
                     <ObjectiveCard
                       key={obj.id}
                       obj={obj}
+                      actionDefinitions={actionDefinitions}
                       onEdit={() => setEditingObjective(obj)}
                       onDuplicate={() => handleDuplicate(obj)}
                       onToggle={() => handleToggle(obj)}

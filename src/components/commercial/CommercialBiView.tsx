@@ -56,6 +56,7 @@ import type { TVCohortsResponse } from "@/lib/commercial/safras-cohorts-data";
 import { CommercialSafrasTableView } from "./CommercialSafrasTableView";
 import { MaturityCohortFullscreenModal } from "./MaturityCohortFullscreenModal";
 import { buildConsultantAvatarResolver } from "@/lib/commercial/avatar-matcher";
+import { SystemTooltip } from "@/components/ui/tooltip";
 import { toast } from "sonner";
 
 type Tier = {
@@ -247,9 +248,20 @@ export const LiveClockHeader = memo(function LiveClockHeader() {
 });
 
 import { buildAppRoutePath, getInitialTabFromUrl, useSyncModuleTabWithUrl } from "@/lib/app-routes";
-import { MotionAppNavLink } from "@/components/ui/AppNavLink";
+import { AppNavLink, MotionAppNavLink } from "@/components/ui/AppNavLink";
 
 const WAR_ROOM_SLIDE_IDS = [0, 1, 2, 3, 4, 5, 6, 7, 8] as const;
+const WAR_ROOM_SLIDE_TABS = [
+  { id: 0, label: "Pipeline" },
+  { id: 1, label: "De-Para" },
+  { id: 2, label: "Previstas" },
+  { id: 3, label: "Pacing" },
+  { id: 4, label: "Perdas" },
+  { id: 5, label: "Ranking" },
+  { id: 6, label: "Diretrizes" },
+  { id: 7, label: "TMA" },
+  { id: 8, label: "Safras" },
+] as const;
 
 export function CommercialBiView() {
   const navigate = useNavigate();
@@ -822,7 +834,7 @@ export function CommercialBiView() {
           <LiveClockHeader />
 
           {/* Botões de Ação */}
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1.5 md:gap-1">
             {/* Slide Anterior */}
             <MotionAppNavLink
               href={buildAppRoutePath("commercialBi", {
@@ -833,10 +845,10 @@ export function CommercialBiView() {
               onNavigate={() => {
                 setModule((current) => (current === 0 ? TOTAL_SLIDES - 1 : current - 1));
               }}
-              className="rounded-[2px] border border-slate-200 dark:border-zinc-800 bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 dark:bg-zinc-900 dark:hover:bg-zinc-800 dark:text-zinc-400 dark:hover:text-white p-1 transition-colors cursor-pointer"
+              className="h-9 w-9 md:h-7 md:w-7 flex items-center justify-center rounded-[2px] border border-slate-200 dark:border-zinc-800 bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 dark:bg-zinc-900 dark:hover:bg-zinc-800 dark:text-zinc-400 dark:hover:text-white transition-colors cursor-pointer"
               aria-label="Slide Anterior"
             >
-              <ChevronLeft className="h-3.5 w-3.5" />
+              <ChevronLeft className="h-4 w-4 md:h-3.5 md:w-3.5" />
             </MotionAppNavLink>
 
             {/* Play / Pause */}
@@ -845,7 +857,7 @@ export function CommercialBiView() {
               whileHover={{ scale: 1.08 }}
               whileTap={{ scale: 0.92 }}
               onClick={() => setRotating((current) => !current)}
-              className={`rounded-[2px] border p-1 transition-colors cursor-pointer ${
+              className={`h-9 w-9 md:h-7 md:w-7 flex items-center justify-center rounded-[2px] border transition-colors cursor-pointer ${
                 rotating
                   ? "border-emerald-500/50 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-400 dark:hover:bg-emerald-900/40 dark:hover:text-emerald-300 shadow-[0_0_10px_rgba(16,185,129,0.15)]"
                   : "border-slate-200 dark:border-zinc-800 bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 dark:bg-zinc-900 dark:hover:bg-zinc-800 dark:text-zinc-400 dark:hover:text-white"
@@ -853,9 +865,9 @@ export function CommercialBiView() {
               aria-label={rotating ? "Pausar rotação" : "Iniciar rotação"}
             >
               {rotating ? (
-                <Pause className="h-3.5 w-3.5 fill-current" />
+                <Pause className="h-4 w-4 md:h-3.5 md:w-3.5 fill-current" />
               ) : (
-                <Play className="h-3.5 w-3.5 fill-current" />
+                <Play className="h-4 w-4 md:h-3.5 md:w-3.5 fill-current" />
               )}
             </motion.button>
 
@@ -869,52 +881,58 @@ export function CommercialBiView() {
               onNavigate={() => {
                 setModule((current) => (current + 1) % TOTAL_SLIDES);
               }}
-              className="rounded-[2px] border border-slate-200 dark:border-zinc-800 bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 dark:bg-zinc-900 dark:hover:bg-zinc-800 dark:text-zinc-400 dark:hover:text-white p-1 transition-colors cursor-pointer"
+              className="h-9 w-9 md:h-7 md:w-7 flex items-center justify-center rounded-[2px] border border-slate-200 dark:border-zinc-800 bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 dark:bg-zinc-900 dark:hover:bg-zinc-800 dark:text-zinc-400 dark:hover:text-white transition-colors cursor-pointer"
               aria-label="Próximo Slide"
             >
-              <ChevronRight className="h-3.5 w-3.5" />
+              <ChevronRight className="h-4 w-4 md:h-3.5 md:w-3.5" />
             </MotionAppNavLink>
 
             {/* Tela Cheia */}
-            <motion.button
-              type="button"
-              whileHover={{ scale: 1.08 }}
-              whileTap={{ scale: 0.92 }}
-              onClick={() => void panelRef.current?.requestFullscreen()}
-              className="rounded-[2px] border border-slate-200 dark:border-zinc-800 bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 dark:bg-zinc-900 dark:hover:bg-zinc-800 dark:text-zinc-400 dark:hover:text-white p-1 transition-colors cursor-pointer"
-              title="Tela Cheia"
-            >
-              <Expand className="h-3.5 w-3.5" />
-            </motion.button>
+            <SystemTooltip content="Tela Cheia">
+              <motion.button
+                type="button"
+                whileHover={{ scale: 1.08 }}
+                whileTap={{ scale: 0.92 }}
+                onClick={() => void panelRef.current?.requestFullscreen()}
+                aria-label="Tela Cheia"
+                className="h-9 w-9 md:h-7 md:w-7 flex items-center justify-center rounded-[2px] border border-slate-200 dark:border-zinc-800 bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 dark:bg-zinc-900 dark:hover:bg-zinc-800 dark:text-zinc-400 dark:hover:text-white transition-colors cursor-pointer"
+              >
+                <Expand className="h-4 w-4 md:h-3.5 md:w-3.5" />
+              </motion.button>
+            </SystemTooltip>
 
             {/* Abrir Nova Aba */}
-            <motion.button
-              type="button"
-              whileHover={{ scale: 1.08 }}
-              whileTap={{ scale: 0.92 }}
-              onClick={() => window.open(window.location.href, "_blank")}
-              className="rounded-[2px] border border-slate-200 dark:border-zinc-800 bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 dark:bg-zinc-900 dark:hover:bg-zinc-800 dark:text-zinc-400 dark:hover:text-white p-1 transition-colors cursor-pointer"
-              title="Abrir em Nova Aba"
-            >
-              <ExternalLink className="h-3.5 w-3.5" />
-            </motion.button>
+            <SystemTooltip content="Abrir em Nova Aba">
+              <motion.button
+                type="button"
+                whileHover={{ scale: 1.08 }}
+                whileTap={{ scale: 0.92 }}
+                onClick={() => window.open(window.location.href, "_blank")}
+                aria-label="Abrir em Nova Aba"
+                className="h-9 w-9 md:h-7 md:w-7 flex items-center justify-center rounded-[2px] border border-slate-200 dark:border-zinc-800 bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 dark:bg-zinc-900 dark:hover:bg-zinc-800 dark:text-zinc-400 dark:hover:text-white transition-colors cursor-pointer"
+              >
+                <ExternalLink className="h-4 w-4 md:h-3.5 md:w-3.5" />
+              </motion.button>
+            </SystemTooltip>
 
             {/* Atualizar */}
-            <motion.button
-              type="button"
-              whileHover={{ scale: 1.08 }}
-              whileTap={{ scale: 0.92 }}
-              onClick={() => void load(undefined, true)}
-              disabled={loading}
-              className="rounded-[2px] border border-slate-200 dark:border-zinc-800 bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 dark:bg-zinc-900 dark:hover:bg-zinc-800 dark:text-zinc-400 dark:hover:text-white p-1 transition-colors cursor-pointer"
-              title="Atualizar dados agora"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-            </motion.button>
+            <SystemTooltip content="Atualizar dados agora">
+              <motion.button
+                type="button"
+                whileHover={{ scale: 1.08 }}
+                whileTap={{ scale: 0.92 }}
+                onClick={() => void load(undefined, true)}
+                disabled={loading}
+                aria-label="Atualizar dados agora"
+                className="h-9 w-9 md:h-7 md:w-7 flex items-center justify-center rounded-[2px] border border-slate-200 dark:border-zinc-800 bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 dark:bg-zinc-900 dark:hover:bg-zinc-800 dark:text-zinc-400 dark:hover:text-white transition-colors cursor-pointer"
+              >
+                <RefreshCw className={`h-4 w-4 md:h-3.5 md:w-3.5 ${loading ? "animate-spin" : ""}`} />
+              </motion.button>
+            </SystemTooltip>
           </div>
 
-          {/* 9 Dots de Navegação Angular (Dashboard TV) */}
-          <div className="flex items-center gap-1 ml-1">
+          {/* 9 Dots de Navegação Angular (Dashboard TV — Desktop) */}
+          <div className="hidden md:flex items-center gap-1 ml-1">
             {Array.from({ length: TOTAL_SLIDES }, (_, idx) => {
               const isActive = module === idx;
               return (
@@ -940,9 +958,34 @@ export function CommercialBiView() {
         </div>
       </header>
 
-      {/* ─── CORPO PRINCIPAL: FIXO E CENTRALIZADO NA TELA (ZERO SCROLLBAR) ─── */}
-      <div className="flex-1 w-full overflow-hidden flex flex-col justify-start items-center px-2 py-1 sm:px-3 sm:py-1.5 xl:px-4 xl:py-2">
-        <div className="w-full max-w-[1720px] h-full flex flex-col justify-between">
+      {/* ─── FAIXA MOBILE ROLÁVEL COM AS 9 ABAS DO WAR ROOM (< md) ─── */}
+      <nav
+        aria-label="Módulos do War Room"
+        className="md:hidden flex items-center gap-1.5 px-3 py-2 border-b border-slate-200 dark:border-zinc-800 bg-white/95 dark:bg-zinc-950/80 overflow-x-auto scrollbar-none shrink-0 font-mono"
+      >
+        {WAR_ROOM_SLIDE_TABS.map((slideTab) => {
+          const isActive = module === slideTab.id;
+          return (
+            <AppNavLink
+              key={slideTab.id}
+              href={buildAppRoutePath("commercialBi", { tabId: String(slideTab.id) })}
+              isActive={isActive}
+              onNavigate={() => setModule(slideTab.id)}
+              className={`flex items-center justify-center min-h-9 px-3 py-1.5 rounded-[4px] text-xs font-bold whitespace-nowrap border transition-all cursor-pointer shadow-xs ${
+                isActive
+                  ? "border-[#df3d3d] bg-[#df3d3d] text-white"
+                  : "border-slate-200 bg-slate-100 text-slate-600 hover:text-slate-900 dark:border-zinc-800 dark:bg-zinc-900/70 dark:text-zinc-400 dark:hover:text-white"
+              }`}
+            >
+              {slideTab.label}
+            </AppNavLink>
+          );
+        })}
+      </nav>
+
+      {/* ─── CORPO PRINCIPAL: ROLÁVEL NO MOBILE (< md) E FIXO NA TV (md+) ─── */}
+      <div className="flex-1 w-full min-h-0 overflow-y-auto md:overflow-hidden flex flex-col justify-start items-center px-2 py-2 sm:px-3 sm:py-1.5 xl:px-4 xl:py-2 scrollbar-thin">
+        <div className="w-full max-w-[1720px] h-auto md:h-full flex flex-col justify-start md:justify-between">
           {error && (
             <p
               role="alert"
@@ -972,7 +1015,7 @@ export function CommercialBiView() {
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: -7, scale: 0.996 }}
                 transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-                className="w-full h-full flex flex-col justify-between"
+                className="w-full h-auto md:h-full flex flex-col justify-start md:justify-between"
               >
                 {/* ─── SLIDE 0: PIPELINE POR FASE CRM ─── */}
                 {module === 0 && pipelineData && (

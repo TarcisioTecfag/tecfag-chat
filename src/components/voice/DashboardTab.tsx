@@ -4,6 +4,8 @@ import {
   RefreshCw, TrendingUp, AlertCircle, PhoneCall
 } from "lucide-react";
 import { motion } from "framer-motion";
+import { useChat } from "@/hooks/useChatState";
+import { getAiPersona } from "@/lib/ai-persona";
 
 interface ElevenLabsConversation {
   conversation_id: string;
@@ -39,7 +41,10 @@ function formatDateTime(unixSecs: number): string {
   return d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 }
 
-export function DashboardTab({ tenantId = "valem" }: { tenantId?: string }) {
+export function DashboardTab({ tenantId }: { tenantId?: string }) {
+  const { tenant } = useChat();
+  const activeTenant = tenantId || tenant || "valem";
+  const persona = getAiPersona(activeTenant);
   const [conversations, setConversations] = useState<ElevenLabsConversation[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -48,7 +53,7 @@ export function DashboardTab({ tenantId = "valem" }: { tenantId?: string }) {
   const fetchConversations = useCallback(async () => {
     try {
       setError(null);
-      const res = await fetch(`/api/elevenlabs-conversations?tenantId=${tenantId}`);
+      const res = await fetch(`/api/elevenlabs-conversations?tenantId=${encodeURIComponent(activeTenant)}`);
       if (!res.ok) throw new Error(`Erro ${res.status}`);
       const data = await res.json();
       setConversations(data.conversations ?? data ?? []);
@@ -58,7 +63,7 @@ export function DashboardTab({ tenantId = "valem" }: { tenantId?: string }) {
     } finally {
       setLoading(false);
     }
-  }, [tenantId]);
+  }, [activeTenant]);
 
   useEffect(() => {
     fetchConversations();
@@ -80,13 +85,18 @@ export function DashboardTab({ tenantId = "valem" }: { tenantId?: string }) {
 
   return (
     <div className="flex flex-col gap-6 overflow-y-auto h-full pr-1">
-      <div className="flex items-center justify-between text-xs text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
         <span className="flex items-center gap-1.5">
           {loading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : error ? <AlertCircle className="w-3.5 h-3.5 text-rose-500" /> : <span className="w-2 h-2 rounded-full bg-emerald-500" />}
           {loading ? "Carregando..." : error ? `Erro: ${error}` : `Atualizado ${lastUpdated?.toLocaleTimeString("pt-BR")}`}
         </span>
-        <button onClick={fetchConversations} className="flex items-center gap-1 hover:text-foreground transition-colors cursor-pointer">
-          <RefreshCw className="w-3.5 h-3.5" /> Atualizar
+        <button
+          type="button"
+          onClick={fetchConversations}
+          className="min-h-10 px-3 md:min-h-8 inline-flex items-center gap-1.5 rounded-xl border border-border bg-card hover:bg-muted text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors cursor-pointer shrink-0"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+          <span>Atualizar</span>
         </button>
       </div>
 
@@ -102,7 +112,7 @@ export function DashboardTab({ tenantId = "valem" }: { tenantId?: string }) {
 
         <div className="bg-card border border-border rounded-2xl p-5 shadow-soft flex items-center justify-between">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Atendidas por Valentina</p>
+            <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Atendidas por {persona.name}</p>
             <h3 className="text-2xl font-extrabold text-foreground mt-1">{loading ? "—" : successful.length} <span className="text-xs text-muted-foreground font-normal">({loading ? "—" : `${successPct}%`})</span></h3>
             <span className="text-[11px] text-muted-foreground">Qualificação automatizada</span>
           </div>

@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useChat } from "@/hooks/useChatState";
 import { SystemTooltip } from "@/components/ui/tooltip";
-import { AppNavLink } from "@/components/ui/AppNavLink";
+import { AppNavLink, useHorizontalActiveTabScroll } from "@/components/ui/AppNavLink";
 import { buildChatRoutePath, buildDealRoutePath } from "@/lib/app-routes";
 import {
   Select,
@@ -360,6 +360,7 @@ export function ContactsAnalyticsTab({
   const [period, setPeriod] = useState<"7d" | "30d" | "90d" | "month" | "all">(() =>
     mapGlobalPeriod(globalPeriod),
   );
+  const periodStripRef = useHorizontalActiveTabScroll<HTMLDivElement>(period);
   const [operatorFilter, setOperatorFilter] = useState<string>("all");
   const [channelFilter, setChannelFilter] = useState<string>("all");
   const [loading, setLoading] = useState(false);
@@ -533,9 +534,9 @@ export function ContactsAnalyticsTab({
   );
 
   return (
-    <div className="space-y-5 overflow-y-auto scrollbar-thin pr-1 pb-4">
+    <div className="space-y-5 w-full max-w-full min-w-0 overflow-y-auto overflow-x-hidden scrollbar-thin pr-1 pb-4">
       {/* ── 1. BARRA DE CONTROLE EXECUTIVA (FILTROS DE PERÍODO, CONSULTOR E CANAL) ── */}
-      <div className="bg-card rounded-2xl p-3.5 border border-border shadow-soft flex flex-wrap items-center justify-between gap-3">
+      <div className="bg-card rounded-2xl p-3.5 border border-border shadow-soft flex flex-wrap items-center justify-between gap-3 min-w-0 max-w-full">
         <div className="flex items-center gap-2.5">
           <div className="h-8 w-8 rounded-xl bg-primary/10 border border-primary/20 text-primary flex items-center justify-center shrink-0">
             <Users className="h-4 w-4" />
@@ -551,9 +552,12 @@ export function ContactsAnalyticsTab({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 w-full xl:w-auto min-w-0 max-w-full">
           {/* Seletor de Período */}
-          <div className="flex items-center bg-muted/40 p-0.5 rounded-xl border border-line">
+          <div
+            ref={periodStripRef}
+            className="flex items-center gap-0.5 w-full sm:w-auto max-w-full min-w-0 overflow-x-auto scrollbar-none bg-muted/40 p-1 rounded-xl border border-line"
+          >
             {(
               [
                 { id: "7d", label: "7 dias" },
@@ -566,8 +570,9 @@ export function ContactsAnalyticsTab({
               <button
                 key={p.id}
                 type="button"
+                data-active-tab={period === p.id ? "true" : undefined}
                 onClick={() => setPeriod(p.id)}
-                className={`px-2.5 py-1 rounded-lg text-[10px] font-bold transition cursor-pointer ${
+                className={`shrink-0 whitespace-nowrap min-h-9 px-3 md:px-2.5 py-1 rounded-lg text-[11px] md:text-[10px] font-bold inline-flex items-center justify-center transition cursor-pointer ${
                   period === p.id
                     ? "bg-primary text-primary-foreground shadow-xs"
                     : "text-muted-foreground hover:text-foreground"
@@ -579,9 +584,9 @@ export function ContactsAnalyticsTab({
           </div>
 
           {/* Seletor Customizado de Consultor */}
-          <div className="w-48">
+          <div className="w-full sm:w-48 min-w-0">
             <Select value={operatorFilter} onValueChange={setOperatorFilter}>
-              <SelectTrigger className="h-8 rounded-xl text-xs px-3 bg-muted/40 border-line">
+              <SelectTrigger className="min-h-10 md:min-h-8 h-10 md:h-8 rounded-xl text-xs px-3 bg-muted/40 border-line">
                 <SelectValue placeholder="Todos os Consultores" />
               </SelectTrigger>
               <SelectContent>
@@ -601,9 +606,9 @@ export function ContactsAnalyticsTab({
           </div>
 
           {/* Seletor Customizado de Canal */}
-          <div className="w-36">
+          <div className="w-full sm:w-36 min-w-0">
             <Select value={channelFilter} onValueChange={setChannelFilter}>
-              <SelectTrigger className="h-8 rounded-xl text-xs px-3 bg-muted/40 border-line">
+              <SelectTrigger className="min-h-10 md:min-h-8 h-10 md:h-8 rounded-xl text-xs px-3 bg-muted/40 border-line">
                 <SelectValue placeholder="Todos os Canais" />
               </SelectTrigger>
               <SelectContent>
@@ -635,7 +640,7 @@ export function ContactsAnalyticsTab({
                   setOperatorFilter("all");
                   setChannelFilter("all");
                 }}
-                className="h-8 px-2.5 rounded-xl border border-line bg-muted/30 text-[10px] font-bold text-muted-foreground hover:text-foreground transition cursor-pointer"
+                className="min-h-9 md:min-h-8 px-3 rounded-xl border border-line bg-muted/30 text-[10px] font-bold text-muted-foreground hover:text-foreground transition cursor-pointer"
               >
                 Limpar
               </button>
@@ -1274,40 +1279,40 @@ export function ContactsAnalyticsTab({
       </div>
 
       {/* ── 5. FAIXA INFERIOR: TABELA EXECUTIVA DUPLA (CARTEIRA POR CONSULTOR vs. RADAR DE CLIENTES) ── */}
-      <div className="bg-card rounded-2xl border border-border shadow-soft overflow-hidden">
-        <div className="px-5 py-4 border-b border-line flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3">
+      <div className="bg-card rounded-2xl border border-border shadow-soft overflow-hidden min-w-0 max-w-full">
+        <div className="px-4 sm:px-5 py-4 border-b border-line flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto min-w-0">
             {/* Alternador Principal da Tabela */}
-            <div className="flex items-center bg-muted/40 p-0.5 rounded-xl border border-line">
+            <div className="flex flex-wrap sm:flex-nowrap items-center gap-0.5 w-full sm:w-auto bg-muted/40 p-0.5 rounded-xl border border-line">
               <button
                 type="button"
                 onClick={() => setBottomView("consultants")}
-                className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer flex items-center gap-1.5 ${
+                className={`flex-1 sm:flex-initial min-h-10 md:min-h-8 px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer flex items-center justify-center gap-1.5 ${
                   bottomView === "consultants"
                     ? "bg-primary text-primary-foreground shadow-xs"
                     : "text-muted-foreground hover:text-foreground"
                 }`}
               >
-                <Award className="h-3.5 w-3.5" />
-                Carteira por Consultor ({portfolios.length})
+                <Award className="h-3.5 w-3.5 shrink-0" />
+                <span>Carteira por Consultor ({portfolios.length})</span>
               </button>
               <button
                 type="button"
                 onClick={() => setBottomView("clients")}
-                className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer flex items-center gap-1.5 ${
+                className={`flex-1 sm:flex-initial min-h-10 md:min-h-8 px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer flex items-center justify-center gap-1.5 ${
                   bottomView === "clients"
                     ? "bg-primary text-primary-foreground shadow-xs"
                     : "text-muted-foreground hover:text-foreground"
                 }`}
               >
-                <ShieldAlert className="h-3.5 w-3.5" />
-                Radar de Clientes & Alertas ({priorityClients.length})
+                <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
+                <span>Radar de Clientes & Alertas ({priorityClients.length})</span>
               </button>
             </div>
 
             {/* Sub-filtros quando na aba Radar de Clientes */}
             {bottomView === "clients" && (
-              <div className="flex flex-wrap items-center gap-1 bg-muted/30 p-0.5 rounded-xl border border-line">
+              <div className="flex items-center gap-1 w-full sm:w-auto max-w-full min-w-0 overflow-x-auto scrollbar-none bg-muted/30 p-0.5 rounded-xl border border-line">
                 {(
                   [
                     { id: "all", label: "Todos" },
@@ -1321,7 +1326,7 @@ export function ContactsAnalyticsTab({
                     key={seg.id}
                     type="button"
                     onClick={() => setClientSegment(seg.id)}
-                    className={`px-2.5 py-1 rounded-lg text-[10px] font-bold transition cursor-pointer ${
+                    className={`shrink-0 whitespace-nowrap min-h-9 md:min-h-7 px-2.5 py-1 rounded-lg text-[10px] font-bold transition cursor-pointer ${
                       clientSegment === seg.id
                         ? "bg-card text-primary border border-primary/30 shadow-xs"
                         : "text-muted-foreground hover:text-foreground"
@@ -1335,7 +1340,7 @@ export function ContactsAnalyticsTab({
           </div>
 
           {/* Campo de Busca Rápida */}
-          <div className="relative">
+          <div className="relative w-full sm:w-auto">
             <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
@@ -1346,14 +1351,14 @@ export function ContactsAnalyticsTab({
                   ? "Buscar consultor..."
                   : "Buscar cliente, empresa, fonte..."
               }
-              className="h-8 pl-8 pr-3 rounded-xl bg-muted/40 border border-line text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary/40 w-52 sm:w-64"
+              className="min-h-10 md:min-h-8 h-10 md:h-8 pl-8 pr-3 rounded-xl bg-muted/40 border border-line text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary/40 w-full sm:w-64"
             />
           </div>
         </div>
 
         {/* VISÃO 1: TABELA DE CARTEIRA POR CONSULTOR */}
         {bottomView === "consultants" ? (
-          <div className="overflow-x-auto">
+          <div className="w-full max-w-full min-w-0 overflow-x-auto">
             {sortedPortfolios.length === 0 ? (
               <div className="p-8 text-center text-xs text-muted-foreground">
                 Nenhum consultor com carteira ativa para o filtro selecionado.
@@ -1521,7 +1526,7 @@ export function ContactsAnalyticsTab({
           </div>
         ) : (
           /* VISÃO 2: TABELA DE RADAR DE CLIENTES PRIORITÁRIOS & EM ALERTA */
-          <div className="overflow-x-auto">
+          <div className="w-full max-w-full min-w-0 overflow-x-auto">
             {filteredPriorityClients.length === 0 ? (
               <div className="p-8 text-center text-xs text-muted-foreground">
                 Nenhum cliente encontrado para o segmento ou busca selecionada.

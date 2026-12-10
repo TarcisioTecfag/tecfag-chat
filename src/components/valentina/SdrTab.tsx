@@ -2672,12 +2672,12 @@ export function SdrTab({
           {/* ── CABEÇALHO + SUB-ABAS MOBILE/TABLET (QUANDO EM DETALHE) ──────── */}
           {isCompactViewport && mobileStage === "detail" && (
             <div className="shrink-0 bg-card rounded-2xl border border-border shadow-soft px-3 py-2.5 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-[200px] flex-1">
                   <button
                     type="button"
                     onClick={() => setMobileStage("list")}
-                    className="inline-flex items-center gap-1 px-2 py-1.5 rounded-xl bg-muted/70 hover:bg-muted text-foreground text-[11px] font-extrabold transition cursor-pointer shrink-0"
+                    className="min-h-9 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-muted/70 hover:bg-muted text-foreground text-[11px] font-extrabold transition cursor-pointer shrink-0"
                     aria-label="Voltar para a lista de triagens"
                   >
                     <ChevronLeft className="h-3.5 w-3.5" />
@@ -2685,7 +2685,7 @@ export function SdrTab({
                   </button>
 
                   {selectedSession && (
-                    <div className="flex items-center gap-2 min-w-0">
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
                       {selectedSession.contactAvatar ? (
                         <img
                           src={selectedSession.contactAvatar}
@@ -2699,11 +2699,11 @@ export function SdrTab({
                           {selectedSession.contactName[0]?.toUpperCase() || "C"}
                         </div>
                       )}
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <h3 className="text-xs font-extrabold text-foreground truncate leading-tight">
                           {selectedSession.contactName}
                         </h3>
-                        <p className="text-[10px] text-muted-foreground truncate leading-tight">
+                        <p className="text-[10px] text-muted-foreground truncate leading-tight mt-0.5">
                           {selectedSession.company}
                         </p>
                       </div>
@@ -2712,8 +2712,11 @@ export function SdrTab({
                 </div>
 
                 {selectedSession && (
-                  <div className="shrink-0">
-                    <StatusBadge status={selectedSession.status} />
+                  <div className="shrink-0 ml-auto">
+                    <StatusBadge
+                      status={selectedSession.status}
+                      isInformativeClosure={isInformativeClosureSession(selectedSession)}
+                    />
                   </div>
                 )}
               </div>
@@ -2723,7 +2726,7 @@ export function SdrTab({
                 <button
                   type="button"
                   onClick={() => setMobileDetailTab("approval")}
-                  className={`py-2 px-2.5 rounded-lg text-[11px] font-extrabold transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                  className={`min-h-10 py-2 px-2.5 rounded-lg text-[11px] font-extrabold transition flex items-center justify-center gap-1.5 cursor-pointer ${
                     mobileDetailTab === "approval"
                       ? selectedSession?.status === "awaiting_approval"
                         ? "bg-amber-600 text-white shadow-xs"
@@ -2746,7 +2749,7 @@ export function SdrTab({
                 <button
                   type="button"
                   onClick={() => setMobileDetailTab("chat")}
-                  className={`py-2 px-2.5 rounded-lg text-[11px] font-extrabold transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                  className={`min-h-10 py-2 px-2.5 rounded-lg text-[11px] font-extrabold transition flex items-center justify-center gap-1.5 cursor-pointer ${
                     mobileDetailTab === "chat"
                       ? "bg-primary text-primary-foreground shadow-xs"
                       : "text-muted-foreground hover:text-foreground"

@@ -263,14 +263,14 @@ export function ProfileModalForm({ onClose }: ProfileModalFormProps) {
 
       {/* Header com Segmented Control de Abas & Fechar */}
       <header className="flex items-center justify-between border-b border-border/60 px-3.5 py-2.5 bg-muted/20 shrink-0">
-        <div className="flex items-center p-0.5 rounded-lg bg-muted/60 border border-border/50 text-xs">
+        <div className="flex items-center p-1 md:p-0.5 rounded-xl md:rounded-lg bg-muted/60 border border-border/50 text-xs">
           <button
             type="button"
             onClick={() => {
               setActiveTab("perfil");
               setShowAvatarPicker(false);
             }}
-            className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-semibold transition cursor-pointer ${
+            className={`flex items-center gap-1.5 min-h-10 md:min-h-0 px-3.5 md:px-3 py-1.5 md:py-1 rounded-lg md:rounded-md text-xs font-semibold transition cursor-pointer ${
               activeTab === "perfil"
                 ? "bg-background text-foreground shadow-xs"
                 : "text-muted-foreground hover:text-foreground"
@@ -285,7 +285,7 @@ export function ProfileModalForm({ onClose }: ProfileModalFormProps) {
               setActiveTab("aparencia");
               setShowAvatarPicker(false);
             }}
-            className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-semibold transition cursor-pointer ${
+            className={`flex items-center gap-1.5 min-h-10 md:min-h-0 px-3.5 md:px-3 py-1.5 md:py-1 rounded-lg md:rounded-md text-xs font-semibold transition cursor-pointer ${
               activeTab === "aparencia"
                 ? "bg-background text-foreground shadow-xs"
                 : "text-muted-foreground hover:text-foreground"
@@ -299,7 +299,7 @@ export function ProfileModalForm({ onClose }: ProfileModalFormProps) {
         <button
           type="button"
           onClick={onClose}
-          className="grid h-7 w-7 place-items-center rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition cursor-pointer"
+          className="grid h-11 w-11 md:h-7 md:w-7 place-items-center rounded-xl md:rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition cursor-pointer"
           aria-label="Fechar"
         >
           <X className="h-4 w-4" />
@@ -351,7 +351,7 @@ export function ProfileModalForm({ onClose }: ProfileModalFormProps) {
                     type="button"
                     data-tour="profile.avatar-upload"
                     onClick={() => setShowAvatarPicker((prev) => !prev)}
-                    className="text-[10px] font-medium text-primary hover:underline cursor-pointer flex items-center gap-1 mt-0.5"
+                    className="text-[11px] md:text-[10px] font-semibold text-primary hover:underline cursor-pointer inline-flex items-center gap-1 min-h-9 md:min-h-0 mt-0.5"
                   >
                     {showAvatarPicker ? "Fechar galeria" : "Alterar foto / ícone"}
                   </button>
@@ -438,7 +438,7 @@ export function ProfileModalForm({ onClose }: ProfileModalFormProps) {
                     type="button"
                     data-tour="profile.status-disponivel"
                     onClick={() => setStatus("disponivel")}
-                    className={`flex h-7 items-center justify-center gap-1.5 rounded-md text-[11px] font-semibold transition cursor-pointer ${
+                    className={`flex h-10 md:h-7 items-center justify-center gap-1.5 rounded-md text-[11px] font-semibold transition cursor-pointer ${
                       status === "disponivel"
                         ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 shadow-xs"
                         : "text-muted-foreground hover:text-foreground hover:bg-muted/50 border border-transparent"
@@ -451,7 +451,7 @@ export function ProfileModalForm({ onClose }: ProfileModalFormProps) {
                     type="button"
                     data-tour="profile.status-pausa"
                     onClick={() => setStatus("pausa")}
-                    className={`flex h-7 items-center justify-center gap-1.5 rounded-md text-[11px] font-semibold transition cursor-pointer ${
+                    className={`flex h-10 md:h-7 items-center justify-center gap-1.5 rounded-md text-[11px] font-semibold transition cursor-pointer ${
                       status === "pausa"
                         ? "bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 shadow-xs"
                         : "text-muted-foreground hover:text-foreground hover:bg-muted/50 border border-transparent"
@@ -464,7 +464,7 @@ export function ProfileModalForm({ onClose }: ProfileModalFormProps) {
                     type="button"
                     data-tour="profile.status-desconectado"
                     onClick={() => setStatus("desconectado")}
-                    className={`flex h-7 items-center justify-center gap-1.5 rounded-md text-[11px] font-semibold transition cursor-pointer ${
+                    className={`flex h-10 md:h-7 items-center justify-center gap-1.5 rounded-md text-[11px] font-semibold transition cursor-pointer ${
                       status === "desconectado"
                         ? "bg-zinc-500/15 text-zinc-600 dark:text-zinc-400 border border-zinc-500/30 shadow-xs"
                         : "text-muted-foreground hover:text-foreground hover:bg-muted/50 border border-transparent"
@@ -489,7 +489,7 @@ export function ProfileModalForm({ onClose }: ProfileModalFormProps) {
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="h-8 w-full rounded-lg bg-muted/40 px-2.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary border border-border/50"
+                  className="h-11 md:h-8 w-full rounded-lg bg-muted/40 px-2.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary border border-border/50"
                 />
               </div>
 
@@ -503,7 +503,7 @@ export function ProfileModalForm({ onClose }: ProfileModalFormProps) {
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="h-8 w-full rounded-lg bg-muted/40 px-2.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary border border-border/50"
+                  className="h-11 md:h-8 w-full rounded-lg bg-muted/40 px-2.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary border border-border/50"
                 />
               </div>
 
@@ -517,15 +517,16 @@ export function ProfileModalForm({ onClose }: ProfileModalFormProps) {
                     data-tour="profile.password-input"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    className="h-8 w-full rounded-lg bg-muted/40 px-2.5 pr-8 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary border border-border/50"
+                    className="h-11 md:h-8 w-full rounded-lg bg-muted/40 px-2.5 pr-11 md:pr-8 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary border border-border/50"
                   />
                   <button
                     type="button"
                     data-tour="profile.password-visibility"
+                    aria-label={showPassword ? "Ocultar senha" : "Mostrar senha"}
                     onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+                    className="absolute right-0.5 top-1/2 -translate-y-1/2 inline-flex items-center justify-center h-10 w-10 md:h-7 md:w-7 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
                   >
-                    {showPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                    {showPassword ? <EyeOff className="h-4 w-4 md:h-3.5 md:w-3.5" /> : <Eye className="h-4 w-4 md:h-3.5 md:w-3.5" />}
                   </button>
                 </div>
               </div>
@@ -548,7 +549,7 @@ export function ProfileModalForm({ onClose }: ProfileModalFormProps) {
                       onClose();
                       setActiveView("groups");
                     }}
-                    className="text-[11px] font-medium text-primary hover:underline cursor-pointer shrink-0"
+                    className="inline-flex items-center min-h-10 md:min-h-0 px-2 md:px-0 text-[11px] font-semibold text-primary hover:underline cursor-pointer shrink-0"
                   >
                     Gerenciar →
                   </AppNavLink>
@@ -582,7 +583,7 @@ export function ProfileModalForm({ onClose }: ProfileModalFormProps) {
                       if (trainingFrame) trainingFrame.onReplay?.();
                       else onboarding.openTourEntryModal();
                     }}
-                    className="rounded-md bg-primary px-2.5 py-1 text-[10px] font-bold text-primary-foreground hover:opacity-90 shrink-0 cursor-pointer"
+                    className="inline-flex items-center justify-center min-h-10 md:min-h-0 rounded-md bg-primary px-3 md:px-2.5 py-1.5 md:py-1 text-[11px] md:text-[10px] font-bold text-primary-foreground hover:opacity-90 shrink-0 cursor-pointer"
                   >
                     {onboarding.progress?.status === "in_progress" ||
                     onboarding.progress?.status === "paused"
@@ -616,7 +617,7 @@ export function ProfileModalForm({ onClose }: ProfileModalFormProps) {
                   type="button"
                   data-tour="profile.theme-light"
                   onClick={() => setTheme("light")}
-                  className={`flex h-8 items-center justify-center gap-1 rounded-lg text-[11px] font-medium transition cursor-pointer ${
+                  className={`flex h-10 md:h-8 items-center justify-center gap-1 rounded-lg text-[11px] font-medium transition cursor-pointer ${
                     theme === "light"
                       ? "bg-background text-foreground shadow-xs border border-border/50 font-semibold"
                       : "text-muted-foreground hover:text-foreground hover:bg-muted/40 border border-transparent"
@@ -629,7 +630,7 @@ export function ProfileModalForm({ onClose }: ProfileModalFormProps) {
                   type="button"
                   data-tour="profile.theme-dark"
                   onClick={() => setTheme("dark")}
-                  className={`flex h-8 items-center justify-center gap-1 rounded-lg text-[11px] font-medium transition cursor-pointer ${
+                  className={`flex h-10 md:h-8 items-center justify-center gap-1 rounded-lg text-[11px] font-medium transition cursor-pointer ${
                     theme === "dark"
                       ? "bg-background text-foreground shadow-xs border border-border/50 font-semibold"
                       : "text-muted-foreground hover:text-foreground hover:bg-muted/40 border border-transparent"
@@ -641,7 +642,7 @@ export function ProfileModalForm({ onClose }: ProfileModalFormProps) {
                 <button
                   type="button"
                   onClick={() => setTheme("voice")}
-                  className={`flex h-8 items-center justify-center gap-1 rounded-lg text-[11px] font-medium transition cursor-pointer ${
+                  className={`flex h-10 md:h-8 items-center justify-center gap-1 rounded-lg text-[11px] font-medium transition cursor-pointer ${
                     theme === "voice"
                       ? "bg-background text-foreground shadow-xs border border-primary/40 font-semibold"
                       : "text-muted-foreground hover:text-foreground hover:bg-muted/40 border border-transparent"
@@ -654,7 +655,7 @@ export function ProfileModalForm({ onClose }: ProfileModalFormProps) {
                   type="button"
                   data-tour="profile.theme-system"
                   onClick={() => setTheme("system")}
-                  className={`flex h-8 items-center justify-center gap-1 rounded-lg text-[11px] font-medium transition cursor-pointer ${
+                  className={`flex h-10 md:h-8 items-center justify-center gap-1 rounded-lg text-[11px] font-medium transition cursor-pointer ${
                     theme === "system"
                       ? "bg-background text-foreground shadow-xs border border-border/50 font-semibold"
                       : "text-muted-foreground hover:text-foreground hover:bg-muted/40 border border-transparent"
@@ -684,7 +685,7 @@ export function ProfileModalForm({ onClose }: ProfileModalFormProps) {
                   type="button"
                   onClick={() => setDensity("auto")}
                   data-tour="profile.density"
-                  className={`flex h-7 items-center justify-center gap-1 rounded-lg text-[11px] transition cursor-pointer ${
+                  className={`flex h-10 md:h-7 items-center justify-center gap-1 rounded-lg text-[11px] transition cursor-pointer ${
                     density === "auto"
                       ? "bg-background text-foreground shadow-xs border border-border/50 font-semibold"
                       : "text-muted-foreground hover:text-foreground hover:bg-muted/40 border border-transparent"
@@ -696,7 +697,7 @@ export function ProfileModalForm({ onClose }: ProfileModalFormProps) {
                 <button
                   type="button"
                   onClick={() => setDensity("75")}
-                  className={`flex h-7 items-center justify-center rounded-lg text-[11px] transition cursor-pointer ${
+                  className={`flex h-10 md:h-7 items-center justify-center rounded-lg text-[11px] transition cursor-pointer ${
                     density === "75"
                       ? "bg-background text-foreground shadow-xs border border-border/50 font-semibold"
                       : "text-muted-foreground hover:text-foreground hover:bg-muted/40 border border-transparent"
@@ -707,7 +708,7 @@ export function ProfileModalForm({ onClose }: ProfileModalFormProps) {
                 <button
                   type="button"
                   onClick={() => setDensity("85")}
-                  className={`flex h-7 items-center justify-center rounded-lg text-[11px] transition cursor-pointer ${
+                  className={`flex h-10 md:h-7 items-center justify-center rounded-lg text-[11px] transition cursor-pointer ${
                     density === "85"
                       ? "bg-background text-foreground shadow-xs border border-border/50 font-semibold"
                       : "text-muted-foreground hover:text-foreground hover:bg-muted/40 border border-transparent"
@@ -718,7 +719,7 @@ export function ProfileModalForm({ onClose }: ProfileModalFormProps) {
                 <button
                   type="button"
                   onClick={() => setDensity("100")}
-                  className={`flex h-7 items-center justify-center rounded-lg text-[11px] transition cursor-pointer ${
+                  className={`flex h-10 md:h-7 items-center justify-center rounded-lg text-[11px] transition cursor-pointer ${
                     density === "100"
                       ? "bg-background text-foreground shadow-xs border border-border/50 font-semibold"
                       : "text-muted-foreground hover:text-foreground hover:bg-muted/40 border border-transparent"
@@ -743,7 +744,7 @@ export function ProfileModalForm({ onClose }: ProfileModalFormProps) {
               logout();
               onClose();
             }}
-            className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-red-500 hover:bg-red-500/10 px-2 py-1 rounded-md transition-colors cursor-pointer"
+            className="flex items-center gap-1.5 min-h-11 md:min-h-0 text-xs text-muted-foreground hover:text-red-500 hover:bg-red-500/10 px-3 md:px-2 py-2 md:py-1 rounded-lg md:rounded-md transition-colors cursor-pointer"
           >
             <LogOut className="h-3.5 w-3.5" />
             <span>Sair</span>
@@ -752,7 +753,7 @@ export function ProfileModalForm({ onClose }: ProfileModalFormProps) {
             <button
               type="button"
               onClick={onClose}
-              className="h-8 rounded-lg border border-border/60 bg-muted/30 px-3 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition cursor-pointer"
+              className="h-11 md:h-8 rounded-lg border border-border/60 bg-muted/30 px-3.5 md:px-3 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition cursor-pointer"
             >
               Cancelar
             </button>
@@ -760,7 +761,7 @@ export function ProfileModalForm({ onClose }: ProfileModalFormProps) {
               type="submit"
               data-tour="profile.save"
               disabled={isSubmitting}
-              className="h-8 rounded-lg bg-primary px-3.5 text-xs font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50 transition cursor-pointer shadow-xs"
+              className="h-11 md:h-8 rounded-lg bg-primary px-4 md:px-3.5 text-xs font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50 transition cursor-pointer shadow-xs"
             >
               {isSubmitting ? "Salvando..." : "Salvar"}
             </button>
@@ -826,7 +827,10 @@ export function ProfileModal() {
       onClick={() => setIsProfileModalOpen(false)}
     >
       <div
-        className="w-[370px] max-w-[calc(100vw-32px)] rounded-2xl bg-card/95 backdrop-blur-xl border border-border shadow-2xl overflow-hidden flex flex-col text-foreground"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Perfil e aparência do operador"
+        className="w-[370px] max-w-[calc(100vw-24px)] max-h-[calc(100dvh-24px)] overflow-y-auto rounded-2xl bg-card/95 backdrop-blur-xl border border-border shadow-2xl flex flex-col text-foreground"
         onClick={(e) => e.stopPropagation()}
       >
         <ProfileModalForm onClose={() => setIsProfileModalOpen(false)} />

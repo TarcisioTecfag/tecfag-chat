@@ -64,30 +64,30 @@ export const CommercialTmaTableView = memo(function CommercialTmaTableView({
     const pctOver30m = total > 0 ? (over30m / total) * 100 : 0;
 
     return (
-      <div className="w-full">
-        {/* 4 Buckets Labels com números e contraste nítido */}
-        <div className="grid grid-cols-4 font-mono text-xs sm:text-[13px] mb-1.5 font-bold">
+      <div className="w-full min-w-0">
+        {/* 4 Buckets Labels com números e contraste nítido (2x2 no mobile, 4 colunas em sm+) */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 font-mono text-[11px] sm:text-[13px] mb-1.5 font-bold">
           <span
-            className={
+            className={`whitespace-nowrap ${
               under5m > 0
                 ? "text-emerald-700 dark:text-emerald-400 font-black"
                 : "text-slate-400 dark:text-zinc-500 font-semibold"
-            }
+            }`}
           >
             {under5m} ≤ 5m
           </span>
           <span
-            className={`text-center ${between5and15m > 0 ? "text-cyan-700 dark:text-cyan-400 font-black" : "text-slate-400 dark:text-zinc-500 font-semibold"}`}
+            className={`whitespace-nowrap text-right sm:text-center ${between5and15m > 0 ? "text-cyan-700 dark:text-cyan-400 font-black" : "text-slate-400 dark:text-zinc-500 font-semibold"}`}
           >
-            {between5and15m} 5-15m
+            {between5and15m} (5-15m)
           </span>
           <span
-            className={`text-center ${between15and30m > 0 ? "text-amber-700 dark:text-amber-400 font-black" : "text-slate-400 dark:text-zinc-500 font-semibold"}`}
+            className={`whitespace-nowrap sm:text-center ${between15and30m > 0 ? "text-amber-700 dark:text-amber-400 font-black" : "text-slate-400 dark:text-zinc-500 font-semibold"}`}
           >
-            {between15and30m} 15-30m
+            {between15and30m} (15-30m)
           </span>
           <span
-            className={`text-right ${over30m > 0 ? "text-red-700 dark:text-red-400 font-black" : "text-slate-400 dark:text-zinc-500 font-semibold"}`}
+            className={`whitespace-nowrap text-right ${over30m > 0 ? "text-red-700 dark:text-red-400 font-black" : "text-slate-400 dark:text-zinc-500 font-semibold"}`}
           >
             {over30m} &gt; 30m
           </span>
@@ -144,10 +144,10 @@ export const CommercialTmaTableView = memo(function CommercialTmaTableView({
         whileTap={{ scale: 0.995 }}
         transition={{ duration: 0.12 }}
         onClick={() => onConsultantClick?.(consultant)}
-        className="flex items-center justify-between gap-3 sm:gap-4 rounded-[4px] border border-slate-200 bg-white hover:bg-slate-50 dark:border-zinc-800/80 dark:bg-zinc-950/60 dark:hover:bg-zinc-900/60 px-3 sm:px-4 py-2 sm:py-2.5 xl:py-3 transition-colors cursor-pointer shadow-sm"
+        className="grid grid-cols-[1fr_auto] md:flex md:items-center md:justify-between gap-2.5 sm:gap-4 rounded-[4px] border border-slate-200 bg-white hover:bg-slate-50 dark:border-zinc-800/80 dark:bg-zinc-950/60 dark:hover:bg-zinc-900/60 px-3 sm:px-4 py-2.5 xl:py-3 transition-colors cursor-pointer shadow-sm"
       >
         {/* Esquerda: Avatar + Nome */}
-        <div className="flex items-center gap-2.5 sm:gap-3 w-48 sm:w-56 xl:w-64 shrink-0">
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 md:w-56 xl:w-64 md:shrink-0">
           <img
             src={consultant.avatarUrl || getDeterministicConsultantAvatar(consultant.name)}
             alt={consultant.name}
@@ -160,18 +160,15 @@ export const CommercialTmaTableView = memo(function CommercialTmaTableView({
               }
             }}
           />
-          <div className="truncate">
+          <div className="min-w-0 truncate">
             <span className="block font-mono text-xs sm:text-sm font-bold text-slate-900 dark:text-white tracking-tight truncate">
               {consultant.name}
             </span>
           </div>
         </div>
 
-        {/* Centro: Barra de Distribuição de Tempo */}
-        <div className="flex-1 px-3 sm:px-6 xl:px-8">{renderProgressBar(consultant)}</div>
-
-        {/* Direita: Total de Atendimentos */}
-        <div className="w-16 sm:w-20 text-right font-mono shrink-0">
+        {/* Direita no mobile (linha 1) / Direita no desktop (ordem 3): Total de Atendimentos */}
+        <div className="md:order-3 md:w-20 text-right font-mono shrink-0">
           <span className="block text-xs sm:text-sm font-black text-slate-900 dark:text-white">
             {consultant.totalAnswered}
           </span>
@@ -179,12 +176,17 @@ export const CommercialTmaTableView = memo(function CommercialTmaTableView({
             TOTAL
           </span>
         </div>
+
+        {/* Centro no desktop (ordem 2) / Linha inteira no mobile: Barra de Distribuição de Tempo */}
+        <div className="col-span-2 md:col-span-1 md:order-2 md:flex-1 md:px-6 xl:px-8 min-w-0">
+          {renderProgressBar(consultant)}
+        </div>
       </motion.div>
     );
   };
 
   return (
-    <div className="flex h-full w-full flex-col justify-between overflow-hidden gap-2.5 sm:gap-3">
+    <div className="flex h-auto md:h-full w-full flex-col justify-start md:justify-between overflow-visible md:overflow-hidden gap-2.5 sm:gap-3">
       {/* ─── 1. TOP KPIS CARDS (FOTO 1) ─── */}
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
         {/* Card 1: TMA Médio Hoje (Borda e Glow Esmeralda) */}
@@ -252,20 +254,20 @@ export const CommercialTmaTableView = memo(function CommercialTmaTableView({
       </div>
 
       {/* ─── 2. ABAS SUPERIORES (FOTO 1 E FOTO 2) ─── */}
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
         <MotionAppNavLink
           href={buildUrlWithSearchParams(tmaBasePath, { subtab: null })}
           whileHover={{ scale: 1.01 }}
           whileTap={{ scale: 0.98 }}
           onNavigate={() => setActiveTab("contato")}
-          className={`flex flex-1 items-center justify-center gap-2 rounded-[3px] py-2 sm:py-2.5 font-mono text-xs sm:text-[13px] font-bold uppercase tracking-wide transition-colors cursor-pointer ${
+          className={`flex flex-1 min-w-[150px] min-h-10 items-center justify-center gap-1.5 sm:gap-2 rounded-[3px] px-2 py-2 sm:py-2.5 font-mono text-[11px] sm:text-[13px] font-bold uppercase tracking-wide transition-colors cursor-pointer ${
             activeTab === "contato"
               ? "border border-[#c53030] bg-red-50 text-red-700 dark:bg-zinc-950/90 dark:text-white shadow-sm"
               : "border border-slate-200 bg-slate-100 text-slate-600 hover:text-slate-900 dark:border-zinc-800 dark:bg-zinc-950/40 dark:text-zinc-400 dark:hover:text-white"
           }`}
         >
-          <Clock className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-          <span>TEMPO DE PRIMEIRO CONTATO ({kpis.firstContactCount})</span>
+          <Clock className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
+          <span className="truncate">TEMPO DE PRIMEIRO CONTATO ({kpis.firstContactCount})</span>
         </MotionAppNavLink>
 
         <MotionAppNavLink
@@ -273,42 +275,42 @@ export const CommercialTmaTableView = memo(function CommercialTmaTableView({
           whileHover={{ scale: 1.01 }}
           whileTap={{ scale: 0.98 }}
           onNavigate={() => setActiveTab("aguardando")}
-          className={`flex flex-1 items-center justify-center gap-2 rounded-[3px] py-2 sm:py-2.5 font-mono text-xs sm:text-[13px] font-bold uppercase tracking-wide transition-colors cursor-pointer ${
+          className={`flex flex-1 min-w-[150px] min-h-10 items-center justify-center gap-1.5 sm:gap-2 rounded-[3px] px-2 py-2 sm:py-2.5 font-mono text-[11px] sm:text-[13px] font-bold uppercase tracking-wide transition-colors cursor-pointer ${
             activeTab === "aguardando"
               ? "border border-[#c53030] bg-red-50 text-red-700 dark:bg-zinc-950/90 dark:text-white shadow-sm"
               : "border border-slate-200 bg-slate-100 text-slate-600 hover:text-slate-900 dark:border-zinc-800 dark:bg-zinc-950/40 dark:text-zinc-400 dark:hover:text-white"
           }`}
         >
-          <span className="h-2 w-2 rounded-full bg-red-500" />
-          <span>AGUARDANDO RESPOSTA ({kpis.waitingResponseCount})</span>
+          <span className="h-2 w-2 rounded-full bg-red-500 shrink-0" />
+          <span className="truncate">AGUARDANDO RESPOSTA ({kpis.waitingResponseCount})</span>
         </MotionAppNavLink>
       </div>
 
       {/* ─── 3. CORPO CONFORME ABA SELECIONADA ─── */}
       {activeTab === "contato" ? (
-        <div className="flex-1 flex flex-col justify-between gap-2.5 sm:gap-3 xl:gap-4 overflow-hidden">
+        <div className="flex-1 flex flex-col justify-start md:justify-between gap-2.5 sm:gap-3 xl:gap-4 overflow-visible md:overflow-hidden">
           {/* EQUIPE 1: ★ TIME PERSONNALITÉ */}
           <div className="rounded-[4px] border border-slate-200 bg-slate-50/60 dark:border-zinc-800/80 dark:bg-zinc-950/50 p-2.5 sm:p-3 xl:p-3.5 shadow-sm flex flex-col justify-between">
-            <div className="flex items-center justify-between mb-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
               <span
                 className={`font-mono text-xs sm:text-sm font-bold uppercase tracking-wider ${personnaliteData.badgeColorClass}`}
               >
                 {personnaliteData.teamLabel}
               </span>
-              <div className="flex items-center gap-3 sm:gap-4 font-mono text-[11px] sm:text-xs text-slate-600 dark:text-zinc-400">
-                <span className="flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-emerald-500" />≤ 5m
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 sm:gap-4 font-mono text-[11px] sm:text-xs text-slate-600 dark:text-zinc-400">
+                <span className="flex items-center gap-1.5 whitespace-nowrap">
+                  <span className="h-2 w-2 rounded-full bg-emerald-500 shrink-0" />≤ 5m
                 </span>
-                <span className="flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-cyan-400" />
+                <span className="flex items-center gap-1.5 whitespace-nowrap">
+                  <span className="h-2 w-2 rounded-full bg-cyan-400 shrink-0" />
                   5-15m
                 </span>
-                <span className="flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-amber-500" />
+                <span className="flex items-center gap-1.5 whitespace-nowrap">
+                  <span className="h-2 w-2 rounded-full bg-amber-500 shrink-0" />
                   15-30m
                 </span>
-                <span className="flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-red-500" />
+                <span className="flex items-center gap-1.5 whitespace-nowrap">
+                  <span className="h-2 w-2 rounded-full bg-red-500 shrink-0" />
                   &gt; 30m
                 </span>
               </div>
@@ -321,26 +323,26 @@ export const CommercialTmaTableView = memo(function CommercialTmaTableView({
 
           {/* EQUIPE 2: ⚍ TIME SEMI (MÁQUINAS) */}
           <div className="rounded-[4px] border border-slate-200 bg-slate-50/60 dark:border-zinc-800/80 dark:bg-zinc-950/50 p-2.5 sm:p-3 xl:p-3.5 shadow-sm flex flex-col justify-between">
-            <div className="flex items-center justify-between mb-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
               <span
                 className={`font-mono text-xs sm:text-sm font-bold uppercase tracking-wider ${semiMaquinasData.badgeColorClass}`}
               >
                 {semiMaquinasData.teamLabel}
               </span>
-              <div className="flex items-center gap-3 sm:gap-4 font-mono text-[11px] sm:text-xs text-slate-600 dark:text-zinc-400">
-                <span className="flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-emerald-500" />≤ 5m
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 sm:gap-4 font-mono text-[11px] sm:text-xs text-slate-600 dark:text-zinc-400">
+                <span className="flex items-center gap-1.5 whitespace-nowrap">
+                  <span className="h-2 w-2 rounded-full bg-emerald-500 shrink-0" />≤ 5m
                 </span>
-                <span className="flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-cyan-400" />
+                <span className="flex items-center gap-1.5 whitespace-nowrap">
+                  <span className="h-2 w-2 rounded-full bg-cyan-400 shrink-0" />
                   5-15m
                 </span>
-                <span className="flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-amber-500" />
+                <span className="flex items-center gap-1.5 whitespace-nowrap">
+                  <span className="h-2 w-2 rounded-full bg-amber-500 shrink-0" />
                   15-30m
                 </span>
-                <span className="flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-red-500" />
+                <span className="flex items-center gap-1.5 whitespace-nowrap">
+                  <span className="h-2 w-2 rounded-full bg-red-500 shrink-0" />
                   &gt; 30m
                 </span>
               </div>
@@ -354,9 +356,9 @@ export const CommercialTmaTableView = memo(function CommercialTmaTableView({
       ) : (
         /* FILA EM TEMPO REAL (FOTO 2) */
         <div className="flex-1 flex flex-col justify-start">
-          <div className="flex items-center justify-between py-2 font-mono text-xs sm:text-sm">
-            <div className="flex items-center gap-2">
-              <span className="h-2 w-2 rounded-full bg-red-500" />
+          <div className="flex flex-wrap items-center justify-between gap-2 py-2 font-mono text-xs sm:text-sm">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="h-2 w-2 rounded-full bg-red-500 shrink-0" />
               <span className="font-bold text-red-600 uppercase tracking-wider">
                 FILA EM TEMPO REAL
               </span>
@@ -388,9 +390,9 @@ export const CommercialTmaTableView = memo(function CommercialTmaTableView({
                   key={chat.id}
                   href={buildChatRoutePath(chat.conversationId)}
                   onNavigate={() => onOpenChat?.(chat.conversationId)}
-                  className="flex items-center justify-between rounded-[3px] border border-slate-200 bg-white hover:border-slate-300 dark:border-zinc-800 dark:bg-zinc-950/60 p-3 dark:hover:border-zinc-700 cursor-pointer transition-colors shadow-sm"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-[3px] border border-slate-200 bg-white hover:border-slate-300 dark:border-zinc-800 dark:bg-zinc-950/60 p-3 dark:hover:border-zinc-700 cursor-pointer transition-colors shadow-sm"
                 >
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                     <span className="font-mono text-xs font-bold text-slate-900 dark:text-white">
                       {chat.clientName}
                     </span>

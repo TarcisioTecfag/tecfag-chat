@@ -295,7 +295,7 @@ export function IndustrialTriageHistory({
           <button
             type="button"
             aria-label="Histórico e notas"
-            className="px-2.5 py-1.5 sm:py-1 rounded-lg text-xs font-bold transition flex items-center gap-1.5 border border-border bg-card text-foreground hover:bg-muted/60 cursor-pointer shadow-soft"
+            className="min-h-10 min-w-10 md:min-h-7 md:min-w-7 justify-center px-2.5 py-1.5 sm:py-1 rounded-lg text-xs font-bold transition flex items-center gap-1.5 border border-border bg-card text-foreground hover:bg-muted/60 cursor-pointer shadow-soft"
           >
             <History className="h-3.5 w-3.5 text-primary" />
             <span className="hidden sm:inline">Histórico e notas</span>

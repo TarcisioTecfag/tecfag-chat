@@ -30,6 +30,8 @@ import {
 import { toast } from "sonner";
 import { invalidateCommercialBiCache } from "./CommercialBiView";
 import { getDeterministicConsultantAvatar } from "@/lib/commercial/avatar-matcher";
+import { AppNavLink } from "@/components/ui/AppNavLink";
+import { buildAppRoutePath } from "@/lib/app-routes";
 
 export type ConsultantRow = {
   operatorId: string;
@@ -72,6 +74,10 @@ export const CommercialConsultantsView = React.memo(function CommercialConsultan
     if (!el || typeof ResizeObserver === "undefined") return;
 
     const updatePageSize = () => {
+      if (typeof window !== "undefined" && window.innerWidth < 768) {
+        setPageSize((prev) => (prev !== DEFAULT_PAGE_SIZE ? DEFAULT_PAGE_SIZE : prev));
+        return;
+      }
       const rect = el.getBoundingClientRect();
       // Subtrai cabeçalho da tabela (~38px) e barra de paginação (~46px)
       const availableBodyHeight = rect.height - 84;
@@ -359,7 +365,7 @@ export const CommercialConsultantsView = React.memo(function CommercialConsultan
       {/* ── 1. Search, Filters & Action Bar (Compact Single Row) ── */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 shrink-0">
         {/* Barra de busca */}
-        <div className="relative flex-1 max-w-md">
+        <div className="relative flex-1 md:max-w-md">
           <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
           <input
             type="text"
@@ -369,7 +375,7 @@ export const CommercialConsultantsView = React.memo(function CommercialConsultan
               setCurrentPage(1);
             }}
             placeholder="Buscar consultor, e-mail ou equipe..."
-            className="w-full rounded-[4px] border border-border/80 bg-card dark:border-zinc-800 dark:bg-zinc-950/80 pl-9 pr-8 py-1.5 text-xs font-mono text-foreground placeholder:text-muted-foreground/60 outline-none focus:border-primary transition"
+            className="w-full min-h-10 md:min-h-0 rounded-[4px] border border-border/80 bg-card dark:border-zinc-800 dark:bg-zinc-950/80 pl-9 pr-8 py-1.5 text-xs font-mono text-foreground placeholder:text-muted-foreground/60 outline-none focus:border-primary transition"
           />
           {searchTerm && (
             <SystemTooltip content="Limpar busca">
@@ -379,7 +385,7 @@ export const CommercialConsultantsView = React.memo(function CommercialConsultan
                   setSearchTerm("");
                   setCurrentPage(1);
                 }}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+                className="absolute right-2 top-1/2 -translate-y-1/2 h-8 w-8 flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -396,7 +402,7 @@ export const CommercialConsultantsView = React.memo(function CommercialConsultan
                 setTeamFilter("all");
                 setCurrentPage(1);
               }}
-              className={`px-3 py-1.5 rounded-[4px] text-xs font-bold font-mono uppercase tracking-wider transition cursor-pointer whitespace-nowrap border shadow-sm ${
+              className={`min-h-10 md:min-h-0 px-3 py-1.5 rounded-[4px] text-xs font-bold font-mono uppercase tracking-wider transition cursor-pointer whitespace-nowrap border shadow-sm ${
                 teamFilter === "all"
                   ? "border-primary bg-primary text-primary-foreground"
                   : "border-border/60 bg-card/60 dark:border-zinc-800 dark:bg-zinc-900/60 text-muted-foreground hover:border-zinc-600 hover:text-foreground dark:text-zinc-400"
@@ -413,7 +419,7 @@ export const CommercialConsultantsView = React.memo(function CommercialConsultan
                 setTeamFilter("maquinas");
                 setCurrentPage(1);
               }}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] text-xs font-bold font-mono uppercase tracking-wider transition cursor-pointer whitespace-nowrap border shadow-sm ${
+              className={`min-h-10 md:min-h-0 flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] text-xs font-bold font-mono uppercase tracking-wider transition cursor-pointer whitespace-nowrap border shadow-sm ${
                 teamFilter === "maquinas"
                   ? "border-primary bg-primary text-primary-foreground"
                   : "border-border/60 bg-card/60 dark:border-zinc-800 dark:bg-zinc-900/60 text-muted-foreground hover:border-zinc-600 hover:text-foreground dark:text-zinc-400"
@@ -431,7 +437,7 @@ export const CommercialConsultantsView = React.memo(function CommercialConsultan
                 setTeamFilter("personnalite");
                 setCurrentPage(1);
               }}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] text-xs font-bold font-mono uppercase tracking-wider transition cursor-pointer whitespace-nowrap border shadow-sm ${
+              className={`min-h-10 md:min-h-0 flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] text-xs font-bold font-mono uppercase tracking-wider transition cursor-pointer whitespace-nowrap border shadow-sm ${
                 teamFilter === "personnalite"
                   ? "border-primary bg-primary text-primary-foreground"
                   : "border-border/60 bg-card/60 dark:border-zinc-800 dark:bg-zinc-900/60 text-muted-foreground hover:border-zinc-600 hover:text-foreground dark:text-zinc-400"
@@ -446,7 +452,7 @@ export const CommercialConsultantsView = React.memo(function CommercialConsultan
             <button
               type="button"
               onClick={handleExportCsv}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] text-xs font-bold font-mono border border-border/80 dark:border-zinc-800 bg-card dark:bg-zinc-900 text-muted-foreground hover:text-foreground hover:border-zinc-600 transition cursor-pointer whitespace-nowrap shadow-sm"
+              className="min-h-10 md:min-h-0 flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] text-xs font-bold font-mono border border-border/80 dark:border-zinc-800 bg-card dark:bg-zinc-900 text-muted-foreground hover:text-foreground hover:border-zinc-600 transition cursor-pointer whitespace-nowrap shadow-sm"
             >
               <Download className="h-3.5 w-3.5" />
               <span>Exportar</span>
@@ -464,7 +470,7 @@ export const CommercialConsultantsView = React.memo(function CommercialConsultan
                   setSelectedOperatorId(unassignedOperators[0].operatorId);
                 }
               }}
-              className="inline-flex items-center gap-1.5 rounded-[4px] bg-primary px-3.5 py-1.5 text-xs font-mono font-bold text-primary-foreground shadow-sm transition hover:opacity-95 cursor-pointer whitespace-nowrap"
+              className="min-h-10 md:min-h-0 inline-flex items-center gap-1.5 rounded-[4px] bg-primary px-3.5 py-1.5 text-xs font-mono font-bold text-primary-foreground shadow-sm transition hover:opacity-95 cursor-pointer whitespace-nowrap"
             >
               <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
               <span>Novo consultor</span>
@@ -473,12 +479,160 @@ export const CommercialConsultantsView = React.memo(function CommercialConsultan
         </div>
       </div>
 
-      {/* ── 2. Data Table (Viewport-Fitted with Pagination 1 2 3) ── */}
+      {/* ── 2. Data Table (Desktop) + Mobile Cards (< md) with Pagination 1 2 3 ── */}
       <div
         ref={tableContainerRef}
         className="flex-1 min-h-0 flex flex-col justify-between rounded-[4px] border border-border/80 bg-card dark:border-zinc-800 dark:bg-zinc-950/70 overflow-hidden shadow-sm"
       >
-        <div className="flex-1 min-h-0 overflow-x-auto overflow-y-hidden">
+        {/* Mobile Cards View (< md) */}
+        <div className="md:hidden flex-1 min-h-0 overflow-y-auto p-3 space-y-3 scrollbar-thin">
+          {loading ? (
+            <div className="py-12 text-center text-muted-foreground">
+              <Loader2 className="h-6 w-6 animate-spin mx-auto mb-2 text-primary" />
+              <span className="text-xs font-mono">Carregando consultores...</span>
+            </div>
+          ) : paginatedConsultants.length === 0 ? (
+            <div className="py-12 text-center text-muted-foreground">
+              <AlertCircle className="h-6 w-6 mx-auto mb-2 opacity-50" />
+              <p className="text-xs font-mono font-semibold">Nenhum consultor encontrado.</p>
+              <p className="text-[11px] font-mono text-muted-foreground mt-0.5">
+                Tente ajustar os filtros ou clique em &quot;Novo consultor&quot;.
+              </p>
+            </div>
+          ) : (
+            paginatedConsultants.map((consultant) => {
+              const isVisibleOnTv = consultant.activeOnTv ?? true;
+              const divisionDisplay = (consultant.division || "Sem equipe").toUpperCase();
+
+              return (
+                <div
+                  key={consultant.operatorId}
+                  className="rounded-[4px] border border-border/80 dark:border-zinc-800 bg-background/60 dark:bg-zinc-900/50 p-3.5 space-y-3 font-mono"
+                >
+                  {/* Linha 1: Avatar + Nome Completo + Status */}
+                  <div className="flex items-start justify-between gap-2.5">
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <div className="relative shrink-0">
+                        <img
+                          src={
+                            consultant.avatar ||
+                            getDeterministicConsultantAvatar(consultant.name)
+                          }
+                          alt={consultant.name}
+                          className="h-10 w-10 rounded-[2px] object-cover border border-border dark:border-zinc-700"
+                          onError={(e) => {
+                            const img = e.currentTarget;
+                            const fallback = getDeterministicConsultantAvatar(consultant.name);
+                            if (img.src !== fallback) img.src = fallback;
+                          }}
+                        />
+                        <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-[1px] bg-emerald-500 ring-1 ring-card" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-foreground dark:text-zinc-100 leading-snug break-words">
+                          {consultant.name}
+                        </div>
+                        <span className="mt-1 inline-block rounded-[2px] border border-border/70 dark:border-zinc-700 bg-muted/40 dark:bg-zinc-900 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-foreground dark:text-zinc-300">
+                          {divisionDisplay}
+                        </span>
+                      </div>
+                    </div>
+
+                    <span className="shrink-0 inline-flex items-center gap-1.5 rounded-[2px] border border-border/60 bg-muted/40 dark:border-zinc-800 dark:bg-zinc-900/60 px-2 py-0.5 text-[10px] font-bold uppercase text-foreground dark:text-zinc-300">
+                      <span className="h-1.5 w-1.5 rounded-[1px] bg-emerald-500" />
+                      <span>{consultant.status === "ausente" ? "Ausente" : "Ativo"}</span>
+                    </span>
+                  </div>
+
+                  {/* Linha 2: E-mail Completo sem corte prematuro */}
+                  <div className="rounded-[3px] border border-border/60 dark:border-zinc-800/80 bg-card/80 dark:bg-zinc-950/60 px-2.5 py-2">
+                    <span className="block text-[9px] font-bold uppercase tracking-wider text-muted-foreground dark:text-zinc-500">
+                      E-mail
+                    </span>
+                    <span className="mt-0.5 block text-xs text-foreground dark:text-zinc-200 break-all">
+                      {consultant.email}
+                    </span>
+                  </div>
+
+                  {/* Linha 3: Toggle Visível no BI TV */}
+                  <div className="flex items-center justify-between gap-2 rounded-[3px] border border-border/60 dark:border-zinc-800/80 bg-card/80 dark:bg-zinc-950/60 px-2.5 py-2">
+                    <span className="text-[11px] font-bold text-foreground dark:text-zinc-200">
+                      Visível no BI TV
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleTv(consultant)}
+                      className={`min-h-10 rounded-[3px] px-3.5 py-1.5 text-xs font-mono font-bold transition flex items-center gap-1.5 shadow-sm cursor-pointer select-none active:scale-95 ${
+                        isVisibleOnTv
+                          ? "bg-emerald-500 hover:bg-emerald-600 text-white"
+                          : "bg-muted hover:bg-muted/80 text-muted-foreground dark:bg-zinc-800 dark:text-zinc-400"
+                      }`}
+                    >
+                      {isVisibleOnTv ? (
+                        <>
+                          <Check className="h-3.5 w-3.5 stroke-[3]" />
+                          <span>ON</span>
+                        </>
+                      ) : (
+                        <>
+                          <X className="h-3.5 w-3.5 stroke-[3]" />
+                          <span>OFF</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  {/* Linha 4: Botões de Ação (min-h-10) */}
+                  <div className="flex items-center gap-2 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => handleCopyOperatorId(consultant.operatorId)}
+                      aria-label="Copiar ID do usuário"
+                      className="min-h-10 flex-1 rounded-[3px] flex items-center justify-center gap-1.5 border border-border/80 dark:border-zinc-800 bg-card dark:bg-zinc-900 text-xs font-bold text-muted-foreground hover:text-primary hover:border-primary/50 transition cursor-pointer shadow-sm"
+                    >
+                      <Link2 className="h-3.5 w-3.5 shrink-0" />
+                      <span>ID</span>
+                    </button>
+
+                    {Boolean(consultant.division) && onSelectProfile && (
+                      <button
+                        type="button"
+                        onClick={() => onSelectProfile(consultant.operatorId)}
+                        aria-label="Ver perfil do consultor"
+                        className="min-h-10 flex-1 rounded-[3px] flex items-center justify-center gap-1.5 border border-border/80 dark:border-zinc-800 bg-card dark:bg-zinc-900 text-xs font-bold text-muted-foreground hover:text-emerald-400 hover:border-emerald-500/50 transition cursor-pointer shadow-sm"
+                      >
+                        <Eye className="h-3.5 w-3.5 shrink-0" />
+                        <span>Perfil</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEdit(consultant)}
+                      aria-label="Editar consultor"
+                      className="min-h-10 flex-1 rounded-[3px] flex items-center justify-center gap-1.5 border border-border/80 dark:border-zinc-800 bg-card dark:bg-zinc-900 text-xs font-bold text-muted-foreground hover:text-foreground hover:border-zinc-600 transition cursor-pointer shadow-sm"
+                    >
+                      <Pencil className="h-3.5 w-3.5 shrink-0" />
+                      <span>Editar</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setDeletingConsultant(consultant)}
+                      aria-label="Remover consultor"
+                      className="min-h-10 w-10 shrink-0 rounded-[3px] flex items-center justify-center border border-border/80 dark:border-zinc-800 bg-card dark:bg-zinc-900 text-muted-foreground hover:text-red-500 hover:border-red-500/50 transition cursor-pointer shadow-sm"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* Desktop Table View (md+) */}
+        <div className="hidden md:block flex-1 min-h-0 overflow-x-auto overflow-y-hidden">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-border/80 dark:border-zinc-800 bg-muted/30 dark:bg-zinc-900/60">
@@ -654,13 +808,16 @@ export const CommercialConsultantsView = React.memo(function CommercialConsultan
 
                           {Boolean(consultant.division) && onSelectProfile && (
                             <SystemTooltip content="Acessar tela de Início do consultor">
-                              <button
-                                type="button"
-                                onClick={() => onSelectProfile(consultant.operatorId)}
+                              <AppNavLink
+                                href={buildAppRoutePath("commercialManagement", {
+                                  tabId: "profiles",
+                                  extraParam: consultant.operatorId,
+                                })}
+                                onNavigate={() => onSelectProfile(consultant.operatorId)}
                                 className="h-7 w-7 rounded-[2px] flex items-center justify-center border border-border/80 dark:border-zinc-800 bg-card dark:bg-zinc-900 text-muted-foreground hover:text-emerald-400 hover:border-emerald-500/50 transition cursor-pointer shadow-sm"
                               >
                                 <Eye className="h-3.5 w-3.5" />
-                              </button>
+                              </AppNavLink>
                             </SystemTooltip>
                           )}
 
@@ -723,7 +880,7 @@ export const CommercialConsultantsView = React.memo(function CommercialConsultan
                 type="button"
                 onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
                 disabled={validCurrentPage === 1}
-                className="h-7 w-7 rounded-[2px] flex items-center justify-center border border-border/80 dark:border-zinc-800 bg-card dark:bg-zinc-900 text-muted-foreground hover:text-foreground hover:border-zinc-600 disabled:opacity-40 disabled:pointer-events-none transition cursor-pointer shadow-sm"
+                className="h-9 w-9 md:h-7 md:w-7 rounded-[2px] flex items-center justify-center border border-border/80 dark:border-zinc-800 bg-card dark:bg-zinc-900 text-muted-foreground hover:text-foreground hover:border-zinc-600 disabled:opacity-40 disabled:pointer-events-none transition cursor-pointer shadow-sm"
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
               </button>
@@ -737,7 +894,7 @@ export const CommercialConsultantsView = React.memo(function CommercialConsultan
                   <button
                     type="button"
                     onClick={() => setCurrentPage(pageNum)}
-                    className={`h-7 min-w-[28px] px-2 rounded-[2px] text-xs font-mono font-bold transition cursor-pointer border shadow-sm ${
+                    className={`h-9 min-w-[36px] md:h-7 md:min-w-[28px] px-2 rounded-[2px] text-xs font-mono font-bold transition cursor-pointer border shadow-sm ${
                       isActive
                         ? "border-primary bg-primary text-primary-foreground"
                         : "border-border/60 bg-card/60 dark:border-zinc-800 dark:bg-zinc-900/60 text-muted-foreground hover:border-zinc-600 hover:text-foreground dark:text-zinc-400"
@@ -754,7 +911,7 @@ export const CommercialConsultantsView = React.memo(function CommercialConsultan
                 type="button"
                 onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
                 disabled={validCurrentPage === totalPages}
-                className="h-7 w-7 rounded-[2px] flex items-center justify-center border border-border/80 dark:border-zinc-800 bg-card dark:bg-zinc-900 text-muted-foreground hover:text-foreground hover:border-zinc-600 disabled:opacity-40 disabled:pointer-events-none transition cursor-pointer shadow-sm"
+                className="h-9 w-9 md:h-7 md:w-7 rounded-[2px] flex items-center justify-center border border-border/80 dark:border-zinc-800 bg-card dark:bg-zinc-900 text-muted-foreground hover:text-foreground hover:border-zinc-600 disabled:opacity-40 disabled:pointer-events-none transition cursor-pointer shadow-sm"
               >
                 <ChevronRight className="h-3.5 w-3.5" />
               </button>

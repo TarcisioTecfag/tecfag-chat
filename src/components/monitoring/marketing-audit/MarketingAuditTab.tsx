@@ -19,7 +19,7 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { getAiPersona } from "@/lib/ai-persona";
 import { SystemTooltip } from "@/components/ui/tooltip";
 import { Switch } from "@/components/ui/switch";
-import { AppNavLink } from "@/components/ui/AppNavLink";
+import { AppNavLink, useHorizontalActiveTabScroll } from "@/components/ui/AppNavLink";
 import {
   buildAppRoutePath,
   buildUrlWithSearchParams,
@@ -72,6 +72,7 @@ export function MarketingAuditTab() {
         fallback: "overview",
       }) || "overview",
   );
+  const subtabsScrollRef = useHorizontalActiveTabScroll<HTMLDivElement>(activeSubtab);
   const [settingsSection, setSettingsSection] = useState<MarketingAuditSettingsSectionId>(
     () =>
       readUrlSearchParam<MarketingAuditSettingsSectionId>("section", {
@@ -394,7 +395,7 @@ export function MarketingAuditTab() {
                   : "Ligar as automações da Auditoria MKT para esta empresa"
               }
             >
-              <div className="inline-flex items-center gap-2 h-8 px-2.5 rounded-xl border border-border bg-muted/30">
+              <div className="inline-flex items-center gap-2 min-h-9 md:min-h-8 px-2.5 rounded-xl border border-border bg-muted/30">
                 <Power
                   className={`h-3.5 w-3.5 ${isEnabled ? "text-primary" : "text-muted-foreground"}`}
                 />
@@ -413,9 +414,10 @@ export function MarketingAuditTab() {
           <SystemTooltip content="Recarregar números, filas e configurações agora">
             <button
               type="button"
+              aria-label="Atualizar Auditoria MKT"
               disabled={refreshing}
               onClick={() => void fetchAll(true)}
-              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl border border-border bg-card hover:bg-muted text-xs font-bold text-muted-foreground hover:text-foreground transition cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 min-h-9 md:min-h-8 px-3 rounded-xl border border-border bg-card hover:bg-muted text-xs font-bold text-muted-foreground hover:text-foreground transition cursor-pointer disabled:opacity-50"
             >
               <RefreshCw
                 className={`h-3.5 w-3.5 ${refreshing ? "animate-spin text-primary" : ""}`}
@@ -450,7 +452,7 @@ export function MarketingAuditTab() {
                   type="button"
                   disabled={activatingOneClick}
                   onClick={() => void handleActivateOneClick(true)}
-                  className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold shadow-xs transition cursor-pointer disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 min-h-10 md:min-h-8 px-3.5 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold shadow-xs transition cursor-pointer disabled:opacity-50"
                 >
                   {activatingOneClick ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -465,7 +467,7 @@ export function MarketingAuditTab() {
                   type="button"
                   disabled={activatingOneClick}
                   onClick={() => void handleActivateOneClick(false)}
-                  className="inline-flex items-center gap-1 h-8 px-3 rounded-xl border border-border bg-card hover:bg-muted text-foreground text-xs font-bold transition cursor-pointer disabled:opacity-50"
+                  className="inline-flex items-center gap-1 min-h-10 md:min-h-8 px-3 rounded-xl border border-border bg-card hover:bg-muted text-foreground text-xs font-bold transition cursor-pointer disabled:opacity-50"
                 >
                   <span>Só Ativar</span>
                 </button>
@@ -476,7 +478,10 @@ export function MarketingAuditTab() {
       )}
 
       {/* Barra das 5 Abas (padrão visual do MonitorView) */}
-      <div className="shrink-0 flex items-center gap-1 p-1 rounded-2xl border border-border bg-muted/30 overflow-x-auto scrollbar-none">
+      <div
+        ref={subtabsScrollRef}
+        className="shrink-0 flex items-center gap-1 p-1 rounded-2xl border border-border bg-muted/30 overflow-x-auto scrollbar-none"
+      >
         {subtabs.map((tab) => {
           const Icon = tab.icon;
           const active = activeSubtab === tab.id;
@@ -487,8 +492,10 @@ export function MarketingAuditTab() {
                   buildAppRoutePath("monitor", { tabId: "marketing_audit" }),
                   { subtab: tab.id === "overview" ? null : tab.id },
                 )}
+                isActive={active}
+                data-active-tab={active ? "true" : undefined}
                 onNavigate={() => setActiveSubtab(tab.id)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition shrink-0 whitespace-nowrap cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 min-h-10 md:min-h-7 px-3 py-1.5 rounded-xl text-xs font-semibold transition shrink-0 whitespace-nowrap cursor-pointer ${
                   active
                     ? "bg-primary text-primary-foreground shadow-soft font-bold"
                     : "text-muted-foreground hover:text-foreground hover:bg-muted/70"

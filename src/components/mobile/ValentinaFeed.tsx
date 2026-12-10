@@ -26,6 +26,8 @@ import { getAiPersona } from "@/lib/ai-persona";
 import { WhatsappLogo, InstagramLogo, MessengerLogo } from "@/components/chat/ChatList";
 import { formatPhoneNumber } from "@/lib/utils";
 import { motion, AnimatePresence } from "framer-motion";
+import { AppNavLink, MotionAppNavLink } from "@/components/ui/AppNavLink";
+import { buildChatQueuePath, buildChatRoutePath } from "@/lib/app-routes";
 
 const BACKEND_URL =
   typeof window !== "undefined" && window.location.hostname === "localhost"
@@ -601,14 +603,15 @@ export const ValentinaFeed: React.FC<ValentinaFeedProps> = ({
                 "{alert.lastMessagePreview}"
               </div>
 
-              <motion.button
+              <MotionAppNavLink
+                href={buildChatRoutePath(alert.conversationId)}
                 whileTap={{ scale: 0.95 }}
-                onClick={() => handleOpenConversaById(alert.conversationId)}
+                onNavigate={() => handleOpenConversaById(alert.conversationId)}
                 className="w-full py-2.5 px-4 rounded-xl bg-primary hover:opacity-90 text-primary-foreground font-bold text-xs flex items-center justify-center gap-2 shadow-soft transition cursor-pointer"
               >
                 <span>Responder Agora</span>
                 <ArrowRight className="h-3.5 w-3.5" />
-              </motion.button>
+              </MotionAppNavLink>
             </motion.div>
           ))
         ) : (
@@ -698,8 +701,9 @@ export const ValentinaFeed: React.FC<ValentinaFeedProps> = ({
               Conversas Recentes
             </h3>
           </div>
-          <button
-            onClick={() => {
+          <AppNavLink
+            href={buildChatQueuePath("meus")}
+            onNavigate={() => {
               setActiveQueue("meus");
               setActiveView("chat");
             }}
@@ -707,17 +711,18 @@ export const ValentinaFeed: React.FC<ValentinaFeedProps> = ({
           >
             Ver todas
             <ChevronRight className="h-3 w-3" />
-          </button>
+          </AppNavLink>
         </div>
 
         {myRecentChats.length > 0 ? (
           <div className="space-y-2">
             {myRecentChats.map((c) => (
-              <motion.div
+              <MotionAppNavLink
                 key={c.id}
+                href={buildChatRoutePath(c.id)}
                 whileTap={{ scale: 0.98 }}
-                onClick={() => handleOpenConversaById(c.id)}
-                className="bg-card border border-border hover:border-primary/40 rounded-2xl p-3.5 shadow-soft flex items-center justify-between gap-3 transition cursor-pointer"
+                onNavigate={() => handleOpenConversaById(c.id)}
+                className="bg-card border border-border hover:border-primary/40 rounded-2xl p-3.5 shadow-soft flex items-center justify-between gap-3 transition cursor-pointer text-left"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <FeedAvatar avatar={c.avatar} name={c.name} />
@@ -750,7 +755,7 @@ export const ValentinaFeed: React.FC<ValentinaFeedProps> = ({
                   <span>Abrir</span>
                   <ChevronRight className="h-3.5 w-3.5" />
                 </div>
-              </motion.div>
+              </MotionAppNavLink>
             ))}
           </div>
         ) : (

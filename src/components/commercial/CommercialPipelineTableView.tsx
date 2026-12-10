@@ -11,6 +11,7 @@ import {
   TeamPipelineData,
 } from "@/lib/commercial/pipeline-data";
 import { getDeterministicConsultantAvatar } from "@/lib/commercial/avatar-matcher";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 interface CommercialPipelineTableViewProps {
   stagesByDivision: { personnalite: PipelineStageDef[]; maquinas: PipelineStageDef[] };
@@ -96,7 +97,7 @@ export const CommercialPipelineTableView = React.memo(function CommercialPipelin
   }, [totalSellers]);
 
   return (
-    <div className="w-full h-full flex flex-col justify-between py-1 select-none">
+    <div className="w-full h-auto md:h-full flex flex-col justify-start md:justify-between gap-3 md:gap-0 py-1 select-none">
       {/* ─── TAG DA TELA 1 ─── */}
       <motion.div
         initial={{ opacity: 0, x: -8 }}
@@ -117,26 +118,32 @@ export const CommercialPipelineTableView = React.memo(function CommercialPipelin
         {/* Cabeçalho da Equipe */}
         <div className="flex flex-wrap items-center justify-between gap-2 px-1">
           <div
-            className={`flex items-center gap-1.5 ${density.teamTitle} uppercase tracking-wider text-red-600 dark:text-red-400 font-mono`}
+            className={`flex flex-wrap items-center gap-1.5 ${density.teamTitle} uppercase tracking-wider text-red-600 dark:text-red-400 font-mono`}
           >
-            <Star className="h-3.5 w-3.5 fill-red-600 dark:fill-red-400 text-red-600 dark:text-red-400" />
+            <Star className="h-3.5 w-3.5 fill-red-600 dark:fill-red-400 text-red-600 dark:text-red-400 shrink-0" />
             <span>TIME PERSONNALITÉ</span>
-            <select
-              aria-label="Funil do time Personnalité"
-              value={pipelineByDivision.personnalite || ""}
+            <Select
+              value={pipelineByDivision.personnalite || "__none__"}
               disabled={savingPipelineMapping}
-              onChange={(event) => onPipelineChange("personnalite", event.target.value || null)}
-              className="ml-2 max-w-44 rounded-[3px] border border-slate-200 bg-white px-2 py-1 text-[10px] font-medium normal-case text-slate-600 outline-none focus:border-red-400 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
+              onValueChange={(val) => onPipelineChange("personnalite", val === "__none__" ? null : val)}
             >
-              <option value="">Selecionar funil...</option>
-              {pipelineOptions
-                .filter((pipeline) => pipeline.id !== pipelineByDivision.maquinas)
-                .map((pipeline) => (
-                  <option key={pipeline.id} value={pipeline.id}>
-                    {pipeline.name}
-                  </option>
-                ))}
-            </select>
+              <SelectTrigger
+                aria-label="Funil do time Personnalité"
+                className="ml-1 h-8 md:h-6 w-auto min-w-[140px] max-w-44 rounded-[3px] border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-medium normal-case text-slate-600 shadow-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
+              >
+                <SelectValue placeholder="Selecionar funil..." />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__none__">Selecionar funil...</SelectItem>
+                {pipelineOptions
+                  .filter((pipeline) => pipeline.id !== pipelineByDivision.maquinas)
+                  .map((pipeline) => (
+                    <SelectItem key={pipeline.id} value={pipeline.id}>
+                      {pipeline.name}
+                    </SelectItem>
+                  ))}
+              </SelectContent>
+            </Select>
           </div>
 
           <div className={`flex items-center gap-2 font-mono ${density.teamSummary}`}>
@@ -149,8 +156,8 @@ export const CommercialPipelineTableView = React.memo(function CommercialPipelin
         </div>
 
         {/* Tabela de Dados */}
-        <div className="overflow-x-auto rounded-[4px] border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/70 shadow-sm scrollbar-none">
-          <table className="w-full border-collapse text-left text-xs">
+        <div className="w-full overflow-x-auto rounded-[4px] border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/70 shadow-sm scrollbar-thin md:scrollbar-none">
+          <table className="w-full min-w-[780px] border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-slate-200 dark:border-zinc-800 bg-slate-100 dark:bg-zinc-900/90 text-[10px] font-mono font-bold uppercase tracking-wider text-slate-600 dark:text-zinc-400">
                 <th
@@ -327,26 +334,32 @@ export const CommercialPipelineTableView = React.memo(function CommercialPipelin
         {/* Cabeçalho da Equipe */}
         <div className="flex flex-wrap items-center justify-between gap-2 px-1">
           <div
-            className={`flex items-center gap-1.5 ${density.teamTitle} uppercase tracking-wider text-red-600 dark:text-red-400 font-mono`}
+            className={`flex flex-wrap items-center gap-1.5 ${density.teamTitle} uppercase tracking-wider text-red-600 dark:text-red-400 font-mono`}
           >
-            <Flag className="h-3.5 w-3.5 fill-red-600 dark:fill-red-400 text-red-600 dark:text-red-400" />
+            <Flag className="h-3.5 w-3.5 fill-red-600 dark:fill-red-400 text-red-600 dark:text-red-400 shrink-0" />
             <span>TIME SEMI (MÁQUINAS)</span>
-            <select
-              aria-label="Funil do time Máquinas"
-              value={pipelineByDivision.maquinas || ""}
+            <Select
+              value={pipelineByDivision.maquinas || "__none__"}
               disabled={savingPipelineMapping}
-              onChange={(event) => onPipelineChange("maquinas", event.target.value || null)}
-              className="ml-2 max-w-44 rounded-[3px] border border-slate-200 bg-white px-2 py-1 text-[10px] font-medium normal-case text-slate-600 outline-none focus:border-red-400 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
+              onValueChange={(val) => onPipelineChange("maquinas", val === "__none__" ? null : val)}
             >
-              <option value="">Selecionar funil...</option>
-              {pipelineOptions
-                .filter((pipeline) => pipeline.id !== pipelineByDivision.personnalite)
-                .map((pipeline) => (
-                  <option key={pipeline.id} value={pipeline.id}>
-                    {pipeline.name}
-                  </option>
-                ))}
-            </select>
+              <SelectTrigger
+                aria-label="Funil do time Máquinas"
+                className="ml-1 h-8 md:h-6 w-auto min-w-[140px] max-w-44 rounded-[3px] border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-medium normal-case text-slate-600 shadow-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
+              >
+                <SelectValue placeholder="Selecionar funil..." />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__none__">Selecionar funil...</SelectItem>
+                {pipelineOptions
+                  .filter((pipeline) => pipeline.id !== pipelineByDivision.personnalite)
+                  .map((pipeline) => (
+                    <SelectItem key={pipeline.id} value={pipeline.id}>
+                      {pipeline.name}
+                    </SelectItem>
+                  ))}
+              </SelectContent>
+            </Select>
           </div>
 
           <div className={`flex items-center gap-2 font-mono ${density.teamSummary}`}>
@@ -359,8 +372,8 @@ export const CommercialPipelineTableView = React.memo(function CommercialPipelin
         </div>
 
         {/* Tabela de Dados */}
-        <div className="overflow-x-auto rounded-[4px] border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/70 shadow-sm scrollbar-none">
-          <table className="w-full border-collapse text-left text-xs">
+        <div className="w-full overflow-x-auto rounded-[4px] border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/70 shadow-sm scrollbar-thin md:scrollbar-none">
+          <table className="w-full min-w-[780px] border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-slate-200 dark:border-zinc-800 bg-slate-100 dark:bg-zinc-900/90 text-[10px] font-mono font-bold uppercase tracking-wider text-slate-600 dark:text-zinc-400">
                 <th

@@ -36,6 +36,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { SystemTooltip } from "@/components/ui/tooltip";
+import { useHorizontalActiveTabScroll } from "@/components/ui/AppNavLink";
 import {
   Select,
   SelectContent,
@@ -587,6 +588,7 @@ export function CrmAnalyticsTab({
   const [period, setPeriod] = useState<CrmPeriodKey>(() =>
     globalPeriod ? mapCrmGlobalPeriod(globalPeriod) : "30d",
   );
+  const periodStripRef = useHorizontalActiveTabScroll<HTMLDivElement>(period);
 
   useEffect(() => {
     if (!globalPeriod) return;
@@ -756,9 +758,9 @@ export function CrmAnalyticsTab({
   };
 
   return (
-    <div className="flex-1 overflow-y-auto space-y-5 pr-1 pb-6">
+    <div className="flex-1 w-full max-w-full min-w-0 overflow-y-auto overflow-x-hidden space-y-5 pr-1 pb-6">
       {/* ─── BARRA DE FILTROS EXECUTIVOS DO CRM ─────────────────────────────── */}
-      <div className="rounded-2xl bg-card border border-border p-3.5 md:p-4 shadow-soft flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+      <div className="rounded-2xl bg-card border border-border p-3.5 md:p-4 shadow-soft flex flex-col xl:flex-row xl:items-center justify-between gap-3 min-w-0 max-w-full">
         <div className="flex items-center gap-2.5">
           <div className="h-9 w-9 rounded-xl border bg-primary/10 border-primary/20 text-primary grid place-items-center shrink-0">
             {isServiceAnalytics ? <Headset className="h-4.5 w-4.5" /> : <Briefcase className="h-4.5 w-4.5" />}
@@ -787,17 +789,21 @@ export function CrmAnalyticsTab({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 w-full xl:w-auto min-w-0 max-w-full">
           {/* Seletor de Período */}
-          <div className="flex items-center bg-muted/40 p-1 rounded-xl border border-border/60">
+          <div
+            ref={periodStripRef}
+            className="flex items-center gap-0.5 w-full sm:w-auto max-w-full min-w-0 overflow-x-auto scrollbar-none bg-muted/40 p-1 rounded-xl border border-border/60"
+          >
             {PERIOD_OPTIONS.map((opt) => {
               const active = period === opt.id;
               return (
                 <button
                   key={opt.id}
                   type="button"
+                  data-active-tab={active ? "true" : undefined}
                   onClick={() => setPeriod(opt.id)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                  className={`shrink-0 whitespace-nowrap min-h-9 px-3 md:px-2.5 py-1 rounded-lg text-[11px] font-bold inline-flex items-center justify-center transition-all cursor-pointer ${
                     active
                       ? "bg-primary text-primary-foreground shadow-soft"
                       : "text-muted-foreground hover:text-foreground"
@@ -810,9 +816,9 @@ export function CrmAnalyticsTab({
           </div>
 
           {/* Seletor de Funil */}
-          <div className="w-[190px]">
+          <div className="w-full sm:w-[190px] min-w-0">
             <Select value={pipelineId} onValueChange={setPipelineId}>
-              <SelectTrigger className="h-8 text-xs bg-muted/30 border-border rounded-xl">
+              <SelectTrigger className="min-h-10 md:min-h-8 h-10 md:h-8 text-xs bg-muted/30 border-border rounded-xl">
                 <SelectValue placeholder="Todos os Funis" />
               </SelectTrigger>
               <SelectContent>
@@ -827,9 +833,9 @@ export function CrmAnalyticsTab({
           </div>
 
           {/* Seletor de Consultor */}
-          <div className="w-[185px]">
+          <div className="w-full sm:w-[185px] min-w-0">
             <Select value={operatorId} onValueChange={setOperatorId}>
-              <SelectTrigger className="h-8 text-xs bg-muted/30 border-border rounded-xl">
+              <SelectTrigger className="min-h-10 md:min-h-8 h-10 md:h-8 text-xs bg-muted/30 border-border rounded-xl">
                 <SelectValue placeholder="Todos os Consultores" />
               </SelectTrigger>
               <SelectContent>
@@ -846,9 +852,9 @@ export function CrmAnalyticsTab({
 
           {/* Seletor de Origem */}
           {filters.sources.length > 0 && (
-            <div className="w-[165px]">
+            <div className="w-full sm:w-[165px] min-w-0">
               <Select value={source} onValueChange={setSource}>
-                <SelectTrigger className="h-8 text-xs bg-muted/30 border-border rounded-xl">
+                <SelectTrigger className="min-h-10 md:min-h-8 h-10 md:h-8 text-xs bg-muted/30 border-border rounded-xl">
                   <SelectValue placeholder="Todas as Origens" />
                 </SelectTrigger>
                 <SelectContent>
@@ -872,7 +878,7 @@ export function CrmAnalyticsTab({
                   setOperatorId("all");
                   setSource("all");
                 }}
-                className="px-2.5 py-1.5 rounded-xl border border-primary/30 bg-primary/10 text-primary text-[11px] font-bold hover:bg-primary/15 transition cursor-pointer"
+                className="min-h-9 px-3 py-1.5 rounded-xl border border-primary/30 bg-primary/10 text-primary text-[11px] font-bold hover:bg-primary/15 transition cursor-pointer inline-flex items-center"
               >
                 Limpar filtros
               </button>
@@ -1234,7 +1240,7 @@ export function CrmAnalyticsTab({
           </div>
 
           {/* Linha 4: Ranking da Equipe Técnica / Pós-Venda */}
-          <div className="rounded-2xl bg-card border border-border p-4 shadow-soft space-y-3">
+          <div className="rounded-2xl bg-card border border-border p-4 shadow-soft space-y-3 min-w-0 max-w-full overflow-hidden">
             <div>
               <h3 className="text-xs font-extrabold uppercase tracking-wider text-foreground">
                 Performance da Equipe Técnica / Pós-Venda
@@ -1248,7 +1254,7 @@ export function CrmAnalyticsTab({
                 Sem movimentação de técnicos no período selecionado.
               </p>
             ) : (
-              <div className="overflow-x-auto">
+              <div className="w-full max-w-full min-w-0 overflow-x-auto">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
                     <tr className="border-b border-border text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground">
@@ -1541,7 +1547,7 @@ export function CrmAnalyticsTab({
       </div>
 
       {/* ─── BLOCO 1: COMPARATIVO MULTI-FUNIL (TODOS OS FUNIS DO KANBAN) ────── */}
-      <div className="rounded-2xl bg-card border border-border p-5 shadow-soft">
+      <div className="rounded-2xl bg-card border border-border p-4 sm:p-5 shadow-soft min-w-0 max-w-full overflow-hidden">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
           <div className="flex items-center gap-2.5">
             <div className="h-8 w-8 rounded-xl bg-primary/10 text-primary grid place-items-center">
@@ -1572,7 +1578,7 @@ export function CrmAnalyticsTab({
             Nenhum funil configurado ou visível para o seu perfil.
           </p>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="w-full max-w-full min-w-0 overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-border text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground">
@@ -1688,7 +1694,7 @@ export function CrmAnalyticsTab({
       </div>
 
       {/* ─── BLOCO 2: ARQUITETURA DE ETAPAS DO KANBAN, RETENÇÃO & GARGALOS ───── */}
-      <div className="rounded-2xl bg-card border border-border p-5 shadow-soft">
+      <div className="rounded-2xl bg-card border border-border p-4 sm:p-5 shadow-soft min-w-0 max-w-full overflow-hidden">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
           <div className="flex items-center gap-2.5">
             <div className="h-8 w-8 rounded-xl bg-primary/10 text-primary grid place-items-center">
@@ -1708,7 +1714,7 @@ export function CrmAnalyticsTab({
             <button
               type="button"
               onClick={() => setStageViewMode("funnel")}
-              className={`px-3 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+              className={`min-h-9 md:min-h-7 px-3 py-1 rounded-lg text-[11px] font-bold inline-flex items-center transition cursor-pointer ${
                 stageViewMode === "funnel"
                   ? "bg-primary text-primary-foreground shadow-soft"
                   : "text-muted-foreground hover:text-foreground"
@@ -1719,7 +1725,7 @@ export function CrmAnalyticsTab({
             <button
               type="button"
               onClick={() => setStageViewMode("table")}
-              className={`px-3 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+              className={`min-h-9 md:min-h-7 px-3 py-1 rounded-lg text-[11px] font-bold inline-flex items-center transition cursor-pointer ${
                 stageViewMode === "table"
                   ? "bg-primary text-primary-foreground shadow-soft"
                   : "text-muted-foreground hover:text-foreground"
@@ -1843,7 +1849,7 @@ export function CrmAnalyticsTab({
             })}
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="w-full max-w-full min-w-0 overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-border text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground">
@@ -1934,7 +1940,7 @@ export function CrmAnalyticsTab({
             <button
               type="button"
               onClick={() => setTimelineMetricMode("count")}
-              className={`px-3 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+              className={`min-h-9 md:min-h-7 px-3 py-1 rounded-lg text-[11px] font-bold inline-flex items-center transition cursor-pointer ${
                 timelineMetricMode === "count"
                   ? "bg-primary text-primary-foreground shadow-soft"
                   : "text-muted-foreground hover:text-foreground"
@@ -1945,7 +1951,7 @@ export function CrmAnalyticsTab({
             <button
               type="button"
               onClick={() => setTimelineMetricMode("value")}
-              className={`px-3 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+              className={`min-h-9 md:min-h-7 px-3 py-1 rounded-lg text-[11px] font-bold inline-flex items-center transition cursor-pointer ${
                 timelineMetricMode === "value"
                   ? "bg-primary text-primary-foreground shadow-soft"
                   : "text-muted-foreground hover:text-foreground"
@@ -2388,10 +2394,10 @@ export function CrmAnalyticsTab({
       </div>
 
       {/* ─── BLOCO 6: MATRIZ DE EXECUÇÃO NO CRM POR CONSULTOR ───────────────── */}
-      <div className="rounded-2xl bg-card border border-border p-5 shadow-soft">
+      <div className="rounded-2xl bg-card border border-border p-4 sm:p-5 shadow-soft min-w-0 max-w-full overflow-hidden">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-4">
           <div className="flex items-center gap-2.5">
-            <div className="h-8 w-8 rounded-xl bg-primary/10 text-primary grid place-items-center">
+            <div className="h-8 w-8 rounded-xl bg-primary/10 text-primary grid place-items-center shrink-0">
               <UserCheck className="h-4 w-4" />
             </div>
             <div>
@@ -2404,24 +2410,24 @@ export function CrmAnalyticsTab({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative">
+          <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+            <div className="relative flex-1 sm:flex-initial">
               <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={consultantSearch}
                 onChange={(e) => setConsultantSearch(e.target.value)}
                 placeholder="Buscar consultor..."
-                className="h-8 pl-8 pr-3 rounded-xl bg-muted/30 border border-border text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary"
+                className="w-full min-h-10 md:min-h-8 h-10 md:h-8 pl-8 pr-3 rounded-xl bg-muted/30 border border-border text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary"
               />
             </div>
 
-            <div className="w-[180px]">
+            <div className="w-full sm:w-[180px]">
               <Select
                 value={consultantSortBy}
                 onValueChange={(v) => setConsultantSortBy(v as typeof consultantSortBy)}
               >
-                <SelectTrigger className="h-8 text-xs bg-muted/30 border-border rounded-xl">
+                <SelectTrigger className="min-h-10 md:min-h-8 h-10 md:h-8 text-xs bg-muted/30 border-border rounded-xl">
                   <SelectValue placeholder="Ordenar por" />
                 </SelectTrigger>
                 <SelectContent>
@@ -2436,7 +2442,7 @@ export function CrmAnalyticsTab({
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="w-full max-w-full min-w-0 overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-border text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground">
@@ -2547,10 +2553,10 @@ export function CrmAnalyticsTab({
       </div>
 
       {/* ─── BLOCO 7: RADAR ACIONÁVEL DE NEGOCIAÇÕES CRÍTICAS NO KANBAN ─────── */}
-      <div className="rounded-2xl bg-card border border-border p-5 shadow-soft">
+      <div className="rounded-2xl bg-card border border-border p-4 sm:p-5 shadow-soft min-w-0 max-w-full overflow-hidden">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-4">
           <div className="flex items-center gap-2.5">
-            <div className="h-8 w-8 rounded-xl bg-primary/10 text-primary grid place-items-center">
+            <div className="h-8 w-8 rounded-xl bg-primary/10 text-primary grid place-items-center shrink-0">
               <Flame className="h-4 w-4" />
             </div>
             <div>
@@ -2563,38 +2569,40 @@ export function CrmAnalyticsTab({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {(
-              [
-                { id: "all", label: "Todas Críticas" },
-                { id: "cooling", label: "Esfriando" },
-                { id: "no_task", label: "Sem Tarefa" },
-                { id: "overdue_task", label: "Tarefa Atrasada" },
-                { id: "overdue_close", label: "Fechamento Vencido" },
-              ] as const
-            ).map((f) => (
-              <button
-                key={f.id}
-                type="button"
-                onClick={() => setRadarFilter(f.id)}
-                className={`px-2.5 py-1 rounded-xl text-[11px] font-bold border transition cursor-pointer ${
-                  radarFilter === f.id
-                    ? "bg-primary text-primary-foreground border-primary shadow-soft"
-                    : "bg-muted/30 text-muted-foreground border-border hover:text-foreground"
-                }`}
-              >
-                {f.label}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto min-w-0">
+            <div className="flex items-center gap-1.5 w-full sm:w-auto max-w-full min-w-0 overflow-x-auto scrollbar-none pb-0.5">
+              {(
+                [
+                  { id: "all", label: "Todas Críticas" },
+                  { id: "cooling", label: "Esfriando" },
+                  { id: "no_task", label: "Sem Tarefa" },
+                  { id: "overdue_task", label: "Tarefa Atrasada" },
+                  { id: "overdue_close", label: "Fechamento Vencido" },
+                ] as const
+              ).map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setRadarFilter(f.id)}
+                  className={`shrink-0 whitespace-nowrap min-h-9 px-3 py-1 rounded-xl text-[11px] font-bold border inline-flex items-center transition cursor-pointer ${
+                    radarFilter === f.id
+                      ? "bg-primary text-primary-foreground border-primary shadow-soft"
+                      : "bg-muted/30 text-muted-foreground border-border hover:text-foreground"
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
 
-            <div className="relative">
+            <div className="relative w-full sm:w-auto">
               <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={radarSearch}
                 onChange={(e) => setRadarSearch(e.target.value)}
                 placeholder="Filtrar card ou cliente..."
-                className="h-8 pl-8 pr-3 rounded-xl bg-muted/30 border border-border text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary"
+                className="w-full min-h-10 md:min-h-8 h-10 md:h-8 pl-8 pr-3 rounded-xl bg-muted/30 border border-border text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary"
               />
             </div>
           </div>
@@ -2605,7 +2613,7 @@ export function CrmAnalyticsTab({
             Nenhuma negociação crítica encontrada para o filtro selecionado.
           </p>
         ) : (
-          <div className="overflow-x-auto max-h-[380px]">
+          <div className="w-full max-w-full min-w-0 overflow-x-auto max-h-[380px]">
             <table className="w-full text-left border-collapse">
               <thead className="sticky top-0 bg-card z-10">
                 <tr className="border-b border-border text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground">

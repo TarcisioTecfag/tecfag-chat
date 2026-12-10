@@ -15,6 +15,8 @@ import {
 import { TrendChart } from "./TrendChart";
 import { signalStyles } from "./signal";
 import { SystemTooltip } from "@/components/ui/tooltip";
+import { AppNavLink } from "@/components/ui/AppNavLink";
+import { buildAppRoutePath, buildUrlWithSearchParams } from "@/lib/app-routes";
 import { cn } from "@/lib/utils";
 
 const keys: TrendKey[] = ["sla", "volume", "frt", "qa", "satisfied"];
@@ -42,23 +44,26 @@ export function OverviewPanel({
   const heatmap = useMemo(() => dailyReports.slice(0, 70).reverse(), [dataVersionKey]);
 
   return (
-    <div className="space-y-4">
-      <section className="panel rounded-2xl p-4 sm:p-5">
-        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-4 sm:flex sm:flex-wrap sm:items-center sm:justify-between">
+    <div className="space-y-4 min-w-0 max-w-full">
+      <section className="panel rounded-2xl p-4 sm:p-5 min-w-0 max-w-full">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-3 min-w-0">
           <div className="min-w-0">
-            <h2 className="text-xl font-semibold text-foreground">Panorama de {coverage.days} dias</h2>
-            <p className="mt-1 text-sm text-muted-foreground">
+            <h2 className="text-lg sm:text-xl font-semibold text-foreground break-words min-w-0">
+              Panorama de {coverage.days} dias
+            </h2>
+            <p className="mt-1 text-xs sm:text-sm text-muted-foreground break-words">
               {coverage.total} relatórios sintetizados ({coverage.daily} diários · {coverage.weekly}{" "}
               semanais) entre {coverage.firstDate} e {coverage.lastDate}.
             </p>
           </div>
-          <div className="flex shrink-0 gap-1 rounded-lg border border-border bg-card/60 p-1">
+          <div className="flex self-start sm:self-auto shrink-0 gap-1 rounded-lg border border-border bg-card/60 p-1">
             {[7, 30, 90].map((r) => (
               <button
                 key={r}
+                type="button"
                 onClick={() => setRange(r)}
                 className={cn(
-                  "rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+                  "min-h-9 md:min-h-7 inline-flex items-center justify-center rounded-md px-3 md:px-2.5 py-1 text-xs font-medium transition-colors",
                   range === r ? "bg-primary/12 text-primary" : "text-muted-foreground hover:text-foreground",
                 )}
               >
@@ -68,15 +73,16 @@ export function OverviewPanel({
           </div>
         </div>
 
-        <div className="mt-4 grid gap-4 xl:grid-cols-[1.5fr_1fr]">
-          <div className="rounded-xl border border-border bg-card/40 p-4">
-            <div className="flex flex-wrap items-center gap-2">
+        <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-[1.5fr_1fr] min-w-0">
+          <div className="rounded-xl border border-border bg-card/40 p-4 min-w-0 max-w-full">
+            <div className="flex flex-wrap items-center gap-1.5">
               {keys.map((k) => (
                 <button
                   key={k}
+                  type="button"
                   onClick={() => setActive(k)}
                   className={cn(
-                    "rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors",
+                    "min-h-9 md:min-h-7 inline-flex items-center justify-center rounded-full border px-3 md:px-2.5 py-1 text-[11px] font-medium transition-colors",
                     active === k
                       ? "border-primary/40 bg-primary/10 text-primary"
                       : "border-border text-muted-foreground hover:text-foreground",
@@ -86,7 +92,7 @@ export function OverviewPanel({
                 </button>
               ))}
             </div>
-            <div className="mt-3 flex items-baseline gap-3">
+            <div className="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
               {active !== "volume" && current === 0 ? (
                 <>
                   <span className="font-display text-3xl font-semibold text-muted-foreground/70">–</span>
@@ -119,17 +125,21 @@ export function OverviewPanel({
             </div>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-1">
-            <div className="rounded-xl border border-border bg-card/40 p-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-1 min-w-0">
+            <div className="rounded-xl border border-border bg-card/40 p-3 min-w-0">
               <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                <AlertTriangle className="size-3.5 text-warning" /> Aguardando aprovação
+                <AlertTriangle className="size-3.5 text-warning shrink-0" /> Aguardando aprovação
               </p>
               <div className="mt-2 space-y-1.5">
                 {pendingApprovals.slice(0, 4).map((r) => (
-                  <button
+                  <AppNavLink
                     key={r.id}
-                    onClick={() => onOpen(r.id)}
-                    className="flex w-full items-center gap-2 rounded-lg border border-border bg-card/60 px-2.5 py-2 text-left transition-colors hover:border-primary/40"
+                    href={buildUrlWithSearchParams(
+                      buildAppRoutePath("analytics", { tabId: "reports" }),
+                      { mode: "relatorio", report: r.id },
+                    )}
+                    onNavigate={() => onOpen(r.id)}
+                    className="flex w-full min-h-10 items-center gap-2 rounded-lg border border-border bg-card/60 px-2.5 py-2 text-left transition-colors hover:border-primary/40 min-w-0 cursor-pointer"
                   >
                     <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-foreground">
                       {r.code}
@@ -143,7 +153,7 @@ export function OverviewPanel({
                       {stageMeta[r.stage].label}
                     </span>
                     <ArrowRight className="size-3.5 shrink-0 text-muted-foreground" />
-                  </button>
+                  </AppNavLink>
                 ))}
                 {!pendingApprovals.length && (
                   <p className="text-xs text-muted-foreground">Nenhuma pendência na fila.</p>
@@ -165,8 +175,8 @@ export function OverviewPanel({
         </div>
       </section>
 
-      <section className="grid gap-4 lg:grid-cols-[1.3fr_1fr]">
-        <div className="panel rounded-2xl p-4">
+      <section className="grid grid-cols-1 gap-4 lg:grid-cols-[1.3fr_1fr] min-w-0 max-w-full">
+        <div className="panel rounded-2xl p-4 min-w-0 max-w-full">
           <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
             <Sparkles className="size-4 text-primary" /> Linha do tempo de SLA (70 dias)
           </h3>
@@ -188,12 +198,15 @@ export function OverviewPanel({
                 : `${r.code} · SLA ${r.kpis.sla.toFixed(1)}% · ${r.kpis.volume} interações`;
               return (
                 <SystemTooltip key={r.id} content={tooltipText}>
-                  <button
-                    type="button"
-                    onClick={() => onOpen(r.id)}
+                  <AppNavLink
+                    href={buildUrlWithSearchParams(
+                      buildAppRoutePath("analytics", { tabId: "reports" }),
+                      { mode: "relatorio", report: r.id },
+                    )}
+                    onNavigate={() => onOpen(r.id)}
                     aria-label={noSample ? `${r.code} Sem amostra` : `${r.code} SLA ${r.kpis.sla.toFixed(1)}%`}
                     className={cn(
-                      "h-5 w-full rounded-[3px] opacity-80 transition-all hover:scale-110 hover:opacity-100",
+                      "block h-5 w-full rounded-[3px] opacity-80 transition-all hover:scale-110 hover:opacity-100 cursor-pointer",
                       tone,
                     )}
                   />
@@ -217,9 +230,9 @@ export function OverviewPanel({
           </div>
         </div>
 
-        <div className="panel rounded-2xl p-4">
+        <div className="panel rounded-2xl p-4 min-w-0 max-w-full">
           <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
-            <Repeat2 className="size-4 text-warning" /> Temas recorrentes ({range}d)
+            <Repeat2 className="size-4 text-warning shrink-0" /> Temas recorrentes ({range}d)
           </h3>
           <div className="mt-3 space-y-2">
             {themes.map((t) => (
@@ -249,9 +262,13 @@ export function OverviewPanel({
         </div>
       </section>
 
-      <button
-        onClick={() => onOpen(latest.id)}
-        className="panel flex w-full items-center gap-3 rounded-2xl p-4 text-left transition-colors hover:border-primary/40"
+      <AppNavLink
+        href={buildUrlWithSearchParams(
+          buildAppRoutePath("analytics", { tabId: "reports" }),
+          { mode: "relatorio", report: latest.id },
+        )}
+        onNavigate={() => onOpen(latest.id)}
+        className="panel flex w-full max-w-full min-w-0 items-center gap-3 rounded-2xl p-4 text-left transition-colors hover:border-primary/40 cursor-pointer"
       >
         <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
           <Sparkles className="size-4" />
@@ -263,7 +280,7 @@ export function OverviewPanel({
           <span className="block truncate text-xs text-muted-foreground">{latest.headline}</span>
         </span>
         <ArrowRight className="size-4 shrink-0 text-muted-foreground" />
-      </button>
+      </AppNavLink>
     </div>
   );
 }

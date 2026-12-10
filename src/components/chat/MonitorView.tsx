@@ -6,7 +6,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useRef, useDeferredValue } from "react";
 import { useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { useChat } from "@/hooks/useChatState";
 import { useTabNavigation } from "@/hooks/useTabNavigation";
@@ -724,12 +724,12 @@ function AlertsSortSelect({
   const activeLabel = options.find((o) => o.id === value)?.label || "Ordenar";
 
   return (
-    <div ref={ref} className="relative min-w-[215px]">
+    <div ref={ref} className="relative w-full sm:w-auto min-w-[215px]">
       <SystemTooltip content="Ordenar lista de alertas operacionais">
         <button
           type="button"
           onClick={() => setOpen((o) => !o)}
-          className="w-full flex items-center gap-1.5 bg-card border border-border hover:border-primary/40 rounded-xl px-3 py-1.5 text-[11px] font-semibold text-foreground transition cursor-pointer"
+          className="w-full min-h-9 md:min-h-8 flex items-center gap-1.5 bg-card border border-border hover:border-primary/40 rounded-xl px-3 py-1.5 text-[11px] font-semibold text-foreground transition cursor-pointer"
         >
           <Filter className="h-3.5 w-3.5 text-primary shrink-0" />
           <span className="flex-1 text-left truncate">{activeLabel}</span>
@@ -800,12 +800,48 @@ function AlertsTab({
   const navigate = useNavigate();
 
   // Filtros e ordenação
-  const [categoryFilter, setCategoryFilter] = useState<AlertFilterCategory>("all");
-  const [selectedOperatorId, setSelectedOperatorId] = useState<string>("");
+  const ALERT_FILTER_CATEGORIES: readonly AlertFilterCategory[] = [
+    "all",
+    "critical",
+    "warning",
+    "queue",
+    "conflict",
+    "meta_window",
+    "delivery",
+    "ai_dismissed",
+  ];
+  const [categoryFilter, setCategoryFilter] = useState<AlertFilterCategory>(
+    () =>
+      readUrlSearchParam<AlertFilterCategory>("category", {
+        allowed: ALERT_FILTER_CATEGORIES,
+        fallback: "all",
+      }) || "all",
+  );
+  useSyncSearchParamWithState<AlertFilterCategory>(
+    "category",
+    categoryFilter,
+    setCategoryFilter,
+    { allowed: ALERT_FILTER_CATEGORIES, defaultValue: "all" },
+  );
+  const [selectedOperatorId, setSelectedOperatorId] = useState<string>(
+    () => readUrlSearchParam("operator") ?? "",
+  );
+  useSyncSearchParamWithState("operator", selectedOperatorId || null, (next) =>
+    setSelectedOperatorId(next || ""),
+  );
+  const alertsBasePath = buildAppRoutePath("monitor", { tabId: "alerts" });
+  const liveSpyBasePath = buildAppRoutePath("monitor", { tabId: "live" });
   const [searchQuery, setSearchQuery] = useState("");
+  const deferredSearchQuery = useDeferredValue(searchQuery);
   const [sortBy, setSortBy] = useState<AlertSortMode>("severity");
   const [compactMode, setCompactMode] = useState<boolean>(false);
   const [overridingConvId, setOverridingConvId] = useState<string | null>(null);
+  const ALERTS_PAGE_SIZE = 25;
+  const [visibleAlertsCount, setVisibleAlertsCount] = useState(ALERTS_PAGE_SIZE);
+
+  useEffect(() => {
+    setVisibleAlertsCount(ALERTS_PAGE_SIZE);
+  }, [categoryFilter, selectedOperatorId, deferredSearchQuery, sortBy]);
 
   // Estados por card: Inspeção Inline da Conversa e Sussurro de Cobrança
   const [expandedConvId, setExpandedConvId] = useState<string | null>(null);
@@ -1001,7 +1037,7 @@ function AlertsTab({
 
   // Filtragem e Ordenação da lista
   const filteredAlerts = useMemo(() => {
-    const q = searchQuery.toLowerCase().trim();
+    const q = deferredSearchQuery.toLowerCase().trim();
     const hasTag = (a: AlertItem, tag: AlertCategoryTag) =>
       Boolean(a.alertTags?.includes(tag));
 
@@ -1133,7 +1169,12 @@ function AlertsTab({
       if (a.isOverdue !== b.isOverdue) return a.isOverdue ? -1 : 1;
       return b.waitingSeconds - a.waitingSeconds;
     });
-  }, [alerts, dismissedAlerts, selectedOperatorId, categoryFilter, searchQuery, sortBy]);
+  }, [alerts, dismissedAlerts, selectedOperatorId, categoryFilter, deferredSearchQuery, sortBy]);
+
+  const visibleAlerts = useMemo(
+    () => filteredAlerts.slice(0, visibleAlertsCount),
+    [filteredAlerts, visibleAlertsCount],
+  );
 
   const handleOverrideAlert = useCallback(
     async (alert: AlertItem, action: "dismiss" | "reactivate") => {
@@ -1481,13 +1522,13 @@ function AlertsTab({
               </span>
             </div>
             {selectedOperatorId && (
-              <button
-                type="button"
-                onClick={() => setSelectedOperatorId("")}
+              <AppNavLink
+                href={buildUrlWithSearchParams(alertsBasePath, { operator: null })}
+                onNavigate={() => setSelectedOperatorId("")}
                 className="text-[10px] font-bold text-primary hover:underline cursor-pointer"
               >
                 Limpar filtro de consultor
-              </button>
+              </AppNavLink>
             )}
           </div>
 
@@ -1504,9 +1545,11 @@ function AlertsTab({
                       : `${b.operatorName} (${b.isOnline ? "Online agora" : "Offline"}) · ${b.totalAlerts} alerta(s) · Maior espera: ${formatWaitDuration(b.maxWaitMinutes)}`
                   }
                 >
-                  <button
-                    type="button"
-                    onClick={() =>
+                  <AppNavLink
+                    href={buildUrlWithSearchParams(alertsBasePath, {
+                      operator: isSelected ? null : b.operatorId,
+                    })}
+                    onNavigate={() =>
                       setSelectedOperatorId((prev) =>
                         prev === b.operatorId ? "" : b.operatorId
                       )
@@ -1597,7 +1640,7 @@ function AlertsTab({
                         )}
                       </div>
                     </div>
-                  </button>
+                  </AppNavLink>
                 </SystemTooltip>
               );
             })}
@@ -1659,11 +1702,14 @@ function AlertsTab({
             const Icon = pill.icon;
             const active = categoryFilter === pill.id;
             return (
-              <button
+              <AppNavLink
                 key={pill.id}
-                type="button"
-                onClick={() => setCategoryFilter(pill.id)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-bold transition cursor-pointer shrink-0 border ${
+                href={buildUrlWithSearchParams(alertsBasePath, {
+                  category: pill.id === "all" ? null : pill.id,
+                })}
+                isActive={active}
+                onNavigate={() => setCategoryFilter(pill.id)}
+                className={`min-h-9 md:min-h-7 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-bold whitespace-nowrap transition cursor-pointer shrink-0 border ${
                   active
                     ? "bg-primary text-primary-foreground border-primary shadow-xs"
                     : "bg-muted/40 hover:bg-muted text-muted-foreground hover:text-foreground border-border"
@@ -1682,34 +1728,35 @@ function AlertsTab({
                 >
                   {pill.count}
                 </span>
-              </button>
+              </AppNavLink>
             );
           })}
         </div>
 
         {/* Busca + Filtro de Consultor + Ordenação */}
         <div className="flex flex-wrap items-center gap-2.5">
-          <div className="relative flex-1 min-w-[230px]">
-            <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+          <div className="relative w-full sm:flex-1 sm:min-w-[230px]">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
             <input
               type="text"
               placeholder="Buscar cliente, telefone, empresa, negociação, consultor ou texto da mensagem..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full bg-muted/40 border border-border rounded-xl pl-8 pr-7 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary"
+              className="w-full h-10 md:h-8 bg-muted/40 border border-border rounded-xl pl-8 pr-7 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary"
             />
             {searchQuery && (
               <button
                 type="button"
+                aria-label="Limpar busca de alertas"
                 onClick={() => setSearchQuery("")}
-                className="absolute right-2.5 top-2 text-muted-foreground hover:text-foreground cursor-pointer"
+                className="absolute right-2 top-1/2 -translate-y-1/2 h-7 w-7 inline-flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
             )}
           </div>
 
-          <div className="w-52 shrink-0">
+          <div className="w-full sm:w-52 shrink-0">
             <LiveOperatorSelect
               value={selectedOperatorId}
               onChange={setSelectedOperatorId}
@@ -1734,8 +1781,9 @@ function AlertsTab({
           >
             <button
               type="button"
+              aria-label={compactMode ? "Desativar modo compacto" : "Ativar modo compacto"}
               onClick={() => setCompactMode((prev) => !prev)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition cursor-pointer shrink-0 ${
+              className={`min-h-9 md:min-h-8 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition cursor-pointer shrink-0 ${
                 compactMode
                   ? "bg-primary text-primary-foreground border-primary shadow-2xs"
                   : "border-border bg-card hover:bg-muted text-foreground"
@@ -1750,8 +1798,9 @@ function AlertsTab({
             <SystemTooltip content="Atualizar alertas agora">
               <button
                 type="button"
+                aria-label="Atualizar alertas agora"
                 onClick={onRefresh}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-card hover:bg-muted text-xs font-bold text-foreground transition cursor-pointer shrink-0"
+                className="min-h-9 md:min-h-8 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-card hover:bg-muted text-xs font-bold text-foreground transition cursor-pointer shrink-0"
               >
                 <RefreshCw className="h-3.5 w-3.5 text-primary" />
                 <span className="hidden md:inline">Atualizar</span>
@@ -1812,7 +1861,7 @@ function AlertsTab({
         </div>
       ) : (
         <div className={compactMode ? "space-y-2" : "space-y-3.5"}>
-          {filteredAlerts.map((alert) => {
+          {visibleAlerts.map((alert) => {
             const assignedOverride = assignedOpOverrideByConv[alert.conversationId];
             const effectiveOperatorId =
               assignedOverride?.operatorId ?? alert.operatorId ?? null;
@@ -1942,19 +1991,21 @@ function AlertsTab({
                       <span className="truncate max-w-[120px]">{effectiveOperatorName}</span>
                     </span>
                     <WaitBadge minutes={alert.waitingMinutes} isCritical={alert.isCritical} />
-                    <SystemTooltip content="Expandir conversa e detalhes completos">
-                      <button
-                        type="button"
-                        onClick={() =>
+                    <SystemTooltip content="Expandir conversa inline (ou botão do meio / Ctrl+Clique para espiar em nova guia)">
+                      <AppNavLink
+                        href={buildUrlWithSearchParams(liveSpyBasePath, {
+                          conv: alert.conversationId,
+                        })}
+                        onNavigate={() =>
                           setExpandedConvId((prev) =>
                             prev === alert.conversationId ? null : alert.conversationId,
                           )
                         }
-                        className="h-7 px-2 rounded-lg border border-border bg-card hover:bg-muted text-[11px] font-bold text-foreground transition cursor-pointer inline-flex items-center gap-1"
+                        className="min-h-9 md:min-h-7 px-2.5 md:px-2 rounded-lg border border-border bg-card hover:bg-muted text-[11px] font-bold text-foreground transition cursor-pointer inline-flex items-center gap-1"
                       >
                         <Eye className="h-3 w-3 text-primary" />
                         <span>Espiar</span>
-                      </button>
+                      </AppNavLink>
                     </SystemTooltip>
                     {alert.dismissal ? (
                       <SystemTooltip content="Reativar este alerta e devolver para a fila principal">
@@ -1962,7 +2013,7 @@ function AlertsTab({
                           type="button"
                           disabled={overridingConvId === alert.conversationId}
                           onClick={() => void handleOverrideAlert(alert, "reactivate")}
-                          className="h-7 px-2 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary border border-primary/25 text-[11px] font-bold transition cursor-pointer inline-flex items-center gap-1 disabled:opacity-50"
+                          className="min-h-9 md:min-h-7 px-2.5 md:px-2 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary border border-primary/25 text-[11px] font-bold transition cursor-pointer inline-flex items-center gap-1 disabled:opacity-50"
                         >
                           <RotateCcw className="h-3 w-3" />
                           <span>Reativar</span>
@@ -1974,7 +2025,7 @@ function AlertsTab({
                           <button
                             type="button"
                             onClick={() => setWhisperOpenConvId(alert.conversationId)}
-                            className="h-7 px-2 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary border border-primary/25 text-[11px] font-bold transition cursor-pointer inline-flex items-center gap-1"
+                            className="min-h-9 md:min-h-7 px-2.5 md:px-2 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary border border-primary/25 text-[11px] font-bold transition cursor-pointer inline-flex items-center gap-1"
                           >
                             <Megaphone className="h-3 w-3" />
                             <span>Cobrar</span>
@@ -1984,9 +2035,10 @@ function AlertsTab({
                           <SystemTooltip content="Dispensar como encerrado ou retorno futuro (isenta SLA até nova msg do cliente)">
                             <button
                               type="button"
+                              aria-label="Dispensar alerta"
                               disabled={overridingConvId === alert.conversationId}
                               onClick={() => void handleOverrideAlert(alert, "dismiss")}
-                              className="h-7 w-7 rounded-lg border border-border bg-card hover:bg-muted text-muted-foreground hover:text-primary transition cursor-pointer inline-flex items-center justify-center disabled:opacity-50"
+                              className="min-h-9 min-w-9 md:min-h-7 md:min-w-7 rounded-lg border border-border bg-card hover:bg-muted text-muted-foreground hover:text-primary transition cursor-pointer inline-flex items-center justify-center disabled:opacity-50"
                             >
                               <CheckCheck className="h-3.5 w-3.5" />
                             </button>
@@ -1997,10 +2049,11 @@ function AlertsTab({
                     <SystemTooltip content="Abrir atendimento direto no Chat">
                       <AppNavLink
                         href={`/chat/${encodeURIComponent(alert.conversationId)}`}
+                        aria-label="Abrir atendimento direto no Chat"
                         onNavigate={() => {
                           void openConversationInChat(alert.conversationId);
                         }}
-                        className="h-7 w-7 rounded-lg border border-border bg-card hover:bg-muted text-muted-foreground hover:text-primary transition cursor-pointer inline-flex items-center justify-center"
+                        className="min-h-9 min-w-9 md:min-h-7 md:min-w-7 rounded-lg border border-border bg-card hover:bg-muted text-muted-foreground hover:text-primary transition cursor-pointer inline-flex items-center justify-center"
                       >
                         <ExternalLink className="h-3 w-3" />
                       </AppNavLink>
@@ -2459,20 +2512,22 @@ function AlertsTab({
                       onNavigate={() => {
                         void openConversationInChat(alert.conversationId);
                       }}
-                      className="inline-flex items-center justify-center gap-1.5 text-xs font-bold text-primary-foreground bg-primary hover:bg-primary/90 px-3.5 py-2 rounded-xl transition shadow-xs cursor-pointer"
+                      className="min-h-9 inline-flex items-center justify-center gap-1.5 text-xs font-bold text-primary-foreground bg-primary hover:bg-primary/90 px-3.5 py-2 rounded-xl transition shadow-xs cursor-pointer"
                     >
                       <MessageSquare className="h-3.5 w-3.5" />
                       Abrir no Chat
                     </AppNavLink>
 
-                    <button
-                      type="button"
-                      onClick={() =>
+                    <AppNavLink
+                      href={buildUrlWithSearchParams(liveSpyBasePath, {
+                        conv: alert.conversationId,
+                      })}
+                      onNavigate={() =>
                         setExpandedConvId((prev) =>
                           prev === alert.conversationId ? null : alert.conversationId
                         )
                       }
-                      className={`inline-flex items-center justify-center gap-1.5 text-xs font-bold px-3.5 py-2 rounded-xl border transition cursor-pointer ${
+                      className={`min-h-9 inline-flex items-center justify-center gap-1.5 text-xs font-bold px-3.5 py-2 rounded-xl border transition cursor-pointer ${
                         isExpanded
                           ? "bg-primary/10 text-primary border-primary/30"
                           : "bg-card hover:bg-muted text-foreground border-border"
@@ -2480,7 +2535,7 @@ function AlertsTab({
                     >
                       <Eye className="h-3.5 w-3.5 text-primary" />
                       {isExpanded ? "Ocultar Conversa" : "Espiar Conversa"}
-                    </button>
+                    </AppNavLink>
 
                     {alert.dismissal ? (
                       <SystemTooltip content="Reativar este alerta e devolvê-lo para a fila principal de monitoramento">
@@ -2488,7 +2543,7 @@ function AlertsTab({
                           type="button"
                           disabled={overridingConvId === alert.conversationId}
                           onClick={() => void handleOverrideAlert(alert, "reactivate")}
-                          className="inline-flex items-center justify-center gap-1.5 text-xs font-bold px-3.5 py-2 rounded-xl border border-primary/30 bg-primary/10 hover:bg-primary/20 text-primary transition cursor-pointer disabled:opacity-50"
+                          className="min-h-9 inline-flex items-center justify-center gap-1.5 text-xs font-bold px-3.5 py-2 rounded-xl border border-primary/30 bg-primary/10 hover:bg-primary/20 text-primary transition cursor-pointer disabled:opacity-50"
                         >
                           <RotateCcw className="h-3.5 w-3.5" />
                           {overridingConvId === alert.conversationId
@@ -2520,7 +2575,7 @@ function AlertsTab({
                               }
                             }
                           }}
-                          className={`inline-flex items-center justify-center gap-1.5 text-xs font-bold px-3.5 py-2 rounded-xl border transition cursor-pointer ${
+                          className={`min-h-9 inline-flex items-center justify-center gap-1.5 text-xs font-bold px-3.5 py-2 rounded-xl border transition cursor-pointer ${
                             isWhisperOpen
                               ? "bg-primary text-primary-foreground border-primary shadow-xs"
                               : "bg-card hover:bg-muted text-foreground border-border"
@@ -2542,7 +2597,7 @@ function AlertsTab({
                               type="button"
                               disabled={overridingConvId === alert.conversationId}
                               onClick={() => void handleOverrideAlert(alert, "dismiss")}
-                              className="inline-flex items-center justify-center gap-1.5 text-xs font-bold px-3 py-2 rounded-xl border border-border bg-card hover:bg-muted text-muted-foreground hover:text-foreground transition cursor-pointer disabled:opacity-50"
+                              className="min-h-9 inline-flex items-center justify-center gap-1.5 text-xs font-bold px-3 py-2 rounded-xl border border-border bg-card hover:bg-muted text-muted-foreground hover:text-foreground transition cursor-pointer disabled:opacity-50"
                             >
                               <CheckCheck className="h-3.5 w-3.5 text-primary" />
                               {overridingConvId === alert.conversationId
@@ -2570,7 +2625,7 @@ function AlertsTab({
                               search: { from: "crm" },
                             })
                           }
-                          className="inline-flex items-center justify-center gap-1.5 text-xs font-bold text-foreground bg-muted/60 hover:bg-muted border border-border px-3.5 py-2 rounded-xl transition cursor-pointer"
+                          className="min-h-9 inline-flex items-center justify-center gap-1.5 text-xs font-bold text-foreground bg-muted/60 hover:bg-muted border border-border px-3.5 py-2 rounded-xl transition cursor-pointer"
                         >
                           <Briefcase className="h-3.5 w-3.5 text-primary" />
                           Ver Negociação no CRM
@@ -2582,7 +2637,7 @@ function AlertsTab({
                           href={alert.crmCardUrl}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex items-center justify-center gap-1.5 text-xs font-bold text-foreground bg-muted/60 hover:bg-muted border border-border px-3.5 py-2 rounded-xl transition"
+                          className="min-h-9 inline-flex items-center justify-center gap-1.5 text-xs font-bold text-foreground bg-muted/60 hover:bg-muted border border-border px-3.5 py-2 rounded-xl transition"
                         >
                           <ExternalLink className="h-3.5 w-3.5 text-primary" />
                           Ver no CRM
@@ -2590,7 +2645,7 @@ function AlertsTab({
                       </SystemTooltip>
                     ) : (
                       <SystemTooltip content="Nenhuma negociação ativa vinculada a este atendimento no CRM">
-                        <span className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-muted-foreground bg-muted/40 border border-border px-3 py-2 rounded-xl opacity-65 select-none">
+                        <span className="min-h-9 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-muted-foreground bg-muted/40 border border-border px-3 py-2 rounded-xl opacity-65 select-none">
                           <Briefcase className="h-3.5 w-3.5" />
                           Sem Card no CRM
                         </span>
@@ -2792,6 +2847,20 @@ function AlertsTab({
               </div>
             );
           })}
+
+          {filteredAlerts.length > visibleAlertsCount && (
+            <div className="pt-2 flex justify-center">
+              <button
+                type="button"
+                onClick={() =>
+                  setVisibleAlertsCount((prev) => prev + ALERTS_PAGE_SIZE)
+                }
+                className="min-h-10 px-4 py-2 rounded-xl border border-border bg-card hover:bg-muted text-xs font-extrabold text-foreground transition cursor-pointer shadow-soft"
+              >
+                Carregar mais alertas (+{filteredAlerts.length - visibleAlertsCount})
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -2869,20 +2938,28 @@ function OperatorsTab({
               
               {/* Botões de Ação */}
               <div className="flex items-center gap-2 mt-1">
-                <button
-                  onClick={() => setExpandedOperatorId(isExpanded ? null : op.operatorId)}
+                <AppNavLink
+                  href={buildUrlWithSearchParams(
+                    buildAppRoutePath("monitor", { tabId: "operators" }),
+                    { operator: op.operatorId, occurrences: isExpanded ? null : "1" },
+                  )}
+                  onNavigate={() => setExpandedOperatorId(isExpanded ? null : op.operatorId)}
                   className="inline-flex items-center justify-center gap-1 text-[11px] font-extrabold text-primary hover:text-primary-hover bg-primary/10 hover:bg-primary/15 px-3 py-1.5 rounded-lg transition cursor-pointer"
                 >
                   <ClipboardCheck className="h-3.5 w-3.5" />
                   {isExpanded ? "Fechar Ocorrências" : "Ver Ocorrências"}
-                </button>
-                <button
-                  onClick={() => onOpenHistory(op.operatorId, op.operatorName)}
+                </AppNavLink>
+                <AppNavLink
+                  href={buildUrlWithSearchParams(
+                    buildAppRoutePath("monitor", { tabId: "operators" }),
+                    { historyOp: op.operatorId },
+                  )}
+                  onNavigate={() => onOpenHistory(op.operatorId, op.operatorName)}
                   className="inline-flex items-center justify-center gap-1 text-[11px] font-extrabold text-foreground hover:bg-muted border border-border px-3 py-1.5 rounded-lg transition cursor-pointer"
                 >
                   <Clock className="h-3.5 w-3.5 text-muted-foreground" />
                   Ver Histórico
-                </button>
+                </AppNavLink>
               </div>
             </div>
 
@@ -2913,7 +2990,9 @@ function OperatorsTab({
               
               {/* Row 1: Hoje */}
               <div className="col-span-3 grid grid-cols-3 items-center py-1 hover:bg-muted/30 rounded-md">
-                <span className="font-bold text-foreground text-xs" title="Hoje">{op.avgResponseTimeFormatted}</span>
+                <SystemTooltip content="Hoje">
+                  <span className="font-bold text-foreground text-xs">{op.avgResponseTimeFormatted}</span>
+                </SystemTooltip>
                 <span className={`font-bold text-xs ${op.overdueCount > 0 ? "text-primary font-extrabold animate-pulse" : "text-foreground"}`}>{op.overdueCount}</span>
                 <span className="font-bold text-foreground text-xs flex items-center justify-center gap-1">
                   <span>{satisfiedPct}%</span>
@@ -2923,7 +3002,9 @@ function OperatorsTab({
               
               {/* Row 2: vs Semana */}
               <div className="col-span-3 grid grid-cols-3 items-center py-1 hover:bg-muted/30 rounded-md text-muted-foreground">
-                <span className="text-[11px] font-medium" title="Média da Semana">{op.avgResponseTimeLastWeekFormatted || "–"}</span>
+                <SystemTooltip content="Média da Semana">
+                  <span className="text-[11px] font-medium">{op.avgResponseTimeLastWeekFormatted || "–"}</span>
+                </SystemTooltip>
                 <span className="text-[11px] font-medium">{op.overdueCountLastWeek ?? 0}</span>
                 <span className="text-[11px] font-medium flex items-center justify-center gap-1">
                   <span>{op.satisfiedPctLastWeek ?? 0}%</span>
@@ -2933,7 +3014,9 @@ function OperatorsTab({
               
               {/* Row 3: vs Mês */}
               <div className="col-span-3 grid grid-cols-3 items-center py-1 hover:bg-muted/30 rounded-md text-muted-foreground">
-                <span className="text-[11px] font-medium" title="Média do Mês">{op.avgResponseTimeLastMonthFormatted || "–"}</span>
+                <SystemTooltip content="Média do Mês">
+                  <span className="text-[11px] font-medium">{op.avgResponseTimeLastMonthFormatted || "–"}</span>
+                </SystemTooltip>
                 <span className="text-[11px] font-medium">{op.overdueCountLastMonth ?? 0}</span>
                 <span className="text-[11px] font-medium flex items-center justify-center gap-1">
                   <span>{op.satisfiedPctLastMonth ?? 0}%</span>
@@ -2962,10 +3045,14 @@ function OperatorsTab({
                   ) : (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pb-2">
                       {operatorAudits.slice(0, 4).map((audit) => (
-                        <div 
+                        <AppNavLink
                           key={audit.id}
-                          onClick={() => onSelectAudit(audit.id)}
-                          className="p-4 rounded-xl border border-border bg-card hover:bg-muted/30 transition cursor-pointer flex flex-col gap-2 relative group"
+                          href={buildUrlWithSearchParams(
+                            buildAppRoutePath("monitor", { tabId: "audits" }),
+                            { audit: audit.id },
+                          )}
+                          onNavigate={() => onSelectAudit(audit.id)}
+                          className="p-4 rounded-xl border border-border bg-card hover:bg-muted/30 transition cursor-pointer flex flex-col gap-2 relative group text-left"
                         >
                           <div className="flex items-center justify-between gap-2">
                             <div className="flex items-center gap-2">
@@ -2993,7 +3080,7 @@ function OperatorsTab({
                               </div>
                             )}
                           </div>
-                        </div>
+                        </AppNavLink>
                       ))}
                     </div>
                   )}
@@ -3056,14 +3143,16 @@ function AuditsSortSelect({
   const current = options.find((o) => o.id === value) ?? options[0];
 
   return (
-    <div ref={ref} className="relative shrink-0">
+    <div ref={ref} className="relative w-full sm:w-auto shrink-0">
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className="flex items-center gap-1.5 bg-muted/50 hover:bg-muted border border-border rounded-xl px-3 py-1.5 text-[11px] font-bold text-foreground transition cursor-pointer"
+        className="w-full sm:w-auto min-h-9 md:min-h-8 flex items-center justify-between sm:justify-start gap-1.5 bg-muted/50 hover:bg-muted border border-border rounded-xl px-3 py-1.5 text-[11px] font-bold text-foreground transition cursor-pointer"
       >
-        <Filter className="h-3.5 w-3.5 text-primary shrink-0" />
-        <span className="truncate max-w-[165px]">{current.label}</span>
+        <span className="flex items-center gap-1.5 min-w-0">
+          <Filter className="h-3.5 w-3.5 text-primary shrink-0" />
+          <span className="truncate max-w-[200px] sm:max-w-[165px]">{current.label}</span>
+        </span>
         <ChevronDown className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
       </button>
 
@@ -3140,11 +3229,57 @@ function AuditsTab({
   const [lastRefresh, setLastRefresh] = useState<Date | null>(null);
 
   // ── Filtros Executivos & Layout Compacto ──────────────────────────────────
-  const [periodFilter, setPeriodFilter] = useState<"all" | "today" | "7d" | "30d">("all");
+  const AUDIT_PERIODS = ["all", "today", "7d", "30d"] as const;
+  const AUDIT_STATUSES = ["done", "pending", "error"] as const;
+  const AUDIT_QUALITIES: readonly AuditQualityFilter[] = [
+    "all",
+    "critical",
+    "frustrated",
+    "with_flags",
+    "no_followup",
+    "long_gap",
+    "missed_objection",
+    "excellent",
+    "pending_review",
+    "reviewed",
+    "likely_test",
+  ];
+  const auditsTabBasePath = buildAppRoutePath("monitor", { tabId: "audits" });
+  const [periodFilter, setPeriodFilter] = useState<"all" | "today" | "7d" | "30d">(
+    () =>
+      readUrlSearchParam<"all" | "today" | "7d" | "30d">("period", {
+        allowed: AUDIT_PERIODS,
+        fallback: "all",
+      }) || "all",
+  );
+  useSyncSearchParamWithState("period", periodFilter, setPeriodFilter, {
+    allowed: AUDIT_PERIODS,
+    defaultValue: "all",
+  });
   const [dateFilter, setDateFilter] = useState("");
   const [operatorIdFilter, setOperatorIdFilter] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"done" | "pending" | "error">("done");
-  const [qualityFilter, setQualityFilter] = useState<AuditQualityFilter>("all");
+  const [statusFilter, setStatusFilter] = useState<"done" | "pending" | "error">(
+    () =>
+      readUrlSearchParam<"done" | "pending" | "error">("status", {
+        allowed: AUDIT_STATUSES,
+        fallback: "done",
+      }) || "done",
+  );
+  useSyncSearchParamWithState("status", statusFilter, setStatusFilter, {
+    allowed: AUDIT_STATUSES,
+    defaultValue: "done",
+  });
+  const [qualityFilter, setQualityFilter] = useState<AuditQualityFilter>(
+    () =>
+      readUrlSearchParam<AuditQualityFilter>("quality", {
+        allowed: AUDIT_QUALITIES,
+        fallback: "all",
+      }) || "all",
+  );
+  useSyncSearchParamWithState<AuditQualityFilter>("quality", qualityFilter, setQualityFilter, {
+    allowed: AUDIT_QUALITIES,
+    defaultValue: "all",
+  });
   const [searchQuery, setSearchQuery] = useState("");
   const [sortBy, setSortBy] = useState<AuditSortOption>("recent");
   const [compactTop, setCompactTop] = useState(false);
@@ -4292,7 +4427,7 @@ function AuditsTab({
         {/* Linha Superior: Status Tabs + Período Rápido + Data + Memória IA + Limpar Testes + Ações */}
         <div className="flex items-center gap-2 flex-wrap">
           {/* Abas de Status com Contadores Reais */}
-          <div className="flex items-center gap-1 bg-muted/50 rounded-xl p-1 shrink-0">
+          <div className="flex items-center gap-1 bg-muted/50 rounded-xl p-1 shrink-0 overflow-x-auto scrollbar-none max-w-full">
             {(
               [
                 {
@@ -4318,14 +4453,18 @@ function AuditsTab({
               const Icon = s.icon;
               const active = statusFilter === s.id;
               return (
-                <button
+                <AppNavLink
                   key={s.id}
-                  type="button"
-                  onClick={() => {
+                  href={buildUrlWithSearchParams(auditsTabBasePath, {
+                    status: s.id === "done" ? null : s.id,
+                    audit: null,
+                  })}
+                  isActive={active}
+                  onNavigate={() => {
                     setStatusFilter(s.id);
                     setSelected(null);
                   }}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer flex items-center gap-1.5 ${
+                  className={`min-h-9 md:min-h-7 px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap shrink-0 transition cursor-pointer flex items-center gap-1.5 ${
                     active
                       ? "bg-card shadow-sm text-foreground border border-border/60"
                       : "text-muted-foreground hover:text-foreground"
@@ -4348,7 +4487,7 @@ function AuditsTab({
                   >
                     {s.count}
                   </span>
-                </button>
+                </AppNavLink>
               );
             })}
           </div>
@@ -4365,21 +4504,24 @@ function AuditsTab({
             ).map((p) => {
               const active = !dateFilter && periodFilter === p.id;
               return (
-                <button
+                <AppNavLink
                   key={p.id}
-                  type="button"
-                  onClick={() => {
+                  href={buildUrlWithSearchParams(auditsTabBasePath, {
+                    period: p.id === "all" ? null : p.id,
+                  })}
+                  isActive={active}
+                  onNavigate={() => {
                     setDateFilter("");
                     setPeriodFilter(p.id);
                   }}
-                  className={`px-2 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                  className={`min-h-9 md:min-h-7 inline-flex items-center px-2.5 md:px-2 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap transition cursor-pointer ${
                     active
                       ? "bg-primary text-primary-foreground shadow-xs"
                       : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
                   {p.label}
-                </button>
+                </AppNavLink>
               );
             })}
           </div>
@@ -4405,7 +4547,7 @@ function AuditsTab({
                   type="button"
                   onClick={handleDismissAllDetectedTests}
                   disabled={dismissingAllTests}
-                  className="inline-flex items-center gap-1.5 text-[11px] font-bold text-primary bg-primary/10 hover:bg-primary/15 border border-primary/25 px-2.5 py-1.5 rounded-xl transition cursor-pointer disabled:opacity-50"
+                  className="min-h-9 md:min-h-7 inline-flex items-center gap-1.5 text-[11px] font-bold text-primary bg-primary/10 hover:bg-primary/15 border border-primary/25 px-2.5 py-1.5 rounded-xl whitespace-nowrap transition cursor-pointer disabled:opacity-50"
                 >
                   {dismissingAllTests ? (
                     <RefreshCw className="h-3.5 w-3.5 animate-spin" />
@@ -4423,7 +4565,7 @@ function AuditsTab({
               <button
                 type="button"
                 onClick={() => setLearnedDrawerOpen((o) => !o)}
-                className={`inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1.5 rounded-xl border transition cursor-pointer ${
+                className={`min-h-9 md:min-h-7 inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1.5 rounded-xl border whitespace-nowrap transition cursor-pointer ${
                   learnedDrawerOpen
                     ? "bg-primary text-primary-foreground border-primary"
                     : "bg-muted/50 hover:bg-muted text-foreground border-border"
@@ -4468,7 +4610,7 @@ function AuditsTab({
                 type="button"
                 onClick={() => handleScanAndEnqueue(false)}
                 disabled={scanningEligible}
-                className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-primary-foreground bg-primary hover:opacity-95 px-3 py-1.5 rounded-xl shadow-xs transition cursor-pointer disabled:opacity-50"
+                className="min-h-9 md:min-h-7 inline-flex items-center gap-1.5 text-[11px] font-extrabold text-primary-foreground bg-primary hover:opacity-95 px-3 py-1.5 rounded-xl whitespace-nowrap shadow-xs transition cursor-pointer disabled:opacity-50"
               >
                 {scanningEligible ? (
                   <RefreshCw className="h-3.5 w-3.5 animate-spin" />
@@ -4486,9 +4628,10 @@ function AuditsTab({
 
             <button
               type="button"
+              aria-label="Atualizar auditorias"
               onClick={() => fetchAudits(false)}
               disabled={loading}
-              className="inline-flex items-center gap-1.5 text-[11px] font-bold text-foreground bg-muted/50 hover:bg-muted border border-border px-2.5 py-1.5 rounded-xl transition cursor-pointer disabled:opacity-40"
+              className="min-h-9 md:min-h-7 inline-flex items-center gap-1.5 text-[11px] font-bold text-foreground bg-muted/50 hover:bg-muted border border-border px-2.5 py-1.5 rounded-xl transition cursor-pointer disabled:opacity-40"
             >
               <RefreshCw className={`h-3.5 w-3.5 text-primary ${loading ? "animate-spin" : ""}`} />
               <span className="hidden sm:inline">Atualizar</span>
@@ -4649,11 +4792,14 @@ function AuditsTab({
                 const Icon = pill.icon;
                 const active = qualityFilter === pill.id;
                 return (
-                  <button
+                  <AppNavLink
                     key={pill.id}
-                    type="button"
-                    onClick={() => setQualityFilter(pill.id)}
-                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-xl text-[10px] font-bold transition cursor-pointer shrink-0 border ${
+                    href={buildUrlWithSearchParams(auditsTabBasePath, {
+                      quality: pill.id === "all" ? null : pill.id,
+                    })}
+                    isActive={active}
+                    onNavigate={() => setQualityFilter(pill.id)}
+                    className={`min-h-9 md:min-h-7 inline-flex items-center gap-1 px-2.5 md:px-2 py-1 rounded-xl text-[10px] font-bold whitespace-nowrap transition cursor-pointer shrink-0 border ${
                       active
                         ? "bg-primary text-primary-foreground border-primary shadow-xs"
                         : "bg-muted/40 hover:bg-muted text-muted-foreground hover:text-foreground border-border"
@@ -4672,26 +4818,28 @@ function AuditsTab({
                     >
                       {pill.count}
                     </span>
-                  </button>
+                  </AppNavLink>
                 );
               })}
             </div>
 
-            <div className="flex items-center gap-2 ml-auto flex-1 min-w-[260px] justify-end">
-              <div className="relative flex-1 max-w-xs min-w-[160px]">
-                <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-muted-foreground" />
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 ml-auto w-full sm:w-auto sm:flex-1 sm:min-w-[260px] sm:justify-end">
+              <div className="relative w-full sm:flex-1 sm:max-w-xs sm:min-w-[160px]">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
                 <input
                   type="text"
                   placeholder="Buscar cliente, consultor, resumo..."
+                  aria-label="Buscar auditoria por cliente, consultor ou resumo"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full bg-muted/40 border border-border rounded-xl pl-8 pr-6 py-1 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary"
+                  className="w-full sm:flex-1 h-10 md:h-8 bg-muted/40 border border-border rounded-xl pl-8 pr-7 py-1 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary"
                 />
                 {searchQuery && (
                   <button
                     type="button"
+                    aria-label="Limpar busca de auditorias"
                     onClick={() => setSearchQuery("")}
-                    className="absolute right-2 top-1.5 text-muted-foreground hover:text-foreground cursor-pointer"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 h-7 w-7 inline-flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -4818,14 +4966,29 @@ function AuditsTab({
                 audit.performanceScore !== null && audit.performanceScore < 60;
               const dealVal = Number(audit.deal?.value ?? 0);
 
+              const auditHref = buildUrlWithSearchParams(
+                buildAppRoutePath("monitor", { tabId: "audits" }),
+                { audit: audit.id },
+              );
+
               return (
                 <div
                   key={audit.id}
-                  onClick={() => {
+                  onClick={(e) => {
+                    if ((e.target as HTMLElement | null)?.closest("button, a")) return;
+                    if (handleModifiedNewTabClick(e, auditHref)) return;
                     setSelected(audit);
                     setInspectOpen(false);
                     setWhisperOpen(false);
                     if (onSelectAudit) onSelectAudit(audit.id);
+                  }}
+                  onMouseDown={(e) => {
+                    if ((e.target as HTMLElement | null)?.closest("button, a")) return;
+                    handleMiddleClickMouseDown(e, auditHref);
+                  }}
+                  onAuxClick={(e) => {
+                    if ((e.target as HTMLElement | null)?.closest("button, a")) return;
+                    handleMiddleClickAuxOpen(e, auditHref);
                   }}
                   role="button"
                   tabIndex={0}
@@ -4965,14 +5128,20 @@ function AuditsTab({
                     </p>
                   </div>
                   {filteredAudits.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setSelected(filteredAudits[0])}
+                    <AppNavLink
+                      href={buildUrlWithSearchParams(
+                        buildAppRoutePath("monitor", { tabId: "audits" }),
+                        { audit: filteredAudits[0].id },
+                      )}
+                      onNavigate={() => {
+                        setSelected(filteredAudits[0]);
+                        if (onSelectAudit) onSelectAudit(filteredAudits[0].id);
+                      }}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-primary/10 hover:bg-primary/15 text-primary border border-primary/20 text-[11px] font-extrabold transition cursor-pointer"
                     >
                       <Eye className="h-3.5 w-3.5" />
                       <span>Inspecionar 1ª Auditoria</span>
-                    </button>
+                    </AppNavLink>
                   )}
                 </div>
 
@@ -5162,9 +5331,12 @@ function AuditsTab({
               >
                 {/* Barra de Topo: Voltar ao Overview + Descartar Teste + Reauditar */}
                 <div className="flex items-center justify-between gap-2 pb-2 border-b border-border flex-wrap">
-                  <button
-                    type="button"
-                    onClick={() => {
+                  <AppNavLink
+                    href={buildUrlWithSearchParams(
+                      buildAppRoutePath("monitor", { tabId: "audits" }),
+                      { audit: null },
+                    )}
+                    onNavigate={() => {
                       setSelected(null);
                       if (onSelectAudit) onSelectAudit(null);
                     }}
@@ -5172,7 +5344,7 @@ function AuditsTab({
                   >
                     <ArrowLeft className="h-3.5 w-3.5 text-primary" />
                     <span>Voltar ao Overview da Diretoria</span>
-                  </button>
+                  </AppNavLink>
 
                   <div className="flex items-center gap-2 flex-wrap">
                     <SystemTooltip content="Remover este atendimento caso seja apenas um teste interno (recalcula o score do consultor)">
@@ -5535,9 +5707,12 @@ function AuditsTab({
 
                 {/* Barra de Ações Diretas da Diretoria (Espiar Transcrição + Sussurro ao Consultor) */}
                 <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
+                  <AppNavLink
+                    href={buildUrlWithSearchParams(
+                      buildAppRoutePath("monitor", { tabId: "live" }),
+                      { conv: selected.conversationId },
+                    )}
+                    onNavigate={() => {
                       const next = !inspectOpen;
                       setInspectOpen(next);
                       if (next && !fullHistoryByConv[selected.conversationId]) {
@@ -5560,7 +5735,7 @@ function AuditsTab({
                             0
                           } msgs)`}
                     </span>
-                  </button>
+                  </AppNavLink>
 
                   <button
                     type="button"
@@ -7329,13 +7504,35 @@ function LiveTab({
   const [interveningConvId, setInterveningConvId] = useState<string | null>(null);
 
   // Filtros
+  const LIVE_SIDEBAR_FILTERS: readonly LiveSidebarFilter[] = [
+    "active",
+    "waiting",
+    "unstarted",
+    "all",
+  ];
+  const liveBasePath = buildAppRoutePath("monitor", { tabId: "live" });
   const [searchTerm, setSearchTerm] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [dateFilter, setDateFilter] = useState(""); // YYYY-MM-DD
-  const [opIdFilter, setOpIdFilter] = useState(""); // operatorId
+  const [opIdFilter, setOpIdFilter] = useState<string>(
+    () => readUrlSearchParam("operator") ?? "",
+  ); // operatorId
+  useSyncSearchParamWithState("operator", opIdFilter || null, (next) =>
+    setOpIdFilter(next || ""),
+  );
   const [sectorIdFilter, setSectorIdFilter] = useState(""); // sectorId
   const [pipelineFilter, setPipelineFilter] = useState(""); // "" | "__with_deal__" | pipelineId
-  const [sidebarFilter, setSidebarFilter] = useState<LiveSidebarFilter>("active");
+  const [sidebarFilter, setSidebarFilter] = useState<LiveSidebarFilter>(
+    () =>
+      readUrlSearchParam<LiveSidebarFilter>("filter", {
+        allowed: LIVE_SIDEBAR_FILTERS,
+        fallback: "active",
+      }) || "active",
+  );
+  useSyncSearchParamWithState<LiveSidebarFilter>("filter", sidebarFilter, setSidebarFilter, {
+    allowed: LIVE_SIDEBAR_FILTERS,
+    defaultValue: "active",
+  });
 
   // Cache leve de nomes de funis conhecidos para não perder o label do chip quando o recorte zera
   const [knownPipelines, setKnownPipelines] = useState<Record<string, string>>({});
@@ -7915,12 +8112,14 @@ function LiveTab({
             ).map((pill) => {
               const active = sidebarFilter === pill.id;
               return (
-                <motion.button
+                <MotionAppNavLink
                   key={pill.id}
-                  type="button"
+                  href={buildUrlWithSearchParams(liveBasePath, {
+                    filter: pill.id === "active" ? null : pill.id,
+                  })}
                   whileHover={{ scale: 1.02 }}
                   whileTap={{ scale: 0.96 }}
-                  onClick={() => setSidebarFilter(pill.id)}
+                  onNavigate={() => setSidebarFilter(pill.id)}
                   className={`flex flex-col items-center justify-center py-1 px-1 rounded-lg text-[10px] font-bold transition-all duration-200 cursor-pointer ${
                     active
                       ? "bg-card text-primary shadow-xs border border-primary/25"
@@ -7939,7 +8138,7 @@ function LiveTab({
                   >
                     {pill.count}
                   </span>
-                </motion.button>
+                </MotionAppNavLink>
               );
             })}
           </div>
@@ -8014,16 +8213,16 @@ function LiveTab({
               exit={{ opacity: 0, height: 0 }}
               className="px-2.5 pt-2 shrink-0 overflow-hidden"
             >
-              <motion.button
-                type="button"
+              <MotionAppNavLink
+                href={buildUrlWithSearchParams(liveBasePath, { conv: null })}
                 whileHover={{ scale: 1.01 }}
                 whileTap={{ scale: 0.98 }}
-                onClick={() => setSelectedConvId(null)}
+                onNavigate={() => setSelectedConvId(null)}
                 className="w-full flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-xl bg-primary/10 hover:bg-primary/15 text-primary border border-primary/20 text-[11px] font-extrabold transition-all cursor-pointer"
               >
                 <LayoutDashboard className="h-3.5 w-3.5" />
                 Ver Cockpit Executivo Ao Vivo
-              </motion.button>
+              </MotionAppNavLink>
             </motion.div>
           )}
         </AnimatePresence>
@@ -8215,13 +8414,13 @@ function LiveTab({
                   Nenhum atendimento neste filtro
                 </span>
                 {sidebarFilter !== "all" && filterCounts.allCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setSidebarFilter("all")}
+                  <AppNavLink
+                    href={buildUrlWithSearchParams(liveBasePath, { filter: "all" })}
+                    onNavigate={() => setSidebarFilter("all")}
                     className="text-[11px] font-bold text-primary hover:underline cursor-pointer mt-1"
                   >
                     Ver todos os {filterCounts.allCount} registros da carteira
-                  </button>
+                  </AppNavLink>
                 )}
               </div>
             )}
@@ -8277,15 +8476,15 @@ function LiveTab({
               <div className="px-5 py-3 border-b border-line bg-card flex flex-wrap items-center justify-between gap-3 shrink-0">
                 <div className="flex items-center gap-3 min-w-0">
                   <SystemTooltip content="Voltar ao Cockpit Executivo Ao Vivo">
-                    <motion.button
-                      type="button"
+                    <MotionAppNavLink
+                      href={buildUrlWithSearchParams(liveBasePath, { conv: null })}
                       whileHover={{ scale: 1.05 }}
                       whileTap={{ scale: 0.94 }}
-                      onClick={() => setSelectedConvId(null)}
+                      onNavigate={() => setSelectedConvId(null)}
                       className="h-8 w-8 rounded-xl border border-border bg-muted/40 hover:bg-muted flex items-center justify-center text-foreground transition cursor-pointer shrink-0"
                     >
                       <ArrowLeft className="h-4 w-4" />
-                    </motion.button>
+                    </MotionAppNavLink>
                   </SystemTooltip>
 
                   <Avatar
@@ -8382,7 +8581,10 @@ function LiveTab({
                   {/* Se estiver em triagem com a IA, botão adicional para abrir no módulo da IA */}
                   {selectedConv.queueState === "automacao" && (
                     <MotionAppNavLink
-                      href={buildAppRoutePath("valentina", { tabId: "sdr" })}
+                      href={buildUrlWithSearchParams(
+                        buildAppRoutePath("valentina", { tabId: "sdr" }),
+                        { view: "live", conversationId: selectedConv.id },
+                      )}
                       whileHover={{ scale: 1.02 }}
                       whileTap={{ scale: 0.97 }}
                       onNavigate={() => {
@@ -8718,7 +8920,19 @@ function LiveExecutiveOverview({
   interveningConvId: string | null;
   onInspectDeal: (dealId: string) => void;
 }) {
-  const [radarMode, setRadarMode] = useState<LiveRadarMode>("waiting");
+  const LIVE_RADAR_MODES: readonly LiveRadarMode[] = ["waiting", "failed", "expiring"];
+  const liveOverviewBasePath = buildAppRoutePath("monitor", { tabId: "live" });
+  const [radarMode, setRadarMode] = useState<LiveRadarMode>(
+    () =>
+      readUrlSearchParam<LiveRadarMode>("radar", {
+        allowed: LIVE_RADAR_MODES,
+        fallback: "waiting",
+      }) || "waiting",
+  );
+  useSyncSearchParamWithState<LiveRadarMode>("radar", radarMode, setRadarMode, {
+    allowed: LIVE_RADAR_MODES,
+    defaultValue: "waiting",
+  });
 
   if (loading && !hasData) {
     return (
@@ -8839,11 +9053,14 @@ function LiveExecutiveOverview({
       {/* Linha 1: 4 Cards de Pulso Executivo com animações Framer Motion */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
         {/* Card 1: Aguardando Resposta */}
-        <motion.button
-          type="button"
+        <MotionAppNavLink
+          href={buildUrlWithSearchParams(liveOverviewBasePath, {
+            filter: "waiting",
+            radar: "waiting",
+          })}
           whileHover={{ y: -2, scale: 1.005 }}
           whileTap={{ scale: 0.985 }}
-          onClick={() => {
+          onNavigate={() => {
             onSelectSidebarFilter("waiting");
             setRadarMode("waiting");
           }}
@@ -8872,14 +9089,14 @@ function LiveExecutiveOverview({
               ? `Maior espera agora: ${formatWaitDuration(maxWaitMinutes)}`
               : "Nenhum cliente aguardando resposta"}
           </p>
-        </motion.button>
+        </MotionAppNavLink>
 
         {/* Card 2: Em Atendimento Hoje + Fila/IA */}
-        <motion.button
-          type="button"
+        <MotionAppNavLink
+          href={buildUrlWithSearchParams(liveOverviewBasePath, { filter: null })}
           whileHover={{ y: -2, scale: 1.005 }}
           whileTap={{ scale: 0.985 }}
-          onClick={() => onSelectSidebarFilter("active")}
+          onNavigate={() => onSelectSidebarFilter("active")}
           className="text-left bg-card rounded-2xl p-4 border border-border hover:border-primary/40 shadow-soft transition-colors cursor-pointer flex flex-col justify-between gap-2"
         >
           <div className="flex items-center justify-between">
@@ -8900,14 +9117,14 @@ function LiveExecutiveOverview({
             Fila ativa: <strong className="text-foreground">{unassignedWaitingCount}</strong> · Triagem{" "}
             {aiPersonaName}: <strong className="text-foreground">{automation.length}</strong>
           </p>
-        </motion.button>
+        </MotionAppNavLink>
 
         {/* Card 3: Equipe Conectada & Carteira Sem Início (100% paleta do sistema) */}
-        <motion.button
-          type="button"
+        <MotionAppNavLink
+          href={buildUrlWithSearchParams(liveOverviewBasePath, { filter: "unstarted" })}
           whileHover={{ y: -2, scale: 1.005 }}
           whileTap={{ scale: 0.985 }}
-          onClick={() => onSelectSidebarFilter("unstarted")}
+          onNavigate={() => onSelectSidebarFilter("unstarted")}
           className="text-left bg-card rounded-2xl p-4 border border-border hover:border-primary/40 shadow-soft transition-colors cursor-pointer flex flex-col justify-between gap-2"
         >
           <div className="flex items-center justify-between">
@@ -8933,7 +9150,7 @@ function LiveExecutiveOverview({
             <strong className="text-foreground">{awaitingFirstCount}</strong> contatos aguardando 1º
             contato
           </p>
-        </motion.button>
+        </MotionAppNavLink>
 
         {/* Card 4: Pipeline em Atendimento Ao Vivo */}
         <motion.div
@@ -9003,12 +9220,14 @@ function LiveExecutiveOverview({
                 const active = radarMode === tab.id;
                 const TabIcon = tab.icon;
                 return (
-                  <motion.button
+                  <MotionAppNavLink
                     key={tab.id}
-                    type="button"
+                    href={buildUrlWithSearchParams(liveOverviewBasePath, {
+                      radar: tab.id === "waiting" ? null : tab.id,
+                    })}
                     whileHover={{ scale: 1.02 }}
                     whileTap={{ scale: 0.96 }}
-                    onClick={() => setRadarMode(tab.id)}
+                    onNavigate={() => setRadarMode(tab.id)}
                     className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] font-bold transition-all cursor-pointer ${
                       active
                         ? "bg-card text-primary shadow-xs border border-primary/25"
@@ -9028,7 +9247,7 @@ function LiveExecutiveOverview({
                     >
                       {tab.count}
                     </span>
-                  </motion.button>
+                  </MotionAppNavLink>
                 );
               })}
             </div>
@@ -9071,10 +9290,25 @@ function LiveExecutiveOverview({
                 >
                   {radarList.slice(0, 18).map((conv) => {
                     const isCrit = conv.waitingMinutes >= 15;
+                    const spyHref = buildUrlWithSearchParams(liveOverviewBasePath, {
+                      conv: conv.id,
+                    });
                     return (
                       <div
                         key={conv.id}
-                        onClick={() => onSelectConversation(conv.id)}
+                        onClick={(e) => {
+                          if ((e.target as HTMLElement | null)?.closest("button, a")) return;
+                          if (handleModifiedNewTabClick(e, spyHref)) return;
+                          onSelectConversation(conv.id);
+                        }}
+                        onMouseDown={(e) => {
+                          if ((e.target as HTMLElement | null)?.closest("button, a")) return;
+                          handleMiddleClickMouseDown(e, spyHref);
+                        }}
+                        onAuxClick={(e) => {
+                          if ((e.target as HTMLElement | null)?.closest("button, a")) return;
+                          handleMiddleClickAuxOpen(e, spyHref);
+                        }}
                         className="px-4 py-3 hover:bg-muted/40 transition-colors cursor-pointer flex items-center justify-between gap-3"
                       >
                         <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -9094,19 +9328,17 @@ function LiveExecutiveOverview({
                                 </span>
                               )}
                               {conv.activeDeal && (
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    onInspectDeal(conv.activeDeal!.id);
-                                  }}
+                                <AppNavLink
+                                  href={buildDealRoutePath(conv.activeDeal.id, { from: "crm" })}
+                                  stopPropagation
+                                  onNavigate={() => onInspectDeal(conv.activeDeal!.id)}
                                   className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-primary/10 hover:bg-primary/20 text-primary border border-primary/20 truncate max-w-[165px] inline-flex items-center gap-1 cursor-pointer transition"
                                 >
                                   <Briefcase className="h-2.5 w-2.5 shrink-0" />
                                   <span className="truncate">
                                     {conv.activeDeal.stageName || conv.activeDeal.title}
                                   </span>
-                                </button>
+                                </AppNavLink>
                               )}
                             </div>
 
@@ -9208,18 +9440,16 @@ function LiveExecutiveOverview({
                             compact
                           />
 
-                          <motion.button
-                            type="button"
+                          <MotionAppNavLink
+                            href={spyHref}
+                            stopPropagation
                             whileHover={{ scale: 1.03 }}
                             whileTap={{ scale: 0.96 }}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onSelectConversation(conv.id);
-                            }}
+                            onNavigate={() => onSelectConversation(conv.id)}
                             className="px-2.5 py-1 rounded-lg bg-muted hover:bg-primary hover:text-primary-foreground text-foreground text-[10px] font-bold transition-colors cursor-pointer border border-border"
                           >
                             Espiar
-                          </motion.button>
+                          </MotionAppNavLink>
                         </div>
                       </div>
                     );
@@ -9267,11 +9497,14 @@ function LiveExecutiveOverview({
               const avgResp = op.avgResponseMinutesToday;
 
               return (
-                <motion.div
+                <MotionAppNavLink
                   key={op.operatorId}
+                  href={buildUrlWithSearchParams(liveOverviewBasePath, {
+                    operator: isSelectedOp ? null : op.operatorId,
+                  })}
                   whileHover={{ backgroundColor: "rgba(0,0,0,0.015)" }}
-                  onClick={() => onFilterOperator(op.operatorId)}
-                  className={`px-4 py-3 transition-colors cursor-pointer flex flex-col gap-2 ${
+                  onNavigate={() => onFilterOperator(op.operatorId)}
+                  className={`px-4 py-3 transition-colors cursor-pointer flex flex-col gap-2 text-left ${
                     isSelectedOp ? "bg-primary/10" : "hover:bg-muted/40"
                   }`}
                 >
@@ -9376,7 +9609,7 @@ function LiveExecutiveOverview({
                       </span>
                     )}
                   </div>
-                </motion.div>
+                </MotionAppNavLink>
               );
             })
             )}
@@ -10116,9 +10349,12 @@ function GlobalTaskCard360({
         <div className="flex flex-wrap items-center gap-1.5">
           {task.chatConversationId && (
             <>
-              <button
-                type="button"
-                onClick={() => onTogglePeek(task)}
+              <AppNavLink
+                href={buildUrlWithSearchParams(
+                  buildAppRoutePath("monitor", { tabId: "live" }),
+                  { conv: task.chatConversationId },
+                )}
+                onNavigate={() => onTogglePeek(task)}
                 className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[10px] font-bold border transition cursor-pointer ${
                   isPeekOpen
                     ? "bg-primary text-primary-foreground border-primary"
@@ -10127,7 +10363,7 @@ function GlobalTaskCard360({
               >
                 <Eye className="h-3 w-3" />
                 {isPeekOpen ? "Fechar Conversa" : "Espiar Conversa"}
-              </button>
+              </AppNavLink>
 
               <button
                 type="button"
@@ -11162,7 +11398,7 @@ function GlobalTasksTab({
               </button>
             )}
           </div>
-          <div className="mt-2 flex flex-wrap gap-1">
+          <div className="mt-2 flex flex-wrap gap-1.5 md:gap-1">
             {(["call", "whatsapp", "meeting", "visit", "email", "lunch", "task"] as const).map((tKey) => {
               const count = summary?.byType?.[tKey] ?? 0;
               const isSelected = typeFilter === tKey;
@@ -11171,7 +11407,7 @@ function GlobalTasksTab({
                   key={tKey}
                   type="button"
                   onClick={() => setTypeFilter(isSelected ? "all" : tKey)}
-                  className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-bold border transition cursor-pointer ${
+                  className={`min-h-9 md:min-h-6 inline-flex items-center gap-1 rounded-lg px-2.5 md:px-2 py-1 text-[10px] font-bold border transition cursor-pointer ${
                     isSelected
                       ? "bg-primary text-primary-foreground border-primary"
                       : "bg-muted/50 text-foreground border-border hover:border-primary/30"
@@ -11264,7 +11500,7 @@ function GlobalTasksTab({
 
                     <div className="mt-2 grid grid-cols-3 gap-1 text-[9px] text-muted-foreground border-t border-border/50 pt-1.5">
                       <div>
-                        <span className="block text-[8px] uppercase">Risco R$</span>
+                        <span className="block text-[8px] uppercase">Risco</span>
                         <span className="font-extrabold text-foreground">{formatBrlCompact(op.overdueValueAtRisk)}</span>
                       </div>
                       <div>
@@ -11306,8 +11542,9 @@ function GlobalTasksTab({
                 href={buildUrlWithSearchParams(buildAppRoutePath("monitor", { tabId: "tasks" }), {
                   view: mode.id === "queue" ? null : mode.id,
                 })}
+                isActive={active}
                 onNavigate={() => setViewMode(mode.id)}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer whitespace-nowrap ${
+                className={`min-h-9 md:min-h-7 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer whitespace-nowrap ${
                   active
                     ? "bg-primary text-primary-foreground shadow-xs"
                     : "text-muted-foreground hover:text-foreground"
@@ -11733,13 +11970,16 @@ function GlobalTasksTab({
                     : `${selectedDateTasks.length} atividade(s) neste dia`}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setViewMode("day")}
+              <AppNavLink
+                href={buildUrlWithSearchParams(
+                  buildAppRoutePath("monitor", { tabId: "tasks" }),
+                  { view: "day" },
+                )}
+                onNavigate={() => setViewMode("day")}
                 className="rounded-xl bg-primary/10 text-primary border border-primary/25 px-2.5 py-1 text-[10px] font-extrabold hover:bg-primary/15 cursor-pointer"
               >
                 Abrir Turnos do Dia
-              </button>
+              </AppNavLink>
             </div>
 
             <div className="flex-1 overflow-y-auto space-y-3 pr-1 scrollbar-thin">
@@ -13608,7 +13848,14 @@ import {
   useSyncModuleTabWithUrl,
   useSyncSearchParamWithState,
 } from "@/lib/app-routes";
-import { AppNavLink, MotionAppNavLink } from "@/components/ui/AppNavLink";
+import {
+  AppNavLink,
+  MotionAppNavLink,
+  handleMiddleClickAuxOpen,
+  handleMiddleClickMouseDown,
+  handleModifiedNewTabClick,
+  useHorizontalActiveTabScroll,
+} from "@/components/ui/AppNavLink";
 
 // ── Componente Principal ─────────────────────────────────────────────────────
 export function MonitorView() {
@@ -13625,8 +13872,29 @@ export function MonitorView() {
   const [loadingAlerts, setLoadingAlerts] = useState(true);
   const [loadingAudits, setLoadingAudits] = useState(true);
   const [lastRefresh, setLastRefresh] = useState(new Date());
-  const [selectedAuditId, setSelectedAuditId] = useState<string | null>(null);
-  const [historyModalOperator, setHistoryModalOperator] = useState<{ id: string; name: string } | null>(null);
+  const [selectedAuditId, setSelectedAuditId] = useState<string | null>(
+    () => readUrlSearchParam("audit") ?? null,
+  );
+  const [historyModalOperator, setHistoryModalOperator] = useState<{ id: string; name: string } | null>(() => {
+    const historyOp = readUrlSearchParam("historyOp");
+    return historyOp ? { id: historyOp, name: "Operador" } : null;
+  });
+  useEffect(() => {
+    if (!historyModalOperator || historyModalOperator.name !== "Operador") return;
+    const match = overview?.operators?.find((op) => op.operatorId === historyModalOperator.id);
+    if (match?.operatorName) {
+      setHistoryModalOperator((prev) =>
+        prev && prev.id === match.operatorId ? { ...prev, name: match.operatorName } : prev,
+      );
+    }
+  }, [historyModalOperator, overview?.operators]);
+  useSyncSearchParamWithState("audit", selectedAuditId, (next) =>
+    setSelectedAuditId(next || null),
+  );
+  useSyncSearchParamWithState("historyOp", historyModalOperator?.id ?? null, (next) => {
+    if (!next) setHistoryModalOperator(null);
+    else setHistoryModalOperator((prev) => (prev?.id === next ? prev : { id: next, name: "Operador" }));
+  });
   const [overdueGlobalTasksBadge, setOverdueGlobalTasksBadge] = useState<number>(DEMO_MODE ? 5 : 0);
 
   const allTabs: { id: MonitorTab; label: string; icon: React.ElementType; badge?: number }[] = [
@@ -13644,6 +13912,7 @@ export function MonitorView() {
   const [activeTab, setActiveTab] = useState<MonitorTab>(() =>
     getInitialTabFromUrl("monitor", allowedTabs[0]?.id || "live", allowedTabIds),
   );
+  const monitorTabsScrollRef = useHorizontalActiveTabScroll<HTMLDivElement>(activeTab);
 
   useTabNavigation({
     tabs: allowedTabIds,
@@ -13917,13 +14186,13 @@ export function MonitorView() {
   });
 
   return (
-    <div className="flex flex-col h-full bg-card rounded-3xl border border-border shadow-soft overflow-hidden">
+    <div className="flex flex-col h-full bg-card rounded-2xl md:rounded-3xl border border-border shadow-soft overflow-hidden">
       {/* Header */}
-      <div className="flex items-center justify-between px-6 py-4 border-b border-line shrink-0">
-        <div>
-          <h1 className="text-base font-extrabold text-foreground flex items-center gap-2">
-            <Eye className="h-4.5 w-4.5 text-primary" />
-            Monitoramento da Operação
+      <div className="flex flex-wrap items-center justify-between gap-2.5 px-3.5 md:px-6 py-3 md:py-4 border-b border-line shrink-0">
+        <div className="min-w-0">
+          <h1 className="text-sm md:text-base font-extrabold text-foreground flex items-center gap-2 flex-wrap">
+            <Eye className="h-4 w-4 md:h-4.5 md:w-4.5 text-primary shrink-0" />
+            <span>Monitoramento da Operação</span>
             {DEMO_MODE && (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-primary/10 text-primary text-[10px] font-extrabold border border-primary/30 animate-pulse">
                 <FlaskConical className="h-3 w-3" />
@@ -13933,7 +14202,7 @@ export function MonitorView() {
           </h1>
           <p className="text-[11px] text-muted-foreground capitalize mt-0.5">{today}</p>
         </div>
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2 md:gap-2.5 shrink-0 ml-auto">
           {(sessionRole === "admin" ||
             allowedTabs.some((t) => ["live", "alerts", "audits", "tasks"].includes(t.id))) && (
             <SystemTooltip
@@ -13942,9 +14211,9 @@ export function MonitorView() {
               <button
                 type="button"
                 onClick={() => setWhisperModalOpen(true)}
-                className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl bg-primary/12 hover:bg-primary/20 text-primary border border-primary/30 text-xs font-extrabold transition cursor-pointer shadow-2xs"
+                className="inline-flex items-center gap-1.5 min-h-10 md:min-h-8 px-3 rounded-xl bg-primary/12 hover:bg-primary/20 text-primary border border-primary/30 text-xs font-extrabold whitespace-nowrap transition cursor-pointer shadow-2xs"
               >
-                <Megaphone className="h-3.5 w-3.5" />
+                <Megaphone className="h-3.5 w-3.5 shrink-0" />
                 <span>Sussurrar / Cobrar</span>
               </button>
             </SystemTooltip>
@@ -13952,11 +14221,15 @@ export function MonitorView() {
           <Tooltip>
             <TooltipTrigger asChild>
               <button
+                type="button"
+                aria-label="Atualizar dados do monitoramento agora"
                 onClick={() => void fetchData(true)}
-                className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-primary transition cursor-pointer"
+                className="min-h-10 px-2.5 md:min-h-7 rounded-xl border border-transparent hover:border-border hover:bg-muted/50 flex items-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-primary whitespace-nowrap transition cursor-pointer"
               >
-                <RefreshCw className="h-3.5 w-3.5" />
-                {lastRefresh.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}
+                <RefreshCw className="h-3.5 w-3.5 shrink-0" />
+                <span>
+                  {lastRefresh.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}
+                </span>
               </button>
             </TooltipTrigger>
             <TooltipContent side="top">Atualizar agora</TooltipContent>
@@ -13965,7 +14238,10 @@ export function MonitorView() {
       </div>
 
       {/* Internal Tab Bar */}
-      <div className="flex items-center gap-1 px-3 md:px-5 py-2.5 border-b border-line bg-muted/30 shrink-0 overflow-x-auto scrollbar-none">
+      <div
+        ref={monitorTabsScrollRef}
+        className="flex items-center gap-1 px-3 md:px-5 py-2 md:py-2.5 border-b border-line bg-muted/30 shrink-0 overflow-x-auto scrollbar-none"
+      >
         {allowedTabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -13973,14 +14249,16 @@ export function MonitorView() {
             <AppNavLink
               key={tab.id}
               href={buildAppRoutePath("monitor", { tabId: tab.id })}
+              isActive={isActive}
+              data-active-tab={isActive ? "true" : undefined}
               onNavigate={() => setActiveTab(tab.id)}
-              className={`relative flex items-center gap-1.5 px-3 md:px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer shrink-0 whitespace-nowrap ${
+              className={`relative flex items-center gap-1.5 px-3 md:px-3.5 py-1.5 min-h-10 md:min-h-7 rounded-xl text-xs font-semibold transition-all cursor-pointer shrink-0 whitespace-nowrap ${
                 isActive
                   ? "bg-primary text-primary-foreground shadow-soft"
                   : "text-muted-foreground hover:bg-muted hover:text-foreground"
               }`}
             >
-              <Icon className="h-3.5 w-3.5" />
+              <Icon className="h-3.5 w-3.5 shrink-0" />
               {tab.label}
               {tab.badge !== undefined && tab.badge > 0 && (
                 <span className={`ml-0.5 h-4 min-w-4 px-1 rounded-full text-[9px] font-extrabold flex items-center justify-center ${
@@ -14010,7 +14288,7 @@ export function MonitorView() {
       )}
 
       {/* Tab Content */}
-      <div className={`flex-1 ${activeTab === "operators" ? "overflow-y-auto min-h-0" : "overflow-hidden"} px-5 py-4 flex flex-col`}>
+      <div className={`flex-1 ${activeTab === "operators" ? "overflow-y-auto min-h-0" : "overflow-hidden"} px-3 md:px-5 py-3 md:py-4 flex flex-col`}>
         <AnimatePresence mode="wait">
           <motion.div
             key={activeTab}

@@ -165,4 +165,127 @@ describe("New-tab navigation helpers (Ctrl+Click & Middle-Click)", () => {
       extraParam: undefined,
     });
   });
+
+  test("Wave 2 deep links for Monitor Espiar, Radar, Scope, Clients, Analytics, Agenda, Commercial and Supervisor", () => {
+    // 1. Monitor Ao Vivo: Espiar, Radar, Sidebar Filter e Operador
+    const spyUrl = buildUrlWithSearchParams(buildAppRoutePath("monitor", { tabId: "live" }), {
+      conv: "conv_spy_1",
+    });
+    expect(spyUrl).toBe("/monitorar/ao-vivo?conv=conv_spy_1");
+    expect(parseAppRoute(spyUrl)).toMatchObject({ viewId: "monitor", tabId: "live" });
+    expect(readUrlSearchParam("conv", { search: spyUrl.split("?")[1] })).toBe("conv_spy_1");
+
+    const radarUrl = buildUrlWithSearchParams(buildAppRoutePath("monitor", { tabId: "live" }), {
+      radar: "failed",
+      filter: "waiting",
+      operator: "op_7",
+    });
+    expect(radarUrl).toBe("/monitorar/ao-vivo?radar=failed&filter=waiting&operator=op_7");
+    expect(
+      readUrlSearchParam("radar", {
+        allowed: ["waiting", "failed", "expiring"] as const,
+        fallback: "waiting",
+        search: radarUrl.split("?")[1],
+      }),
+    ).toBe("failed");
+
+    // 2. Monitor Escopo (GestaoScopeBar)
+    const scopeUrl = buildUrlWithSearchParams(
+      "/monitorar/ao-vivo",
+      { scope: "sectors", scopeSectors: "sec_1,sec_2", scopeManager: null },
+      "?conv=conv_1&scope=all",
+    );
+    expect(scopeUrl).toBe("/monitorar/ao-vivo?conv=conv_1&scope=sectors&scopeSectors=sec_1%2Csec_2");
+    expect(readUrlSearchParam("scope", { search: scopeUrl.split("?")[1] })).toBe("sectors");
+    expect(readUrlSearchParam("scopeSectors", { search: scopeUrl.split("?")[1] })).toBe(
+      "sec_1,sec_2",
+    );
+
+    // 3. Monitor Alertas, Auditorias, Operadores e Visitantes
+    const auditUrl = buildUrlWithSearchParams(buildAppRoutePath("monitor", { tabId: "audits" }), {
+      audit: "aud_42",
+      period: "30d",
+      status: "done",
+      quality: "critical",
+    });
+    expect(auditUrl).toBe("/monitorar/auditorias?audit=aud_42&period=30d&status=done&quality=critical");
+    expect(parseAppRoute(auditUrl)).toMatchObject({ viewId: "monitor", tabId: "audits" });
+
+    const visitorUrl = buildUrlWithSearchParams(
+      buildAppRoutePath("monitor", { tabId: "site" }),
+      { visitor: "vis_99", filter: "online" },
+    );
+    expect(visitorUrl).toBe("/monitorar/site?visitor=vis_99&filter=online");
+    expect(parseAppRoute(visitorUrl)).toMatchObject({ viewId: "monitor", tabId: "site" });
+
+    // 4. Clientes, Empresas, Jornada, Grupos, Setores e Carteira
+    const companyUrl = buildUrlWithSearchParams(
+      buildAppRoutePath("contacts", { tabId: "companies" }),
+      { account: "acc_55", accountTab: "deals" },
+    );
+    expect(companyUrl).toBe("/clientes/empresas?account=acc_55&accountTab=deals");
+    expect(parseAppRoute(companyUrl)).toMatchObject({ viewId: "contacts", tabId: "companies" });
+
+    const journeyUrl = buildUrlWithSearchParams(buildAppRoutePath("contacts", { tabId: "all" }), {
+      journey: "ct_88",
+      journeyTab: "journey",
+    });
+    expect(journeyUrl).toBe("/clientes/todos?journey=ct_88&journeyTab=journey");
+    expect(parseAppRoute(journeyUrl)).toMatchObject({ viewId: "contacts", tabId: "all" });
+
+    const sectorUrl = buildUrlWithSearchParams(buildAppRoutePath("groups", { tabId: "sectors" }), {
+      sector: "sec_pos",
+    });
+    expect(sectorUrl).toBe("/acessos/setores?sector=sec_pos");
+    expect(parseAppRoute(sectorUrl)).toMatchObject({ viewId: "groups", tabId: "sectors" });
+
+    const walletScopeUrl = buildUrlWithSearchParams(
+      buildAppRoutePath("wallet", { tabId: "templates" }),
+      { scope: "personal" },
+    );
+    expect(walletScopeUrl).toBe("/carteira/templates?scope=personal");
+    expect(parseAppRoute(walletScopeUrl)).toMatchObject({ viewId: "wallet", tabId: "templates" });
+
+    // 5. Estatísticas (PDF 1:1 & Relatórios IA), Agenda Ligações, Perfis Comerciais e Supervisão IA
+    const deckUrl = buildUrlWithSearchParams(
+      buildAppRoutePath("analytics", { tabId: "performance" }),
+      { deck: "op_12" },
+    );
+    expect(deckUrl).toBe("/estatisticas/desempenho?deck=op_12");
+    expect(parseAppRoute(deckUrl)).toMatchObject({ viewId: "analytics", tabId: "performance" });
+
+    const reportUrl = buildUrlWithSearchParams(
+      buildAppRoutePath("analytics", { tabId: "reports" }),
+      { mode: "relatorio", report: "rep_2026_12" },
+    );
+    expect(reportUrl).toBe("/estatisticas/relatorios-ia?mode=relatorio&report=rep_2026_12");
+    expect(parseAppRoute(reportUrl)).toMatchObject({ viewId: "analytics", tabId: "reports" });
+
+    const agendaUrl = buildUrlWithSearchParams(
+      buildAppRoutePath("ligacoes", { tabId: "agenda" }),
+      { view: "list", filter: "pending" },
+    );
+    expect(agendaUrl).toBe("/ligacoes/agenda?view=list&filter=pending");
+    expect(parseAppRoute(agendaUrl)).toMatchObject({ viewId: "ligacoes", tabId: "agenda" });
+
+    const profileUrl = buildAppRoutePath("commercialManagement", {
+      tabId: "profiles",
+      extraParam: "op_seller_1",
+    });
+    expect(profileUrl).toBe("/gestao-comercial/perfis/op_seller_1");
+    expect(parseAppRoute(profileUrl)).toEqual({
+      isAppShell: true,
+      isRoot: false,
+      viewId: "commercialManagement",
+      tabId: "profiles",
+      extraParam: "op_seller_1",
+    });
+
+    const supervisorUrl = buildUrlWithSearchParams(
+      buildAppRoutePath("valentina", { tabId: "supervisor" }),
+      { period: "30d", type: "sla_alert", operator: "op_3" },
+    );
+    expect(supervisorUrl).toBe("/ia/supervisor?period=30d&type=sla_alert&operator=op_3");
+    expect(parseAppRoute(supervisorUrl)).toMatchObject({ viewId: "valentina", tabId: "supervisor" });
+  });
 });

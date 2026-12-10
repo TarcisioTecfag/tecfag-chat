@@ -514,7 +514,7 @@ export function CommercialGoalsView({
             <button
               type="button"
               onClick={() => handleMonthStep(-1)}
-              className="p-2 rounded-[4px] border border-border/80 dark:border-zinc-800 bg-card dark:bg-zinc-950/70 hover:bg-muted dark:hover:bg-zinc-900 text-muted-foreground hover:text-foreground transition shadow-sm cursor-pointer flex items-center justify-center"
+              className="min-h-10 min-w-10 md:min-h-0 md:min-w-0 p-2 rounded-[4px] border border-border/80 dark:border-zinc-800 bg-card dark:bg-zinc-950/70 hover:bg-muted dark:hover:bg-zinc-900 text-muted-foreground hover:text-foreground transition shadow-sm cursor-pointer flex items-center justify-center"
               aria-label="Mês anterior"
             >
               <ChevronUp className="h-4 w-4" />
@@ -526,7 +526,7 @@ export function CommercialGoalsView({
               <PopoverTrigger asChild>
                 <button
                   type="button"
-                  className="px-3.5 py-2 rounded-[4px] border border-border/80 dark:border-zinc-800 bg-card dark:bg-zinc-950/70 hover:bg-muted dark:hover:bg-zinc-900 text-xs font-mono font-bold text-foreground transition shadow-sm flex items-center gap-2 cursor-pointer"
+                  className="min-h-10 md:min-h-0 px-3.5 py-2 rounded-[4px] border border-border/80 dark:border-zinc-800 bg-card dark:bg-zinc-950/70 hover:bg-muted dark:hover:bg-zinc-900 text-xs font-mono font-bold text-foreground transition shadow-sm flex items-center gap-2 cursor-pointer whitespace-nowrap"
                 >
                   <span>{formatMonthLabel(month)}</span>
                   <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
@@ -602,7 +602,7 @@ export function CommercialGoalsView({
             <button
               type="button"
               onClick={() => handleMonthStep(1)}
-              className="p-2 rounded-[4px] border border-border/80 dark:border-zinc-800 bg-card dark:bg-zinc-950/70 hover:bg-muted dark:hover:bg-zinc-900 text-muted-foreground hover:text-foreground transition shadow-sm cursor-pointer flex items-center justify-center"
+              className="min-h-10 min-w-10 md:min-h-0 md:min-w-0 p-2 rounded-[4px] border border-border/80 dark:border-zinc-800 bg-card dark:bg-zinc-950/70 hover:bg-muted dark:hover:bg-zinc-900 text-muted-foreground hover:text-foreground transition shadow-sm cursor-pointer flex items-center justify-center"
               aria-label="Próximo mês"
             >
               <ChevronDown className="h-4 w-4" />
@@ -711,7 +711,7 @@ export function CommercialGoalsView({
       </div>
 
       {/* ─── Main Table Container: Metas por Consultor ─── */}
-      <div className="rounded-[4px] border border-border/80 bg-card dark:border-zinc-800 dark:bg-zinc-950/70 p-6 shadow-sm space-y-4">
+      <div className="rounded-[4px] border border-border/80 bg-card dark:border-zinc-800 dark:bg-zinc-950/70 p-4 sm:p-6 shadow-sm space-y-4">
         {/* Table Title, Quick Bulk Selection & Mass Action Bar */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
@@ -728,7 +728,7 @@ export function CommercialGoalsView({
               <button
                 type="button"
                 onClick={toggleSelectAll}
-                className="px-2.5 py-1 rounded-[3px] border border-border/80 dark:border-zinc-800 bg-muted/30 dark:bg-zinc-900 text-[11px] font-bold text-muted-foreground hover:text-foreground transition cursor-pointer"
+                className="min-h-9 md:min-h-0 px-2.5 py-1 rounded-[3px] border border-border/80 dark:border-zinc-800 bg-muted/30 dark:bg-zinc-900 text-[11px] font-bold text-muted-foreground hover:text-foreground transition cursor-pointer"
               >
                 {allSelected ? "Desmarcar todos" : "Selecionar todos"}
               </button>
@@ -738,7 +738,7 @@ export function CommercialGoalsView({
               <button
                 type="button"
                 onClick={() => selectByTeam("maquinas")}
-                className="px-2.5 py-1 rounded-[3px] border border-border/80 dark:border-zinc-800 bg-muted/30 dark:bg-zinc-900 text-[11px] font-bold text-muted-foreground hover:text-foreground transition cursor-pointer"
+                className="min-h-9 md:min-h-0 px-2.5 py-1 rounded-[3px] border border-border/80 dark:border-zinc-800 bg-muted/30 dark:bg-zinc-900 text-[11px] font-bold text-muted-foreground hover:text-foreground transition cursor-pointer"
               >
                 Selecionar Máquinas
               </button>
@@ -748,7 +748,7 @@ export function CommercialGoalsView({
               <button
                 type="button"
                 onClick={() => selectByTeam("personnalite")}
-                className="px-2.5 py-1 rounded-[3px] border border-border/80 dark:border-zinc-800 bg-muted/30 dark:bg-zinc-900 text-[11px] font-bold text-muted-foreground hover:text-foreground transition cursor-pointer"
+                className="min-h-9 md:min-h-0 px-2.5 py-1 rounded-[3px] border border-border/80 dark:border-zinc-800 bg-muted/30 dark:bg-zinc-900 text-[11px] font-bold text-muted-foreground hover:text-foreground transition cursor-pointer"
               >
                 Selecionar Personnalité
               </button>
@@ -790,7 +790,7 @@ export function CommercialGoalsView({
                     placeholder="Ex: 340000"
                     value={bulkTargetInput}
                     onChange={(e) => setBulkTargetInput(e.target.value)}
-                    className="w-32 rounded-[3px] border border-border/80 dark:border-zinc-700 bg-background dark:bg-zinc-900 px-2.5 py-1 text-xs font-mono font-bold text-foreground outline-none focus:border-primary"
+                    className="min-h-9 md:min-h-0 w-32 rounded-[3px] border border-border/80 dark:border-zinc-700 bg-background dark:bg-zinc-900 px-2.5 py-1 text-xs font-mono font-bold text-foreground outline-none focus:border-primary"
                   />
                 </div>
               </SystemTooltip>
@@ -806,7 +806,7 @@ export function CommercialGoalsView({
                     placeholder="Ex: 10"
                     value={bulkRateInput}
                     onChange={(e) => setBulkRateInput(e.target.value)}
-                    className="w-20 rounded-[3px] border border-border/80 dark:border-zinc-700 bg-background dark:bg-zinc-900 px-2.5 py-1 text-xs font-mono font-bold text-foreground outline-none focus:border-primary"
+                    className="min-h-9 md:min-h-0 w-20 rounded-[3px] border border-border/80 dark:border-zinc-700 bg-background dark:bg-zinc-900 px-2.5 py-1 text-xs font-mono font-bold text-foreground outline-none focus:border-primary"
                   />
                 </div>
               </SystemTooltip>
@@ -815,7 +815,7 @@ export function CommercialGoalsView({
                 <button
                   type="submit"
                   disabled={savingBulk}
-                  className="inline-flex items-center gap-1.5 rounded-[3px] bg-primary px-3 py-1 text-xs font-mono font-bold text-primary-foreground shadow-sm hover:brightness-110 disabled:opacity-50 cursor-pointer"
+                  className="min-h-9 md:min-h-0 inline-flex items-center gap-1.5 rounded-[3px] bg-primary px-3 py-1 text-xs font-mono font-bold text-primary-foreground shadow-sm hover:brightness-110 disabled:opacity-50 cursor-pointer"
                 >
                   {savingBulk ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -830,7 +830,7 @@ export function CommercialGoalsView({
                 <button
                   type="button"
                   onClick={() => setSelectedIds(new Set())}
-                  className="inline-flex items-center justify-center h-7 w-7 rounded-[3px] border border-border/80 dark:border-zinc-700 bg-background dark:bg-zinc-900 text-muted-foreground hover:text-foreground cursor-pointer"
+                  className="inline-flex items-center justify-center h-9 w-9 md:h-7 md:w-7 rounded-[3px] border border-border/80 dark:border-zinc-700 bg-background dark:bg-zinc-900 text-muted-foreground hover:text-foreground cursor-pointer"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -844,7 +844,263 @@ export function CommercialGoalsView({
             <Loader2 className="h-7 w-7 animate-spin" />
           </div>
         ) : (
-          <div className="overflow-x-auto scrollbar-thin">
+          <>
+            {/* ─── Mobile Cards View (< md) ─── */}
+            <div className="md:hidden space-y-3">
+              {liveConsultants.length === 0 ? (
+                <div className="py-8 px-4 text-center text-muted-foreground dark:text-zinc-400 text-xs font-mono rounded-[4px] border border-dashed border-border/80 dark:border-zinc-800">
+                  Nenhum consultor comercial cadastrado na aba Consultores. Cadastre os consultores comerciais na aba &quot;Consultores&quot; para definir e acompanhar suas metas.
+                </div>
+              ) : (
+                <>
+                  {liveConsultants.map((consultant) => {
+                    const isSelected = selectedIds.has(consultant.operatorId);
+                    const isEditingTarget =
+                      editingCell?.operatorId === consultant.operatorId &&
+                      editingCell?.field === "targetValue";
+                    const isEditingRate =
+                      editingCell?.operatorId === consultant.operatorId &&
+                      editingCell?.field === "conversionRate";
+                    const isMassPreviewRow =
+                      affectedInlineOperatorIds.has(consultant.operatorId) &&
+                      editingCell?.operatorId !== consultant.operatorId;
+
+                    return (
+                      <div
+                        key={consultant.operatorId}
+                        className={`rounded-[4px] border p-3.5 space-y-3 transition-colors font-mono ${
+                          isSelected
+                            ? "border-primary/60 bg-primary/5 dark:bg-primary/10"
+                            : "border-border/80 dark:border-zinc-800 bg-background/50 dark:bg-zinc-900/40"
+                        }`}
+                      >
+                        {/* Topo: Checkbox >= 40x40px + Avatar + Nome + Equipe */}
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <button
+                              type="button"
+                              role="checkbox"
+                              aria-checked={isSelected}
+                              aria-label={isSelected ? `Desmarcar ${consultant.name}` : `Selecionar ${consultant.name}`}
+                              onClick={() => toggleSelectOne(consultant.operatorId)}
+                              className="h-10 w-10 -ml-1.5 shrink-0 flex items-center justify-center rounded-[4px] hover:bg-muted/50 dark:hover:bg-zinc-800/60 cursor-pointer"
+                            >
+                              <span
+                                className={`flex h-5 w-5 items-center justify-center rounded-[2px] border transition ${
+                                  isSelected
+                                    ? "border-primary bg-primary text-primary-foreground"
+                                    : "border-border/80 dark:border-zinc-700 bg-background dark:bg-zinc-900"
+                                }`}
+                              >
+                                {isSelected && <Check className="h-3.5 w-3.5 stroke-[3]" />}
+                              </span>
+                            </button>
+
+                            <img
+                              src={
+                                consultant.avatar ||
+                                getDeterministicConsultantAvatar(consultant.name)
+                              }
+                              alt={consultant.name}
+                              className="w-9 h-9 rounded-[2px] object-cover shrink-0 border border-border/80 dark:border-zinc-800"
+                              onError={(e) => {
+                                const img = e.currentTarget;
+                                const fallback = getDeterministicConsultantAvatar(consultant.name);
+                                if (img.src !== fallback) img.src = fallback;
+                              }}
+                            />
+
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold text-foreground dark:text-zinc-100 leading-snug break-words">
+                                {consultant.name}
+                              </div>
+                              <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground dark:text-zinc-400 mt-0.5">
+                                {consultant.division || "—"}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Grade 2x2: Meta Mensal (editável), Taxa Conversão (editável), Meta Diária, Carteira */}
+                        <div className="grid grid-cols-2 gap-2.5">
+                          {/* Meta Mensal */}
+                          <div className="rounded-[3px] border border-border/70 dark:border-zinc-800 bg-card dark:bg-zinc-950/70 p-2.5">
+                            <span className="block text-[9px] font-bold uppercase tracking-wider text-muted-foreground dark:text-zinc-400">
+                              Meta Mensal
+                            </span>
+                            {isEditingTarget ? (
+                              <input
+                                type="text"
+                                inputMode="decimal"
+                                autoFocus
+                                value={editValue}
+                                onChange={(e) => setEditValue(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") {
+                                    e.preventDefault();
+                                    void commitInlineEdit(consultant.operatorId, "targetValue");
+                                  } else if (e.key === "Escape") {
+                                    setEditingCell(null);
+                                  }
+                                }}
+                                onBlur={() => {
+                                  void commitInlineEdit(consultant.operatorId, "targetValue");
+                                }}
+                                className="mt-1 min-h-9 w-full rounded-[2px] border border-primary bg-background dark:bg-zinc-900 px-2 py-1 text-xs font-mono font-bold text-foreground outline-none ring-1 ring-primary"
+                              />
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  startEdit(
+                                    consultant.operatorId,
+                                    "targetValue",
+                                    consultant.targetValue,
+                                  )
+                                }
+                                className={`mt-1 min-h-9 w-full flex items-center justify-between gap-1 rounded-[2px] px-1.5 py-1 text-xs font-bold transition cursor-pointer ${
+                                  isMassPreviewRow && editingCell?.field === "targetValue"
+                                    ? "text-primary bg-primary/10 ring-1 ring-primary/40"
+                                    : "text-foreground bg-muted/20 dark:bg-zinc-900 hover:text-primary"
+                                }`}
+                              >
+                                <span className="truncate">{formatCurrency(consultant.targetValue)}</span>
+                                <Pencil className="h-3.5 w-3.5 text-primary shrink-0" />
+                              </button>
+                            )}
+                          </div>
+
+                          {/* Taxa de Conversão */}
+                          <div className="rounded-[3px] border border-border/70 dark:border-zinc-800 bg-card dark:bg-zinc-950/70 p-2.5">
+                            <span className="block text-[9px] font-bold uppercase tracking-wider text-muted-foreground dark:text-zinc-400">
+                              Taxa Conversão
+                            </span>
+                            {isEditingRate ? (
+                              <input
+                                type="text"
+                                inputMode="decimal"
+                                autoFocus
+                                value={editValue}
+                                onChange={(e) => setEditValue(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") {
+                                    e.preventDefault();
+                                    void commitInlineEdit(consultant.operatorId, "conversionRate");
+                                  } else if (e.key === "Escape") {
+                                    setEditingCell(null);
+                                  }
+                                }}
+                                onBlur={() => {
+                                  void commitInlineEdit(consultant.operatorId, "conversionRate");
+                                }}
+                                className="mt-1 min-h-9 w-full rounded-[2px] border border-primary bg-background dark:bg-zinc-900 px-2 py-1 text-xs font-mono font-bold text-foreground outline-none ring-1 ring-primary"
+                              />
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  startEdit(
+                                    consultant.operatorId,
+                                    "conversionRate",
+                                    consultant.conversionRate,
+                                  )
+                                }
+                                className={`mt-1 min-h-9 w-full flex items-center justify-between gap-1 rounded-[2px] px-1.5 py-1 text-xs font-bold transition cursor-pointer ${
+                                  isMassPreviewRow && editingCell?.field === "conversionRate"
+                                    ? "text-primary bg-primary/10 ring-1 ring-primary/40"
+                                    : "text-foreground bg-muted/20 dark:bg-zinc-900 hover:text-primary"
+                                }`}
+                              >
+                                <span>{consultant.conversionRate}%</span>
+                                <Pencil className="h-3.5 w-3.5 text-primary shrink-0" />
+                              </button>
+                            )}
+                          </div>
+
+                          {/* Meta Diária */}
+                          <div className="rounded-[3px] border border-border/70 dark:border-zinc-800 bg-card dark:bg-zinc-950/70 p-2.5">
+                            <span className="block text-[9px] font-bold uppercase tracking-wider text-muted-foreground dark:text-zinc-400">
+                              Meta Diária
+                            </span>
+                            <span className="mt-1 block text-xs font-bold text-foreground dark:text-zinc-100">
+                              {formatCurrency(consultant.dailyTarget)}
+                            </span>
+                          </div>
+
+                          {/* Total em Carteira */}
+                          <div className="rounded-[3px] border border-border/70 dark:border-zinc-800 bg-card dark:bg-zinc-950/70 p-2.5">
+                            <span className="block text-[9px] font-bold uppercase tracking-wider text-muted-foreground dark:text-zinc-400">
+                              Total em Carteira
+                            </span>
+                            <div className="mt-1 flex items-center gap-1 text-xs font-bold text-foreground dark:text-zinc-100">
+                              <BriefcaseBusiness className="h-3 w-3 text-muted-foreground shrink-0" />
+                              <span className="truncate">{formatCurrency(consultant.openPortfolioValue || 0)}</span>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Realizado / Pacing / GAP */}
+                        <div className="rounded-[3px] border border-border/70 dark:border-zinc-800 bg-card dark:bg-zinc-950/70 p-2.5 space-y-1.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                            <span>
+                              Realizado:{" "}
+                              <strong className="text-foreground dark:text-zinc-100">
+                                {formatCurrency(consultant.realizedValue)}
+                              </strong>
+                            </span>
+                            <span className="text-primary font-bold">
+                              GAP: {formatCurrency(consultant.gap)}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <div className="flex-1 bg-muted/40 dark:bg-zinc-800 h-2 rounded-[2px] overflow-hidden">
+                              <div
+                                className="bg-primary h-full rounded-[2px] transition-all duration-300"
+                                style={{ width: `${Math.min(100, consultant.attainment)}%` }}
+                              />
+                            </div>
+                            <span className="text-[11px] font-bold text-foreground dark:text-zinc-200 shrink-0">
+                              {consultant.attainment.toFixed(1)}%
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {/* Resumo Mobile: TOTAL GERAL */}
+                  <div className="rounded-[4px] border-2 border-primary/40 bg-primary/5 dark:bg-zinc-900/80 p-3.5 font-mono space-y-2">
+                    <div className="flex items-center justify-between text-xs font-bold">
+                      <span className="uppercase tracking-wider text-foreground dark:text-zinc-100">
+                        TOTAL GERAL
+                      </span>
+                      <span className="text-primary">{totals.attainment.toFixed(1)}% atingido</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 text-[11px]">
+                      <div>
+                        <span className="text-muted-foreground block text-[9px] uppercase">Meta Total</span>
+                        <strong className="text-foreground dark:text-zinc-100">{formatCurrency(totals.targetValue)}</strong>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground block text-[9px] uppercase">Realizado</span>
+                        <strong className="text-foreground dark:text-zinc-100">{formatCurrency(totals.realizedValue)}</strong>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground block text-[9px] uppercase">Carteira</span>
+                        <strong className="text-foreground dark:text-zinc-100">{formatCurrency(totals.totalOpenPortfolioValue)}</strong>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground block text-[9px] uppercase">GAP Restante</span>
+                        <strong className="text-primary">{formatCurrency(totals.gap)}</strong>
+                      </div>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+
+            {/* ─── Desktop Table View (md+) ─── */}
+            <div className="hidden md:block overflow-x-auto scrollbar-thin">
             <table className="w-full text-left border-collapse font-sans">
               <thead>
                 <tr className="border-b border-border/80 dark:border-zinc-800 text-[10px] font-mono font-bold uppercase tracking-[.14em] text-muted-foreground dark:text-zinc-400">
@@ -1283,7 +1539,8 @@ export function CommercialGoalsView({
                 </tfoot>
               )}
             </table>
-          </div>
+            </div>
+          </>
         )}
       </div>
     </div>

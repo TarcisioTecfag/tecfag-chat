@@ -544,11 +544,11 @@ export function ApiLibrarySettingsTab() {
   );
 
   return (
-    <div className="space-y-5 pb-8">
+    <div className="w-full min-w-0 max-w-full space-y-5 pb-8">
       {/* 1. CABEÇALHO DO DEVELOPER PORTAL & COFRE DE CHAVES */}
-      <div className="rounded-2xl border border-border bg-card p-4 md:p-6 shadow-sm space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="space-y-1.5 max-w-2xl">
+      <div className="rounded-2xl border border-border bg-card p-4 md:p-6 shadow-sm space-y-4 min-w-0 max-w-full">
+        <div className="flex flex-wrap items-start justify-between gap-4 min-w-0">
+          <div className="space-y-1.5 max-w-2xl min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-lg bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-primary">
                 <BookOpen className="h-3.5 w-3.5" />
@@ -614,10 +614,10 @@ export function ApiLibrarySettingsTab() {
         </div>
 
         {/* Barra de Base URL + Seletor de Chave Ativa + Criação Rápida */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 pt-1">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 pt-1 min-w-0 max-w-full">
           {/* Base URL */}
-          <div className="lg:col-span-5 rounded-xl border border-border bg-muted/30 p-3 flex items-center justify-between gap-2">
-            <div className="min-w-0">
+          <div className="lg:col-span-5 rounded-xl border border-border bg-muted/30 p-3 flex items-center justify-between gap-2 min-w-0 max-w-full">
+            <div className="min-w-0 flex-1">
               <span className="block text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
                 Base URL do Servidor
               </span>
@@ -629,7 +629,7 @@ export function ApiLibrarySettingsTab() {
               <button
                 type="button"
                 onClick={() => copyText(baseUrl, "base-url", "Base URL")}
-                className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-semibold text-foreground hover:border-primary/50 hover:text-primary transition-colors cursor-pointer"
+                className="shrink-0 inline-flex min-h-9 items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-semibold text-foreground hover:border-primary/50 hover:text-primary transition-colors cursor-pointer"
               >
                 {copiedId === "base-url" ? (
                   <Check className="h-3.5 w-3.5 text-emerald-500" />
@@ -642,21 +642,21 @@ export function ApiLibrarySettingsTab() {
           </div>
 
           {/* Seletor Customizado de Chave de Autenticação */}
-          <div className="lg:col-span-7 rounded-xl border border-border bg-muted/30 p-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="lg:col-span-7 rounded-xl border border-border bg-muted/30 p-3 flex flex-wrap items-center justify-between gap-2 min-w-0 max-w-full">
             <div className="min-w-0 flex-1">
-              <span className="block text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+              <span className="block text-[10px] font-bold uppercase tracking-wider text-muted-foreground break-words">
                 Chave Injetada nos Exemplos & Playground (`Authorization: Bearer`)
               </span>
-              <div className="flex flex-wrap items-center gap-2 mt-1">
+              <div className="flex flex-wrap items-center gap-2 mt-1 min-w-0">
                 <Popover open={keyPickerOpen} onOpenChange={setKeyPickerOpen}>
                   <SystemTooltip content="Selecionar qual chave do tenant usar nos exemplos de código e no Playground">
                     <PopoverTrigger asChild>
                       <button
                         type="button"
-                        className="inline-flex items-center gap-2 rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-semibold text-foreground hover:border-primary/50 transition-colors cursor-pointer max-w-full"
+                        className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-semibold text-foreground hover:border-primary/50 transition-colors cursor-pointer max-w-full min-w-0"
                       >
                         <Key className="h-3.5 w-3.5 text-primary shrink-0" />
-                        <span className="truncate max-w-[200px]">
+                        <span className="truncate max-w-[180px] sm:max-w-[200px]">
                           {selectedKeyObj?.label || "Selecionar chave"}
                         </span>
                         <span
@@ -668,7 +668,7 @@ export function ApiLibrarySettingsTab() {
                       </button>
                     </PopoverTrigger>
                   </SystemTooltip>
-                  <PopoverContent align="start" className="w-80 p-2 space-y-1 z-50">
+                  <PopoverContent align="start" className="w-[min(20rem,calc(100vw-2rem))] p-2 space-y-1 z-50">
                     <div className="px-2 py-1 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
                       Chaves de API / MCP ({companyLabel})
                     </div>
@@ -724,8 +724,9 @@ export function ApiLibrarySettingsTab() {
               <SystemTooltip content={revealToken ? "Ocultar token na tela" : "Revelar token completo na tela"}>
                 <button
                   type="button"
+                  aria-label={revealToken ? "Ocultar token na tela" : "Revelar token completo na tela"}
                   onClick={() => setRevealToken((v) => !v)}
-                  className="inline-flex items-center justify-center rounded-lg border border-border bg-card p-1.5 text-muted-foreground hover:text-foreground hover:border-primary/40 transition-colors cursor-pointer"
+                  className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg border border-border bg-card p-1.5 text-muted-foreground hover:text-foreground hover:border-primary/40 transition-colors cursor-pointer"
                 >
                   {revealToken ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                 </button>
@@ -741,7 +742,7 @@ export function ApiLibrarySettingsTab() {
                       "Bloco .env",
                     )
                   }
-                  className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-semibold text-foreground hover:border-primary/50 hover:text-primary transition-colors cursor-pointer"
+                  className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-semibold text-foreground hover:border-primary/50 hover:text-primary transition-colors cursor-pointer"
                 >
                   {copiedId === "copy-env" ? (
                     <Check className="h-3.5 w-3.5 text-emerald-500" />
@@ -758,14 +759,14 @@ export function ApiLibrarySettingsTab() {
                     <PopoverTrigger asChild>
                       <button
                         type="button"
-                        className="inline-flex items-center gap-1 rounded-lg bg-primary px-2.5 py-1.5 text-xs font-bold text-primary-foreground hover:opacity-90 transition-opacity cursor-pointer"
+                        className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-primary px-2.5 py-1.5 text-xs font-bold text-primary-foreground hover:opacity-90 transition-opacity cursor-pointer"
                       >
                         <Plus className="h-3.5 w-3.5" />
                         Nova Chave
                       </button>
                     </PopoverTrigger>
                   </SystemTooltip>
-                  <PopoverContent align="end" className="w-80 p-3 space-y-3 z-50">
+                  <PopoverContent align="end" className="w-[min(20rem,calc(100vw-2rem))] p-3 space-y-3 z-50">
                     <div>
                       <h4 className="text-xs font-bold text-foreground">
                         Criar Nova Chave de Integração ({companyLabel})
@@ -861,22 +862,22 @@ export function ApiLibrarySettingsTab() {
       </div>
 
       {/* 2. CORPO DIVIDIDO: NAVEGAÇÃO DE ROTAS (ESQUERDA) + DOCUMENTAÇÃO & PLAYGROUND (DIREITA) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start min-w-0 max-w-full">
         {/* COLUNA ESQUERDA: CATÁLOGO FILTRÁVEL */}
-        <aside className="lg:col-span-4 rounded-2xl border border-border bg-card p-3.5 shadow-sm space-y-3">
+        <aside className="w-full min-w-0 max-w-full lg:col-span-4 rounded-2xl border border-border bg-card p-3.5 shadow-sm space-y-3">
           <div className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
             <Input
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Buscar rota, ferramenta, campo..."
-              className="h-9 pl-8 text-xs"
+              className="min-h-10 md:min-h-9 h-10 md:h-9 pl-8 text-xs"
             />
           </div>
 
           {/* Pílulas de Categoria */}
-          <div className="flex flex-wrap gap-1 items-center justify-between">
-            <div className="flex flex-wrap gap-1">
+          <div className="flex flex-wrap gap-1.5 items-center justify-between">
+            <div className="flex flex-wrap gap-1.5">
               {(
                 [
                   ["all", `Todas (${counts.all})`],
@@ -891,7 +892,7 @@ export function ApiLibrarySettingsTab() {
                     key={key}
                     type="button"
                     onClick={() => setCategoryFilter(key)}
-                    className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer ${
+                    className={`inline-flex min-h-9 md:min-h-7 items-center rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer ${
                       active
                         ? "bg-primary text-primary-foreground"
                         : "bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -909,7 +910,7 @@ export function ApiLibrarySettingsTab() {
                 type="button"
                 onClick={() => handleDownloadCompleteLibrary("pdf")}
                 disabled={downloadingPdf}
-                className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-2 py-1 text-[11px] font-bold text-foreground hover:border-primary/50 hover:text-primary transition-colors cursor-pointer disabled:opacity-60"
+                className="inline-flex min-h-9 md:min-h-7 items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1 text-[11px] font-bold text-foreground hover:border-primary/50 hover:text-primary transition-colors cursor-pointer disabled:opacity-60"
               >
                 {downloadingPdf ? (
                   <Loader2 className="h-3 w-3 animate-spin text-primary" />
@@ -1001,10 +1002,10 @@ export function ApiLibrarySettingsTab() {
         </aside>
 
         {/* COLUNA DIREITA: DETALHE DA ROTA + EXEMPLOS + PLAYGROUND */}
-        <div className="lg:col-span-8 rounded-2xl border border-border bg-card shadow-sm overflow-hidden">
+        <div className="w-full min-w-0 max-w-full lg:col-span-8 rounded-2xl border border-border bg-card shadow-sm overflow-hidden">
           {/* Topo da Rota Selecionada */}
-          <div className="border-b border-border p-4 md:p-6 space-y-3 bg-muted/20">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="border-b border-border p-4 md:p-6 space-y-3 bg-muted/20 min-w-0 max-w-full">
+            <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
               <span className="text-[11px] font-bold uppercase tracking-wider text-primary">
                 {selectedEntry.categoryLabel}
               </span>
@@ -1020,16 +1021,16 @@ export function ApiLibrarySettingsTab() {
                       "Endereço",
                     )
                   }
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-mono font-semibold text-foreground hover:border-primary/50 hover:text-primary transition-colors cursor-pointer"
+                  className="inline-flex min-h-9 max-w-full min-w-0 items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-mono font-semibold text-foreground hover:border-primary/50 hover:text-primary transition-colors cursor-pointer"
                 >
                   <span
-                    className={`rounded border px-1.5 py-0.2 text-[10px] font-extrabold ${methodBadgeStyle(
+                    className={`shrink-0 rounded border px-1.5 py-0.2 text-[10px] font-extrabold ${methodBadgeStyle(
                       selectedEntry.method,
                     )}`}
                   >
                     {selectedEntry.method}
                   </span>
-                  <span className="truncate max-w-[280px] sm:max-w-[420px]">
+                  <span className="truncate min-w-0 max-w-[190px] sm:max-w-[420px]">
                     {selectedEntry.kind === "mcp"
                       ? `/api/mcp · ${selectedEntry.pathOrTool}`
                       : selectedEntry.pathOrTool}
@@ -1043,8 +1044,8 @@ export function ApiLibrarySettingsTab() {
               </SystemTooltip>
             </div>
 
-            <div>
-              <h4 className="text-base md:text-xl font-extrabold text-foreground">
+            <div className="min-w-0">
+              <h4 className="text-base md:text-xl font-extrabold text-foreground break-words">
                 {selectedEntry.title}
               </h4>
               <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
@@ -1057,26 +1058,26 @@ export function ApiLibrarySettingsTab() {
               <button
                 type="button"
                 onClick={() => setDetailTab("docs")}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
+                className={`inline-flex min-h-9 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
                   detailTab === "docs"
                     ? "bg-primary text-primary-foreground"
                     : "bg-card border border-border text-muted-foreground hover:text-foreground"
                 }`}
               >
-                <BookOpen className="h-3.5 w-3.5" />
+                <BookOpen className="h-3.5 w-3.5 shrink-0" />
                 Explicação & Campos ({selectedEntry.responseFields.length})
               </button>
 
               <button
                 type="button"
                 onClick={() => setDetailTab("snippets")}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
+                className={`inline-flex min-h-9 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
                   detailTab === "snippets"
                     ? "bg-primary text-primary-foreground"
                     : "bg-card border border-border text-muted-foreground hover:text-foreground"
                 }`}
               >
-                <Code2 className="h-3.5 w-3.5" />
+                <Code2 className="h-3.5 w-3.5 shrink-0" />
                 Como Chamar & Payloads
               </button>
 
@@ -1084,13 +1085,13 @@ export function ApiLibrarySettingsTab() {
                 <button
                   type="button"
                   onClick={() => setDetailTab("playground")}
-                  className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
+                  className={`inline-flex min-h-9 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
                     detailTab === "playground"
                       ? "bg-emerald-600 text-white"
                       : "bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20"
                   }`}
                 >
-                  <Play className="h-3.5 w-3.5 fill-current" />
+                  <Play className="h-3.5 w-3.5 fill-current shrink-0" />
                   Testar ao Vivo
                 </button>
               )}
@@ -1098,13 +1099,13 @@ export function ApiLibrarySettingsTab() {
               <button
                 type="button"
                 onClick={() => setDetailTab("guide")}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
+                className={`inline-flex min-h-9 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
                   detailTab === "guide"
                     ? "bg-violet-600 text-white"
                     : "bg-violet-500/10 border border-violet-500/30 text-violet-600 dark:text-violet-400 hover:bg-violet-500/20"
                 }`}
               >
-                <BookOpen className="h-3.5 w-3.5" />
+                <BookOpen className="h-3.5 w-3.5 shrink-0" />
                 Guia & Boas Práticas
               </button>
             </div>
@@ -1112,7 +1113,7 @@ export function ApiLibrarySettingsTab() {
 
           {/* CONTEÚDO DA SUB-ABA 1: DOCUMENTAÇÃO & CAMPOS */}
           {detailTab === "docs" && (
-            <div className="p-4 md:p-6 space-y-6">
+            <div className="p-4 md:p-6 space-y-6 min-w-0 max-w-full">
               <div className="space-y-2">
                 <h5 className="text-xs font-extrabold uppercase tracking-wider text-foreground">
                   Como Funciona
@@ -1158,12 +1159,12 @@ export function ApiLibrarySettingsTab() {
               )}
 
               {/* Tabela de Parâmetros de Entrada */}
-              <div className="space-y-2">
+              <div className="space-y-2 min-w-0 max-w-full">
                 <h5 className="text-xs font-extrabold uppercase tracking-wider text-foreground">
                   Parâmetros / Argumentos Aceitos ({selectedEntry.params.length})
                 </h5>
-                <div className="overflow-x-auto rounded-xl border border-border">
-                  <table className="w-full text-left text-xs">
+                <div className="w-full max-w-full min-w-0 overflow-x-auto rounded-xl border border-border">
+                  <table className="w-full min-w-[520px] text-left text-xs">
                     <thead className="bg-muted/50 border-b border-border text-[11px] font-bold text-muted-foreground">
                       <tr>
                         <th className="px-3 py-2">Parâmetro</th>
@@ -1203,12 +1204,12 @@ export function ApiLibrarySettingsTab() {
               </div>
 
               {/* Dicionário de Campos da Resposta */}
-              <div className="space-y-2">
+              <div className="space-y-2 min-w-0 max-w-full">
                 <h5 className="text-xs font-extrabold uppercase tracking-wider text-foreground">
                   Principais Campos de Retorno ({selectedEntry.responseFields.length})
                 </h5>
-                <div className="overflow-x-auto rounded-xl border border-border">
-                  <table className="w-full text-left text-xs">
+                <div className="w-full max-w-full min-w-0 overflow-x-auto rounded-xl border border-border">
+                  <table className="w-full min-w-[520px] text-left text-xs">
                     <thead className="bg-muted/50 border-b border-border text-[11px] font-bold text-muted-foreground">
                       <tr>
                         <th className="px-3 py-2">Campo JSON</th>
@@ -1239,7 +1240,7 @@ export function ApiLibrarySettingsTab() {
 
           {/* CONTEÚDO DA SUB-ABA: GUIA */}
           {detailTab === "guide" && (
-            <div className="p-4 md:p-6 space-y-4">
+            <div className="p-4 md:p-6 space-y-4 min-w-0 max-w-full">
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/30 p-3">
                 <div className="text-xs text-muted-foreground">
                   Manual completo da operação <strong className="text-foreground">{companyLabel}</strong> contendo todas as rotas REST, ferramentas MCP, Webhooks, regras canônicas e exemplos.
@@ -1251,7 +1252,7 @@ export function ApiLibrarySettingsTab() {
                       size="sm"
                       onClick={() => handleDownloadCompleteLibrary("pdf")}
                       disabled={downloadingPdf}
-                      className="h-7 text-xs font-bold gap-1.5 cursor-pointer"
+                      className="min-h-9 md:min-h-7 text-xs font-bold gap-1.5 cursor-pointer"
                     >
                       {downloadingPdf ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1268,7 +1269,7 @@ export function ApiLibrarySettingsTab() {
                       size="sm"
                       onClick={() => handleDownloadCompleteLibrary("md")}
                       disabled={downloadingPdf}
-                      className="h-7 text-xs gap-1.5 cursor-pointer"
+                      className="min-h-9 md:min-h-7 text-xs gap-1.5 cursor-pointer"
                     >
                       <FileText className="h-3.5 w-3.5 text-primary" />
                       .md
@@ -1276,7 +1277,7 @@ export function ApiLibrarySettingsTab() {
                   </SystemTooltip>
                 </div>
               </div>
-              <pre className="rounded-xl border border-border bg-muted/20 p-4 text-xs font-mono text-foreground leading-relaxed whitespace-pre-wrap overflow-x-auto max-h-[560px]">
+              <pre className="w-full max-w-full min-w-0 rounded-xl border border-border bg-muted/20 p-4 text-xs font-mono text-foreground leading-relaxed whitespace-pre-wrap overflow-x-auto max-h-[560px]">
                 {docsContent ?? "Carregando documentação completa..."}
               </pre>
             </div>
@@ -1284,10 +1285,10 @@ export function ApiLibrarySettingsTab() {
 
           {/* CONTEÚDO DA SUB-ABA 2: SNIPPETS & PAYLOADS */}
           {detailTab === "snippets" && (
-            <div className="p-4 md:p-6 space-y-6">
-              <div className="space-y-2.5">
+            <div className="p-4 md:p-6 space-y-6 min-w-0 max-w-full">
+              <div className="space-y-2.5 min-w-0 max-w-full">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     {(
                       [
                         ["python", "Python (requests)"],
@@ -1300,7 +1301,7 @@ export function ApiLibrarySettingsTab() {
                         key={lang}
                         type="button"
                         onClick={() => setSnippetLang(lang)}
-                        className={`rounded-lg px-2.5 py-1 text-xs font-bold transition-colors cursor-pointer ${
+                        className={`inline-flex min-h-9 md:min-h-7 items-center rounded-lg px-2.5 py-1 text-xs font-bold transition-colors cursor-pointer ${
                           snippetLang === lang
                             ? "bg-primary text-primary-foreground"
                             : "bg-muted text-muted-foreground hover:text-foreground"
@@ -1311,13 +1312,13 @@ export function ApiLibrarySettingsTab() {
                     ))}
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     {snippetLang === "python" && selectedEntry.kind !== "webhook" && (
                       <SystemTooltip content="Alternar entre ler token do .env (recomendado) ou colar direto no script">
                         <button
                           type="button"
                           onClick={() => setPythonUseEnv((v) => !v)}
-                          className="rounded-lg border border-border bg-muted/40 px-2.5 py-1 text-[11px] font-semibold text-muted-foreground hover:text-foreground cursor-pointer"
+                          className="inline-flex min-h-9 md:min-h-7 items-center rounded-lg border border-border bg-muted/40 px-2.5 py-1 text-[11px] font-semibold text-muted-foreground hover:text-foreground cursor-pointer"
                         >
                           {pythonUseEnv ? "Modo: os.environ (.env)" : "Modo: Token direto"}
                         </button>
@@ -1331,7 +1332,7 @@ export function ApiLibrarySettingsTab() {
                         onClick={() =>
                           copyText(realCodeSnippet, `snippet-${selectedEntry.id}`, "Código com token")
                         }
-                        className="h-7 text-xs font-bold gap-1.5"
+                        className="min-h-9 md:min-h-7 text-xs font-bold gap-1.5"
                       >
                         {copiedId === `snippet-${selectedEntry.id}` ? (
                           <Check className="h-3.5 w-3.5" />
@@ -1344,17 +1345,17 @@ export function ApiLibrarySettingsTab() {
                   </div>
                 </div>
 
-                <pre className="rounded-xl border border-border bg-zinc-950 text-zinc-100 p-4 text-xs font-mono overflow-x-auto leading-relaxed">
+                <pre className="w-full max-w-full min-w-0 rounded-xl border border-border bg-zinc-950 text-zinc-100 p-4 text-xs font-mono overflow-x-auto leading-relaxed">
                   <code>{displayedCodeSnippet}</code>
                 </pre>
               </div>
 
               {/* Payload de Envio (quando aplicável: Webhooks) */}
               {selectedEntry.sampleRequestPayload && (
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
+                <div className="space-y-2 min-w-0 max-w-full">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <h5 className="text-xs font-extrabold uppercase tracking-wider text-foreground flex items-center gap-1.5">
-                      <Terminal className="h-3.5 w-3.5 text-amber-500" />
+                      <Terminal className="h-3.5 w-3.5 text-amber-500 shrink-0" />
                       Exemplo de Payload Recebido pelo Webhook (Request Body JSON)
                     </h5>
                     <button
@@ -1366,23 +1367,23 @@ export function ApiLibrarySettingsTab() {
                           "Payload de envio",
                         )
                       }
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline cursor-pointer"
+                      className="inline-flex min-h-8 items-center gap-1 text-xs font-semibold text-primary hover:underline cursor-pointer"
                     >
                       <Copy className="h-3 w-3" />
                       Copiar JSON
                     </button>
                   </div>
-                  <pre className="rounded-xl border border-border bg-zinc-950 text-zinc-100 p-4 text-xs font-mono overflow-x-auto max-h-72 leading-relaxed">
+                  <pre className="w-full max-w-full min-w-0 rounded-xl border border-border bg-zinc-950 text-zinc-100 p-4 text-xs font-mono overflow-x-auto max-h-72 leading-relaxed">
                     <code>{JSON.stringify(selectedEntry.sampleRequestPayload, null, 2)}</code>
                   </pre>
                 </div>
               )}
 
               {/* Payload de Resposta 200 OK */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
+              <div className="space-y-2 min-w-0 max-w-full">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <h5 className="text-xs font-extrabold uppercase tracking-wider text-foreground flex items-center gap-1.5">
-                    <FileJson className="h-3.5 w-3.5 text-emerald-500" />
+                    <FileJson className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
                     Exemplo de Payload de Resposta (`200 OK` JSON)
                   </h5>
                   <button
@@ -1394,13 +1395,13 @@ export function ApiLibrarySettingsTab() {
                         "Payload de exemplo",
                       )
                     }
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline cursor-pointer"
+                    className="inline-flex min-h-8 items-center gap-1 text-xs font-semibold text-primary hover:underline cursor-pointer"
                   >
                     <Copy className="h-3 w-3" />
                     Copiar JSON
                   </button>
                 </div>
-                <pre className="rounded-xl border border-border bg-zinc-950 text-emerald-300 p-4 text-xs font-mono overflow-x-auto max-h-80 leading-relaxed">
+                <pre className="w-full max-w-full min-w-0 rounded-xl border border-border bg-zinc-950 text-emerald-300 p-4 text-xs font-mono overflow-x-auto max-h-80 leading-relaxed">
                   <code>{JSON.stringify(selectedEntry.sampleResponsePayload, null, 2)}</code>
                 </pre>
               </div>
@@ -1409,7 +1410,7 @@ export function ApiLibrarySettingsTab() {
 
           {/* CONTEÚDO DA SUB-ABA 3: PLAYGROUND INTERATIVO ("TRY IT OUT") */}
           {detailTab === "playground" && selectedEntry.supportsLivePlayground && (
-            <div className="p-4 md:p-6 space-y-5">
+            <div className="p-4 md:p-6 space-y-5 min-w-0 max-w-full">
               <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3.5 flex flex-wrap items-center justify-between gap-3">
                 <div className="space-y-0.5">
                   <div className="text-xs font-extrabold text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
@@ -1504,7 +1505,7 @@ export function ApiLibrarySettingsTab() {
                     </button>
                   </div>
 
-                  <pre className="rounded-xl border border-border bg-zinc-950 text-zinc-100 p-4 text-xs font-mono overflow-x-auto max-h-[460px] leading-relaxed">
+                  <pre className="w-full max-w-full min-w-0 rounded-xl border border-border bg-zinc-950 text-zinc-100 p-4 text-xs font-mono overflow-x-auto max-h-[460px] leading-relaxed">
                     <code>{playgroundResult.bodyText}</code>
                   </pre>
                 </div>

@@ -27,7 +27,7 @@ export function ApprovalPanel({
   const advance = nextLabel[stage];
 
   return (
-    <section className="panel rounded-2xl p-4">
+    <section className="panel rounded-2xl p-4 min-w-0 max-w-full">
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
           Fluxo de aprovação
@@ -90,8 +90,9 @@ export function ApprovalPanel({
       <div className="mt-4 space-y-2">
         {advance ? (
           <button
+            type="button"
             onClick={onAdvance}
-            className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+            className="flex w-full min-h-10 md:min-h-9 items-center justify-center gap-2 rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90"
           >
             {stage === "aprovado" ? <Send className="size-3.5" /> : <ArrowRight className="size-3.5" />}
             {advance}
@@ -103,8 +104,9 @@ export function ApprovalPanel({
         )}
         {currentIndex > 0 ? (
           <button
+            type="button"
             onClick={onReject}
-            className="flex w-full items-center justify-center gap-2 rounded-lg border border-border px-3 py-2 text-xs font-medium text-muted-foreground transition-colors hover:border-critical/40 hover:text-critical"
+            className="flex w-full min-h-10 md:min-h-9 items-center justify-center gap-2 rounded-lg border border-border px-3 py-2 text-xs font-medium text-muted-foreground transition-colors hover:border-critical/40 hover:text-critical"
           >
             <RotateCcw className="size-3.5" /> Devolver para ajustes
           </button>

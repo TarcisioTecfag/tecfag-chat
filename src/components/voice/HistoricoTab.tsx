@@ -12,6 +12,8 @@ import {
   Volume2,
 } from 'lucide-react'
 import { VoiceAudioPlayer } from './VoiceAudioPlayer'
+import { useChat } from '@/hooks/useChatState'
+import { getAiPersona } from '@/lib/ai-persona'
 
 // ─────────────────────────── TIPOS ───────────────────────────
 
@@ -87,7 +89,10 @@ function formatTime(secs: number): string {
 
 // ─────────────────────────── COMPONENTE ──────────────────────
 
-export function HistoricoTab({ tenantId = 'valem' }: { tenantId?: string }) {
+export function HistoricoTab({ tenantId }: { tenantId?: string }) {
+  const { tenant } = useChat()
+  const activeTenant = tenantId || tenant || 'valem'
+  const persona = getAiPersona(activeTenant)
   const [conversations, setConversations] = useState<ElevenLabsConversation[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -102,7 +107,7 @@ export function HistoricoTab({ tenantId = 'valem' }: { tenantId?: string }) {
     setLoading(true)
     setLoadError(null)
     try {
-      const res = await fetch(`/api/elevenlabs-conversations?tenantId=${tenantId}`)
+      const res = await fetch(`/api/elevenlabs-conversations?tenantId=${encodeURIComponent(activeTenant)}`)
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const data = await res.json()
       setConversations(data.conversations ?? data ?? [])
@@ -112,7 +117,7 @@ export function HistoricoTab({ tenantId = 'valem' }: { tenantId?: string }) {
     } finally {
       setLoading(false)
     }
-  }, [tenantId])
+  }, [activeTenant])
 
   useEffect(() => {
     fetchConversations()
@@ -123,7 +128,7 @@ export function HistoricoTab({ tenantId = 'valem' }: { tenantId?: string }) {
     async (conversationId: string): Promise<ConversationDetail | null> => {
       try {
         const res = await fetch(
-          `/api/elevenlabs-conversations?tenantId=${tenantId}&id=${conversationId}`
+          `/api/elevenlabs-conversations?tenantId=${encodeURIComponent(activeTenant)}&id=${conversationId}`
         )
         if (!res.ok) throw new Error(`HTTP ${res.status}`)
         return await res.json()
@@ -131,7 +136,7 @@ export function HistoricoTab({ tenantId = 'valem' }: { tenantId?: string }) {
         return null
       }
     },
-    [tenantId]
+    [activeTenant]
   )
 
   const handleExpand = useCallback(
@@ -262,7 +267,7 @@ export function HistoricoTab({ tenantId = 'valem' }: { tenantId?: string }) {
             const isLoadingDetail = loadingDetail === conv.conversation_id
             const sentLabel = conv.sentiment_analysis?.overall_label
             const currentAudioTime = audioTimes[conv.conversation_id] ?? 0
-            const title = conv.client_name || conv.display_title || conv.call_summary_title || 'Ligação Valentina'
+            const title = conv.client_name || conv.display_title || conv.call_summary_title || `Ligação ${persona.name}`
 
             return (
               <div
@@ -397,7 +402,7 @@ export function HistoricoTab({ tenantId = 'valem' }: { tenantId?: string }) {
                               Áudio da ligação
                             </p>
                             <VoiceAudioPlayer
-                              src={`/api/elevenlabs-conversations?tenantId=${tenantId}&id=${conv.conversation_id}&audio=true`}
+                              src={`/api/elevenlabs-conversations?tenantId=${encodeURIComponent(activeTenant)}&id=${conv.conversation_id}&audio=true`}
                               onTimeUpdate={(currentTime) =>
                                 setAudioTimes((prev) => ({
                                   ...prev,
@@ -441,7 +446,7 @@ export function HistoricoTab({ tenantId = 'valem' }: { tenantId?: string }) {
                                         msg.role === 'user' ? 'text-blue-500' : 'text-primary'
                                       }`}
                                     >
-                                      {msg.role === 'user' ? 'CLIENTE' : 'VALENTINA'}
+                                      {msg.role === 'user' ? 'CLIENTE' : persona.name.toUpperCase()}
                                       <span className="text-muted-foreground font-normal ml-2">
                                         {formatTime(msg.time_in_call_secs)}
                                       </span>

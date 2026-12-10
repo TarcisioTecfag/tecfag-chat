@@ -1701,9 +1701,9 @@ function ChatMessageBubbleComponent({
                     )}
                     {onOpenWarningChat &&
                       (m.warningMetadata.clientId || m.warningMetadata.clientName) && (
-                        <button
-                          type="button"
-                          onClick={() =>
+                        <AppNavLink
+                          href={buildChatRoutePath(m.warningMetadata.clientId)}
+                          onNavigate={() =>
                             onOpenWarningChat(
                               m.warningMetadata!.clientId,
                               m.warningMetadata!.clientName,
@@ -1713,7 +1713,7 @@ function ChatMessageBubbleComponent({
                         >
                           <span>Abrir Conversa</span>
                           <ArrowRight className="h-3 w-3" />
-                        </button>
+                        </AppNavLink>
                       )}
                   </div>
                 )}

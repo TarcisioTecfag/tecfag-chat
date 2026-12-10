@@ -3,7 +3,7 @@ import { useTrainingSurface } from "@/hooks/useTrainingSurface";
 import { useChat } from "@/hooks/useChatState";
 import { useTabNavigation } from "@/hooks/useTabNavigation";
 import { getAiPersona } from "@/lib/ai-persona";
-import { Search, MessageSquare, Phone, Instagram, Send, Star, User, Pin, BookOpen, Bot, LogOut, FileText, Camera, Video, Mic, Smile, HelpCircle, Smartphone, Check, ChevronDown, X, Loader2, AlertTriangle } from "lucide-react";
+import { Search, MessageSquare, Phone, Instagram, Send, Star, User, Pin, BookOpen, Bot, LogOut, FileText, Camera, Video, Mic, Smile, HelpCircle, Smartphone, Check, ChevronDown, X, Loader2, AlertTriangle, Plus } from "lucide-react";
 import { Channel, QueueType } from "@/lib/mockData";
 import {
   compareConversationsForList,
@@ -42,7 +42,7 @@ import {
 import { ContactPhoneTypeBadge } from "@/components/crm/ContactPhonesEditor";
 import { buildPhoneQueryPlan, matchesPhoneSearchQuery } from "@/lib/utils";
 import { analyzeMetaUnsupportedMessage } from "@/lib/whatsapp/meta-message-text";
-import { buildChatQueuePath } from "@/lib/app-routes";
+import { buildAppRoutePath, buildChatQueuePath } from "@/lib/app-routes";
 import { getChatLinkKey } from "@/lib/chat-link";
 import { AppNavLink } from "@/components/ui/AppNavLink";
 
@@ -462,8 +462,19 @@ export function ChatList({ embedded = false }: { embedded?: boolean }) {
     <>
     <aside className="flex h-full w-full md:w-[260px] md:shrink-0 flex-col rounded-3xl bg-card px-3.5 md:px-4 py-3 xl:py-4 shadow-soft select-none border border-border">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2">
         <h2 className="text-base xl:text-lg font-bold text-foreground tracking-tight">Atendimentos</h2>
+        <AppNavLink
+          href={buildAppRoutePath("contacts")}
+          onNavigate={() => {
+            setSelectedChatId(null);
+            setActiveView("contacts");
+          }}
+          aria-label="Iniciar nova conversa na base de clientes"
+          className="md:hidden grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20 transition cursor-pointer"
+        >
+          <Plus className="h-4 w-4" strokeWidth={2.5} />
+        </AppNavLink>
       </div>
 
       <div className="my-2 xl:my-2.5 h-px bg-line" />
@@ -572,22 +583,25 @@ export function ChatList({ embedded = false }: { embedded?: boolean }) {
 
       {/* Search Input */}
       <div className="relative mt-2.5 md:mt-3.5">
-        <Search className="absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" strokeWidth={2} />
+        <Search className="absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground pointer-events-none" strokeWidth={2} />
         <input
           data-tour="chat.search"
+          aria-label="Buscar contato, CNPJ ou tag"
           placeholder="Buscar contato, CNPJ, tag..."
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          className="h-8.5 md:h-9 w-full rounded-xl bg-muted px-3 pr-8 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary border border-transparent"
+          className="h-10 md:h-8.5 w-full rounded-xl bg-muted px-3 pr-8 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary border border-transparent"
         />
       </div>
 
       {/* Channels Filter Row */}
       <div className="mt-2 md:mt-3 flex items-center justify-between gap-1 border-b border-line pb-2 md:pb-2.5">
         <button
+          type="button"
           data-tour="chat.channel-all"
+          aria-label="Filtrar todos os canais"
           onClick={() => setChannelFilter("all")}
-          className={`px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider transition cursor-pointer ${
+          className={`inline-flex min-h-9 md:min-h-0 items-center justify-center px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider transition cursor-pointer ${
             channelFilter === "all"
               ? "bg-primary text-primary-foreground shadow-soft"
               : "bg-muted text-muted-foreground hover:bg-border hover:text-foreground"
@@ -598,9 +612,11 @@ export function ChatList({ embedded = false }: { embedded?: boolean }) {
         {(!currentGroup || currentGroup.allowedChannels.includes("whatsapp")) && (
           <SystemTooltip content="Apenas WhatsApp">
             <button
+              type="button"
               data-tour="chat.channel-whatsapp"
+              aria-label="Filtrar WhatsApp"
               onClick={() => setChannelFilter("whatsapp")}
-              className={`grid h-7 w-7 place-items-center rounded-lg transition cursor-pointer ${
+              className={`grid h-9 w-9 md:h-7 md:w-7 place-items-center rounded-lg transition cursor-pointer ${
                 channelFilter === "whatsapp"
                   ? "bg-primary text-primary-foreground shadow-soft"
                   : "bg-muted text-muted-foreground hover:bg-border hover:text-primary"
@@ -613,12 +629,14 @@ export function ChatList({ embedded = false }: { embedded?: boolean }) {
         {(!currentGroup || currentGroup.allowedChannels.includes("instagram")) && (
           <SystemTooltip content="Apenas Instagram">
             <button
+              type="button"
               data-tour="chat.channel-instagram"
+              aria-label="Filtrar Instagram"
               onClick={() => {
                 setBaileysConnectionFilter(null);
                 setChannelFilter("instagram");
               }}
-              className={`grid h-7 w-7 place-items-center rounded-lg transition cursor-pointer ${
+              className={`grid h-9 w-9 md:h-7 md:w-7 place-items-center rounded-lg transition cursor-pointer ${
                 channelFilter === "instagram"
                   ? "bg-primary text-primary-foreground shadow-soft"
                   : "bg-muted text-muted-foreground hover:bg-border hover:text-primary"
@@ -631,12 +649,14 @@ export function ChatList({ embedded = false }: { embedded?: boolean }) {
         {(!currentGroup || currentGroup.allowedChannels.includes("messenger")) && (
           <SystemTooltip content="Apenas Messenger">
             <button
+              type="button"
               data-tour="chat.channel-messenger"
+              aria-label="Filtrar Messenger"
               onClick={() => {
                 setBaileysConnectionFilter(null);
                 setChannelFilter("messenger");
               }}
-              className={`grid h-7 w-7 place-items-center rounded-lg transition cursor-pointer ${
+              className={`grid h-9 w-9 md:h-7 md:w-7 place-items-center rounded-lg transition cursor-pointer ${
                 channelFilter === "messenger"
                   ? "bg-primary text-primary-foreground shadow-soft"
                   : "bg-muted text-muted-foreground hover:bg-border hover:text-primary"
@@ -649,12 +669,14 @@ export function ChatList({ embedded = false }: { embedded?: boolean }) {
         {(!currentGroup || currentGroup.allowedChannels.includes("livechat")) && (
           <SystemTooltip content="Apenas Site (Live Chat)">
             <button
+              type="button"
               data-tour="chat.channel-site"
+              aria-label="Filtrar Chat do Site"
               onClick={() => {
                 setBaileysConnectionFilter(null);
                 setChannelFilter("livechat");
               }}
-              className={`grid h-7 w-7 place-items-center rounded-lg transition cursor-pointer ${
+              className={`grid h-9 w-9 md:h-7 md:w-7 place-items-center rounded-lg transition cursor-pointer ${
                 channelFilter === "livechat"
                   ? "bg-primary text-primary-foreground shadow-soft"
                   : "bg-muted text-muted-foreground hover:bg-border hover:text-primary"
@@ -867,8 +889,8 @@ export function ChatList({ embedded = false }: { embedded?: boolean }) {
                 setSelectedChatId(null);
                 if (!embedded) setActiveView("chat");
               }}
-              className={`relative flex-1 rounded-lg py-1.5 text-center text-xs font-semibold transition-colors duration-200 cursor-pointer z-10 ${
-                isPersonalFilaTab && useInlineBadge ? "inline-flex items-center justify-center gap-1.5" : ""
+              className={`relative flex-1 min-h-10 md:min-h-7 inline-flex items-center justify-center rounded-lg py-1.5 text-center text-xs font-semibold transition-colors duration-200 cursor-pointer z-10 ${
+                isPersonalFilaTab && useInlineBadge ? "gap-1.5" : ""
               } ${
                 isActive
                   ? "text-foreground font-bold"

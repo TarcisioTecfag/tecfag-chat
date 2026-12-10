@@ -191,6 +191,21 @@ function resolveSelectionFromCatalog(
   }
 
   if (restored && restored.mode) {
+    if (restored.mode === "managed" && data.isManager && managedIds.length > 0) {
+      return {
+        mode: "managed",
+        sectorIds: managedIds,
+        presetManagerId: data.viewerOperatorId,
+        operatorId:
+          typeof restored.operatorId === "string" &&
+          data.operators.some((o) => o.id === restored.operatorId)
+            ? restored.operatorId
+            : "",
+        includeUnassigned: false,
+        hideInactive: baseHideInactive,
+        period: basePeriod,
+      };
+    }
     if (restored.mode === "all") {
       return {
         mode: "all",
@@ -250,11 +265,38 @@ function resolveSelectionFromCatalog(
   };
 }
 
+function readScopeFromUrl(): Partial<GestaoScopeSelection> | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const scopeParam = params.get("scope");
+    if (scopeParam !== "all" && scopeParam !== "managed" && scopeParam !== "sectors") {
+      return null;
+    }
+    const rawSectors = params.get("scopeSectors") || "";
+    const sectorIds = rawSectors
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const presetManagerId = params.get("scopeManager") || null;
+    return {
+      mode: scopeParam,
+      sectorIds,
+      presetManagerId,
+      includeUnassigned: scopeParam === "all",
+    };
+  } catch {
+    return null;
+  }
+}
+
 function readRestoredSelection(
   tenant: string,
   operatorId: string,
 ): Partial<GestaoScopeSelection> | null {
   if (typeof window === "undefined") return null;
+  const fromUrl = readScopeFromUrl();
+  if (fromUrl) return fromUrl;
   try {
     const raw = window.sessionStorage.getItem(storageKey(tenant, operatorId));
     return raw ? (JSON.parse(raw) as Partial<GestaoScopeSelection>) : null;

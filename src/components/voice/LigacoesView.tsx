@@ -56,7 +56,7 @@ export function LigacoesView() {
       { id: "historico" as const, label: "Histórico & Transcrições", icon: History },
       { id: "clientes" as const, label: "Base de Clientes", icon: Users },
       { id: "campanhas" as const, label: "Campanhas em Massa", icon: Megaphone },
-      { id: "objetivos" as const, label: `Objetivos ${persona.gender === "M" ? "do" : "da"} ${persona.name}`, icon: Target },
+      { id: "objetivos" as const, label: `Objetivos ${persona.gender === "male" ? "do" : "da"} ${persona.name}`, icon: Target },
     ],
     [persona.gender, persona.name]
   );
@@ -126,14 +126,15 @@ export function LigacoesView() {
               <AppNavLink
                 key={tab.id}
                 href={buildAppRoutePath("ligacoes", { tabId: tab.id })}
+                isActive={isActive}
                 onNavigate={() => setActiveTab(tab.id)}
-                className={`relative flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                className={`relative flex items-center gap-2 px-3.5 py-2 min-h-10 md:min-h-8 rounded-xl text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
                   isActive
                     ? "bg-primary text-primary-foreground shadow-soft font-bold"
                     : "text-muted-foreground hover:bg-muted hover:text-foreground"
                 }`}
               >
-                <Icon className="h-4 w-4" />
+                <Icon className="h-4 w-4 shrink-0" />
                 {tab.label}
               </AppNavLink>
             );
@@ -155,14 +156,15 @@ export function LigacoesView() {
               <AppNavLink
                 key={tab.id}
                 href={buildAppRoutePath("ligacoes", { tabId: tab.id })}
+                isActive={isActive}
                 onNavigate={() => setActiveTab(tab.id as VoiceTab)}
-                className={`relative flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                className={`relative flex items-center gap-2 px-3.5 py-2 min-h-10 md:min-h-8 rounded-xl text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
                   isActive
                     ? "bg-primary text-primary-foreground shadow-soft font-bold"
                     : "text-muted-foreground hover:bg-muted hover:text-foreground"
                 }`}
               >
-                <Icon className="h-4 w-4" />
+                <Icon className="h-4 w-4 shrink-0" />
                 {tab.label}
               </AppNavLink>
             );
@@ -170,22 +172,31 @@ export function LigacoesView() {
         </div>
       </div>
 
-      {/* Contextual Header for Valentina / Fagner AI Voice Tabs */}
+      {/* Contextual Header for AI Voice Tabs */}
       {!isVoiceScoreTab && (
-        <div className="flex items-center justify-between px-6 py-3.5 border-b border-border shrink-0">
-          <div>
-            <span className="text-xs font-semibold uppercase tracking-wider text-primary">Atendimento Telefônico</span>
-            <h1 className="text-xl font-extrabold text-foreground flex items-center gap-2 mt-0.5">
-              <PhoneCall className="h-5 w-5 text-primary" />
-              Módulo de Ligações ({persona.name})
-            </h1>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-4 sm:px-6 py-3.5 border-b border-border shrink-0">
+          <div className="flex items-start sm:items-center justify-between gap-2 min-w-0">
+            <div className="min-w-0">
+              <span className="text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-primary block">
+                Atendimento Telefônico
+              </span>
+              <h1 className="text-base sm:text-xl font-extrabold text-foreground flex items-center gap-2 mt-0.5">
+                <PhoneCall className="h-5 w-5 text-primary shrink-0" />
+                <span className="truncate">Módulo de Ligações ({persona.name})</span>
+              </h1>
+            </div>
+
+            <span className="sm:hidden shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-primary/10 text-primary text-[11px] font-bold whitespace-nowrap">
+              <span className="h-2 w-2 rounded-full bg-primary animate-pulse shrink-0" />
+              Twilio Active
+            </span>
           </div>
 
-          <div className="flex items-center gap-3">
-            {canTriggerTestCall && <TestCallButton />}
+          <div className="flex items-center gap-3 w-full sm:w-auto">
+            {canTriggerTestCall && <TestCallButton tenantId={tenant || undefined} />}
 
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-primary/10 text-primary text-xs font-bold">
-              <span className="h-2 w-2 rounded-full bg-primary animate-pulse" />
+            <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-primary/10 text-primary text-xs font-bold whitespace-nowrap shrink-0">
+              <span className="h-2 w-2 rounded-full bg-primary animate-pulse shrink-0" />
               Twilio Active
             </span>
           </div>
@@ -195,7 +206,7 @@ export function LigacoesView() {
       {/* Tab Content */}
       <div
         className={`flex-1 overflow-hidden flex flex-col ${
-          isVoiceScoreTab ? "p-0 bg-background" : "p-6 bg-background/50"
+          isVoiceScoreTab ? "p-0 bg-background" : "p-3.5 sm:p-6 bg-background/50"
         }`}
       >
         <AnimatePresence mode="wait">
@@ -213,12 +224,12 @@ export function LigacoesView() {
                 onScreenChange={handleVoiceScoreScreenChange}
               />
             )}
-            {activeTab === "dashboard" && <DashboardTab />}
+            {activeTab === "dashboard" && <DashboardTab tenantId={tenant || undefined} />}
             {activeTab === "agenda" && <AgendaTab />}
-            {activeTab === "historico" && <HistoricoTab />}
-            {activeTab === "clientes" && <ClientesTab />}
-            {activeTab === "campanhas" && <CampanhasTab />}
-            {activeTab === "objetivos" && <ObjetivosTab />}
+            {activeTab === "historico" && <HistoricoTab tenantId={tenant || undefined} />}
+            {activeTab === "clientes" && <ClientesTab tenantId={tenant || undefined} />}
+            {activeTab === "campanhas" && <CampanhasTab tenantId={tenant || undefined} />}
+            {activeTab === "objetivos" && <ObjetivosTab tenantId={tenant || undefined} />}
           </motion.div>
         </AnimatePresence>
       </div>

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import {
   Sheet,
+  SheetClose,
   SheetContent,
   SheetTitle,
 } from "@/components/ui/sheet";
@@ -741,18 +742,27 @@ export function CreateTaskModal({
     <Sheet open={isOpen} onOpenChange={(open) => !open && onClose()}>
       <SheetContent
         side="right"
-        className="flex h-full w-full max-w-[460px] flex-col gap-0 overflow-hidden bg-card p-0 sm:max-w-[460px] shadow-2xl border-l border-border"
+        className="z-[120] [&>button.absolute]:hidden flex h-full w-full max-w-[460px] flex-col gap-0 overflow-hidden bg-card p-0 sm:max-w-[460px] shadow-2xl border-l border-border"
       >
-        {/* Cabeçalho do Drawer (o ícone X padrão já é renderizado pelo SheetContent) */}
-        <div className="flex items-center justify-between px-6 py-4 pr-12 border-b border-border/80 shrink-0">
+        {/* Cabeçalho do Drawer com botão fechar de 40x40px para toque mobile */}
+        <div className="flex items-center justify-between px-4 sm:px-6 py-3.5 border-b border-border/80 shrink-0">
           <SheetTitle className="text-base font-bold text-foreground">
             {isEditMode ? "Editar Tarefa" : "Criar Tarefa"}
           </SheetTitle>
+          <SheetClose asChild>
+            <button
+              type="button"
+              aria-label="Fechar"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </SheetClose>
         </div>
 
         <form data-tour="task-create.form" onSubmit={handleSubmit} className="flex flex-1 flex-col overflow-hidden">
           {/* Corpo do Formulário com Scroll Suave */}
-          <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4 text-xs scrollbar-thin">
+          <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 pb-8 space-y-4 text-xs scrollbar-thin">
             {/* 1. Negociação * */}
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold text-foreground">
@@ -760,7 +770,7 @@ export function CreateTaskModal({
               </Label>
               {isDealLocked ? (
                 <SystemTooltip content="A tarefa será criada exclusivamente para esta negociação.">
-                  <div className="flex h-10 w-full items-center justify-between rounded-lg border border-border/80 bg-muted/40 px-3 py-2 text-xs text-muted-foreground cursor-not-allowed select-none">
+                  <div className="flex min-h-11 md:min-h-10 h-11 md:h-10 w-full items-center justify-between rounded-lg border border-border/80 bg-muted/40 px-3 py-2 text-xs text-muted-foreground cursor-not-allowed select-none">
                     <span className="truncate font-semibold text-foreground/80">
                       {selectedDealTitle || "Negociação atual"}
                       {selectedAccountName ? ` · ${selectedAccountName}` : ""}
@@ -773,7 +783,7 @@ export function CreateTaskModal({
                   <PopoverTrigger asChild>
                     <button
                       type="button"
-                      className="flex h-10 w-full items-center justify-between rounded-lg border border-input bg-background px-3 py-2 text-xs transition-colors hover:bg-muted/40 cursor-pointer focus:outline-none focus:ring-1 focus:ring-primary"
+                      className="flex min-h-11 md:min-h-10 h-11 md:h-10 w-full items-center justify-between rounded-lg border border-input bg-background px-3 py-2 text-xs transition-colors hover:bg-muted/40 cursor-pointer focus:outline-none focus:ring-1 focus:ring-primary"
                     >
                       <span className={selectedDealTitle ? "text-foreground font-semibold truncate" : "text-muted-foreground truncate"}>
                         {selectedDealTitle
@@ -783,14 +793,14 @@ export function CreateTaskModal({
                       <ChevronDown className="h-4 w-4 text-muted-foreground shrink-0 opacity-70" />
                     </button>
                   </PopoverTrigger>
-                  <PopoverContent className="w-[380px] p-2" align="start">
+                  <PopoverContent className="w-[min(380px,calc(100vw-2rem))] p-2 z-[130]" align="start">
                     <div className="relative mb-2">
-                      <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+                      <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
                       <Input
                         value={dealQuery}
                         onChange={(e) => setDealQuery(e.target.value)}
                         placeholder="Buscar negociação..."
-                        className="h-8 pl-8 text-xs"
+                        className="h-9 md:h-8 pl-8 text-xs"
                       />
                     </div>
                     <div className="max-h-48 overflow-y-auto space-y-1">
@@ -804,7 +814,7 @@ export function CreateTaskModal({
                             type="button"
                             key={deal.id}
                             onClick={() => handleSelectDeal(deal)}
-                            className={`w-full text-left px-2.5 py-1.5 text-xs rounded-md transition-colors ${
+                            className={`w-full min-h-10 md:min-h-0 text-left px-2.5 py-2 md:py-1.5 text-xs rounded-md transition-colors ${
                               deal.id === selectedDealId
                                 ? "bg-primary/10 text-primary font-bold"
                                 : "text-foreground hover:bg-muted"
@@ -838,7 +848,7 @@ export function CreateTaskModal({
                 value={subject}
                 onChange={(e) => setSubject(e.target.value)}
                 placeholder="Assunto da tarefa"
-                className="h-10 text-xs rounded-lg border-input"
+                className="min-h-11 md:min-h-10 h-11 md:h-10 text-xs rounded-lg border-input"
                 required
               />
             </div>
@@ -865,23 +875,24 @@ export function CreateTaskModal({
               <Popover open={isOperatorOpen} onOpenChange={setIsOperatorOpen}>
                 <PopoverTrigger asChild>
                   <div
-                    className="min-h-[40px] w-full rounded-lg border border-input bg-background p-1.5 flex items-center justify-between cursor-pointer hover:border-border transition-colors focus-within:ring-1 focus-within:ring-primary"
+                    className="min-h-11 md:min-h-[40px] w-full rounded-lg border border-input bg-background p-1.5 flex items-center justify-between cursor-pointer hover:border-border transition-colors focus-within:ring-1 focus-within:ring-primary"
                   >
                     <div className="flex flex-wrap items-center gap-1.5 min-w-0 flex-1">
                       {selectedOperators.length > 0 ? (
                         selectedOperators.map((op) => (
                           <span
                             key={op.id}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-muted text-foreground text-xs font-medium"
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-muted text-foreground text-xs font-medium"
                           >
                             <span>{op.name}</span>
                             <button
                               type="button"
+                              aria-label={`Remover responsável ${op.name}`}
                               onClick={(e) => {
                                 e.stopPropagation();
                                 removeOperator(op.id);
                               }}
-                              className="hover:text-rose-500 transition-colors cursor-pointer"
+                              className="inline-flex h-5 w-5 items-center justify-center rounded hover:text-rose-500 transition-colors cursor-pointer"
                             >
                               <X className="h-3 w-3" />
                             </button>
@@ -897,11 +908,12 @@ export function CreateTaskModal({
                       {selectedOperators.length > 0 && (
                         <button
                           type="button"
+                          aria-label="Limpar responsáveis"
                           onClick={(e) => {
                             e.stopPropagation();
                             clearAllOperators();
                           }}
-                          className="p-1 text-muted-foreground hover:text-foreground cursor-pointer"
+                          className="inline-flex h-8 w-8 md:h-6 md:w-6 items-center justify-center rounded text-muted-foreground hover:text-foreground cursor-pointer"
                         >
                           <X className="h-3.5 w-3.5" />
                         </button>
@@ -910,15 +922,15 @@ export function CreateTaskModal({
                     </div>
                   </div>
                 </PopoverTrigger>
-                <PopoverContent className="w-[340px] p-2" align="start">
+                <PopoverContent className="w-[min(340px,calc(100vw-2rem))] p-2 z-[130]" align="start">
                   {initialOperators.length > 6 && (
                     <div className="relative mb-2">
-                      <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+                      <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
                       <Input
                         value={operatorSearch}
                         onChange={(e) => setOperatorSearch(e.target.value)}
                         placeholder="Buscar colaborador..."
-                        className="h-8 pl-8 text-xs"
+                        className="h-9 md:h-8 pl-8 text-xs"
                       />
                     </div>
                   )}
@@ -929,7 +941,7 @@ export function CreateTaskModal({
                         <div
                           key={op.id}
                           onClick={() => toggleOperator(op.id)}
-                          className="flex items-center gap-2.5 px-3 py-2 rounded-lg hover:bg-muted/80 cursor-pointer transition-colors"
+                          className="flex min-h-10 md:min-h-0 items-center gap-2.5 px-3 py-2 rounded-lg hover:bg-muted/80 cursor-pointer transition-colors"
                         >
                           <Checkbox
                             checked={isChecked}
@@ -962,7 +974,7 @@ export function CreateTaskModal({
                 <PopoverTrigger asChild>
                   <button
                     type="button"
-                    className="flex h-10 w-full items-center justify-between rounded-lg border border-input bg-background px-3 py-2 text-xs transition-colors hover:bg-muted/40 cursor-pointer focus:outline-none focus:ring-1 focus:ring-primary"
+                    className="flex min-h-11 md:min-h-10 h-11 md:h-10 w-full items-center justify-between rounded-lg border border-input bg-background px-3 py-2 text-xs transition-colors hover:bg-muted/40 cursor-pointer focus:outline-none focus:ring-1 focus:ring-primary"
                   >
                     <div className="flex items-center gap-2">
                       <CurrentTaskIcon className="h-4 w-4 text-foreground/80 shrink-0" />
@@ -971,7 +983,7 @@ export function CreateTaskModal({
                     <ChevronDown className="h-4 w-4 text-muted-foreground opacity-70" />
                   </button>
                 </PopoverTrigger>
-                <PopoverContent className="w-[240px] p-1.5 rounded-xl shadow-lg border border-border" align="start">
+                <PopoverContent className="w-[240px] p-1.5 rounded-xl shadow-lg border border-border z-[130]" align="start">
                   <div className="space-y-0.5">
                     {CRM_TASK_TYPES.map((t) => {
                       const Icon = t.icon;
@@ -984,7 +996,7 @@ export function CreateTaskModal({
                             setTaskType(t.id);
                             setIsTypeOpen(false);
                           }}
-                          className={`flex w-full items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                          className={`flex min-h-10 md:min-h-0 w-full items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
                             isSelected
                               ? "bg-primary/10 text-primary font-bold"
                               : "text-foreground hover:bg-muted"
@@ -1009,7 +1021,7 @@ export function CreateTaskModal({
                 <PopoverAnchor asChild>
                   <div
                     ref={dateAnchorRef}
-                    className={`relative flex h-10 w-full items-center rounded-lg border bg-background px-3 transition-colors ${
+                    className={`relative flex min-h-11 md:min-h-10 h-11 md:h-10 w-full items-center rounded-lg border bg-background px-3 transition-colors ${
                       isDateInvalid
                         ? "border-rose-500 ring-1 ring-rose-500/30"
                         : "border-input hover:border-border focus-within:border-primary focus-within:ring-1 focus-within:ring-primary"
@@ -1019,7 +1031,7 @@ export function CreateTaskModal({
                       <button
                         type="button"
                         onClick={() => setIsCalendarOpen((prev) => !prev)}
-                        className="mr-2.5 flex items-center justify-center text-muted-foreground hover:text-primary transition-colors cursor-pointer shrink-0"
+                        className="mr-1.5 -ml-1.5 flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground hover:text-primary transition-colors cursor-pointer shrink-0"
                         aria-label="Abrir calendário"
                       >
                         <CalendarIcon className="h-4 w-4" />
@@ -1055,7 +1067,7 @@ export function CreateTaskModal({
                         type="button"
                         tabIndex={-1}
                         onClick={() => setIsCalendarOpen((prev) => !prev)}
-                        className="ml-1.5 flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors cursor-pointer shrink-0"
+                        className="ml-1 -mr-1.5 flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground transition-colors cursor-pointer shrink-0"
                         aria-label="Alternar calendário"
                       >
                         <ChevronDown
@@ -1068,7 +1080,7 @@ export function CreateTaskModal({
                   </div>
                 </PopoverAnchor>
                 <PopoverContent
-                  className="w-[280px] p-3 rounded-2xl border border-border shadow-xl bg-card"
+                  className="w-[280px] p-3 rounded-2xl border border-border shadow-xl bg-card z-[130]"
                   align="start"
                   onOpenAutoFocus={(e) => e.preventDefault()}
                   onCloseAutoFocus={(e) => e.preventDefault()}
@@ -1083,8 +1095,9 @@ export function CreateTaskModal({
                     <SystemTooltip content="Mês anterior">
                       <button
                         type="button"
+                        aria-label="Mês anterior"
                         onClick={prevMonth}
-                        className="h-7 w-7 flex items-center justify-center rounded-lg text-primary hover:bg-muted transition-colors cursor-pointer"
+                        className="h-9 w-9 md:h-7 md:w-7 flex items-center justify-center rounded-lg text-primary hover:bg-muted transition-colors cursor-pointer"
                       >
                         <ChevronLeft className="h-4 w-4" />
                       </button>
@@ -1095,8 +1108,9 @@ export function CreateTaskModal({
                     <SystemTooltip content="Próximo mês">
                       <button
                         type="button"
+                        aria-label="Próximo mês"
                         onClick={nextMonth}
-                        className="h-7 w-7 flex items-center justify-center rounded-lg text-primary hover:bg-muted transition-colors cursor-pointer"
+                        className="h-9 w-9 md:h-7 md:w-7 flex items-center justify-center rounded-lg text-primary hover:bg-muted transition-colors cursor-pointer"
                       >
                         <ChevronRight className="h-4 w-4" />
                       </button>
@@ -1154,7 +1168,7 @@ export function CreateTaskModal({
                 <PopoverAnchor asChild>
                   <div
                     ref={timeAnchorRef}
-                    className={`relative flex h-10 w-full items-center rounded-lg border bg-background px-3 transition-colors ${
+                    className={`relative flex min-h-11 md:min-h-10 h-11 md:h-10 w-full items-center rounded-lg border bg-background px-3 transition-colors ${
                       isTimeInvalid
                         ? "border-rose-500 ring-1 ring-rose-500/30"
                         : "border-input hover:border-border focus-within:border-primary focus-within:ring-1 focus-within:ring-primary"
@@ -1164,7 +1178,7 @@ export function CreateTaskModal({
                       <button
                         type="button"
                         onClick={() => setIsTimeOpen((prev) => !prev)}
-                        className="mr-2.5 flex items-center justify-center text-muted-foreground hover:text-primary transition-colors cursor-pointer shrink-0"
+                        className="mr-1.5 -ml-1.5 flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground hover:text-primary transition-colors cursor-pointer shrink-0"
                         aria-label="Abrir seletor de horário"
                       >
                         <Clock className="h-4 w-4" />
@@ -1200,7 +1214,7 @@ export function CreateTaskModal({
                         type="button"
                         tabIndex={-1}
                         onClick={() => setIsTimeOpen((prev) => !prev)}
-                        className="ml-1.5 flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors cursor-pointer shrink-0"
+                        className="ml-1 -mr-1.5 flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground transition-colors cursor-pointer shrink-0"
                         aria-label="Alternar lista de horários"
                       >
                         <ChevronDown
@@ -1213,7 +1227,7 @@ export function CreateTaskModal({
                   </div>
                 </PopoverAnchor>
                 <PopoverContent
-                  className="w-[190px] p-2.5 rounded-xl shadow-xl border border-border bg-card"
+                  className="w-[210px] p-2.5 rounded-xl shadow-xl border border-border bg-card z-[130]"
                   align="start"
                   onOpenAutoFocus={(e) => e.preventDefault()}
                   onCloseAutoFocus={(e) => e.preventDefault()}
@@ -1241,7 +1255,7 @@ export function CreateTaskModal({
                                 setTimeInput(nextTime);
                                 setIsTimeInvalid(false);
                               }}
-                              className={`w-full py-1 rounded-md text-xs transition-colors cursor-pointer ${
+                              className={`w-full min-h-9 md:min-h-0 py-1.5 md:py-1 rounded-md text-xs transition-colors cursor-pointer ${
                                 isSelected
                                   ? "bg-primary text-primary-foreground font-bold shadow-xs"
                                   : "text-foreground hover:bg-muted font-medium"
@@ -1271,7 +1285,7 @@ export function CreateTaskModal({
                                 setIsTimeInvalid(false);
                                 setIsTimeOpen(false);
                               }}
-                              className={`w-full py-1 rounded-md text-xs transition-colors cursor-pointer ${
+                              className={`w-full min-h-9 md:min-h-0 py-1.5 md:py-1 rounded-md text-xs transition-colors cursor-pointer ${
                                 isSelected
                                   ? "bg-primary text-primary-foreground font-bold shadow-xs"
                                   : "text-foreground hover:bg-muted font-medium"
@@ -1296,7 +1310,7 @@ export function CreateTaskModal({
             {/* 9. Checkbox: Marcar como concluída ao criar */}
             {!isEditMode && (
               <SystemTooltip content="Cria a tarefa já marcada como concluída no histórico da negociação">
-                <div className="flex items-center gap-2.5 pt-1 w-fit">
+                <div className="flex min-h-10 items-center gap-2.5 py-1.5 w-fit">
                   <Checkbox
                     id="mark-task-completed"
                     checked={markAsCompleted}
@@ -1315,13 +1329,13 @@ export function CreateTaskModal({
           </div>
 
           {/* Rodapé com botões de ação na paleta vermelha */}
-          <div className="flex items-center justify-end gap-2.5 px-6 py-4 border-t border-border/80 bg-muted/20 shrink-0">
+          <div className="flex items-center justify-end gap-2.5 px-4 sm:px-6 py-3.5 sm:py-4 border-t border-border/80 bg-muted/20 shrink-0">
             <Button
               type="button"
               variant="ghost"
               size="sm"
               onClick={onClose}
-              className="text-xs font-medium cursor-pointer"
+              className="min-h-11 md:min-h-8 flex-1 sm:flex-initial text-xs font-medium cursor-pointer"
             >
               Cancelar
             </Button>
@@ -1330,7 +1344,7 @@ export function CreateTaskModal({
               data-tour="task-create.save"
               size="sm"
               disabled={saving || !subject.trim() || (!selectedDealId && !isEditMode)}
-              className="bg-primary hover:bg-primary/90 text-primary-foreground font-semibold text-xs px-5 shadow-xs cursor-pointer disabled:opacity-50"
+              className="min-h-11 md:min-h-8 flex-1 sm:flex-initial bg-primary hover:bg-primary/90 text-primary-foreground font-semibold text-xs px-5 shadow-xs cursor-pointer disabled:opacity-50"
             >
               {saving && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
               {isEditMode ? "Salvar alterações" : "Criar tarefa"}

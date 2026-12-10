@@ -102,7 +102,7 @@ export const CommercialPacingTableView = React.memo(function CommercialPacingTab
             <span>{team.teamName}</span>
           </div>
 
-          <div className={`flex items-center gap-2 font-mono ${density.teamSummary}`}>
+          <div className={`flex flex-wrap items-center gap-x-2 gap-y-1 font-mono ${density.teamSummary}`}>
             <span className="text-slate-500 dark:text-zinc-400">Meta:</span>
             <span className="font-bold text-slate-900 dark:text-white">
               {formatPacingCurrency(team.metaTotal)}
@@ -121,27 +121,27 @@ export const CommercialPacingTableView = React.memo(function CommercialPacingTab
         </div>
 
         {/* Tabela de Pacing com colunas proporcionais */}
-        <div className="overflow-x-auto rounded-[4px] border border-slate-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-950/70 scrollbar-none">
-          <table className="table-fixed w-full border-collapse text-left text-xs">
+        <div className="w-full overflow-x-auto rounded-[4px] border border-slate-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-950/70 scrollbar-thin md:scrollbar-none">
+          <table className="table-auto lg:table-fixed w-full min-w-[820px] border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-100/90 text-[10px] font-mono font-bold uppercase tracking-wider text-slate-600 dark:border-zinc-800 dark:bg-zinc-900/90 dark:text-zinc-400">
                 <th
-                  className={`${density.headerPy} px-2 sm:px-3 font-semibold text-slate-700 dark:text-zinc-300 w-[13%] min-w-[125px]`}
+                  className={`${density.headerPy} px-2 sm:px-3 font-semibold text-slate-700 dark:text-zinc-300 lg:w-[13%] min-w-[185px] lg:min-w-[125px] whitespace-nowrap`}
                 >
                   VENDEDOR / RITMO
                 </th>
                 <th
-                  className={`${density.headerPy} px-3 text-left font-semibold text-slate-700 dark:text-zinc-300 w-[62%]`}
+                  className={`${density.headerPy} px-3 text-left font-semibold text-slate-700 dark:text-zinc-300 lg:w-[62%] min-w-[300px]`}
                 >
                   PROGRESSO DA META MENSAL
                 </th>
                 <th
-                  className={`${density.headerPy} px-2 text-right font-mono font-semibold text-slate-700 dark:text-zinc-300 w-[11%] min-w-[105px]`}
+                  className={`${density.headerPy} px-2 text-right font-mono font-semibold text-slate-700 dark:text-zinc-300 lg:w-[11%] min-w-[140px] lg:min-w-[105px] whitespace-nowrap`}
                 >
                   {viewMode === "daily" ? "META DO DIA (RECÁLCULO)" : "META DA SEMANA"}
                 </th>
                 <th
-                  className={`${density.headerPy} px-2 text-center font-mono font-bold text-emerald-700 bg-emerald-50 border-l border-slate-200 dark:text-emerald-300 dark:bg-emerald-950/20 dark:border-zinc-800 w-[14%] min-w-[130px]`}
+                  className={`${density.headerPy} px-2 text-center font-mono font-bold text-emerald-700 bg-emerald-50 border-l border-slate-200 dark:text-emerald-300 dark:bg-emerald-950/20 dark:border-zinc-800 lg:w-[14%] min-w-[160px] lg:min-w-[130px] whitespace-nowrap`}
                 >
                   OPORTUNIDADES DO DIA (DE-PARA)
                 </th>
@@ -174,7 +174,7 @@ export const CommercialPacingTableView = React.memo(function CommercialPacingTab
                     {/* Coluna 1: Vendedor e Ritmo */}
                     <td
                       onClick={() => onSellerClick(seller)}
-                      className={`${density.rowPy} px-2 sm:px-3 cursor-pointer hover:bg-slate-100/60 dark:hover:bg-zinc-800/30 transition-colors w-[13%] min-w-[125px]`}
+                      className={`${density.rowPy} px-2 sm:px-3 cursor-pointer hover:bg-slate-100/60 dark:hover:bg-zinc-800/30 transition-colors lg:w-[13%] min-w-[185px] lg:min-w-[125px]`}
                     >
                       <div className="flex items-center gap-2">
                         {/* Avatar */}
@@ -221,11 +221,11 @@ export const CommercialPacingTableView = React.memo(function CommercialPacingTab
                     </td>
 
                     {/* Coluna 2: Progresso da Meta Mensal */}
-                    <td className={`${density.rowPy} px-3 w-[62%] align-middle`}>
+                    <td className={`${density.rowPy} px-3 lg:w-[62%] min-w-[300px] align-middle`}>
                       <div className="flex flex-col justify-center gap-1">
                         {/* Valores superior: R$ X de R$ Y | Falta: R$ Z | % */}
-                        <div className="flex items-center justify-between text-[11px] font-mono leading-none">
-                          <div className="text-slate-800 dark:text-zinc-200 font-bold">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono leading-none">
+                          <div className="text-slate-800 dark:text-zinc-200 font-bold whitespace-nowrap">
                             <span>{formatPacingCurrency(seller.realizedMonthly)}</span>
                             <span className="text-slate-400 dark:text-zinc-500 font-normal mx-1">
                               de
@@ -235,14 +235,14 @@ export const CommercialPacingTableView = React.memo(function CommercialPacingTab
                             </span>
                           </div>
 
-                          <div className="text-[10px] text-slate-500 dark:text-zinc-400 font-mono">
+                          <div className="text-[10px] text-slate-500 dark:text-zinc-400 font-mono whitespace-nowrap">
                             <span>Falta: </span>
                             <span className="text-slate-700 dark:text-zinc-300 font-semibold">
                               {formatPacingCurrency(seller.remainingMonthly)}
                             </span>
                           </div>
 
-                          <div className="text-slate-900 dark:text-zinc-100 font-black text-xs">
+                          <div className="text-slate-900 dark:text-zinc-100 font-black text-xs whitespace-nowrap">
                             {seller.realizedPercent.toFixed(1)}%
                           </div>
                         </div>
@@ -263,7 +263,7 @@ export const CommercialPacingTableView = React.memo(function CommercialPacingTab
                           <div
                             className="absolute -top-1 -bottom-1 w-[2.5px] bg-slate-800 shadow-[0_0_6px_rgba(0,0,0,0.4)] dark:bg-white rounded-full dark:shadow-[0_0_8px_rgba(255,255,255,0.9)] z-10 pointer-events-none"
                             style={{ left: `${globalKpis.elapsedPercent}%` }}
-                            title={`Run Rate Hoje: ${globalKpis.elapsedPercent.toFixed(1)}% do mês`}
+                            aria-label={`Run Rate Hoje: ${globalKpis.elapsedPercent.toFixed(1)}% do mês`}
                           />
                         </div>
                       </div>
@@ -271,7 +271,7 @@ export const CommercialPacingTableView = React.memo(function CommercialPacingTab
 
                     {/* Coluna 3: Meta do Dia / Meta da Semana */}
                     <td
-                      className={`${density.rowPy} px-2 text-right font-mono align-middle w-[11%] min-w-[105px]`}
+                      className={`${density.rowPy} px-2 text-right font-mono align-middle lg:w-[11%] min-w-[140px] lg:min-w-[105px] whitespace-nowrap`}
                     >
                       {viewMode === "daily" ? (
                         <div className="flex flex-col items-end leading-tight">
@@ -305,7 +305,7 @@ export const CommercialPacingTableView = React.memo(function CommercialPacingTab
                     {/* Coluna 4: Oportunidades do Dia (De-Para) */}
                     <td
                       onClick={() => onSellerClick(seller)}
-                      className={`${density.rowPy} px-2 text-center align-middle bg-emerald-50/50 border-l border-slate-200 dark:bg-emerald-950/10 dark:border-zinc-800 w-[14%] min-w-[130px]`}
+                      className={`${density.rowPy} px-2 text-center align-middle bg-emerald-50/50 border-l border-slate-200 dark:bg-emerald-950/10 dark:border-zinc-800 lg:w-[14%] min-w-[160px] lg:min-w-[130px] whitespace-nowrap`}
                     >
                       <motion.button
                         type="button"
@@ -332,7 +332,7 @@ export const CommercialPacingTableView = React.memo(function CommercialPacingTab
   };
 
   return (
-    <div className="w-full h-full flex flex-col justify-between py-1 select-none">
+    <div className="w-full h-auto md:h-full flex flex-col justify-start md:justify-between gap-3 md:gap-0 py-1 select-none">
       {/* ─── BARRA SUPERIOR: TAG DA TELA 4 + 3 CARDS DE KPI + TOGGLE DIÁRIA/SEMANAL ─── */}
       <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-1 pt-0.5 pb-1">
         {/* Tag da Tela */}
@@ -410,7 +410,7 @@ export const CommercialPacingTableView = React.memo(function CommercialPacingTab
               type="button"
               whileTap={{ scale: 0.95 }}
               onClick={() => handleToggle("daily")}
-              className={`flex items-center gap-1 rounded-[2px] px-2 py-1 font-bold transition-colors cursor-pointer ${
+              className={`min-h-8 md:min-h-0 flex items-center gap-1 rounded-[2px] px-2.5 py-1 font-bold transition-colors cursor-pointer ${
                 viewMode === "daily"
                   ? "bg-[#df3d3d] text-white shadow-sm"
                   : "text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white"
@@ -423,7 +423,7 @@ export const CommercialPacingTableView = React.memo(function CommercialPacingTab
               type="button"
               whileTap={{ scale: 0.95 }}
               onClick={() => handleToggle("weekly")}
-              className={`flex items-center gap-1 rounded-[2px] px-2 py-1 font-bold transition-colors cursor-pointer ${
+              className={`min-h-8 md:min-h-0 flex items-center gap-1 rounded-[2px] px-2.5 py-1 font-bold transition-colors cursor-pointer ${
                 viewMode === "weekly"
                   ? "bg-[#df3d3d] text-white shadow-sm"
                   : "text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white"

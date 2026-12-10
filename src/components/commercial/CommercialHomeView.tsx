@@ -287,7 +287,11 @@ import {
   getInitialTabFromUrl,
   useSyncModuleTabWithUrl,
 } from "@/lib/app-routes";
-import { AppNavLink, MotionAppNavLink } from "@/components/ui/AppNavLink";
+import {
+  AppNavLink,
+  MotionAppNavLink,
+  useHorizontalActiveTabScroll,
+} from "@/components/ui/AppNavLink";
 
 const HOME_FILTER_TABS: readonly Filter[] = ["Todas", "Atrasadas", "Alta", "Hoje", "Concluídas"];
 
@@ -641,14 +645,9 @@ export function CommercialHomeView({
     [directives, operatorId, readStorageKey],
   );
 
-  // Abas de diretrizes com suporte a navegação rápida por teclado
-  const directiveTabs = useMemo<Filter[]>(() => {
-    const tabs: Filter[] = ["Todas"];
-    if (overdueActionsCount > 0) tabs.push("Atrasadas");
-    tabs.push("Alta", "Hoje");
-    if (completedDirectives.length > 0) tabs.push("Concluídas");
-    return tabs;
-  }, [completedDirectives.length, overdueActionsCount]);
+  // Abas de diretrizes com suporte a navegação rápida por teclado (todas as 5 abas sempre acessíveis)
+  const directiveTabs = useMemo<Filter[]>(() => [...HOME_FILTER_TABS], []);
+  const directiveTabsScrollRef = useHorizontalActiveTabScroll<HTMLDivElement>(filter);
 
   useTabNavigation({
     tabs: directiveTabs,
@@ -881,7 +880,7 @@ export function CommercialHomeView({
     wonDealsCount > 0 ? (data?.goal.realizedValue || 0) / wonDealsCount : 0;
 
   return (
-    <section className="h-full min-w-0 flex-1 overflow-y-auto bg-background px-3 py-4 text-foreground sm:px-6 sm:py-6 lg:px-8">
+    <section className="h-full min-w-0 flex-1 overflow-y-auto overflow-x-hidden bg-background px-3 py-4 pb-20 text-foreground sm:px-6 sm:py-6 lg:px-8">
       {/* Background aurora sutil para profundidade de cockpit */}
       <div
         className="pointer-events-none fixed inset-0 opacity-30 dark:opacity-40"
@@ -891,7 +890,7 @@ export function CommercialHomeView({
         }}
       />
 
-      <div className="relative mx-auto w-full max-w-[2400px]">
+      <div className="relative mx-auto w-full max-w-[2400px] overflow-hidden">
         {/* HEADER EXECUTIVO IDÊNTICO À REFERÊNCIA COM ANIMAÇÃO */}
         <motion.header
           initial={{ opacity: 0, y: -14 }}
@@ -937,7 +936,7 @@ export function CommercialHomeView({
                   onClick={handleRefreshPage}
                   disabled={loading}
                   aria-label="Recarregar página"
-                  className="border border-border bg-card p-2 text-muted-foreground hover:border-primary/40 hover:text-foreground cursor-pointer rounded-[4px] dark:border-zinc-800 dark:bg-zinc-950/70 dark:text-zinc-400 dark:hover:text-zinc-50 transition-colors shadow-sm"
+                  className="inline-flex min-h-10 min-w-10 sm:min-h-0 sm:min-w-0 items-center justify-center border border-border bg-card p-2 text-muted-foreground hover:border-primary/40 hover:text-foreground cursor-pointer rounded-[4px] dark:border-zinc-800 dark:bg-zinc-950/70 dark:text-zinc-400 dark:hover:text-zinc-50 transition-colors shadow-sm"
                 >
                   <RefreshCw size={15} className={loading ? "animate-spin text-primary" : ""} />
                 </motion.button>
@@ -971,7 +970,7 @@ export function CommercialHomeView({
                         }
                       }}
                       aria-label="Notificações recentes"
-                      className={`relative border p-2 cursor-pointer rounded-[4px] transition-colors shadow-sm ${
+                      className={`relative inline-flex min-h-10 min-w-10 sm:min-h-0 sm:min-w-0 items-center justify-center border p-2 cursor-pointer rounded-[4px] transition-colors shadow-sm ${
                         unreadNotificationsCount > 0
                           ? "border-primary/50 bg-primary/10 text-primary hover:bg-primary/15 dark:border-rose-700/80 dark:bg-rose-950/35 dark:text-rose-300"
                           : "border-border bg-card text-muted-foreground hover:border-primary/40 hover:text-foreground dark:border-zinc-800 dark:bg-zinc-950/70 dark:text-zinc-400 dark:hover:text-zinc-50"
@@ -1195,7 +1194,7 @@ export function CommercialHomeView({
                     whileTap={{ scale: 0.97 }}
                     transition={{ duration: 0.15 }}
                     aria-label="Editar Meu Perfil"
-                    className="group/profile flex items-center gap-2 border border-border bg-card px-2 sm:px-2.5 py-1.5 text-left rounded-[4px] hover:border-primary/50 dark:border-zinc-800 dark:bg-zinc-950/70 dark:hover:border-zinc-700 shadow-sm cursor-pointer transition-colors"
+                    className="group/profile flex min-h-10 sm:min-h-0 items-center gap-2 border border-border bg-card px-2.5 py-1.5 text-left rounded-[4px] hover:border-primary/50 dark:border-zinc-800 dark:bg-zinc-950/70 dark:hover:border-zinc-700 shadow-sm cursor-pointer transition-colors"
                   >
                     <div className="relative shrink-0">
                       <img
@@ -1261,7 +1260,7 @@ export function CommercialHomeView({
                 whileTap={{ scale: 0.96 }}
                 transition={{ duration: 0.15 }}
                 onNavigate={openCrm}
-                className="flex items-center gap-1.5 sm:gap-2 bg-primary px-2.5 sm:px-3.5 py-2 text-xs font-bold text-primary-foreground hover:opacity-95 cursor-pointer rounded-[4px] shadow-sm transition-all whitespace-nowrap"
+                className="flex min-h-10 sm:min-h-0 items-center gap-1.5 sm:gap-2 bg-primary px-3 sm:px-3.5 py-2 text-xs font-bold text-primary-foreground hover:opacity-95 cursor-pointer rounded-[4px] shadow-sm transition-all whitespace-nowrap"
               >
                 <ExternalLink size={13} strokeWidth={2.4} />
                 Abrir CRM
@@ -1293,7 +1292,7 @@ export function CommercialHomeView({
               whileTap={{ scale: 0.97 }}
               transition={{ duration: 0.15 }}
               onClick={() => setIsAgendaModalOpen(true)}
-              className="group flex items-center gap-2 border border-border bg-card px-3.5 py-2 text-xs font-bold text-foreground hover:border-primary hover:text-primary cursor-pointer rounded-[4px] transition-colors dark:border-zinc-700 dark:bg-zinc-950/70 dark:text-zinc-300 dark:hover:border-rose-400 dark:hover:text-zinc-50 shadow-sm"
+              className="group flex min-h-10 sm:min-h-0 items-center gap-2 border border-border bg-card px-3.5 py-2 text-xs font-bold text-foreground hover:border-primary hover:text-primary cursor-pointer rounded-[4px] transition-colors dark:border-zinc-700 dark:bg-zinc-950/70 dark:text-zinc-300 dark:hover:border-rose-400 dark:hover:text-zinc-50 shadow-sm"
             >
               <CalendarDays size={15} className="text-primary group-hover:scale-110 transition-transform" />
               Ver agenda de hoje
@@ -1320,7 +1319,7 @@ export function CommercialHomeView({
           /* GRID PRINCIPAL EM 2 COLUNAS: ESQUERDA (COCKPIT & DIRETRIZES 65%) + DIREITA (CALENDÁRIO & DOSSIÊ 35%) */
           <div className="mt-5 sm:mt-6 grid gap-4 sm:gap-5 xl:grid-cols-[minmax(0,1.55fr)_minmax(380px,1fr)] 2xl:grid-cols-[minmax(0,1.65fr)_minmax(420px,1fr)] items-start">
             {/* COLUNA ESQUERDA: COCKPIT OPERACIONAL & DIRETRIZES TÁTICAS */}
-            <div className="space-y-4">
+            <div className="min-w-0 space-y-4">
               {/* BLOCO 1: 3 CARDS DE TOPO (Ritmo de Hoje + KPIs com Barras de Progresso) */}
               <div className="grid gap-3 lg:grid-cols-[1.3fr_1fr_1fr]">
                 {/* CARD 1: RITMO DE HOJE COM HOVER & ANIMAÇÃO */}
@@ -1332,7 +1331,7 @@ export function CommercialHomeView({
                   whileHover={{ y: -4, transition: { duration: 0.2 } }}
                   className="group relative overflow-hidden border border-primary/40 bg-card p-4 sm:p-6 flex flex-col justify-between dark:border-rose-800/80 dark:bg-zinc-950/70 rounded-[4px] shadow-sm hover:shadow-lg hover:border-primary/70 transition-all duration-300"
                 >
-                  <div className="pointer-events-none absolute -right-8 -top-14 h-48 w-48 rounded-full border-[26px] border-primary/10 group-hover:scale-110 group-hover:opacity-80 transition-all duration-500" />
+                  <div className="pointer-events-none absolute right-0 -top-12 h-36 w-36 sm:-right-8 sm:-top-14 sm:h-48 sm:w-48 rounded-full border-[22px] sm:border-[26px] border-primary/10 group-hover:scale-110 group-hover:opacity-80 transition-all duration-500" />
                   <div className="relative">
                     <div className="flex items-start justify-between gap-3 sm:gap-4">
                       <div className="min-w-0">
@@ -1523,11 +1522,13 @@ export function CommercialHomeView({
                       </div>
                       <SystemTooltip content="Abrir agenda completa de hoje">
                         <motion.button
+                          type="button"
+                          aria-label="Abrir agenda completa de hoje"
                           whileHover={{ scale: 1.15, rotate: 15 }}
                           whileTap={{ scale: 0.9 }}
                           transition={{ duration: 0.15 }}
                           onClick={() => setIsAgendaModalOpen(true)}
-                          className="border border-border p-2 text-muted-foreground hover:border-primary hover:text-primary cursor-pointer rounded-[4px] dark:border-zinc-800 dark:text-zinc-400 dark:hover:border-rose-400 dark:hover:text-rose-400 shadow-sm"
+                          className="inline-flex min-h-10 min-w-10 sm:min-h-0 sm:min-w-0 items-center justify-center border border-border p-2 text-muted-foreground hover:border-primary hover:text-primary cursor-pointer rounded-[4px] dark:border-zinc-800 dark:text-zinc-400 dark:hover:border-rose-400 dark:hover:text-rose-400 shadow-sm"
                         >
                           <ArrowUpRight size={15} />
                         </motion.button>
@@ -1594,14 +1595,14 @@ export function CommercialHomeView({
                 transition={{ duration: 0.45, delay: 0.3, ease: "easeOut" }}
                 className="border border-border/80 bg-card dark:border-zinc-800 dark:bg-zinc-950/70 rounded-[4px] shadow-sm"
               >
-                <div className="border-b border-border px-5 pb-4 pt-5 sm:px-6 dark:border-zinc-800">
-                  <div className="flex flex-wrap items-end justify-between gap-4">
-                    <div>
+                <div className="border-b border-border px-4 pb-4 pt-5 sm:px-6 dark:border-zinc-800">
+                  <div className="flex flex-wrap items-end justify-between gap-3 sm:gap-4 min-w-0">
+                    <div className="min-w-0">
                       <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[.18em] text-primary">
                         <BriefcaseBusiness size={14} />
                         Diretrizes do gestor
                       </div>
-                      <h2 className="mt-2 font-mono text-2xl font-semibold tracking-[-.05em] text-foreground dark:text-zinc-50">
+                      <h2 className="mt-2 font-mono text-xl sm:text-2xl font-semibold tracking-[-.05em] text-foreground dark:text-zinc-50">
                         O que move o ponteiro hoje
                       </h2>
                       <p className="mt-1 text-xs text-muted-foreground dark:text-zinc-400">
@@ -1609,8 +1610,12 @@ export function CommercialHomeView({
                       </p>
                     </div>
 
-                    <div data-tour="home.directive-filters" className="flex flex-wrap items-center gap-1.5">
-                      <ListFilter size={15} className="text-muted-foreground dark:text-zinc-500 mr-1" />
+                    <div
+                      ref={directiveTabsScrollRef}
+                      data-tour="home.directive-filters"
+                      className="flex w-full sm:w-auto min-w-0 items-center gap-1.5 overflow-x-auto scrollbar-none py-0.5"
+                    >
+                      <ListFilter size={15} className="shrink-0 text-muted-foreground dark:text-zinc-500 mr-1" />
                       {directiveTabs.map((item) => {
                         const isActive = filter === item;
                         const isAtrasadas = item === "Atrasadas";
@@ -1619,11 +1624,13 @@ export function CommercialHomeView({
                           <MotionAppNavLink
                             key={item}
                             href={buildAppRoutePath("commercialHome", { tabId: item })}
+                            isActive={isActive}
+                            data-active-tab={isActive ? "true" : undefined}
                             whileHover={{ scale: 1.05, y: -1 }}
                             whileTap={{ scale: 0.95 }}
                             transition={{ duration: 0.15 }}
                             onNavigate={() => setFilter(item)}
-                            className={`border px-3 py-1 text-[11px] font-bold cursor-pointer rounded-[4px] transition-all shadow-sm ${
+                            className={`inline-flex min-h-10 sm:min-h-8 shrink-0 items-center whitespace-nowrap border px-3 py-1.5 sm:py-1 text-[11px] font-bold cursor-pointer rounded-[4px] transition-all shadow-sm ${
                               isActive
                                 ? isAtrasadas
                                   ? "border-red-600 bg-red-600 text-white shadow-red-600/30"
@@ -1769,7 +1776,7 @@ export function CommercialHomeView({
                                       whileHover={{ scale: 1.04, y: -1 }}
                                       whileTap={{ scale: 0.96 }}
                                       onNavigate={() => openDeal(item.dealId)}
-                                      className="flex items-center gap-1.5 border border-border bg-card hover:border-primary/40 px-3 py-2 text-xs font-bold text-foreground cursor-pointer rounded-[4px] shadow-sm transition-all dark:border-zinc-700/80 dark:bg-zinc-900/60 dark:text-zinc-200"
+                                      className="flex min-h-10 sm:min-h-0 items-center gap-1.5 border border-border bg-card hover:border-primary/40 px-3 py-2 text-xs font-bold text-foreground cursor-pointer rounded-[4px] shadow-sm transition-all dark:border-zinc-700/80 dark:bg-zinc-900/60 dark:text-zinc-200"
                                     >
                                       <ExternalLink size={13} strokeWidth={2} />
                                       Abrir CRM
@@ -1778,12 +1785,13 @@ export function CommercialHomeView({
                                 ) : (
                                   <>
                                     <motion.button
+                                      type="button"
                                       whileHover={{ scale: 1.04, y: -1 }}
                                       whileTap={{ scale: 0.96 }}
                                       transition={{ duration: 0.15 }}
                                       data-tour="home.directive-actions"
                                       onClick={() => setSelectedDirective(item)}
-                                      className="flex items-center gap-1.5 bg-[#00a868] hover:bg-[#00965d] active:bg-[#008f57] px-3.5 py-2 text-xs font-bold text-white cursor-pointer rounded-[4px] shadow-sm transition-all"
+                                      className="flex min-h-10 sm:min-h-0 items-center gap-1.5 bg-[#00a868] hover:bg-[#00965d] active:bg-[#008f57] px-3.5 py-2 text-xs font-bold text-white cursor-pointer rounded-[4px] shadow-sm transition-all"
                                     >
                                       <Check size={14} strokeWidth={2.8} />
                                       Concluir
@@ -1794,7 +1802,7 @@ export function CommercialHomeView({
                                       whileTap={{ scale: 0.96 }}
                                       transition={{ duration: 0.15 }}
                                       onNavigate={() => openDeal(item.dealId)}
-                                      className="flex items-center gap-1.5 border border-border bg-card hover:border-primary/40 px-3 py-2 text-xs font-bold text-foreground cursor-pointer rounded-[4px] transition-all shadow-sm dark:border-zinc-700/80 dark:bg-zinc-900/60 dark:text-zinc-100"
+                                      className="flex min-h-10 sm:min-h-0 items-center gap-1.5 border border-border bg-card hover:border-primary/40 px-3 py-2 text-xs font-bold text-foreground cursor-pointer rounded-[4px] transition-all shadow-sm dark:border-zinc-700/80 dark:bg-zinc-900/60 dark:text-zinc-100"
                                     >
                                       <ExternalLink size={13} strokeWidth={2} />
                                       Abrir CRM
@@ -1802,12 +1810,13 @@ export function CommercialHomeView({
                                     <SystemTooltip content="Abrir Chat">
                                       <MotionAppNavLink
                                         href={buildItemChatHref(item)}
+                                        aria-label="Abrir Chat"
                                         whileHover={{ scale: 1.04, y: -1 }}
                                         whileTap={{ scale: 0.96 }}
                                         transition={{ duration: 0.15 }}
                                         disabled={startingChatKey === item.id}
                                         onNavigate={() => void handleOpenChatForItem(item)}
-                                        className={`flex items-center gap-1.5 border border-border bg-card hover:border-primary/40 px-2.5 py-2 text-xs font-bold text-foreground cursor-pointer rounded-[4px] transition-all shadow-sm dark:border-zinc-700/80 dark:bg-zinc-900/60 dark:text-zinc-100 ${
+                                        className={`flex min-h-10 min-w-10 sm:min-h-0 sm:min-w-0 items-center justify-center gap-1.5 border border-border bg-card hover:border-primary/40 px-2.5 py-2 text-xs font-bold text-foreground cursor-pointer rounded-[4px] transition-all shadow-sm dark:border-zinc-700/80 dark:bg-zinc-900/60 dark:text-zinc-100 ${
                                           startingChatKey === item.id ? "opacity-50 pointer-events-none" : ""
                                         }`}
                                       >
@@ -1821,11 +1830,12 @@ export function CommercialHomeView({
                                     <SystemTooltip content="Abrir Empresa">
                                       <MotionAppNavLink
                                         href={buildAppRoutePath("contacts", { tabId: "companies" })}
+                                        aria-label="Abrir Empresa"
                                         whileHover={{ scale: 1.04, y: -1 }}
                                         whileTap={{ scale: 0.96 }}
                                         transition={{ duration: 0.15 }}
                                         onNavigate={() => handleOpenCompany(item.accountId)}
-                                        className="flex items-center gap-1.5 border border-border bg-card hover:border-primary/40 px-2.5 py-2 text-xs font-bold text-foreground cursor-pointer rounded-[4px] transition-all shadow-sm dark:border-zinc-700/80 dark:bg-zinc-900/60 dark:text-zinc-100"
+                                        className="flex min-h-10 min-w-10 sm:min-h-0 sm:min-w-0 items-center justify-center gap-1.5 border border-border bg-card hover:border-primary/40 px-2.5 py-2 text-xs font-bold text-foreground cursor-pointer rounded-[4px] transition-all shadow-sm dark:border-zinc-700/80 dark:bg-zinc-900/60 dark:text-zinc-100"
                                       >
                                         <Building2 size={13} />
                                       </MotionAppNavLink>
@@ -1858,7 +1868,7 @@ export function CommercialHomeView({
                         whileHover={{ scale: 1.04, y: -1 }}
                         whileTap={{ scale: 0.96 }}
                         onNavigate={openCrm}
-                        className="mt-4 flex items-center gap-2 bg-primary px-3.5 py-2 text-xs font-bold text-primary-foreground hover:opacity-90 cursor-pointer rounded-[4px] shadow-sm"
+                        className="mt-4 flex min-h-10 sm:min-h-0 items-center gap-2 bg-primary px-3.5 py-2 text-xs font-bold text-primary-foreground hover:opacity-90 cursor-pointer rounded-[4px] shadow-sm"
                       >
                         <ExternalLink size={13} />
                         Acessar Minhas Oportunidades no CRM
@@ -1870,7 +1880,7 @@ export function CommercialHomeView({
             </div>
 
             {/* COLUNA DIREITA: CALENDÁRIO COMERCIAL DO VENDEDOR & DOSSIÊ DO DIA */}
-            <div className="space-y-4">
+            <div className="min-w-0 space-y-4">
               {/* CARD 1: CALENDÁRIO COMERCIAL INTERATIVO COM HOVER EM TODOS OS DIAS */}
               <motion.section
                 data-tour="home.calendar"
@@ -1968,8 +1978,9 @@ export function CommercialHomeView({
                               +{d.deals.length}
                             </span>
                           ) : isHoliday ? (
-                            <span className="truncate text-[8px] font-mono font-bold uppercase tracking-wider text-amber-700 bg-amber-100 border border-amber-300 px-0.5 rounded-[1px] dark:text-amber-300/90 dark:bg-amber-950/60 dark:border-amber-800/50">
-                              Feriado
+                            <span className="truncate text-[8px] font-mono font-bold uppercase tracking-tight sm:tracking-wider text-amber-700 bg-amber-100 border border-amber-300 px-0.5 rounded-[1px] dark:text-amber-300/90 dark:bg-amber-950/60 dark:border-amber-800/50">
+                              <span className="sm:hidden">Fer.</span>
+                              <span className="hidden sm:inline">Feriado</span>
                             </span>
                           ) : null}
                         </div>
@@ -2181,10 +2192,13 @@ export function CommercialHomeView({
         {isAgendaModalOpen && (
           <div
             data-tour="home.agenda-dialog"
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-sm p-3 sm:p-5"
+            className="fixed inset-0 z-[120] flex items-center justify-center bg-black/65 backdrop-blur-sm p-3 sm:p-5"
             onClick={() => setIsAgendaModalOpen(false)}
           >
             <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Agenda e Responsabilidades de Hoje"
               initial={{ opacity: 0, scale: 0.96, y: 10 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.96, y: 10 }}
@@ -2210,11 +2224,12 @@ export function CommercialHomeView({
                   </p>
                 </div>
                 <motion.button
+                  type="button"
                   whileHover={{ scale: 1.1, rotate: 90 }}
                   whileTap={{ scale: 0.9 }}
                   onClick={() => setIsAgendaModalOpen(false)}
                   aria-label="Fechar agenda"
-                  className="rounded-[4px] border border-border bg-card p-1.5 text-muted-foreground hover:border-primary/40 hover:text-foreground dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-50 cursor-pointer"
+                  className="inline-flex h-10 w-10 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-[4px] border border-border bg-card p-1.5 text-muted-foreground hover:border-primary/40 hover:text-foreground dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-50 cursor-pointer"
                 >
                   <X size={16} />
                 </motion.button>
@@ -2552,10 +2567,11 @@ export function CommercialHomeView({
                   dia
                 </span>
                 <motion.button
+                  type="button"
                   whileHover={{ scale: 1.04 }}
                   whileTap={{ scale: 0.96 }}
                   onClick={() => setIsAgendaModalOpen(false)}
-                  className="border border-border bg-card px-4 py-2 text-xs font-bold text-foreground hover:bg-muted dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 rounded-[4px] cursor-pointer"
+                  className="inline-flex min-h-10 sm:min-h-0 items-center justify-center border border-border bg-card px-4 py-2 text-xs font-bold text-foreground hover:bg-muted dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 rounded-[4px] cursor-pointer"
                 >
                   Fechar
                 </motion.button>

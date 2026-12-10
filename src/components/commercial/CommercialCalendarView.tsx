@@ -639,7 +639,7 @@ export function CommercialCalendarView({
               <button
                 type="button"
                 onClick={() => handleMonthStep(-1)}
-                className="flex h-8 w-8 items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/40 dark:hover:bg-zinc-900 rounded-l-[4px] transition-colors cursor-pointer"
+                className="flex h-10 w-10 md:h-8 md:w-8 items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/40 dark:hover:bg-zinc-900 rounded-l-[4px] transition-colors cursor-pointer"
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>
@@ -649,11 +649,11 @@ export function CommercialCalendarView({
               <PopoverTrigger asChild>
                 <button
                   type="button"
-                  className="flex items-center gap-2 px-3 py-1.5 text-xs font-mono font-bold text-foreground hover:text-primary transition-colors cursor-pointer"
+                  className="flex min-h-10 md:min-h-8 items-center gap-2 px-3 py-1.5 text-xs font-mono font-bold text-foreground hover:text-primary transition-colors cursor-pointer whitespace-nowrap"
                 >
-                  <CalendarDays className="h-3.5 w-3.5 text-primary" />
+                  <CalendarDays className="h-3.5 w-3.5 text-primary shrink-0" />
                   <span>{formatMonthLabel(month)}</span>
-                  <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
+                  <ChevronDown className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
                 </button>
               </PopoverTrigger>
               <PopoverContent className="w-64 p-3 bg-card dark:bg-zinc-950 border border-border/80 dark:border-zinc-800 rounded-[4px] shadow-xl font-mono" align="center">
@@ -709,7 +709,7 @@ export function CommercialCalendarView({
               <button
                 type="button"
                 onClick={() => handleMonthStep(1)}
-                className="flex h-8 w-8 items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/40 dark:hover:bg-zinc-900 rounded-r-[4px] transition-colors cursor-pointer"
+                className="flex h-10 w-10 md:h-8 md:w-8 items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/40 dark:hover:bg-zinc-900 rounded-r-[4px] transition-colors cursor-pointer"
               >
                 <ChevronRight className="h-4 w-4" />
               </button>
@@ -720,9 +720,9 @@ export function CommercialCalendarView({
           <button
             type="button"
             onClick={() => setManageHolidaysOpen(true)}
-            className="flex items-center gap-1.5 rounded-[4px] border border-border/80 dark:border-zinc-800 bg-card dark:bg-zinc-950/70 px-3.5 py-1.5 text-xs font-mono font-bold text-foreground hover:bg-muted/40 dark:hover:bg-zinc-900 transition-colors shadow-sm cursor-pointer"
+            className="flex min-h-10 md:min-h-0 items-center gap-1.5 rounded-[4px] border border-border/80 dark:border-zinc-800 bg-card dark:bg-zinc-950/70 px-3.5 py-1.5 text-xs font-mono font-bold text-foreground hover:bg-muted/40 dark:hover:bg-zinc-900 transition-colors shadow-sm cursor-pointer whitespace-nowrap"
           >
-            <CalendarDays className="h-3.5 w-3.5 text-muted-foreground" />
+            <CalendarDays className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
             <span>Feriados ({filteredData?.holidays.length || 0})</span>
           </button>
 
@@ -730,9 +730,9 @@ export function CommercialCalendarView({
           <button
             type="button"
             onClick={() => setAddHolidayOpen(true)}
-            className="flex items-center gap-1.5 rounded-[4px] bg-primary px-3.5 py-1.5 text-xs font-mono font-bold text-primary-foreground shadow-sm hover:brightness-110 transition-all cursor-pointer"
+            className="flex min-h-10 md:min-h-0 items-center gap-1.5 rounded-[4px] bg-primary px-3.5 py-1.5 text-xs font-mono font-bold text-primary-foreground shadow-sm hover:brightness-110 transition-all cursor-pointer whitespace-nowrap"
           >
-            <Plus className="h-3.5 w-3.5" />
+            <Plus className="h-3.5 w-3.5 shrink-0" />
             <span>Adicionar feriado</span>
           </button>
         </div>
@@ -754,7 +754,7 @@ export function CommercialCalendarView({
           <div className="h-4 w-px bg-border/80 dark:bg-zinc-800 mx-1 hidden sm:block" />
 
           {/* Pílulas de Times */}
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={() => {
@@ -762,13 +762,13 @@ export function CommercialCalendarView({
                 setSelectedConsultantId("all");
               }}
               className={cn(
-                "flex items-center gap-1.5 rounded-[2px] px-3 py-1.5 text-xs font-mono font-bold transition-all cursor-pointer border shadow-sm",
+                "flex min-h-10 md:min-h-0 items-center gap-1.5 rounded-[2px] px-3 py-1.5 text-xs font-mono font-bold transition-all cursor-pointer border shadow-sm whitespace-nowrap",
                 selectedTeam === "all" && selectedConsultantId === "all"
                   ? "bg-primary border-primary text-primary-foreground"
                   : "bg-muted/20 dark:bg-zinc-900 border-border/60 dark:border-zinc-800 text-muted-foreground hover:text-foreground dark:hover:text-zinc-100",
               )}
             >
-              <Building2 className="h-3.5 w-3.5" />
+              <Building2 className="h-3.5 w-3.5 shrink-0" />
               <span>{tenant === "valem" ? "Toda a Valem" : "Toda a Tecfag"}</span>
             </button>
 
@@ -779,13 +779,13 @@ export function CommercialCalendarView({
                 setSelectedConsultantId("all");
               }}
               className={cn(
-                "flex items-center gap-1.5 rounded-[2px] px-3 py-1.5 text-xs font-mono font-bold transition-all cursor-pointer border shadow-sm",
+                "flex min-h-10 md:min-h-0 items-center gap-1.5 rounded-[2px] px-3 py-1.5 text-xs font-mono font-bold transition-all cursor-pointer border shadow-sm whitespace-nowrap",
                 selectedTeam === "personnalite"
                   ? "bg-primary border-primary text-primary-foreground"
                   : "bg-muted/20 dark:bg-zinc-900 border-border/60 dark:border-zinc-800 text-muted-foreground hover:text-foreground dark:hover:text-zinc-100",
               )}
             >
-              <Gem className="h-3.5 w-3.5" />
+              <Gem className="h-3.5 w-3.5 shrink-0" />
               <span>Time Personnalité</span>
             </button>
 
@@ -796,13 +796,13 @@ export function CommercialCalendarView({
                 setSelectedConsultantId("all");
               }}
               className={cn(
-                "flex items-center gap-1.5 rounded-[2px] px-3 py-1.5 text-xs font-mono font-bold transition-all cursor-pointer border shadow-sm",
+                "flex min-h-10 md:min-h-0 items-center gap-1.5 rounded-[2px] px-3 py-1.5 text-xs font-mono font-bold transition-all cursor-pointer border shadow-sm whitespace-nowrap",
                 selectedTeam === "maquinas"
                   ? "bg-primary border-primary text-primary-foreground"
                   : "bg-muted/20 dark:bg-zinc-900 border-border/60 dark:border-zinc-800 text-muted-foreground hover:text-foreground dark:hover:text-zinc-100",
               )}
             >
-              <Settings className="h-3.5 w-3.5" />
+              <Settings className="h-3.5 w-3.5 shrink-0" />
               <span>Time Máquinas</span>
             </button>
           </div>
@@ -812,24 +812,26 @@ export function CommercialCalendarView({
             <PopoverTrigger asChild>
               <button
                 type="button"
-                className="flex items-center gap-2 rounded-[2px] border border-border/80 dark:border-zinc-800 bg-background dark:bg-zinc-900 px-3 py-1.5 text-xs font-mono font-bold text-foreground hover:bg-muted/40 dark:hover:bg-zinc-800 transition-colors cursor-pointer shadow-sm"
+                className="flex min-h-10 md:min-h-0 w-full sm:w-auto items-center justify-between sm:justify-start gap-2 rounded-[2px] border border-border/80 dark:border-zinc-800 bg-background dark:bg-zinc-900 px-3 py-1.5 text-xs font-mono font-bold text-foreground hover:bg-muted/40 dark:hover:bg-zinc-800 transition-colors cursor-pointer shadow-sm"
               >
-                {selectedConsultantObj ? (
-                  <img
-                    src={selectedConsultantObj.avatar || getDeterministicConsultantAvatar(selectedConsultantObj.name)}
-                    alt=""
-                    className="h-4 w-4 rounded-full object-cover shrink-0 border border-primary/30"
-                    onError={(e) => {
-                      (e.currentTarget as HTMLImageElement).src = getDeterministicConsultantAvatar(selectedConsultantObj.name);
-                    }}
-                  />
-                ) : (
-                  <User className="h-3.5 w-3.5 text-primary" />
-                )}
-                <span className="max-w-[130px] truncate">
-                  {selectedConsultantObj ? selectedConsultantObj.name : "Todos os Consultores"}
+                <span className="flex items-center gap-2 min-w-0">
+                  {selectedConsultantObj ? (
+                    <img
+                      src={selectedConsultantObj.avatar || getDeterministicConsultantAvatar(selectedConsultantObj.name)}
+                      alt=""
+                      className="h-4 w-4 rounded-full object-cover shrink-0 border border-primary/30"
+                      onError={(e) => {
+                        (e.currentTarget as HTMLImageElement).src = getDeterministicConsultantAvatar(selectedConsultantObj.name);
+                      }}
+                    />
+                  ) : (
+                    <User className="h-3.5 w-3.5 text-primary shrink-0" />
+                  )}
+                  <span className="max-w-[230px] sm:max-w-[160px] truncate">
+                    {selectedConsultantObj ? selectedConsultantObj.name : "Todos os Consultores"}
+                  </span>
                 </span>
-                <ChevronDown className="h-3 w-3 text-muted-foreground" />
+                <ChevronDown className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
               </button>
             </PopoverTrigger>
             <PopoverContent className="w-56 p-2 bg-card dark:bg-zinc-950 border border-border/80 dark:border-zinc-800 rounded-[4px] shadow-xl font-mono" align="start">
@@ -1051,19 +1053,22 @@ export function CommercialCalendarView({
               </div>
             </div>
 
-            {/* Cabeçalho dos Dias da Semana (SEG a DOM) */}
-            <div className="grid grid-cols-7 gap-1.5 text-center text-[10px] font-mono font-bold text-muted-foreground dark:text-zinc-400 uppercase pb-2">
-              <span>SEG</span>
-              <span>TER</span>
-              <span>QUA</span>
-              <span>QUI</span>
-              <span>SEX</span>
-              <span>SÁB</span>
-              <span>DOM</span>
-            </div>
+            {/* Grade mensal rolável horizontalmente no mobile para não espremer textos em 34px */}
+            <div className="w-full overflow-x-auto -mx-2 px-2 pb-1 scrollbar-thin">
+              <div className="min-w-[640px] md:min-w-0">
+                {/* Cabeçalho dos Dias da Semana (SEG a DOM) */}
+                <div className="grid grid-cols-7 gap-1.5 text-center text-[10px] font-mono font-bold text-muted-foreground dark:text-zinc-400 uppercase pb-2">
+                  <span>SEG</span>
+                  <span>TER</span>
+                  <span>QUA</span>
+                  <span>QUI</span>
+                  <span>SEX</span>
+                  <span>SÁB</span>
+                  <span>DOM</span>
+                </div>
 
-            {/* Grid de Células dos Dias */}
-            <div className="grid grid-cols-7 gap-1.5">
+                {/* Grid de Células dos Dias */}
+                <div className="grid grid-cols-7 gap-1.5">
               {/* Espaços vazios antes do dia 1 */}
               {Array.from({ length: calendarGrid.offset }, (_, i) => (
                 <div
@@ -1197,6 +1202,8 @@ export function CommercialCalendarView({
                   </motion.button>
                 );
               })}
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -1347,22 +1354,22 @@ export function CommercialCalendarView({
           </div>
 
           {/* Rodapé da Coluna Direita: Ações de Feriados */}
-          <div className="mt-5 flex items-center justify-between border-t border-border/80 dark:border-zinc-800 pt-3 text-xs font-mono">
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-border/80 dark:border-zinc-800 pt-3 text-xs font-mono">
             <button
               type="button"
               onClick={() => setManageHolidaysOpen(true)}
-              className="flex items-center gap-1.5 font-bold text-muted-foreground hover:text-foreground dark:hover:text-zinc-200 transition-colors cursor-pointer"
+              className="flex min-h-10 md:min-h-0 items-center gap-1.5 font-bold text-muted-foreground hover:text-foreground dark:hover:text-zinc-200 transition-colors cursor-pointer whitespace-nowrap"
             >
-              <CalendarDays className="h-3.5 w-3.5" />
+              <CalendarDays className="h-3.5 w-3.5 shrink-0" />
               <span>Feriados ({filteredData?.holidays.length || 0})</span>
             </button>
 
             <button
               type="button"
               onClick={() => setAddHolidayOpen(true)}
-              className="flex items-center gap-1.5 font-bold text-primary hover:underline transition-colors cursor-pointer"
+              className="flex min-h-10 md:min-h-0 items-center gap-1.5 font-bold text-primary hover:underline transition-colors cursor-pointer whitespace-nowrap"
             >
-              <Plus className="h-3.5 w-3.5" />
+              <Plus className="h-3.5 w-3.5 shrink-0" />
               <span>Adicionar feriado</span>
             </button>
           </div>

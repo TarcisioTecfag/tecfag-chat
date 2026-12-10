@@ -110,9 +110,9 @@ export const CommercialPerdasTableView = React.memo(function CommercialPerdasTab
   const periodKeys: PerdasPeriodKey[] = ["mes_atual", "mes_passado", "geral_historico"];
 
   return (
-    <div className="flex h-full w-full flex-col justify-between overflow-hidden select-none">
+    <div className="flex h-auto md:h-full w-full flex-col justify-start md:justify-between overflow-visible md:overflow-hidden select-none gap-2.5 md:gap-0">
       {/* ─── HEADER DA SEÇÃO: PERDAS DO MÊS & MOTIVOS DE PERDA ─── */}
-      <div className="mb-1.5 flex items-center justify-between shrink-0">
+      <div className="mb-0.5 md:mb-1.5 flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2">
           <span className="text-[10px] font-mono font-bold uppercase tracking-[.18em] text-red-600 dark:text-[#df3d3d]">
             ⬎ PERDAS DO MÊS & MOTIVOS DE PERDA
@@ -120,10 +120,10 @@ export const CommercialPerdasTableView = React.memo(function CommercialPerdasTab
         </div>
       </div>
 
-      {/* ─── CONTAINER PRINCIPAL: COLUNA ESQUERDA (CARDS DONUT) + PAINEL DIREITO (CATEGORIAS) ─── */}
-      <div className="flex-1 min-h-0 w-full flex flex-row gap-2.5 sm:gap-3 overflow-hidden">
+      {/* ─── CONTAINER PRINCIPAL: 1 COLUNA NO MOBILE (< md) / COLUNA DONUT + PAINEL CATEGORIAS NO DESKTOP (md+) ─── */}
+      <div className="flex-1 min-h-0 w-full grid grid-cols-1 md:grid-cols-[200px_minmax(0,1fr)] lg:grid-cols-[215px_minmax(0,1fr)] gap-2.5 sm:gap-3 overflow-visible md:overflow-hidden">
         {/* ─── COLUNA LATERAL ESQUERDA: 3 CARDS DE HORIZONTE TEMPORAL ─── */}
-        <div className="w-[16%] min-w-[180px] max-w-[220px] flex flex-col justify-between gap-2 sm:gap-2.5 shrink-0 h-full">
+        <div className="w-full grid grid-cols-1 sm:grid-cols-3 md:flex md:flex-col md:justify-between gap-2 sm:gap-2.5 shrink-0 h-auto md:h-full">
           {periodKeys.map((pKey) => {
             const pData = periods[pKey];
             if (!pData) return null;
@@ -174,9 +174,9 @@ export const CommercialPerdasTableView = React.memo(function CommercialPerdasTab
         </div>
 
         {/* ─── PAINEL DIREITO: MOTIVOS DE PERDA MAPEADOS ─── */}
-        <div className="flex-1 min-w-0 h-full rounded-[4px] border border-slate-200 bg-white dark:border-zinc-800 dark:bg-[#0c0d12] p-3 sm:p-3.5 flex flex-col justify-between overflow-hidden">
+        <div className="flex-1 min-w-0 w-full h-auto md:h-full rounded-[4px] border border-slate-200 bg-white dark:border-zinc-800 dark:bg-[#0c0d12] p-3 sm:p-3.5 flex flex-col justify-between overflow-visible md:overflow-hidden">
           {/* Cabeçalho do Painel Direito */}
-          <div className="flex items-center justify-between border-b border-slate-200 dark:border-zinc-800/70 pb-2 mb-2 shrink-0">
+          <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-slate-200 dark:border-zinc-800/70 pb-2 mb-2.5 md:mb-2 shrink-0">
             <span className="font-mono text-[10px] sm:text-[11px] font-bold text-slate-700 dark:text-zinc-300 uppercase tracking-wide">
               MOTIVOS DE PERDA MAPEADOS • {activePeriodData.title} ({activePeriodData.totalCount}{" "}
               PERDAS)
@@ -187,7 +187,7 @@ export const CommercialPerdasTableView = React.memo(function CommercialPerdasTab
           </div>
 
           {/* Lista das 5 Categorias de Perda */}
-          <div className="flex-1 min-h-0 flex flex-col justify-around gap-2 overflow-hidden">
+          <div className="flex-1 min-h-0 flex flex-col justify-around gap-3 md:gap-2 overflow-visible md:overflow-hidden">
             {activePeriodData.categories.map((category) => {
               return (
                 <motion.div
@@ -195,23 +195,25 @@ export const CommercialPerdasTableView = React.memo(function CommercialPerdasTab
                   whileHover={{ scale: 1.004 }}
                   transition={{ duration: 0.12 }}
                   onClick={() => onCategoryClick?.(category)}
-                  className="flex flex-col justify-center rounded-[2px] transition-colors cursor-pointer group"
+                  className="flex flex-col justify-center rounded-[2px] transition-colors cursor-pointer group min-w-0"
                 >
                   {/* Linha Superior: Ícone + Nome da Categoria (Esquerda) e Contagem + Pill % (Direita) */}
-                  <div className="flex items-center justify-between mb-1">
-                    <div className="flex items-center gap-1.5 sm:gap-2">
-                      <CategoryIcon iconName={category.iconName} colorHex={category.colorHex} />
-                      <span className="font-mono text-[11px] sm:text-xs xl:text-sm font-bold text-slate-900 group-hover:text-slate-700 dark:text-white tracking-wide dark:group-hover:text-zinc-200">
+                  <div className="flex items-center justify-between gap-2 mb-1 min-w-0">
+                    <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+                      <span className="shrink-0">
+                        <CategoryIcon iconName={category.iconName} colorHex={category.colorHex} />
+                      </span>
+                      <span className="font-mono text-[11px] sm:text-xs xl:text-sm font-bold text-slate-900 group-hover:text-slate-700 dark:text-white tracking-wide dark:group-hover:text-zinc-200 truncate">
                         {category.name}
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 whitespace-nowrap">
                       <span className="font-mono text-[11px] sm:text-xs xl:text-sm font-black text-slate-900 dark:text-white">
                         {category.count} perdas
                       </span>
                       <span
-                        className="rounded-[2px] px-1.5 py-0.5 font-mono text-[9.5px] sm:text-[10.5px] font-black text-white tracking-wide shadow-xs"
+                        className="shrink-0 rounded-[2px] px-1.5 py-0.5 font-mono text-[9.5px] sm:text-[10.5px] font-black text-white tracking-wide shadow-xs"
                         style={{ backgroundColor: category.colorHex }}
                       >
                         {category.percent.toFixed(1)}%

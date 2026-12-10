@@ -773,46 +773,46 @@ export const ChatTransferDealActionModal: React.FC<ChatTransferDealActionModalPr
         }
       }}
     >
-      <DialogContent className="flex flex-col sm:max-w-[580px] max-h-[90vh] overflow-hidden p-0 gap-0 bg-card text-foreground border border-border shadow-2xl">
-        <DialogHeader className="shrink-0 space-y-1.5 px-5 pt-5 pb-3.5 pr-11 border-b border-border/60">
-          <DialogTitle className="flex items-center gap-2 text-sm font-bold text-foreground">
+      <DialogContent className="flex flex-col w-[calc(100vw-16px)] max-w-[calc(100vw-16px)] sm:w-full sm:max-w-[580px] max-h-[88dvh] sm:max-h-[90vh] min-w-0 overflow-hidden p-0 gap-0 bg-card text-foreground border border-border shadow-2xl [&>button:last-child]:h-10 [&>button:last-child]:w-10 [&>button:last-child]:sm:h-7 [&>button:last-child]:sm:w-7 [&>button:last-child]:grid [&>button:last-child]:place-items-center [&>button:last-child]:right-3 [&>button:last-child]:top-3">
+        <DialogHeader className="shrink-0 min-w-0 text-left space-y-1.5 px-4 sm:px-5 pt-4 sm:pt-5 pb-3.5 pr-12 border-b border-border/60">
+          <DialogTitle className="flex items-center gap-2 text-sm font-bold text-foreground min-w-0">
             <div className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary border border-primary/20">
               <ArrowRightLeft className="h-4 w-4" />
             </div>
-            <span>Transferir Conversa</span>
+            <span className="truncate">Transferir Conversa</span>
           </DialogTitle>
-          <DialogDescription className="text-xs font-medium text-foreground/90 leading-relaxed pt-0.5">
+          <DialogDescription className="text-xs font-medium text-foreground/90 leading-relaxed pt-0.5 whitespace-normal break-words text-left">
             {effectiveDeal
               ? "Gostaria de transferir ou tomar alguma ação também na negociação dessa conversa?"
               : "Informe o motivo da transferência para registrar no histórico antes de concluir."}
           </DialogDescription>
         </DialogHeader>
 
-        <div className="flex-1 min-h-0 overflow-y-auto scrollbar-thin px-5 py-4 space-y-4">
+        <div className="flex-1 min-h-0 min-w-0 overflow-y-auto scrollbar-thin px-4 sm:px-5 py-3.5 sm:py-4 space-y-4">
         {/* Resumo do destino da conversa + card Atual vinculado */}
-        <div className="space-y-2 rounded-xl border border-border/80 bg-muted/35 p-3 text-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground min-w-0">
+        <div className="space-y-2 rounded-xl border border-border/80 bg-muted/35 p-3 text-xs min-w-0 max-w-full overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+            <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground min-w-0 max-w-full">
               <Send className="h-3.5 w-3.5 shrink-0 text-primary" />
-              <span>Destino da conversa:</span>
+              <span className="shrink-0">Destino da conversa:</span>
               <span className="font-bold text-foreground truncate">{intent.targetLabel}</span>
             </div>
             {intent.contactName && (
-              <span className="text-[11px] text-muted-foreground truncate max-w-[200px]">
+              <span className="text-[11px] text-muted-foreground truncate max-w-full sm:max-w-[200px]">
                 Cliente: <strong className="text-foreground">{intent.contactName}</strong>
               </span>
             )}
           </div>
 
           {effectiveDeal && (
-            <div className="border-t border-border/60 pt-2 flex items-start justify-between gap-2">
-              <div className="min-w-0 space-y-0.5">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className="inline-flex items-center gap-1 rounded-md bg-primary/15 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-primary">
+            <div className="border-t border-border/60 pt-2 flex items-start justify-between gap-2 min-w-0">
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                  <span className="inline-flex items-center gap-1 rounded-md bg-primary/15 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-primary shrink-0">
                     <Columns3 className="h-3 w-3" />
                     Atual
                   </span>
-                  <span className="font-bold text-foreground truncate">{effectiveDeal.title}</span>
+                  <span className="font-bold text-foreground whitespace-normal break-words text-left min-w-0">{effectiveDeal.title}</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
                   {loadingDeal && !effectiveDeal.pipelineName ? (
@@ -891,7 +891,7 @@ export const ChatTransferDealActionModal: React.FC<ChatTransferDealActionModalPr
                       setErrorMessage(null);
                       setMode((prev) => (prev === "mark_won" ? "none" : "mark_won"));
                     }}
-                    className={`flex items-center justify-center sm:justify-start gap-2 rounded-xl border px-3 py-2.5 text-xs font-bold transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                    className={`flex min-h-10 sm:min-h-0 items-center justify-center sm:justify-start gap-2 rounded-xl border px-3 py-2.5 text-xs font-bold transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                       mode === "mark_won"
                         ? "border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 ring-1 ring-emerald-500/40 shadow-xs"
                         : "border-border bg-background/70 text-foreground hover:border-emerald-500/50 hover:bg-emerald-500/5"
@@ -912,7 +912,7 @@ export const ChatTransferDealActionModal: React.FC<ChatTransferDealActionModalPr
                       setErrorMessage(null);
                       setMode((prev) => (prev === "mark_lost" ? "none" : "mark_lost"));
                     }}
-                    className={`flex items-center justify-center sm:justify-start gap-2 rounded-xl border px-3 py-2.5 text-xs font-bold transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                    className={`flex min-h-10 sm:min-h-0 items-center justify-center sm:justify-start gap-2 rounded-xl border px-3 py-2.5 text-xs font-bold transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                       mode === "mark_lost"
                         ? "border-red-500 bg-red-500/15 text-red-700 dark:text-red-300 ring-1 ring-red-500/40 shadow-xs"
                         : "border-border bg-background/70 text-foreground hover:border-red-500/50 hover:bg-red-500/5"
@@ -943,7 +943,7 @@ export const ChatTransferDealActionModal: React.FC<ChatTransferDealActionModalPr
                       setErrorMessage(null);
                       setMode((prev) => (prev === "mark_paused" ? "none" : "mark_paused"));
                     }}
-                    className={`flex items-center justify-center sm:justify-start gap-2 rounded-xl border px-3 py-2.5 text-xs font-bold transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                    className={`flex min-h-10 sm:min-h-0 items-center justify-center sm:justify-start gap-2 rounded-xl border px-3 py-2.5 text-xs font-bold transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                       mode === "mark_paused"
                         ? "border-amber-500 bg-amber-500/15 text-amber-700 dark:text-amber-300 ring-1 ring-amber-500/40 shadow-xs"
                         : "border-border bg-background/70 text-foreground hover:border-amber-500/50 hover:bg-amber-500/5"
@@ -1033,7 +1033,7 @@ export const ChatTransferDealActionModal: React.FC<ChatTransferDealActionModalPr
                   setErrorMessage(null);
                   setMode((prev) => (prev === "transfer_deal" ? "none" : "transfer_deal"));
                 }}
-                className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-left text-xs font-bold transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                className={`flex w-full min-h-10 sm:min-h-0 flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-left text-xs font-bold transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                   mode === "transfer_deal"
                     ? "border-primary bg-primary/10 text-primary ring-1 ring-primary/30 shadow-xs"
                     : "border-border bg-background/70 text-foreground hover:border-primary/50 hover:bg-primary/5"
@@ -1262,17 +1262,17 @@ export const ChatTransferDealActionModal: React.FC<ChatTransferDealActionModalPr
 
         </div>
 
-        <DialogFooter className="shrink-0 px-5 py-3.5 border-t border-border/70 bg-card flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2 sm:space-x-0">
+        <DialogFooter className="shrink-0 px-4 sm:px-5 py-3.5 border-t border-border/70 bg-card flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2 sm:space-x-0 min-w-0">
           <button
             type="button"
             disabled={submitting !== "none"}
             onClick={onClose}
-            className="min-h-9 py-2 px-3.5 rounded-xl border border-border bg-card text-xs font-semibold text-muted-foreground hover:bg-muted transition cursor-pointer whitespace-nowrap disabled:opacity-50"
+            className="min-h-10 sm:min-h-9 py-2 px-3.5 rounded-xl border border-border bg-card text-xs font-semibold text-muted-foreground hover:bg-muted transition cursor-pointer whitespace-nowrap disabled:opacity-50"
           >
             Cancelar
           </button>
 
-          <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2">
+          <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2 min-w-0">
             {(mode === "none" || dealActionCompleted || !isTransferDealNoop) && (
               <SystemTooltip
                 content={
@@ -1287,7 +1287,7 @@ export const ChatTransferDealActionModal: React.FC<ChatTransferDealActionModalPr
                   type="button"
                   disabled={isChatOnlyDisabled}
                   onClick={() => void handleTransferChatOnly()}
-                  className={`min-h-9 py-2 px-3.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed ${
+                  className={`min-h-10 sm:min-h-9 py-2 px-3.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1.5 whitespace-normal sm:whitespace-nowrap text-center disabled:opacity-50 disabled:cursor-not-allowed ${
                     mode === "none" || dealActionCompleted
                       ? "bg-primary hover:opacity-90 text-primary-foreground shadow-sm"
                       : "border border-border bg-muted/60 text-foreground hover:bg-muted"
@@ -1316,7 +1316,7 @@ export const ChatTransferDealActionModal: React.FC<ChatTransferDealActionModalPr
                 type="button"
                 disabled={isConfirmDisabled}
                 onClick={() => void handleConfirmWithDealAction()}
-                className={`min-h-9 py-2 px-4 rounded-xl text-xs font-bold text-white shadow-sm transition cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed ${
+                className={`min-h-10 sm:min-h-9 py-2 px-4 rounded-xl text-xs font-bold text-white shadow-sm transition cursor-pointer flex items-center justify-center gap-1.5 whitespace-normal sm:whitespace-nowrap text-center disabled:opacity-50 disabled:cursor-not-allowed ${
                   mode === "mark_won"
                     ? "bg-emerald-600 hover:bg-emerald-700"
                     : mode === "mark_lost"

@@ -119,19 +119,19 @@ export function LiveChatSettingsTab() {
   }
 
   return (
-    <div className="space-y-5 w-full pb-4">
+    <div className="space-y-5 w-full min-w-0 max-w-full pb-4 [&_button[aria-label^='Ajuda']]:inline-flex [&_button[aria-label^='Ajuda']]:min-h-10 [&_button[aria-label^='Ajuda']]:min-w-10 md:[&_button[aria-label^='Ajuda']]:min-h-7 md:[&_button[aria-label^='Ajuda']]:min-w-7 [&_button[aria-label^='Ajuda']]:items-center [&_button[aria-label^='Ajuda']]:justify-center [&_button[aria-label^='Ajuda']]:-my-2 md:[&_button[aria-label^='Ajuda']]:my-0 [&_span.cursor-help]:inline-flex [&_span.cursor-help]:min-h-9 [&_span.cursor-help]:min-w-9 md:[&_span.cursor-help]:min-h-6 md:[&_span.cursor-help]:min-w-6 [&_span.cursor-help]:items-center [&_span.cursor-help]:justify-center [&_span.cursor-help]:-my-1.5 md:[&_span.cursor-help]:my-0 [&_fieldset_label]:min-h-11 [&_fieldset_label]:py-2.5 [&_fieldset_label>div>div.h-4.w-4]:h-4.5 [&_fieldset_label>div>div.h-4.w-4]:w-4.5 [&_fieldset]:min-w-0 [&_fieldset]:max-w-full">
       {persona.triagePolicy === "industrial" && (
         <><SiteChannelCard personaName={persona.name} backendUrl={BACKEND_URL} /><VtexStoreCard key={tenant} backendUrl={BACKEND_URL} /></>
       )}
       {persona.triagePolicy !== "industrial" && <>
       {/* ── Card: Tray Commerce ────────────────────────────────────────── */}
-      <div className="rounded-2xl bg-card border border-border p-6 shadow-soft">
-        <div className="flex items-center justify-between mb-5">
-          <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+      <div className="rounded-2xl bg-card border border-border p-4 sm:p-6 shadow-soft min-w-0 max-w-full">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary">
               <Globe className="h-5 w-5" />
             </div>
-            <div>
+            <div className="min-w-0">
               <h3 className="text-base font-bold text-foreground">Tray Commerce</h3>
               <p className="text-xs text-muted-foreground">Integração com a loja para busca de produtos no chat</p>
             </div>
@@ -159,11 +159,11 @@ export function LiveChatSettingsTab() {
               value={form.apiAddress}
               onChange={(e) => setForm((p) => ({ ...p, apiAddress: e.target.value }))}
               placeholder="https://sujaloja.corpsuite.com.br/web_api"
-              className="w-full rounded-xl border border-border bg-muted/30 px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+              className="w-full min-h-10 rounded-xl border border-border bg-muted/30 px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-foreground mb-1.5">Consumer Key</label>
               <input
@@ -171,7 +171,7 @@ export function LiveChatSettingsTab() {
                 value={form.consumerKey}
                 onChange={(e) => setForm((p) => ({ ...p, consumerKey: e.target.value }))}
                 placeholder="Chave da Tray"
-                className="w-full rounded-xl border border-border bg-muted/30 px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                className="w-full min-h-10 rounded-xl border border-border bg-muted/30 px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
               />
             </div>
             <div>
@@ -181,7 +181,7 @@ export function LiveChatSettingsTab() {
                 value={form.consumerSecret}
                 onChange={(e) => setForm((p) => ({ ...p, consumerSecret: e.target.value }))}
                 placeholder="••••••••"
-                className="w-full rounded-xl border border-border bg-muted/30 px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                className="w-full min-h-10 rounded-xl border border-border bg-muted/30 px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
               />
             </div>
           </div>
@@ -194,7 +194,7 @@ export function LiveChatSettingsTab() {
           <button
             type="submit"
             disabled={isSaving}
-            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-extrabold hover:bg-primary/90 transition cursor-pointer shadow-soft disabled:opacity-60"
+            className="inline-flex min-h-10 md:min-h-9 w-full sm:w-auto items-center justify-center gap-2 px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-extrabold hover:bg-primary/90 transition cursor-pointer shadow-soft disabled:opacity-60"
           >
             {isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
             Salvar e Conectar
@@ -203,9 +203,9 @@ export function LiveChatSettingsTab() {
       </div>
 
       {/* ── Card: Comportamento do Widget ─────────────────────────────── */}
-      <div className="rounded-2xl bg-card border border-border p-6 shadow-soft">
+      <div className="rounded-2xl bg-card border border-border p-4 sm:p-6 shadow-soft min-w-0 max-w-full">
         <div className="flex items-center gap-3 mb-5">
-          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary">
             <Settings className="h-5 w-5" />
           </div>
           <div>
@@ -224,14 +224,14 @@ export function LiveChatSettingsTab() {
               className="w-full rounded-xl border border-border bg-muted/30 px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 resize-none"
             />
           </div>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block text-xs font-semibold text-foreground mb-1.5">Timer proativo (s)</label>
               <input
                 type="number"
                 value={form.proactiveDelaySec}
                 onChange={(e) => setForm((p) => ({ ...p, proactiveDelaySec: Number(e.target.value) }))}
-                className="w-full rounded-xl border border-border bg-muted/30 px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                className="w-full min-h-10 rounded-xl border border-border bg-muted/30 px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
               />
             </div>
             <div>
@@ -240,7 +240,7 @@ export function LiveChatSettingsTab() {
                 type="number"
                 value={form.sessionTtlHours}
                 onChange={(e) => setForm((p) => ({ ...p, sessionTtlHours: Number(e.target.value) }))}
-                className="w-full rounded-xl border border-border bg-muted/30 px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                className="w-full min-h-10 rounded-xl border border-border bg-muted/30 px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
               />
             </div>
             <div>
@@ -250,7 +250,7 @@ export function LiveChatSettingsTab() {
                 value={form.attackQualifyScore}
                 onChange={(e) => setForm((p) => ({ ...p, attackQualifyScore: Number(e.target.value) }))}
                 min={0} max={100}
-                className="w-full rounded-xl border border-border bg-muted/30 px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                className="w-full min-h-10 rounded-xl border border-border bg-muted/30 px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
               />
               <p className="text-[10px] text-muted-foreground mt-1">Mínimo para bridge WA</p>
             </div>
@@ -260,17 +260,17 @@ export function LiveChatSettingsTab() {
 
       {/* ── Card: Script de instalação ────────────────────────────────── */}
       </>}
-      <div className="rounded-2xl bg-card border border-border p-6 shadow-soft space-y-4">
+      <div className="rounded-2xl bg-card border border-border p-4 sm:p-6 shadow-soft space-y-4 min-w-0 max-w-full">
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border/60 pb-4">
-          <div className="flex items-start gap-3.5">
+          <div className="flex items-start gap-3.5 min-w-0">
             <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary border border-primary/20">
               <Code2 className="h-5 w-5" />
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <h3 className="text-base font-bold text-foreground">Script de Instalação do Widget</h3>
                 <SystemTooltip content="Este snippet carrega o botão flutuante de atendimento na vitrine da loja e captura automaticamente a URL e o contexto do produto visitado.">
-                  <span className="text-muted-foreground hover:text-foreground cursor-help">
+                  <span className="text-muted-foreground hover:text-foreground cursor-help inline-flex min-h-9 min-w-9 md:min-h-6 md:min-w-6 items-center justify-center -my-1.5 md:my-0 shrink-0">
                     <HelpCircle className="h-3.5 w-3.5" />
                   </span>
                 </SystemTooltip>
@@ -285,15 +285,15 @@ export function LiveChatSettingsTab() {
           </span>
         </div>
 
-        <div className="relative">
-          <pre className="bg-muted/40 rounded-xl p-4 pr-28 text-[11px] font-mono text-foreground overflow-x-auto border border-border whitespace-pre-wrap leading-relaxed">
+        <div className="relative space-y-2 sm:space-y-0">
+          <pre className="w-full max-w-full min-w-0 bg-muted/40 rounded-xl p-4 sm:pr-32 text-[11px] font-mono text-foreground overflow-x-auto border border-border whitespace-pre-wrap break-all sm:break-normal leading-relaxed">
             {widgetScript}
           </pre>
           <SystemTooltip content="Copiar código HTML/JS do widget para a área de transferência">
             <button
               type="button"
               onClick={handleCopy}
-              className="absolute top-3 right-3 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-card border border-border text-xs font-semibold hover:bg-muted transition cursor-pointer shadow-sm"
+              className="sm:absolute sm:top-3 sm:right-3 inline-flex min-h-10 sm:min-h-8 w-full sm:w-auto items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-card border border-border text-xs font-semibold hover:bg-muted transition cursor-pointer shadow-sm"
             >
               {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5 text-primary" />}
               {copied ? "Copiado!" : "Copiar código"}
@@ -310,7 +310,7 @@ export function LiveChatSettingsTab() {
               href={testPageHref}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-muted text-foreground border border-border hover:bg-muted/80 transition cursor-pointer"
+              className="inline-flex min-h-10 sm:min-h-9 w-full sm:w-auto items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-muted text-foreground border border-border hover:bg-muted/80 transition cursor-pointer"
             >
               <ExternalLink className="h-3.5 w-3.5 text-primary" />
               Abrir página de teste

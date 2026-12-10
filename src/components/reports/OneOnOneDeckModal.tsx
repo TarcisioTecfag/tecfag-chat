@@ -337,13 +337,13 @@ export function OneOnOneDeckModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-4xl max-h-[90vh] flex flex-col overflow-hidden p-0">
-        <DialogHeader className="px-6 pt-5 pb-3 border-b border-line shrink-0">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <DialogTitle className="text-base font-extrabold flex items-center gap-2">
-                <FileText className="h-4.5 w-4.5 text-primary" />
-                <span>Apresentação Mensal &amp; PDF One-on-One (16:9)</span>
+      <DialogContent className="max-w-[calc(100vw-1rem)] sm:max-w-4xl max-h-[90vh] flex flex-col overflow-hidden p-0">
+        <DialogHeader className="px-4 sm:px-6 pt-4 sm:pt-5 pb-3 border-b border-line shrink-0">
+          <div className="flex flex-wrap items-center justify-between gap-3 pr-6">
+            <div className="min-w-0">
+              <DialogTitle className="text-sm sm:text-base font-extrabold flex items-center gap-2">
+                <FileText className="h-4.5 w-4.5 text-primary shrink-0" />
+                <span className="break-words">Apresentação Mensal &amp; PDF One-on-One (16:9)</span>
               </DialogTitle>
               <DialogDescription className="text-xs mt-0.5">
                 Revise ou personalize os textos de feedback gerados pela IA antes de baixar o PDF no
@@ -353,39 +353,39 @@ export function OneOnOneDeckModal({
           </div>
 
           {/* Controles de Modo, Período e Operador */}
-          <div className="flex flex-wrap items-center gap-2 pt-3">
-            <div className="inline-flex rounded-xl border border-border bg-muted/40 p-0.5">
+          <div className="flex flex-wrap items-center gap-2 pt-3 min-w-0">
+            <div className="flex flex-wrap sm:inline-flex w-full sm:w-auto rounded-xl border border-border bg-muted/40 p-0.5 gap-0.5">
               <button
                 type="button"
                 onClick={() => setMode("team")}
                 className={cn(
-                  "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition cursor-pointer",
+                  "flex-1 sm:flex-initial min-h-10 md:min-h-8 inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition cursor-pointer",
                   mode === "team"
                     ? "bg-primary text-primary-foreground shadow-2xs"
                     : "text-muted-foreground hover:text-foreground",
                 )}
               >
-                <Users className="h-3.5 w-3.5" />
+                <Users className="h-3.5 w-3.5 shrink-0" />
                 <span>Deck Completo da Equipe</span>
               </button>
               <button
                 type="button"
                 onClick={() => setMode("individual")}
                 className={cn(
-                  "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition cursor-pointer",
+                  "flex-1 sm:flex-initial min-h-10 md:min-h-8 inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition cursor-pointer",
                   mode === "individual"
                     ? "bg-primary text-primary-foreground shadow-2xs"
                     : "text-muted-foreground hover:text-foreground",
                 )}
               >
-                <User className="h-3.5 w-3.5" />
+                <User className="h-3.5 w-3.5 shrink-0" />
                 <span>PDF Individual 1:1 (Privado)</span>
               </button>
             </div>
 
-            <div className="w-48">
+            <div className="w-full sm:w-48">
               <Select value={period} onValueChange={setPeriod}>
-                <SelectTrigger className="h-8 rounded-xl text-xs font-bold">
+                <SelectTrigger className="min-h-10 md:min-h-8 h-10 md:h-8 rounded-xl text-xs font-bold">
                   <SelectValue placeholder="Período" />
                 </SelectTrigger>
                 <SelectContent>
@@ -423,9 +423,9 @@ export function OneOnOneDeckModal({
             </div>
 
             {mode === "individual" && availableOperators.length > 0 && (
-              <div className="w-56">
+              <div className="w-full sm:w-56">
                 <Select value={targetOperatorId} onValueChange={setTargetOperatorId}>
-                  <SelectTrigger className="h-8 rounded-xl text-xs font-bold">
+                  <SelectTrigger className="min-h-10 md:min-h-8 h-10 md:h-8 rounded-xl text-xs font-bold">
                     <SelectValue placeholder="Escolha o operador..." />
                   </SelectTrigger>
                   <SelectContent>
@@ -448,7 +448,7 @@ export function OneOnOneDeckModal({
         </DialogHeader>
 
         {/* Corpo com pré-visualização e edição rápida */}
-        <div className="flex-1 overflow-y-auto scrollbar-thin px-6 py-4 space-y-4">
+        <div className="flex-1 overflow-y-auto scrollbar-thin px-4 sm:px-6 py-4 space-y-4">
           {loading ? (
             <div className="py-16 flex flex-col items-center justify-center gap-2 text-muted-foreground">
               <Loader2 className="h-6 w-6 animate-spin text-primary" />
@@ -464,7 +464,7 @@ export function OneOnOneDeckModal({
               <button
                 type="button"
                 onClick={() => void loadDeck(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-muted/40 hover:bg-muted px-3.5 py-2 text-xs font-bold text-foreground transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 min-h-10 rounded-xl border border-border bg-muted/40 hover:bg-muted px-3.5 py-2 text-xs font-bold text-foreground transition cursor-pointer"
               >
                 <RefreshCw className="h-3.5 w-3.5" />
                 <span>Tentar novamente</span>
@@ -703,14 +703,14 @@ export function OneOnOneDeckModal({
         </div>
 
         {/* Rodapé de Ações */}
-        <div className="px-6 py-3.5 border-t border-line bg-muted/20 flex flex-wrap items-center justify-between gap-2 shrink-0">
-          <div className="flex items-center gap-2">
+        <div className="px-4 sm:px-6 py-3.5 border-t border-line bg-muted/20 flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             <SystemTooltip content="Recalcular métricas e refazer síntese narrativa com Vertex AI">
               <button
                 type="button"
                 disabled={loading || regenerating}
                 onClick={() => void handleRegenerateAi()}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background hover:border-primary/40 px-3 py-2 text-xs font-bold text-foreground disabled:opacity-50 transition cursor-pointer"
+                className="flex-1 sm:flex-initial min-h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-border bg-background hover:border-primary/40 px-3 py-2 text-xs font-bold text-foreground disabled:opacity-50 transition cursor-pointer"
               >
                 {regenerating ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
@@ -726,7 +726,7 @@ export function OneOnOneDeckModal({
                 type="button"
                 disabled={saving}
                 onClick={() => void handleSaveOverrides()}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20 px-3 py-2 text-xs font-bold disabled:opacity-50 transition cursor-pointer"
+                className="flex-1 sm:flex-initial min-h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20 px-3 py-2 text-xs font-bold disabled:opacity-50 transition cursor-pointer"
               >
                 {saving ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -742,7 +742,7 @@ export function OneOnOneDeckModal({
             type="button"
             disabled={loading || downloading || !deck}
             onClick={() => void handleDownloadPdf()}
-            className="inline-flex items-center gap-2 rounded-xl bg-primary text-primary-foreground hover:opacity-90 px-4 py-2 text-xs font-extrabold shadow-soft disabled:opacity-50 transition cursor-pointer"
+            className="w-full sm:w-auto min-h-10 inline-flex items-center justify-center gap-2 rounded-xl bg-primary text-primary-foreground hover:opacity-90 px-4 py-2 text-xs font-extrabold shadow-soft disabled:opacity-50 transition cursor-pointer"
           >
             {downloading ? (
               <Loader2 className="h-4 w-4 animate-spin" />

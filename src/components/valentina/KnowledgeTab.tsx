@@ -108,7 +108,7 @@ function MoveFileToFolderPopover({
         <PopoverTrigger asChild>
           <button
             type="button"
-            className="inline-flex items-center gap-1.5 text-[10px] bg-muted/60 hover:bg-muted border border-border rounded-lg px-2 py-1 text-foreground font-semibold transition cursor-pointer max-w-[135px]"
+            className="inline-flex items-center gap-1.5 text-[10px] bg-muted/60 hover:bg-muted border border-border rounded-lg px-2 py-1 min-h-9 md:min-h-0 text-foreground font-semibold transition cursor-pointer max-w-[135px]"
           >
             <Folder className="h-3 w-3 text-primary shrink-0" />
             <span className="truncate">{currentFolder?.name || "Pasta"}</span>
@@ -195,11 +195,25 @@ export function KnowledgeTab() {
   const [loadingContentId, setLoadingContentId] = useState<string | null>(null);
   const [loadedContent, setLoadedContent] = useState<Record<string, string>>({});
   // Paginação e busca local dentro da pasta selecionada para performance instantânea
+  const FILES_BATCH_SIZE = 60;
   const [folderFileSearch, setFolderFileSearch] = useState("");
-  const [visibleFilesLimit, setVisibleFilesLimit] = useState(50);
+  const [visibleFilesLimit, setVisibleFilesLimit] = useState(FILES_BATCH_SIZE);
+  const [mobileFoldersOpen, setMobileFoldersOpen] = useState(false);
+  const [isMobileViewport, setIsMobileViewport] = useState(() =>
+    typeof window !== "undefined" ? window.innerWidth < 768 : false
+  );
 
   React.useEffect(() => {
-    setVisibleFilesLimit(50);
+    if (typeof window === "undefined") return;
+    const mql = window.matchMedia("(max-width: 767px)");
+    const handleChange = (ev: MediaQueryListEvent) => setIsMobileViewport(ev.matches);
+    setIsMobileViewport(mql.matches);
+    mql.addEventListener("change", handleChange);
+    return () => mql.removeEventListener("change", handleChange);
+  }, []);
+
+  React.useEffect(() => {
+    setVisibleFilesLimit(FILES_BATCH_SIZE);
     setFolderFileSearch("");
   }, [selectedFolderId]);
 
@@ -281,6 +295,7 @@ export function KnowledgeTab() {
     setNewFolderName("");
     setIsCreatingFolder(false);
     setSelectedFolderId(newId);
+    setMobileFoldersOpen(false);
 
     try {
       await fetch(`${BACKEND_URL}/api/valentina/knowledge`, {
@@ -976,15 +991,19 @@ export function KnowledgeTab() {
                 ? "bg-primary-soft text-primary font-bold border-l-2 border-l-primary" 
                 : "hover:bg-muted text-foreground/80 hover:text-foreground"
             }`}
-            onClick={() => setSelectedFolderId(folder.id)}
+            onClick={() => {
+              setSelectedFolderId(folder.id);
+              setMobileFoldersOpen(false);
+            }}
           >
             <div className="flex items-center gap-1.5 min-w-0">
               {hasChildren ? (
                 <SystemTooltip content={isExpanded ? "Recolher subpastas" : "Expandir subpastas"}>
                   <button
                     type="button"
+                    aria-label={isExpanded ? `Recolher subpastas de ${folder.name}` : `Expandir subpastas de ${folder.name}`}
                     onClick={(e) => toggleFolderExpanded(folder.id, e)}
-                    className="p-1 -ml-1 rounded-md hover:bg-muted-foreground/15 text-muted-foreground/70 hover:text-foreground transition cursor-pointer"
+                    className="h-8 w-8 md:h-6 md:w-6 inline-flex items-center justify-center -ml-1 rounded-md hover:bg-muted-foreground/15 text-muted-foreground/70 hover:text-foreground transition cursor-pointer shrink-0"
                   >
                     {isExpanded ? (
                       <ChevronDown className="h-3.5 w-3.5 shrink-0" />
@@ -1008,7 +1027,7 @@ export function KnowledgeTab() {
                     if (e.key === "Enter") handleRenameFolder(folder.id);
                     if (e.key === "Escape") setEditingFolderId(null);
                   }}
-                  className="bg-card border border-primary text-xs rounded px-1.5 py-0.5 outline-none font-normal text-foreground"
+                  className="bg-card border border-primary text-xs rounded px-1.5 py-0.5 outline-none font-normal text-foreground min-w-0 flex-1"
                   onClick={(e) => e.stopPropagation()}
                 />
               ) : (
@@ -1017,51 +1036,59 @@ export function KnowledgeTab() {
             </div>
 
             {/* Ações de Pasta */}
-            <div className="opacity-100 md:opacity-0 md:group-hover:opacity-100 flex items-center gap-1 shrink-0 transition-opacity duration-150">
+            <div className="opacity-100 md:opacity-0 md:group-hover:opacity-100 flex items-center gap-2 md:gap-1 shrink-0 transition-opacity duration-150">
               {isEditing ? (
                 <>
                   <button
+                    type="button"
+                    aria-label={`Confirmar novo nome da pasta ${folder.name}`}
                     onClick={(e) => {
                       e.stopPropagation();
                       handleRenameFolder(folder.id);
                     }}
-                    className="p-1 rounded hover:bg-card text-emerald-600 cursor-pointer"
+                    className="h-9 w-9 md:h-6 md:w-6 inline-flex items-center justify-center rounded-lg hover:bg-card text-emerald-600 cursor-pointer"
                   >
-                    <Check className="h-3 w-3" />
+                    <Check className="h-3.5 w-3.5 md:h-3 md:w-3" />
                   </button>
                   <button
+                    type="button"
+                    aria-label="Cancelar renomeação de pasta"
                     onClick={(e) => {
                       e.stopPropagation();
                       setEditingFolderId(null);
                     }}
-                    className="p-1 rounded hover:bg-card text-red-500 cursor-pointer"
+                    className="h-9 w-9 md:h-6 md:w-6 inline-flex items-center justify-center rounded-lg hover:bg-card text-red-500 cursor-pointer"
                   >
-                    <X className="h-3 w-3" />
+                    <X className="h-3.5 w-3.5 md:h-3 md:w-3" />
                   </button>
                 </>
               ) : (
                 <>
                   <SystemTooltip content="Renomear pasta">
                     <button
+                      type="button"
+                      aria-label={`Renomear pasta ${folder.name}`}
                       onClick={(e) => {
                         e.stopPropagation();
                         setEditingFolderId(folder.id);
                         setEditingFolderName(folder.name);
                       }}
-                      className="p-1 rounded hover:bg-card hover:text-foreground text-muted-foreground cursor-pointer"
+                      className="h-9 w-9 md:h-6 md:w-6 inline-flex items-center justify-center rounded-lg hover:bg-card hover:text-foreground text-muted-foreground cursor-pointer"
                     >
-                      <Edit3 className="h-3 w-3" />
+                      <Edit3 className="h-3.5 w-3.5 md:h-3 md:w-3" />
                     </button>
                   </SystemTooltip>
                   <SystemTooltip content="Excluir pasta">
                     <button
+                      type="button"
+                      aria-label={`Excluir pasta ${folder.name}`}
                       onClick={(e) => {
                         e.stopPropagation();
                         handleDeleteFolder(folder.id);
                       }}
-                      className="p-1 rounded hover:bg-card hover:text-red-500 text-muted-foreground cursor-pointer"
+                      className="h-9 w-9 md:h-6 md:w-6 inline-flex items-center justify-center rounded-lg hover:bg-card hover:text-red-500 text-muted-foreground cursor-pointer"
                     >
-                      <Trash2 className="h-3 w-3" />
+                      <Trash2 className="h-3.5 w-3.5 md:h-3 md:w-3" />
                     </button>
                   </SystemTooltip>
                 </>
@@ -1107,18 +1134,53 @@ export function KnowledgeTab() {
   return (
     <div className="flex flex-col lg:flex-row flex-1 overflow-y-auto lg:overflow-hidden gap-4 min-h-0">
       
+      {/* ── SELETOR COMPACTO RECOLHÍVEL DE PASTA NO MOBILE (< md) ────────── */}
+      <button
+        type="button"
+        onClick={() => setMobileFoldersOpen((prev) => !prev)}
+        aria-expanded={mobileFoldersOpen}
+        aria-label="Alternar lista de pastas da Base de Conhecimento"
+        className="md:hidden w-full min-h-11 px-3.5 py-2.5 rounded-2xl bg-muted/25 hover:bg-muted/40 border border-border/80 flex items-center justify-between gap-2 text-left transition cursor-pointer shrink-0 shadow-2xs"
+      >
+        <div className="flex items-center gap-2 min-w-0 flex-1">
+          <Folder className="h-4 w-4 text-primary shrink-0" />
+          <span className="text-xs font-bold text-foreground truncate">
+            Pasta ativa:{" "}
+            <span className="text-primary font-extrabold">
+              {currentFolder ? currentFolder.name : "Nenhuma"}
+            </span>{" "}
+            <span className="text-muted-foreground font-semibold">
+              ({currentFolderFiles.length} {currentFolderFiles.length === 1 ? "arquivo" : "arquivos"})
+            </span>
+          </span>
+        </div>
+        <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-primary shrink-0 whitespace-nowrap">
+          <span>{mobileFoldersOpen ? "Fechar pastas" : "Trocar pasta"}</span>
+          <ChevronDown
+            className={`h-3.5 w-3.5 transition-transform duration-150 ${
+              mobileFoldersOpen ? "rotate-180" : ""
+            }`}
+          />
+        </span>
+      </button>
+
       {/* ── PAINEL ESQUERDO: Árvore de Diretórios (Pastas) ───────────────── */}
-      <div className="w-full lg:w-[32%] max-h-[260px] lg:max-h-none shrink-0 bg-muted/20 border border-border/80 rounded-2xl flex flex-col p-4 min-h-0 select-none">
-        <div className="flex items-center justify-between mb-4 pb-2 border-b border-border/60">
+      <div
+        className={`${
+          mobileFoldersOpen ? "flex max-h-[340px]" : "hidden"
+        } md:flex w-full lg:w-[32%] md:max-h-[260px] lg:max-h-none shrink-0 bg-muted/20 border border-border/80 rounded-2xl flex-col p-4 min-h-0 select-none`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-4 pb-2 border-b border-border/60">
           <span className="text-xs font-black uppercase text-muted-foreground select-none">Diretórios</span>
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1.5 flex-wrap">
             {/* Subir Pasta */}
             <SystemTooltip content="Importa uma pasta do seu computador mantendo a hierarquia de subpastas">
               <button
+                type="button"
                 onClick={() => folderInputRef.current?.click()}
-                className="flex items-center gap-1 py-1 px-2.5 rounded-lg bg-muted hover:bg-muted/80 text-foreground/80 hover:text-foreground text-[10px] font-extrabold shadow-soft transition cursor-pointer border border-border"
+                className="flex items-center gap-1.5 min-h-10 md:min-h-7 py-1 px-2.5 rounded-lg bg-muted hover:bg-muted/80 text-foreground/80 hover:text-foreground text-[11px] md:text-[10px] font-extrabold shadow-soft transition cursor-pointer border border-border whitespace-nowrap"
               >
-                <FolderUp className="h-3 w-3" />
+                <FolderUp className="h-3.5 w-3.5 md:h-3 md:w-3 shrink-0" />
                 <span>Subir Pasta</span>
               </button>
             </SystemTooltip>
@@ -1133,10 +1195,11 @@ export function KnowledgeTab() {
             />
             {/* Nova Pasta */}
             <button
+              type="button"
               onClick={() => setIsCreatingFolder((v) => !v)}
-              className="flex items-center gap-1 py-1 px-2.5 rounded-lg bg-primary hover:bg-primary/95 text-primary-foreground text-[10px] font-extrabold shadow-soft transition cursor-pointer"
+              className="flex items-center gap-1.5 min-h-10 md:min-h-7 py-1 px-2.5 rounded-lg bg-primary hover:bg-primary/95 text-primary-foreground text-[11px] md:text-[10px] font-extrabold shadow-soft transition cursor-pointer whitespace-nowrap"
             >
-              <FolderPlus className="h-3 w-3" />
+              <FolderPlus className="h-3.5 w-3.5 md:h-3 md:w-3 shrink-0" />
               <span>Nova Pasta</span>
             </button>
           </div>
@@ -1172,7 +1235,7 @@ export function KnowledgeTab() {
           </div>
         )}
 
-        {/* Lista de Pastas (Draggable Container) */}
+        {/* Lista de Pastas (Draggable Container) — desmonta no mobile fechado para evitar >1.000 nós DOM */}
         <div 
           onDragOver={handleDragOver}
           onDrop={handleRootDrop}
@@ -1188,7 +1251,9 @@ export function KnowledgeTab() {
             <div className="text-center text-muted-foreground text-[11px] py-12">
               Nenhuma pasta criada.
             </div>
-          ) : renderFolders(null)}
+          ) : !isMobileViewport || mobileFoldersOpen ? (
+            renderFolders(null)
+          ) : null}
         </div>
         
         <div className="mt-3 p-2 bg-muted/40 rounded-xl text-[10px] text-muted-foreground flex items-center justify-center gap-1.5 border border-border/50">
@@ -1221,57 +1286,61 @@ export function KnowledgeTab() {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             {currentFolderFiles.length > 5 && (
-              <div className="relative">
-                <Search className="h-3 w-3 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <div className="relative w-full sm:w-64">
+                <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
                   value={folderFileSearch}
                   onChange={(e) => {
                     setFolderFileSearch(e.target.value);
-                    setVisibleFilesLimit(50);
+                    setVisibleFilesLimit(FILES_BATCH_SIZE);
                   }}
                   placeholder="Filtrar arquivos..."
-                  className="h-7 w-36 sm:w-44 pl-7 pr-6 rounded-lg bg-muted/60 border border-border text-[10px] text-foreground placeholder:text-muted-foreground outline-none focus:border-primary/50"
+                  aria-label="Filtrar arquivos na pasta"
+                  className="h-10 md:h-8 w-full sm:w-64 pl-8 pr-8 rounded-xl bg-muted/60 border border-border text-xs md:text-[11px] text-foreground placeholder:text-muted-foreground outline-none focus:border-primary/50"
                 />
                 {folderFileSearch && (
                   <button
                     type="button"
+                    aria-label="Limpar busca de arquivos"
                     onClick={() => setFolderFileSearch("")}
-                    className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 h-7 w-7 inline-flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
                   >
-                    <X className="h-3 w-3" />
+                    <X className="h-3.5 w-3.5" />
                   </button>
                 )}
               </div>
             )}
 
             {/* Formato de Upload selector com harmonia visual */}
-            <div className="flex items-center gap-1 bg-muted/60 p-1 rounded-xl border border-border select-none shrink-0">
+            <div className="flex items-center gap-1 bg-muted/60 p-1 rounded-xl border border-border select-none shrink-0 w-full sm:w-auto">
               <SystemTooltip content={`Salva o arquivo como vetor de IA no cérebro ${persona.gender === "female" ? "da" : "do"} ${persona.name}`}>
                 <button
+                  type="button"
                   onClick={() => setUploadMode("embeddings")}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[10px] font-extrabold transition cursor-pointer ${
+                  className={`flex-1 sm:flex-initial justify-center flex items-center gap-1.5 px-3 py-1.5 min-h-10 md:min-h-7 rounded-lg text-[11px] md:text-[10px] font-extrabold transition cursor-pointer whitespace-nowrap ${
                     uploadMode === "embeddings"
                       ? "bg-primary text-primary-foreground shadow-soft"
                       : "text-muted-foreground hover:text-foreground hover:bg-muted"
                   }`}
                 >
-                  <Brain className="h-3.5 w-3.5" />
+                  <Brain className="h-3.5 w-3.5 shrink-0" />
                   <span>Embeddings</span>
                 </button>
               </SystemTooltip>
               <SystemTooltip content={`Salva o arquivo no formato real (Catálogo, Chat e Triagem) além de extrair texto RAG se for documento`}>
                 <button
+                  type="button"
                   onClick={() => setUploadMode("real")}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[10px] font-extrabold transition cursor-pointer ${
+                  className={`flex-1 sm:flex-initial justify-center flex items-center gap-1.5 px-3 py-1.5 min-h-10 md:min-h-7 rounded-lg text-[11px] md:text-[10px] font-extrabold transition cursor-pointer whitespace-nowrap ${
                     uploadMode === "real"
                       ? "bg-primary text-primary-foreground shadow-soft"
                       : "text-muted-foreground hover:text-foreground hover:bg-muted"
                   }`}
                 >
-                  <Paperclip className="h-3.5 w-3.5" />
+                  <Paperclip className="h-3.5 w-3.5 shrink-0" />
                   <span>Formato Real</span>
                 </button>
               </SystemTooltip>
@@ -1421,7 +1490,7 @@ export function KnowledgeTab() {
                               const content = await fetchFileContent(file.id);
                               setPreviewFile({ ...file, content } as any);
                             }}
-                            className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-card border border-border hover:border-primary/40 hover:bg-primary-soft/40 text-[10px] font-bold text-foreground hover:text-primary transition cursor-pointer shadow-soft disabled:opacity-50"
+                            className="flex items-center gap-1 px-2.5 py-1 min-h-9 md:min-h-0 rounded-lg bg-card border border-border hover:border-primary/40 hover:bg-primary-soft/40 text-[10px] font-bold text-foreground hover:text-primary transition cursor-pointer shadow-soft disabled:opacity-50"
                           >
                             {loadingContentId === file.id
                               ? <Loader2 className="h-3 w-3 animate-spin text-primary" />
@@ -1440,7 +1509,7 @@ export function KnowledgeTab() {
                             onClick={() => {
                               setPreviewImageFile(file as any);
                             }}
-                            className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-card border border-border hover:border-amber-400/60 hover:bg-amber-50/40 dark:hover:bg-amber-900/20 text-[10px] font-bold text-foreground hover:text-amber-600 transition cursor-pointer shadow-soft"
+                            className="flex items-center gap-1 px-2.5 py-1 min-h-9 md:min-h-0 rounded-lg bg-card border border-border hover:border-amber-400/60 hover:bg-amber-50/40 dark:hover:bg-amber-900/20 text-[10px] font-bold text-foreground hover:text-amber-600 transition cursor-pointer shadow-soft"
                           >
                             <ImageIcon className="h-3 w-3 text-amber-500" />
                             <span>Ver Foto</span>
@@ -1467,8 +1536,10 @@ export function KnowledgeTab() {
 
                       <SystemTooltip content="Remover arquivo">
                         <button
+                          type="button"
+                          aria-label={`Remover arquivo ${file.name}`}
                           onClick={() => handleDeleteFile(file.id)}
-                          className="opacity-100 md:opacity-0 md:group-hover:opacity-100 p-1.5 rounded-lg hover:bg-muted hover:text-red-500 text-muted-foreground transition cursor-pointer"
+                          className="opacity-100 md:opacity-0 md:group-hover:opacity-100 h-9 w-9 md:h-7 md:w-7 inline-flex items-center justify-center rounded-lg hover:bg-muted hover:text-red-500 text-muted-foreground transition cursor-pointer"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -1481,10 +1552,10 @@ export function KnowledgeTab() {
                   <div className="pt-2 flex justify-center">
                     <button
                       type="button"
-                      onClick={() => setVisibleFilesLimit((prev) => prev + 50)}
-                      className="px-4 py-2 rounded-xl border border-border bg-muted/40 hover:bg-muted text-[11px] font-bold text-foreground transition cursor-pointer"
+                      onClick={() => setVisibleFilesLimit((prev) => prev + FILES_BATCH_SIZE)}
+                      className="min-h-10 px-4 py-2 rounded-xl border border-border bg-muted/40 hover:bg-muted text-xs font-bold text-foreground transition cursor-pointer"
                     >
-                      Mostrar mais arquivos ({filteredFolderFiles.length - visibleFilesLimit} restantes)
+                      Mostrar mais arquivos (+{filteredFolderFiles.length - visibleFilesLimit})
                     </button>
                   </div>
                 )}

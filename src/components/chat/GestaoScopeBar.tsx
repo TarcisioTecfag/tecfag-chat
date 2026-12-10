@@ -24,6 +24,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { SystemTooltip } from "@/components/ui/tooltip";
+import { AppNavLink } from "@/components/ui/AppNavLink";
+import { buildUrlWithSearchParams } from "@/lib/app-routes";
 import { cn } from "@/lib/utils";
 import { buildRecentMonthOptions, resolveGestaoPeriod } from "@/lib/gestao-period";
 import type { GestaoAnalyticsPeriod, UseGestaoScopeReturn } from "@/hooks/useGestaoScope";
@@ -174,6 +176,12 @@ export const GestaoScopeBar: React.FC<GestaoScopeBarProps> = ({
     return `${selection.sectorIds.length} setores`;
   })();
 
+  const buildScopeHref = (params: Record<string, string | null>) => {
+    const pathname = typeof window !== "undefined" ? window.location.pathname : "/monitorar/ao-vivo";
+    const search = typeof window !== "undefined" ? window.location.search : "";
+    return buildUrlWithSearchParams(pathname, params, search);
+  };
+
   return (
     <div
       className={cn(
@@ -188,11 +196,16 @@ export const GestaoScopeBar: React.FC<GestaoScopeBarProps> = ({
           <SystemTooltip
             content={`Ver todos os ${catalog.managedSectorIds.length} setor(es) sob sua gestão: ${managedSectorNamesTooltip || "seus setores"}`}
           >
-            <button
-              type="button"
-              onClick={selectManaged}
+            <AppNavLink
+              href={buildScopeHref({
+                scope: "managed",
+                scopeSectors: null,
+                scopeManager: null,
+              })}
+              isActive={selection.mode === "managed"}
+              onNavigate={selectManaged}
               className={cn(
-                "inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-extrabold border transition cursor-pointer shrink-0",
+                "inline-flex items-center gap-1.5 min-h-9 md:min-h-7 px-2.5 rounded-lg text-[11px] font-extrabold border transition cursor-pointer shrink-0",
                 selection.mode === "managed"
                   ? "bg-amber-500 text-white border-amber-600 shadow-2xs"
                   : "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30 hover:bg-amber-500/20",
@@ -200,7 +213,7 @@ export const GestaoScopeBar: React.FC<GestaoScopeBarProps> = ({
             >
               <Crown className="h-3 w-3 shrink-0" />
               <span>Minha Gestão</span>
-            </button>
+            </AppNavLink>
           </SystemTooltip>
         )}
 
@@ -216,18 +229,23 @@ export const GestaoScopeBar: React.FC<GestaoScopeBarProps> = ({
                 key={sec.id}
                 content={`Focar somente no setor ${sec.name} (${sec.onlineOperators}/${sec.totalOperators} operadores online)`}
               >
-                <button
-                  type="button"
-                  onClick={() => selectSingleSector(sec.id)}
+                <AppNavLink
+                  href={buildScopeHref({
+                    scope: "sectors",
+                    scopeSectors: sec.id,
+                    scopeManager: null,
+                  })}
+                  isActive={isOnlyThis}
+                  onNavigate={() => selectSingleSector(sec.id)}
                   className={cn(
-                    "inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-bold border transition cursor-pointer shrink-0",
+                    "inline-flex items-center gap-1.5 min-h-9 md:min-h-7 px-2.5 rounded-lg text-[11px] font-bold border transition cursor-pointer shrink-0",
                     isOnlyThis
                       ? "bg-primary text-primary-foreground border-primary shadow-2xs"
                       : "bg-muted/50 text-muted-foreground border-border hover:text-foreground hover:bg-muted",
                   )}
                 >
                   <span className="truncate max-w-[130px]">{sec.name}</span>
-                </button>
+                </AppNavLink>
               </SystemTooltip>
             );
           })}
@@ -235,11 +253,16 @@ export const GestaoScopeBar: React.FC<GestaoScopeBarProps> = ({
         {/* Chip "Toda Empresa" (apenas se não estiver travado) */}
         {!catalog.isLocked && (
           <SystemTooltip content="Visualizar toda a operação da empresa sem recorte de setor">
-            <button
-              type="button"
-              onClick={selectAll}
+            <AppNavLink
+              href={buildScopeHref({
+                scope: "all",
+                scopeSectors: null,
+                scopeManager: null,
+              })}
+              isActive={selection.mode === "all"}
+              onNavigate={selectAll}
               className={cn(
-                "inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-bold border transition cursor-pointer shrink-0",
+                "inline-flex items-center gap-1.5 min-h-9 md:min-h-7 px-2.5 rounded-lg text-[11px] font-bold border transition cursor-pointer shrink-0",
                 selection.mode === "all"
                   ? "bg-primary text-primary-foreground border-primary shadow-2xs"
                   : "bg-card text-muted-foreground border-border hover:text-foreground hover:bg-muted/60",
@@ -247,7 +270,7 @@ export const GestaoScopeBar: React.FC<GestaoScopeBarProps> = ({
             >
               <Globe className="h-3 w-3 shrink-0" />
               <span>Toda Empresa</span>
-            </button>
+            </AppNavLink>
           </SystemTooltip>
         )}
 
@@ -263,11 +286,16 @@ export const GestaoScopeBar: React.FC<GestaoScopeBarProps> = ({
                   key={preset.managerId}
                   content={`Ver gestão de ${preset.managerName}: ${preset.sectorNames.join(", ")} (${preset.onlineCount}/${preset.operatorCount} online)`}
                 >
-                  <button
-                    type="button"
-                    onClick={() => selectManagerPreset(preset)}
+                  <AppNavLink
+                    href={buildScopeHref({
+                      scope: "sectors",
+                      scopeSectors: preset.sectorIds.join(","),
+                      scopeManager: preset.managerId,
+                    })}
+                    isActive={active}
+                    onNavigate={() => selectManagerPreset(preset)}
                     className={cn(
-                      "inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-bold border transition cursor-pointer shrink-0",
+                      "inline-flex items-center gap-1.5 min-h-9 md:min-h-7 px-2.5 rounded-lg text-[11px] font-bold border transition cursor-pointer shrink-0",
                       active
                         ? "bg-amber-500 text-white border-amber-600 shadow-2xs"
                         : "bg-muted/40 text-muted-foreground border-border hover:border-amber-500/40 hover:text-foreground",
@@ -276,7 +304,7 @@ export const GestaoScopeBar: React.FC<GestaoScopeBarProps> = ({
                     <Crown className="h-3 w-3 shrink-0 opacity-80" />
                     <span>{preset.managerFirstName}</span>
                     <span className="text-[9px] opacity-75">({preset.sectorIds.length})</span>
-                  </button>
+                  </AppNavLink>
                 </SystemTooltip>
               );
             })
@@ -287,7 +315,7 @@ export const GestaoScopeBar: React.FC<GestaoScopeBarProps> = ({
                   <button
                     type="button"
                     className={cn(
-                      "inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-bold border transition cursor-pointer shrink-0",
+                      "inline-flex items-center gap-1.5 min-h-9 md:min-h-7 px-2.5 rounded-lg text-[11px] font-bold border transition cursor-pointer shrink-0",
                       selection.presetManagerId && selection.mode === "sectors"
                         ? "bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/35"
                         : "bg-card text-muted-foreground border-border hover:text-foreground hover:bg-muted/60",
@@ -322,10 +350,14 @@ export const GestaoScopeBar: React.FC<GestaoScopeBarProps> = ({
                       selection.mode === "sectors" &&
                       selection.presetManagerId === preset.managerId;
                     return (
-                      <button
+                      <AppNavLink
                         key={preset.managerId}
-                        type="button"
-                        onClick={() => {
+                        href={buildScopeHref({
+                          scope: "sectors",
+                          scopeSectors: preset.sectorIds.join(","),
+                          scopeManager: preset.managerId,
+                        })}
+                        onNavigate={() => {
                           selectManagerPreset(preset);
                           setPresetsPopoverOpen(false);
                         }}
@@ -347,7 +379,7 @@ export const GestaoScopeBar: React.FC<GestaoScopeBarProps> = ({
                         <span className="text-[10px] font-bold text-muted-foreground shrink-0 tabular-nums">
                           {preset.onlineCount}/{preset.operatorCount}
                         </span>
-                      </button>
+                      </AppNavLink>
                     );
                   })}
                 </div>
@@ -365,7 +397,7 @@ export const GestaoScopeBar: React.FC<GestaoScopeBarProps> = ({
                 <button
                   type="button"
                   className={cn(
-                    "inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-bold border transition cursor-pointer shrink-0",
+                    "inline-flex items-center gap-1.5 min-h-9 md:min-h-7 px-2.5 rounded-lg text-[11px] font-bold border transition cursor-pointer shrink-0",
                     isCustomSectorSelection
                       ? "bg-primary/10 text-primary border-primary/30 hover:bg-primary/15"
                       : "bg-card text-muted-foreground border-border hover:text-foreground hover:bg-muted/60",
@@ -389,28 +421,36 @@ export const GestaoScopeBar: React.FC<GestaoScopeBarProps> = ({
                   </span>
                   <div className="flex items-center gap-2">
                     {catalog.isManager && (
-                      <button
-                        type="button"
-                        onClick={() => {
+                      <AppNavLink
+                        href={buildScopeHref({
+                          scope: "managed",
+                          scopeSectors: null,
+                          scopeManager: null,
+                        })}
+                        onNavigate={() => {
                           selectManaged();
                           setSectorPopoverOpen(false);
                         }}
                         className="text-[10px] font-bold text-amber-600 dark:text-amber-400 hover:underline cursor-pointer"
                       >
                         Minha Gestão
-                      </button>
+                      </AppNavLink>
                     )}
                     {!catalog.isLocked && isFiltered && (
-                      <button
-                        type="button"
-                        onClick={() => {
+                      <AppNavLink
+                        href={buildScopeHref({
+                          scope: "all",
+                          scopeSectors: null,
+                          scopeManager: null,
+                        })}
+                        onNavigate={() => {
                           selectAll();
                           setSectorPopoverOpen(false);
                         }}
                         className="text-[10px] font-bold text-primary hover:underline cursor-pointer"
                       >
                         Todos
-                      </button>
+                      </AppNavLink>
                     )}
                   </div>
                 </div>
@@ -486,7 +526,7 @@ export const GestaoScopeBar: React.FC<GestaoScopeBarProps> = ({
               <button
                 type="button"
                 className={cn(
-                  "inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-bold border transition cursor-pointer shrink-0",
+                  "inline-flex items-center gap-1.5 min-h-9 md:min-h-7 px-2.5 rounded-lg text-[11px] font-bold border transition cursor-pointer shrink-0",
                   selectedOperator
                     ? "bg-primary/10 text-primary border-primary/30 hover:bg-primary/15"
                     : "bg-card text-foreground border-border hover:bg-muted/60",
@@ -651,7 +691,7 @@ export const GestaoScopeBar: React.FC<GestaoScopeBarProps> = ({
               <PopoverTrigger asChild>
                 <button
                   type="button"
-                  className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-bold bg-card border border-border hover:border-primary/40 text-foreground transition cursor-pointer"
+                  className="inline-flex items-center gap-1.5 min-h-9 md:min-h-7 px-2.5 rounded-lg text-[11px] font-bold bg-card border border-border hover:border-primary/40 text-foreground transition cursor-pointer"
                 >
                   <Calendar className="h-3 w-3 text-primary shrink-0" />
                   <span>{activePeriodLabel}</span>
@@ -666,7 +706,7 @@ export const GestaoScopeBar: React.FC<GestaoScopeBarProps> = ({
             </SystemTooltip>
             <PopoverContent
               align="end"
-              className="w-[340px] sm:w-[390px] p-2.5 border-border bg-popover shadow-xl"
+              className="w-[340px] max-w-[calc(100vw-1.5rem)] sm:w-[390px] p-2.5 border-border bg-popover shadow-xl"
             >
               <div className="grid grid-cols-2 gap-2.5">
                 <div className="space-y-1">
@@ -752,9 +792,10 @@ export const GestaoScopeBar: React.FC<GestaoScopeBarProps> = ({
           >
             <button
               type="button"
+              aria-label="Alternar exibição de atendimentos sem setor"
               onClick={() => setIncludeUnassigned(!selection.includeUnassigned)}
               className={cn(
-                "inline-flex items-center gap-1 h-7 px-2 rounded-lg text-[11px] font-bold border transition cursor-pointer",
+                "inline-flex items-center justify-center gap-1 min-h-9 min-w-9 md:min-h-7 md:min-w-0 px-2 rounded-lg text-[11px] font-bold border transition cursor-pointer",
                 selection.includeUnassigned
                   ? "bg-primary/10 text-primary border-primary/30"
                   : "bg-card text-muted-foreground border-border hover:text-foreground hover:bg-muted/50",
@@ -776,9 +817,10 @@ export const GestaoScopeBar: React.FC<GestaoScopeBarProps> = ({
           >
             <button
               type="button"
+              aria-label="Alternar exibição apenas de operadores ativos"
               onClick={() => setHideInactive(!selection.hideInactive)}
               className={cn(
-                "inline-flex items-center gap-1 h-7 px-2 rounded-lg text-[11px] font-bold border transition cursor-pointer",
+                "inline-flex items-center justify-center gap-1 min-h-9 min-w-9 md:min-h-7 md:min-w-0 px-2 rounded-lg text-[11px] font-bold border transition cursor-pointer",
                 selection.hideInactive
                   ? "bg-primary/10 text-primary border-primary/30"
                   : "bg-card text-muted-foreground border-border hover:text-foreground hover:bg-muted/50",
@@ -792,7 +834,7 @@ export const GestaoScopeBar: React.FC<GestaoScopeBarProps> = ({
 
         {catalog.isLocked && (
           <SystemTooltip content="Seu perfil está configurado para visualizar exclusivamente os setores sob sua gestão">
-            <span className="inline-flex items-center gap-1 h-7 px-2 rounded-lg text-[10px] font-extrabold bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/25">
+            <span className="inline-flex items-center gap-1 min-h-9 md:min-h-7 px-2 rounded-lg text-[10px] font-extrabold bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/25">
               <Lock className="h-3 w-3 shrink-0" />
               <span className="hidden sm:inline">Escopo restrito</span>
             </span>

@@ -3801,9 +3801,9 @@ export function CrmChatWidget() {
                                         )}
                                         {(message.warningMetadata.clientId ||
                                           message.warningMetadata.clientName) && (
-                                          <button
-                                            type="button"
-                                            onClick={() =>
+                                          <AppNavLink
+                                            href={buildChatRoutePath(message.warningMetadata.clientId)}
+                                            onNavigate={() =>
                                               handleOpenWarningChat(
                                                 message.warningMetadata.clientId,
                                                 message.warningMetadata.clientName,
@@ -3813,7 +3813,7 @@ export function CrmChatWidget() {
                                           >
                                             <span>Abrir Conversa</span>
                                             <ArrowRight className="h-3 w-3" />
-                                          </button>
+                                          </AppNavLink>
                                         )}
                                       </div>
                                     )}

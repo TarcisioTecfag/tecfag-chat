@@ -28,6 +28,8 @@ import {
   type TemplateBindings,
 } from "@/lib/whatsapp/meta-template-common";
 import type { ApprovedMetaTemplate } from "./MetaTemplateSelectModal";
+import { AppNavLink } from "@/components/ui/AppNavLink";
+import { buildAppRoutePath } from "@/lib/app-routes";
 
 export interface MetaExperimentFallbackCardProps {
   error?: string | null;
@@ -258,13 +260,13 @@ export function MetaExperimentFallbackCard({
 
             {onOpenAllTemplates && (
               <SystemTooltip content="Ver todos os templates aprovados da Meta">
-                <button
-                  type="button"
-                  onClick={onOpenAllTemplates}
+                <AppNavLink
+                  href={buildAppRoutePath("settings", { tabId: "whatsapp" })}
+                  onNavigate={onOpenAllTemplates}
                   className="inline-flex items-center justify-center rounded-xl border border-border/80 bg-background hover:bg-muted px-2.5 py-2 text-[11px] font-semibold text-muted-foreground hover:text-foreground transition cursor-pointer shrink-0"
                 >
                   Ver todos
-                </button>
+                </AppNavLink>
               </SystemTooltip>
             )}
           </div>
@@ -278,14 +280,14 @@ export function MetaExperimentFallbackCard({
             que abre a janela livre de 24h).
           </p>
           {onOpenAllTemplates && (
-            <button
-              type="button"
-              onClick={onOpenAllTemplates}
+            <AppNavLink
+              href={buildAppRoutePath("settings", { tabId: "whatsapp" })}
+              onNavigate={onOpenAllTemplates}
               className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-primary/30 bg-primary/10 hover:bg-primary hover:text-primary-foreground px-3 py-1.5 text-xs font-bold text-primary transition cursor-pointer"
             >
               <LayoutTemplate className="h-3.5 w-3.5 shrink-0" />
               <span>Abrir Templates Meta</span>
-            </button>
+            </AppNavLink>
           )}
         </div>
       )}

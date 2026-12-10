@@ -87,7 +87,7 @@ import {
   buildAccountAddressFromCnpjDetails,
   createEmptyCnpjDetails,
 } from "@/lib/crm/cnpj-account-mapper";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Sheet, SheetClose, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 
 type CompanyListItem = {
@@ -219,8 +219,11 @@ import {
   buildAppRoutePath,
   buildChatRoutePath,
   buildDealRoutePath,
+  buildUrlWithSearchParams,
   getInitialTabFromUrl,
+  readUrlSearchParam,
   useSyncModuleTabWithUrl,
+  useSyncSearchParamWithState,
 } from "@/lib/app-routes";
 import {
   AppNavLink,
@@ -295,10 +298,14 @@ export function ContactsView() {
     contactId: string;
     visitorId?: string | null;
     name: string;
-  } | null>(null);
+  } | null>(() => {
+    const initialJourney = readUrlSearchParam("journey");
+    return initialJourney ? { contactId: initialJourney, name: "" } : null;
+  });
+  const initialDealsContactIdRef = useRef<string | null>(readUrlSearchParam("deals") ?? null);
   const [contactRows, setContactRows] = useState<ContactListItem[]>([]);
   const [totalContacts, setTotalContacts] = useState(0);
-  const [loadingContacts, setLoadingContacts] = useState(false);
+  const [loadingContacts, setLoadingContacts] = useState(() => !isCompaniesView);
   const [savingContact, setSavingContact] = useState(false);
   const [newAccount, setNewAccount] = useState<CrmAccountDTO | null>(null);
   const [editAccount, setEditAccount] = useState<CrmAccountDTO | null>(null);
@@ -308,9 +315,49 @@ export function ContactsView() {
   // ── Estados da Visão de Empresas (crm_accounts) ──────────────────────────
   const [companyRows, setCompanyRows] = useState<CompanyListItem[]>([]);
   const [totalCompanies, setTotalCompanies] = useState(0);
-  const [loadingCompanies, setLoadingCompanies] = useState(false);
-  const [companyTypeFilter, setCompanyTypeFilter] = useState<"all" | "company" | "person">("all");
-  const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null);
+  const [loadingCompanies, setLoadingCompanies] = useState(() => isCompaniesView);
+  const COMPANY_TYPE_FILTERS = ["all", "company", "person"] as const;
+  const [companyTypeFilter, setCompanyTypeFilter] = useState<"all" | "company" | "person">(() =>
+    readUrlSearchParam<"all" | "company" | "person">("type", {
+      allowed: COMPANY_TYPE_FILTERS,
+      fallback: "all",
+    }) || "all",
+  );
+  const [selectedAccountId, setSelectedAccountId] = useState<string | null>(() =>
+    readUrlSearchParam("account") ?? null,
+  );
+
+  useSyncSearchParamWithState("account", selectedAccountId, (next) =>
+    setSelectedAccountId(next || null),
+  );
+
+  useSyncSearchParamWithState("journey", journeyTarget?.contactId ?? null, (next) =>
+    setJourneyTarget(next ? { contactId: next, name: "" } : null),
+  );
+
+  useSyncSearchParamWithState("deals", dealsDrawerContact?.id ?? null, (next) => {
+    if (!next) {
+      setDealsDrawerContact(null);
+      return;
+    }
+    const existing = contactRows.find((row) => row.id === next);
+    if (existing) {
+      openContactDealsDrawer(existing);
+    } else {
+      initialDealsContactIdRef.current = next;
+    }
+  });
+
+  useSyncSearchParamWithState<"all" | "company" | "person">(
+    "type",
+    isCompaniesView ? companyTypeFilter : null,
+    setCompanyTypeFilter,
+    {
+      defaultValue: "all",
+      allowed: COMPANY_TYPE_FILTERS,
+      enabled: isCompaniesView,
+    },
+  );
   const [showAddCompanyDrawer, setShowAddCompanyDrawer] = useState(false);
   const [standaloneCompanyForm, setStandaloneCompanyForm] = useState({
     name: "",
@@ -382,6 +429,61 @@ export function ContactsView() {
     setDealsDrawerStatusFilter("all");
     setContactDealsList(sortContactLinkedDeals(contact.linkedDeals || []));
   };
+
+  useEffect(() => {
+    const pendingId = initialDealsContactIdRef.current;
+    if (!pendingId || dealsDrawerContact?.id === pendingId) return;
+    const match = contactRows.find((row) => row.id === pendingId);
+    if (match) {
+      initialDealsContactIdRef.current = null;
+      openContactDealsDrawer(match);
+      return;
+    }
+    const controller = new AbortController();
+    fetch(`/api/contacts/${encodeURIComponent(pendingId)}`, {
+      credentials: "include",
+      signal: controller.signal,
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (controller.signal.aborted || !data?.contact) return;
+        const c = data.contact;
+        const deals = sortContactLinkedDeals(Array.isArray(data.deals) ? data.deals : []);
+        initialDealsContactIdRef.current = null;
+        setDealsDrawerContact({
+          id: c.id,
+          name: c.name || "Contato",
+          phone: c.phone || "",
+          phones: Array.isArray(c.phones) ? c.phones : [],
+          whatsappUsername: c.whatsappUsername || "",
+          email: c.email || "",
+          emails: Array.isArray(c.emails) ? c.emails : [],
+          accountId: c.accountId || null,
+          accountName: c.accountName || null,
+          accountDocument: c.accountDocument || null,
+          accountType: c.accountType || null,
+          cnpj: c.cnpj || "",
+          cpf: c.cpf || "",
+          avatar: c.avatar || null,
+          tags: Array.isArray(c.tags) ? c.tags : [],
+          channel: c.mainChannel || "whatsapp",
+          operatorId: c.latestOperatorId || null,
+          walletOperatorId: c.walletOperatorId || null,
+          responsibleName: c.responsibleName || "Na Fila",
+          latestConversationId: c.latestConversationId || null,
+          latestQueueState: c.latestQueueState || null,
+          latestTriageState: c.latestTriageState || null,
+          latestTriageLabel: c.latestTriageLabel || null,
+          latestTriageTargetFunnel: c.latestTriageTargetFunnel || null,
+          dealsCount: deals.length,
+          linkedDeals: deals,
+        });
+        setDealsDrawerStatusFilter("all");
+        setContactDealsList(deals);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [contactRows, dealsDrawerContact?.id]);
 
   useEffect(() => {
     if (!dealsDrawerContact) return;
@@ -1088,7 +1190,7 @@ export function ContactsView() {
         />
       )}
       {/* Header */}
-      <header className="flex flex-wrap items-center justify-between gap-3 sm:gap-4 mb-3.5 sm:mb-6">
+      <header className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4 mb-3 sm:mb-5 shrink-0">
         <div className="min-w-0">
           <span className="text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-primary">Cadastro Geral</span>
           <h2 className="text-lg sm:text-2xl font-bold text-foreground mt-0.5 leading-tight">
@@ -1096,69 +1198,104 @@ export function ContactsView() {
               ? `Empresas Cadastradas — ${tenant === "tecfag" ? "Tecfag" : "Valem"}`
               : `Base de Clientes — ${tenant === "tecfag" ? "Tecfag" : "Valem"}`}
           </h2>
-          <p className="text-xs sm:text-sm text-muted-foreground mt-1">
+          <p className="text-xs sm:text-sm text-muted-foreground mt-0.5 sm:mt-1">
             {isCompaniesView
               ? "Consulte, edite ou cadastre empresas e contas vinculadas aos contatos e negociações."
               : "Veja, edite ou crie contatos para iniciar conversas ativas multicanais."}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
-          {/* Botao Conversas */}
-          <button
-            type="button"
-            onClick={() => setShowSearchModal(true)}
-            className="inline-flex h-9 sm:h-10 flex-1 sm:flex-none items-center justify-center gap-1.5 sm:gap-2 rounded-xl border border-border bg-card px-2.5 sm:px-5 text-xs sm:text-sm font-semibold text-foreground transition hover:bg-muted cursor-pointer shadow-soft whitespace-nowrap"
+
+        <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+          {/* Abas simétricas Contatos / Empresas */}
+          <div
+            role="tablist"
+            aria-label="Alternar entre Contatos e Empresas"
+            className="grid grid-cols-2 sm:inline-flex w-full sm:w-auto items-center gap-1 rounded-xl border border-border bg-muted/60 p-1 shadow-2xs"
           >
-            <MessagesSquare className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-primary shrink-0" />
-            Conversas
-          </button>
-          {/* Botao Empresas (entre Conversas e Novo Contato) */}
-          <AppNavLink
-            href={buildAppRoutePath("contacts", { tabId: isCompaniesView ? "all" : "companies" })}
-            data-tour="contacts.tab-companies"
-            onNavigate={() => setChannelFilter((prev) => (prev === "companies" ? "all" : "companies"))}
-            className={`inline-flex h-9 sm:h-10 flex-1 sm:flex-none items-center justify-center gap-1.5 sm:gap-2 rounded-xl border px-2.5 sm:px-5 text-xs sm:text-sm font-semibold transition cursor-pointer shadow-soft whitespace-nowrap ${
-              isCompaniesView
-                ? "border-primary bg-primary/15 text-primary ring-1 ring-primary/30"
-                : "border-border bg-card text-foreground hover:bg-muted"
-            }`}
-          >
-            <Building2 className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-primary shrink-0" />
-            Empresas
-          </AppNavLink>
-          {/* Botao Novo Contato */}
-          {canCreateContact && (
+            <AppNavLink
+              href={buildAppRoutePath("contacts", { tabId: "all" })}
+              role="tab"
+              aria-selected={!isCompaniesView}
+              isActive={!isCompaniesView}
+              onNavigate={() => {
+                if (contactRows.length === 0) setLoadingContacts(true);
+                setChannelFilter("all");
+              }}
+              className={`inline-flex min-h-10 sm:min-h-9 items-center justify-center gap-1.5 sm:gap-2 rounded-lg px-3.5 sm:px-4 text-xs sm:text-sm font-bold transition cursor-pointer whitespace-nowrap ${
+                !isCompaniesView
+                  ? "bg-card text-primary shadow-xs ring-1 ring-border/80"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <Users className="h-4 w-4 shrink-0" />
+              <span>Contatos</span>
+            </AppNavLink>
+            <AppNavLink
+              href={buildAppRoutePath("contacts", { tabId: "companies" })}
+              role="tab"
+              aria-selected={isCompaniesView}
+              isActive={isCompaniesView}
+              data-tour="contacts.tab-companies"
+              onNavigate={() => {
+                if (companyRows.length === 0) setLoadingCompanies(true);
+                setChannelFilter("companies");
+              }}
+              className={`inline-flex min-h-10 sm:min-h-9 items-center justify-center gap-1.5 sm:gap-2 rounded-lg px-3.5 sm:px-4 text-xs sm:text-sm font-bold transition cursor-pointer whitespace-nowrap ${
+                isCompaniesView
+                  ? "bg-card text-primary shadow-xs ring-1 ring-border/80"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <Building2 className="h-4 w-4 shrink-0" />
+              <span>Empresas</span>
+            </AppNavLink>
+          </div>
+
+          {/* Botão separado: Buscar nas Conversas + CTA Principal */}
+          <div className="flex items-center gap-2 w-full sm:w-auto">
             <button
               type="button"
-              data-tour="contacts.new-contact"
-              onClick={() => {
-                setCreatingCompany(false);
-                setNewAccount(null);
-                setExistingContact(null);
-                setContactDealInput({});
-                setSelectedDealMeta(null);
-                setShowDealModalOnSave(false);
-                setAddForm({
-                  name: "",
-                  phone: "",
-                  phones: [createEmptyContactPhoneInput("commercial", true)],
-                  email: "",
-                  emails: [""],
-                  channel: "whatsapp",
-                });
-                setShowAddModal(true);
-              }}
-              className="inline-flex h-9 sm:h-10 flex-1 sm:flex-none items-center justify-center gap-1.5 sm:gap-2 rounded-xl bg-primary px-2.5 sm:px-5 text-xs sm:text-sm font-semibold text-primary-foreground transition hover:opacity-90 cursor-pointer shadow-soft whitespace-nowrap"
+              aria-label="Buscar nas Conversas"
+              onClick={() => setShowSearchModal(true)}
+              className="inline-flex min-h-10 h-10 flex-1 sm:flex-none items-center justify-center gap-1.5 sm:gap-2 rounded-xl border border-border bg-card px-3 sm:px-4 text-xs sm:text-sm font-semibold text-foreground transition hover:bg-muted cursor-pointer shadow-soft whitespace-nowrap"
             >
-              <UserPlus className="h-3.5 w-3.5 sm:h-4.5 sm:w-4.5 shrink-0" />
-              Novo Contato
+              <MessagesSquare className="h-4 w-4 text-primary shrink-0" />
+              <span>Buscar nas Conversas</span>
             </button>
-          )}
+            {/* Botao Novo Contato */}
+            {canCreateContact && (
+              <button
+                type="button"
+                data-tour="contacts.new-contact"
+                onClick={() => {
+                  setCreatingCompany(false);
+                  setNewAccount(null);
+                  setExistingContact(null);
+                  setContactDealInput({});
+                  setSelectedDealMeta(null);
+                  setShowDealModalOnSave(false);
+                  setAddForm({
+                    name: "",
+                    phone: "",
+                    phones: [createEmptyContactPhoneInput("commercial", true)],
+                    email: "",
+                    emails: [""],
+                    channel: "whatsapp",
+                  });
+                  setShowAddModal(true);
+                }}
+                className="inline-flex min-h-10 h-10 flex-1 sm:flex-none items-center justify-center gap-1.5 sm:gap-2 rounded-xl bg-primary px-3 sm:px-5 text-xs sm:text-sm font-semibold text-primary-foreground transition hover:opacity-90 cursor-pointer shadow-soft whitespace-nowrap"
+              >
+                <UserPlus className="h-4 w-4 shrink-0" />
+                <span>Novo Contato</span>
+              </button>
+            )}
+          </div>
         </div>
       </header>
 
       {/* Filters Row */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-2.5 sm:gap-4 mb-3.5 sm:mb-6 bg-card p-3 sm:p-4 rounded-2xl border border-border shadow-soft">
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 sm:gap-4 mb-3 sm:mb-5 bg-card p-3 sm:p-4 rounded-2xl border border-border shadow-soft shrink-0">
         <div className="relative w-full sm:w-80">
           {(isCompaniesView ? loadingCompanies : loadingContacts) ? (
             <Loader2 className="absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 animate-spin text-primary" />
@@ -1178,46 +1315,49 @@ export function ContactsView() {
           />
         </div>
         {isCompaniesView ? (
-          <div className="flex flex-wrap items-center gap-1.5 self-end sm:self-auto">
+          <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
             <span className="text-xs text-muted-foreground font-semibold mr-1">Tipo:</span>
-            <motion.button
+            <MotionAppNavLink
+              href={buildAppRoutePath("contacts", { tabId: "companies" })}
               whileTap={{ scale: 0.92 }}
-              onClick={() => setCompanyTypeFilter("all")}
-              className={`px-3 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider transition cursor-pointer ${
+              onNavigate={() => setCompanyTypeFilter("all")}
+              className={`inline-flex min-h-9 items-center px-3 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider transition cursor-pointer ${
                 companyTypeFilter === "all"
                   ? "bg-primary text-primary-foreground shadow-soft"
                   : "bg-muted text-muted-foreground hover:bg-border hover:text-primary"
               }`}
             >
               Todas
-            </motion.button>
-            <motion.button
+            </MotionAppNavLink>
+            <MotionAppNavLink
+              href={buildUrlWithSearchParams(buildAppRoutePath("contacts", { tabId: "companies" }), { type: "company" })}
               whileTap={{ scale: 0.92 }}
-              onClick={() => setCompanyTypeFilter("company")}
-              className={`px-3 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider transition cursor-pointer ${
+              onNavigate={() => setCompanyTypeFilter("company")}
+              className={`inline-flex min-h-9 items-center px-3 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider transition cursor-pointer ${
                 companyTypeFilter === "company"
                   ? "bg-primary text-primary-foreground shadow-soft"
                   : "bg-muted text-muted-foreground hover:bg-border hover:text-primary"
               }`}
             >
               PJ (CNPJ)
-            </motion.button>
-            <motion.button
+            </MotionAppNavLink>
+            <MotionAppNavLink
+              href={buildUrlWithSearchParams(buildAppRoutePath("contacts", { tabId: "companies" }), { type: "person" })}
               whileTap={{ scale: 0.92 }}
-              onClick={() => setCompanyTypeFilter("person")}
-              className={`px-3 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider transition cursor-pointer ${
+              onNavigate={() => setCompanyTypeFilter("person")}
+              className={`inline-flex min-h-9 items-center px-3 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider transition cursor-pointer ${
                 companyTypeFilter === "person"
                   ? "bg-primary text-primary-foreground shadow-soft"
                   : "bg-muted text-muted-foreground hover:bg-border hover:text-primary"
               }`}
             >
               PF (CPF)
-            </motion.button>
+            </MotionAppNavLink>
             {canCreateContact && (
               <button
                 type="button"
                 onClick={() => openStandaloneCompanyDrawer()}
-                className="ml-2 inline-flex h-8 items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-3 text-xs font-bold text-primary hover:bg-primary/20 transition cursor-pointer"
+                className="sm:ml-2 inline-flex min-h-9 h-9 items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-3 text-xs font-bold text-primary hover:bg-primary/20 transition cursor-pointer"
               >
                 <Plus className="h-3.5 w-3.5" />
                 Nova Empresa
@@ -1225,33 +1365,85 @@ export function ContactsView() {
             )}
           </div>
         ) : (
-          <div className="flex items-center gap-1.5 self-end sm:self-auto">
+          <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
             <span className="text-xs text-muted-foreground font-semibold mr-1">Canal:</span>
-            <MotionAppNavLink href={buildAppRoutePath("contacts", { tabId: "all" })} data-tour="contacts.tab-all" whileTap={{ scale: 0.92 }} onNavigate={() => setChannelFilter("all")} className={`px-3 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider transition cursor-pointer ${channelFilter === "all" ? "bg-primary text-primary-foreground shadow-soft" : "bg-muted text-muted-foreground hover:bg-border hover:text-primary"}`}>Todos</MotionAppNavLink>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <MotionAppNavLink href={buildAppRoutePath("contacts", { tabId: "whatsapp" })} data-tour="contacts.tab-whatsapp" whileTap={{ scale: 0.92 }} onNavigate={() => setChannelFilter("whatsapp")} className={`grid h-8 w-8 place-items-center rounded-lg transition cursor-pointer ${channelFilter === "whatsapp" ? "bg-primary text-primary-foreground shadow-soft" : "bg-muted text-muted-foreground hover:bg-border hover:text-primary"}`}><WhatsappLogo className="h-4.5 w-4.5" /></MotionAppNavLink>
-              </TooltipTrigger>
-              <TooltipContent side="top">Apenas WhatsApp</TooltipContent>
-            </Tooltip>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <MotionAppNavLink href={buildAppRoutePath("contacts", { tabId: "instagram" })} data-tour="contacts.tab-instagram" whileTap={{ scale: 0.92 }} onNavigate={() => setChannelFilter("instagram")} className={`grid h-8 w-8 place-items-center rounded-lg transition cursor-pointer ${channelFilter === "instagram" ? "bg-primary text-primary-foreground shadow-soft" : "bg-muted text-muted-foreground hover:bg-border hover:text-primary"}`}><InstagramLogo className="h-4.5 w-4.5" /></MotionAppNavLink>
-              </TooltipTrigger>
-              <TooltipContent side="top">Apenas Instagram</TooltipContent>
-            </Tooltip>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <MotionAppNavLink href={buildAppRoutePath("contacts", { tabId: "messenger" })} data-tour="contacts.tab-messenger" whileTap={{ scale: 0.92 }} onNavigate={() => setChannelFilter("messenger")} className={`grid h-8 w-8 place-items-center rounded-lg transition cursor-pointer ${channelFilter === "messenger" ? "bg-primary text-primary-foreground shadow-soft" : "bg-muted text-muted-foreground hover:bg-border hover:text-primary"}`}><MessengerLogo className="h-4.5 w-4.5" /></MotionAppNavLink>
-              </TooltipTrigger>
-              <TooltipContent side="top">Apenas Messenger</TooltipContent>
-            </Tooltip>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <MotionAppNavLink href={buildAppRoutePath("contacts", { tabId: "livechat" })} data-tour="contacts.tab-site" whileTap={{ scale: 0.92 }} onNavigate={() => setChannelFilter("livechat")} className={`grid h-8 w-8 place-items-center rounded-lg transition cursor-pointer ${channelFilter === "livechat" ? "bg-primary text-primary-foreground shadow-soft" : "bg-muted text-muted-foreground hover:bg-border hover:text-primary"}`}><SiteLogo className="h-4.5 w-4.5" /></MotionAppNavLink>
-              </TooltipTrigger>
-              <TooltipContent side="top">Apenas Site (Live Chat)</TooltipContent>
-            </Tooltip>
+            <MotionAppNavLink
+              href={buildAppRoutePath("contacts", { tabId: "all" })}
+              data-tour="contacts.tab-all"
+              whileTap={{ scale: 0.92 }}
+              onNavigate={() => setChannelFilter("all")}
+              className={`inline-flex min-h-9 items-center px-3 py-1.5 rounded-full text-[10px] font-bold uppercase tracking-wider transition cursor-pointer ${
+                channelFilter === "all"
+                  ? "bg-primary text-primary-foreground shadow-soft"
+                  : "bg-muted text-muted-foreground hover:bg-border hover:text-primary"
+              }`}
+            >
+              Todos
+            </MotionAppNavLink>
+            <SystemTooltip content="Apenas WhatsApp">
+              <MotionAppNavLink
+                href={buildAppRoutePath("contacts", { tabId: "whatsapp" })}
+                data-tour="contacts.tab-whatsapp"
+                aria-label="Filtrar canal WhatsApp"
+                whileTap={{ scale: 0.92 }}
+                onNavigate={() => setChannelFilter("whatsapp")}
+                className={`grid h-9 w-9 place-items-center rounded-full transition cursor-pointer ${
+                  channelFilter === "whatsapp"
+                    ? "bg-primary text-primary-foreground shadow-soft"
+                    : "bg-muted text-muted-foreground hover:bg-border hover:text-primary"
+                }`}
+              >
+                <WhatsappLogo className="h-4.5 w-4.5" />
+              </MotionAppNavLink>
+            </SystemTooltip>
+            <SystemTooltip content="Apenas Instagram">
+              <MotionAppNavLink
+                href={buildAppRoutePath("contacts", { tabId: "instagram" })}
+                data-tour="contacts.tab-instagram"
+                aria-label="Filtrar canal Instagram"
+                whileTap={{ scale: 0.92 }}
+                onNavigate={() => setChannelFilter("instagram")}
+                className={`grid h-9 w-9 place-items-center rounded-full transition cursor-pointer ${
+                  channelFilter === "instagram"
+                    ? "bg-primary text-primary-foreground shadow-soft"
+                    : "bg-muted text-muted-foreground hover:bg-border hover:text-primary"
+                }`}
+              >
+                <InstagramLogo className="h-4.5 w-4.5" />
+              </MotionAppNavLink>
+            </SystemTooltip>
+            <SystemTooltip content="Apenas Messenger">
+              <MotionAppNavLink
+                href={buildAppRoutePath("contacts", { tabId: "messenger" })}
+                data-tour="contacts.tab-messenger"
+                aria-label="Filtrar canal Messenger"
+                whileTap={{ scale: 0.92 }}
+                onNavigate={() => setChannelFilter("messenger")}
+                className={`grid h-9 w-9 place-items-center rounded-full transition cursor-pointer ${
+                  channelFilter === "messenger"
+                    ? "bg-primary text-primary-foreground shadow-soft"
+                    : "bg-muted text-muted-foreground hover:bg-border hover:text-primary"
+                }`}
+              >
+                <MessengerLogo className="h-4.5 w-4.5" />
+              </MotionAppNavLink>
+            </SystemTooltip>
+            <SystemTooltip content="Apenas Site (Live Chat)">
+              <MotionAppNavLink
+                href={buildAppRoutePath("contacts", { tabId: "livechat" })}
+                data-tour="contacts.tab-site"
+                aria-label="Filtrar canal Site (Live Chat)"
+                whileTap={{ scale: 0.92 }}
+                onNavigate={() => setChannelFilter("livechat")}
+                className={`grid h-9 w-9 place-items-center rounded-full transition cursor-pointer ${
+                  channelFilter === "livechat"
+                    ? "bg-primary text-primary-foreground shadow-soft"
+                    : "bg-muted text-muted-foreground hover:bg-border hover:text-primary"
+                }`}
+              >
+                <SiteLogo className="h-4.5 w-4.5" />
+              </MotionAppNavLink>
+            </SystemTooltip>
           </div>
         )}
       </div>
@@ -1292,10 +1484,20 @@ export function ContactsView() {
                     </tr>
                   ))
                 ) : companyRows.length > 0 ? (
-                  companyRows.map((acc) => (
+                  companyRows.map((acc) => {
+                    const accountHref = buildUrlWithSearchParams(
+                      buildAppRoutePath("contacts", { tabId: "companies" }),
+                      { account: acc.id },
+                    );
+                    return (
                     <tr
                       key={acc.id}
-                      onClick={() => setSelectedAccountId(acc.id)}
+                      onClick={(e) => {
+                        if (handleModifiedNewTabClick(e, accountHref)) return;
+                        setSelectedAccountId(acc.id);
+                      }}
+                      onMouseDown={(e) => handleMiddleClickMouseDown(e, accountHref)}
+                      onAuxClick={(e) => handleMiddleClickAuxOpen(e, accountHref)}
                       className="group/company-row hover:bg-muted/10 transition text-xs font-semibold text-foreground/90 cursor-pointer"
                     >
                       <td className="py-3.5 px-6">
@@ -1373,30 +1575,39 @@ export function ContactsView() {
                       </td>
                       <td className="py-3.5 px-6 text-right" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-end gap-2">
-                          <Tooltip>
-                            <TooltipTrigger asChild>
-                              <button
-                                type="button"
-                                onClick={() => setSelectedAccountId(acc.id)}
-                                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-bold text-primary-foreground hover:opacity-90 transition cursor-pointer shadow-soft"
-                              >
-                                <Edit2 className="h-3.5 w-3.5" />
-                                Ver Empresa
-                              </button>
-                            </TooltipTrigger>
-                            <TooltipContent side="top">Abrir ficha completa, contatos e negociações da empresa</TooltipContent>
-                          </Tooltip>
+                          <SystemTooltip content="Abrir ficha completa, contatos e negociações da empresa">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSelectedAccountId(acc.id);
+                              }}
+                              onMouseDown={(e) => {
+                                e.stopPropagation();
+                                handleMiddleClickMouseDown(e, accountHref);
+                              }}
+                              onAuxClick={(e) => {
+                                e.stopPropagation();
+                                handleMiddleClickAuxOpen(e, accountHref);
+                              }}
+                              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-bold text-primary-foreground hover:opacity-90 transition cursor-pointer shadow-soft"
+                            >
+                              <Edit2 className="h-3.5 w-3.5" />
+                              Ver Empresa
+                            </button>
+                          </SystemTooltip>
                         </div>
                       </td>
                     </tr>
-                  ))
-                ) : (
+                    );
+                  })
+                ) : !loadingCompanies ? (
                   <tr>
                     <td colSpan={6} className="py-12 text-center text-xs text-muted-foreground font-medium">
                       Nenhuma empresa encontrada com os filtros aplicados.
                     </td>
                   </tr>
-                )}
+                ) : null}
               </tbody>
             </table>
           ) : (
@@ -1456,14 +1667,17 @@ export function ContactsView() {
                           {c.channel !== "livechat" && c.hasSiteJourney && (
                             <Tooltip>
                               <TooltipTrigger asChild>
-                                <button
-                                  type="button"
-                                  onClick={() => setJourneyTarget({ contactId: c.id, visitorId: c.siteVisitorId, name: c.name })}
+                                <AppNavLink
+                                  href={buildUrlWithSearchParams(
+                                    buildAppRoutePath("contacts", { tabId: channelFilter }),
+                                    { journey: c.id },
+                                  )}
+                                  onNavigate={() => setJourneyTarget({ contactId: c.id, visitorId: c.siteVisitorId, name: c.name })}
                                   className="inline-flex items-center gap-1 rounded-full border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[9px] font-extrabold text-sky-600 dark:text-sky-400 hover:bg-sky-500/20 transition cursor-pointer"
                                 >
                                   <SiteLogo className="h-2.5 w-2.5" />
                                   Site
-                                </button>
+                                </AppNavLink>
                               </TooltipTrigger>
                               <TooltipContent side="top">Vínculo com Visitante do Site — Clique para ver Jornada</TooltipContent>
                             </Tooltip>
@@ -1538,10 +1752,13 @@ export function ContactsView() {
                           c.accountId ? (
                             <Tooltip>
                               <TooltipTrigger asChild>
-                                <button
-                                  type="button"
-                                  onClick={() => setSelectedAccountId(c.accountId)}
-                                  className="group/company text-left cursor-pointer focus:outline-none"
+                                <AppNavLink
+                                  href={buildUrlWithSearchParams(
+                                    buildAppRoutePath("contacts", { tabId: "companies" }),
+                                    { account: c.accountId },
+                                  )}
+                                  onNavigate={() => setSelectedAccountId(c.accountId)}
+                                  className="group/company block text-left cursor-pointer focus:outline-none"
                                 >
                                   <div className="flex items-center gap-1 text-foreground transition-colors group-hover/company:text-primary">
                                     <Building className="h-3 w-3 text-muted-foreground transition-colors group-hover/company:text-primary shrink-0" />
@@ -1554,7 +1771,7 @@ export function ContactsView() {
                                       {c.accountType === "company" ? formatCNPJ(c.accountDocument) : formatCPF(c.accountDocument)}
                                     </span>
                                   )}
-                                </button>
+                                </AppNavLink>
                               </TooltipTrigger>
                               <TooltipContent side="top">Abrir ficha da empresa</TooltipContent>
                             </Tooltip>
@@ -1662,19 +1879,19 @@ export function ContactsView() {
                       <td className="py-3.5 px-6 text-right">
                         <div className="flex items-center justify-end gap-2">
                           {(c.hasSiteJourney || c.channel === "livechat") && (
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <button
-                                  type="button"
-                                  onClick={() => setJourneyTarget({ contactId: c.id, visitorId: c.siteVisitorId, name: c.name })}
-                                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-primary/25 bg-primary/10 px-2.5 text-[11px] font-bold text-primary hover:bg-primary/20 transition cursor-pointer"
-                                >
-                                  <MousePointerClick className="h-3.5 w-3.5" />
-                                  Jornada
-                                </button>
-                              </TooltipTrigger>
-                              <TooltipContent side="top">Ver Jornada do Cliente no Site (Páginas, Cliques e Tempo)</TooltipContent>
-                            </Tooltip>
+                            <SystemTooltip content="Ver Jornada do Cliente no Site (Páginas, Cliques e Tempo)">
+                              <AppNavLink
+                                href={buildUrlWithSearchParams(
+                                  buildAppRoutePath("contacts", { tabId: channelFilter }),
+                                  { journey: c.id },
+                                )}
+                                onNavigate={() => setJourneyTarget({ contactId: c.id, visitorId: c.siteVisitorId, name: c.name })}
+                                className="inline-flex h-8 items-center gap-1 rounded-lg border border-primary/25 bg-primary/10 px-2.5 text-[11px] font-bold text-primary hover:bg-primary/20 transition cursor-pointer"
+                              >
+                                <MousePointerClick className="h-3.5 w-3.5" />
+                                Jornada
+                              </AppNavLink>
+                            </SystemTooltip>
                           )}
                           <SystemTooltip
                             content={
@@ -1683,24 +1900,29 @@ export function ContactsView() {
                                 : "Ver negociações vinculadas"
                             }
                           >
-                            <button
-                              type="button"
-                              onClick={() => openContactDealsDrawer(c)}
+                            <AppNavLink
+                              href={buildUrlWithSearchParams(
+                                buildAppRoutePath("contacts", { tabId: channelFilter }),
+                                { deals: c.id },
+                              )}
+                              onNavigate={() => openContactDealsDrawer(c)}
                               aria-label="Ver negociações vinculadas"
                               className="grid h-8 w-8 place-items-center rounded-lg border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted transition cursor-pointer"
                             >
                               <Briefcase className="h-3.5 w-3.5" />
-                            </button>
+                            </AppNavLink>
                           </SystemTooltip>
                           {canEditContact && (
-                              <Tooltip>
-                                <TooltipTrigger asChild>
-                                  <button onClick={() => startEditing(c)} className="grid h-8 w-8 place-items-center rounded-lg border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted transition cursor-pointer">
-                                    <Edit2 className="h-3.5 w-3.5" />
-                                  </button>
-                                </TooltipTrigger>
-                                <TooltipContent side="top">Editar Cadastro</TooltipContent>
-                              </Tooltip>
+                            <SystemTooltip content="Editar Cadastro">
+                              <button
+                                type="button"
+                                aria-label={`Editar cadastro de ${c.name}`}
+                                onClick={() => startEditing(c)}
+                                className="grid h-8 w-8 place-items-center rounded-lg border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted transition cursor-pointer"
+                              >
+                                <Edit2 className="h-3.5 w-3.5" />
+                              </button>
+                            </SystemTooltip>
                           )}
                           <div data-tour="contacts.attend">
                             <ContactPhoneChatLauncher
@@ -1716,13 +1938,13 @@ export function ContactsView() {
                       </td>
                     </tr>
                   ))
-                ) : (
+                ) : !loadingContacts ? (
                   <tr>
                     <td colSpan={7} className="py-12 text-center text-xs text-muted-foreground font-medium">
                       Nenhum cliente encontrado com os filtros aplicados.
                     </td>
                   </tr>
-                )}
+                ) : null}
               </tbody>
             </table>
           )}
@@ -1730,14 +1952,47 @@ export function ContactsView() {
       </div>
 
       {/* Mobile Native Cards View (Exibido apenas em telas menores) */}
-      <div className="flex flex-col gap-3 md:hidden mt-2 pb-10">
+      <div className="flex flex-1 min-h-0 flex-col gap-3 overflow-y-auto md:hidden mt-1 pr-0.5 pb-14">
         {isCompaniesView ? (
-          companyRows.length > 0 ? (
-            companyRows.map((acc) => (
+          loadingCompanies && companyRows.length === 0 ? (
+            Array.from({ length: 3 }).map((_, idx) => (
+              <div
+                key={`mobile-skel-comp-${idx}`}
+                className="bg-card rounded-2xl p-4 border border-border shadow-soft flex flex-col gap-3 shrink-0"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-3">
+                    <Skeleton className="h-10 w-10 rounded-xl shrink-0" />
+                    <div className="space-y-1.5">
+                      <Skeleton className="h-3.5 w-36 rounded" />
+                      <Skeleton className="h-2.5 w-24 rounded" />
+                    </div>
+                  </div>
+                  <Skeleton className="h-5 w-10 rounded-md" />
+                </div>
+                <Skeleton className="h-16 w-full rounded-xl" />
+                <div className="flex items-center justify-between pt-1">
+                  <Skeleton className="h-5 w-20 rounded-md" />
+                  <Skeleton className="h-9 w-28 rounded-xl" />
+                </div>
+              </div>
+            ))
+          ) : companyRows.length > 0 ? (
+            companyRows.map((acc) => {
+              const accountHref = buildUrlWithSearchParams(
+                buildAppRoutePath("contacts", { tabId: "companies" }),
+                { account: acc.id },
+              );
+              return (
               <div
                 key={acc.id}
-                onClick={() => setSelectedAccountId(acc.id)}
-                className="bg-card rounded-2xl p-4 border border-border shadow-soft flex flex-col gap-3 cursor-pointer"
+                onClick={(e) => {
+                  if (handleModifiedNewTabClick(e, accountHref)) return;
+                  setSelectedAccountId(acc.id);
+                }}
+                onMouseDown={(e) => handleMiddleClickMouseDown(e, accountHref)}
+                onAuxClick={(e) => handleMiddleClickAuxOpen(e, accountHref)}
+                className="bg-card rounded-2xl p-4 border border-border shadow-soft flex flex-col gap-3 cursor-pointer shrink-0"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-3 min-w-0">
@@ -1789,23 +2044,57 @@ export function ContactsView() {
                   </div>
                   <button
                     type="button"
+                    aria-label={`Ver empresa ${acc.name}`}
                     onClick={(e) => {
                       e.stopPropagation();
+                      if (handleModifiedNewTabClick(e, accountHref)) return;
                       setSelectedAccountId(acc.id);
                     }}
-                    className="py-1.5 px-3 rounded-xl bg-primary text-primary-foreground text-xs font-bold flex items-center gap-1.5 shadow-soft"
+                    onMouseDown={(e) => {
+                      e.stopPropagation();
+                      handleMiddleClickMouseDown(e, accountHref);
+                    }}
+                    onAuxClick={(e) => {
+                      e.stopPropagation();
+                      handleMiddleClickAuxOpen(e, accountHref);
+                    }}
+                    className="min-h-10 py-2 px-3.5 rounded-xl bg-primary text-primary-foreground text-xs font-bold inline-flex items-center gap-1.5 shadow-soft hover:opacity-95 transition cursor-pointer"
                   >
                     <Edit2 className="h-3.5 w-3.5" />
                     <span>Ver Empresa</span>
                   </button>
                 </div>
               </div>
-            ))
+              );
+            })
           ) : (
             <div className="p-8 text-center text-xs text-muted-foreground font-medium bg-card rounded-2xl border border-border">
               Nenhuma empresa encontrada com os filtros aplicados.
             </div>
           )
+        ) : loadingContacts && filteredContacts.length === 0 ? (
+          Array.from({ length: 3 }).map((_, idx) => (
+            <div
+              key={`mobile-skel-contact-${idx}`}
+              className="bg-card rounded-2xl p-4 border border-border shadow-soft flex flex-col gap-3 shrink-0"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-3">
+                  <Skeleton className="h-10 w-10 rounded-full shrink-0" />
+                  <div className="space-y-1.5">
+                    <Skeleton className="h-3.5 w-32 rounded" />
+                    <Skeleton className="h-2.5 w-20 rounded" />
+                  </div>
+                </div>
+                <Skeleton className="h-5 w-16 rounded-full" />
+              </div>
+              <Skeleton className="h-14 w-full rounded-xl" />
+              <div className="flex items-center gap-2 pt-1">
+                <Skeleton className="h-9 flex-1 rounded-xl" />
+                <Skeleton className="h-9 flex-1 rounded-xl" />
+              </div>
+            </div>
+          ))
         ) : filteredContacts.length > 0 ? (
           filteredContacts.map((c) => {
             const opName = c.operatorId ? operators.find(o => o.id === c.operatorId)?.name : null;
@@ -1912,29 +2201,36 @@ export function ContactsView() {
                 )}
 
                 {/* Ações */}
-                <div className="flex items-center gap-2 pt-1 border-t border-border/60">
+                <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-border/60">
                   {(c.hasSiteJourney || c.channel === "livechat") && (
-                    <button
-                      type="button"
-                      onClick={() => setJourneyTarget({ contactId: c.id, visitorId: c.siteVisitorId, name: c.name })}
-                      className="flex-1 py-2 px-3 rounded-xl border border-primary/25 bg-primary/10 hover:bg-primary/20 text-primary text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
+                    <AppNavLink
+                      href={buildUrlWithSearchParams(
+                        buildAppRoutePath("contacts", { tabId: channelFilter }),
+                        { journey: c.id },
+                      )}
+                      onNavigate={() => setJourneyTarget({ contactId: c.id, visitorId: c.siteVisitorId, name: c.name })}
+                      className="flex-1 min-h-10 py-2 px-3 rounded-xl border border-primary/25 bg-primary/10 hover:bg-primary/20 text-primary text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap"
                     >
                       <MousePointerClick className="h-3.5 w-3.5" />
                       <span>Jornada</span>
-                    </button>
+                    </AppNavLink>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => openContactDealsDrawer(c)}
-                    className="flex-1 py-2 px-3 rounded-xl border border-border bg-card hover:bg-muted text-foreground text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
+                  <AppNavLink
+                    href={buildUrlWithSearchParams(
+                      buildAppRoutePath("contacts", { tabId: channelFilter }),
+                      { deals: c.id },
+                    )}
+                    onNavigate={() => openContactDealsDrawer(c)}
+                    className="flex-1 min-h-10 py-2 px-3 rounded-xl border border-border bg-card hover:bg-muted text-foreground text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap"
                   >
                     <Briefcase className="h-3.5 w-3.5" />
                     <span>Negociações{c.dealsCount > 0 ? ` (${c.dealsCount})` : ""}</span>
-                  </button>
+                  </AppNavLink>
                   {canEditContact && (
                     <button
+                      type="button"
                       onClick={() => startEditing(c)}
-                      className="flex-1 py-2 px-3 rounded-xl border border-border bg-card hover:bg-muted text-foreground text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
+                      className="flex-1 min-h-10 py-2 px-3 rounded-xl border border-border bg-card hover:bg-muted text-foreground text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap"
                     >
                       <Edit2 className="h-3.5 w-3.5" />
                       <span>Editar</span>
@@ -1946,7 +2242,7 @@ export function ContactsView() {
                     contactId={c.id}
                     conversationId={c.latestConversationId}
                     triggerLabel="Iniciar Chat"
-                    className="flex-1 py-2 px-3 rounded-xl justify-center"
+                    className="flex-1 min-h-10 py-2 px-3 rounded-xl justify-center whitespace-nowrap"
                     onSelectPhone={(target) => handleStartChat(c.id, undefined, target)}
                   />
                 </div>
@@ -1960,7 +2256,7 @@ export function ContactsView() {
         )}
       </div>
 
-      <div className="flex items-center justify-between gap-3 pt-3 text-xs text-muted-foreground">
+      <div className="flex items-center justify-between gap-3 pt-2.5 shrink-0 text-xs text-muted-foreground">
         {isCompaniesView ? (
           <>
             <span>
@@ -2013,7 +2309,7 @@ export function ContactsView() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={() => setShowSearchModal(false)}
-            className="fixed inset-0 z-[110] flex items-start justify-center bg-black/50 backdrop-blur-sm p-4 pt-20"
+            className="fixed inset-0 z-[120] flex items-start justify-center bg-black/50 backdrop-blur-sm p-3 sm:p-4 pt-14 sm:pt-20"
           >
             <motion.div
               initial={{ opacity: 0, scale: 0.96, y: -12 }}
@@ -2160,17 +2456,26 @@ export function ContactsView() {
       >
         <SheetContent
           side="right"
-          className="flex h-full w-full max-w-[500px] flex-col gap-0 overflow-hidden bg-card p-0 sm:max-w-[500px] shadow-2xl border-l border-border"
+          className="z-[120] [&>button.absolute]:hidden flex h-full w-full max-w-[500px] flex-col gap-0 overflow-hidden bg-card p-0 sm:max-w-[500px] shadow-2xl border-l border-border"
         >
-          <SheetHeader className="flex h-16 shrink-0 flex-row items-center justify-between border-b border-border px-6 bg-card space-y-0">
+          <SheetHeader className="flex h-16 shrink-0 flex-row items-center justify-between border-b border-border px-4 sm:px-6 bg-card space-y-0">
             <SheetTitle className="text-base font-extrabold text-foreground flex items-center gap-2">
-              <UserPlus className="h-5 w-5 text-primary" />
+              <UserPlus className="h-5 w-5 text-primary shrink-0" />
               Cadastrar Novo Contato
             </SheetTitle>
+            <SheetClose asChild>
+              <button
+                type="button"
+                aria-label="Fechar"
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground transition cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </SheetClose>
           </SheetHeader>
 
           <form data-tour="contact-create.form" onSubmit={handleCreateContact} className="flex min-h-0 flex-1 flex-col justify-between overflow-hidden">
-            <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4 text-xs">
+            <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 sm:py-5 pb-20 sm:pb-6 space-y-4 text-xs">
               {existingContact && (
                 <SelectedExistingContactBanner
                   contact={existingContact}
@@ -2306,14 +2611,14 @@ export function ContactsView() {
               )}
             </div>
 
-            <div className="shrink-0 border-t border-border bg-card px-6 py-4 flex items-center justify-end gap-3">
+            <div className="shrink-0 border-t border-border bg-card px-4 sm:px-6 py-3.5 sm:py-4 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 sm:gap-3">
               <button
                 type="button"
                 onClick={() => {
                   setShowAddModal(false);
                   setCreatingCompany(false);
                 }}
-                className="h-10 rounded-xl border border-border bg-card px-5 text-xs font-bold text-muted-foreground hover:bg-muted transition cursor-pointer"
+                className="min-h-11 sm:min-h-10 h-11 sm:h-10 w-full sm:w-auto rounded-xl border border-border bg-card px-5 text-xs font-bold text-muted-foreground hover:bg-muted transition cursor-pointer"
               >
                 Cancelar
               </button>
@@ -2321,9 +2626,9 @@ export function ContactsView() {
                 type="submit"
                 disabled={savingContact || creatingCompany}
                 data-tour="contact-create.save"
-                className="h-10 rounded-xl bg-primary px-6 text-xs font-bold text-primary-foreground hover:opacity-90 transition cursor-pointer shadow-soft disabled:opacity-50 flex items-center gap-2"
+                className="min-h-11 sm:min-h-10 h-11 sm:h-10 w-full sm:w-auto justify-center rounded-xl bg-primary px-6 text-xs font-bold text-primary-foreground hover:opacity-90 transition cursor-pointer shadow-soft disabled:opacity-50 flex items-center gap-2"
               >
-                {savingContact && <Loader2 className="h-4 w-4 animate-spin" />}
+                {savingContact && <Loader2 className="h-4 w-4 animate-spin shrink-0" />}
                 {savingContact
                   ? "Salvando..."
                   : existingContact
@@ -2374,18 +2679,27 @@ export function ContactsView() {
       >
         <SheetContent
           side="right"
-          className="flex h-full w-full max-w-[500px] flex-col gap-0 overflow-hidden bg-card p-0 sm:max-w-[500px] shadow-2xl border-l border-border"
+          className="z-[120] [&>button.absolute]:hidden flex h-full w-full max-w-[500px] flex-col gap-0 overflow-hidden bg-card p-0 sm:max-w-[500px] shadow-2xl border-l border-border"
         >
-          <SheetHeader className="flex h-16 shrink-0 flex-row items-center justify-between border-b border-border px-6 bg-card space-y-0">
+          <SheetHeader className="flex h-16 shrink-0 flex-row items-center justify-between border-b border-border px-4 sm:px-6 bg-card space-y-0">
             <SheetTitle className="text-base font-extrabold text-foreground flex items-center gap-2">
-              <Edit2 className="h-4.5 w-4.5 text-primary" />
+              <Edit2 className="h-4.5 w-4.5 text-primary shrink-0" />
               Editar Cadastro de Cliente
             </SheetTitle>
+            <SheetClose asChild>
+              <button
+                type="button"
+                aria-label="Fechar"
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground transition cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </SheetClose>
           </SheetHeader>
 
           {editingContact && (
             <form data-tour="contacts.editor" onSubmit={handleSaveEdit} className="flex min-h-0 flex-1 flex-col justify-between overflow-hidden">
-              <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4 text-xs">
+              <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 sm:py-5 pb-20 sm:pb-6 space-y-4 text-xs">
                 {(editingContact.hasSiteJourney || editingContact.channel === "livechat") && (
                   <div className="flex items-center justify-between gap-3 rounded-2xl border border-primary/25 bg-primary/5 p-3.5">
                     <div className="flex items-center gap-2.5 min-w-0">
@@ -2473,11 +2787,11 @@ export function ContactsView() {
                     </div>
 
                     {/* Tipo PJ ou PF */}
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <button
                         type="button"
                         onClick={() => setCompanyForm((prev) => ({ ...prev, type: "company" }))}
-                        className={`py-1.5 rounded-lg border text-xs font-bold transition cursor-pointer ${
+                        className={`min-h-10 py-2 px-3 rounded-lg border text-xs font-bold transition cursor-pointer ${
                           companyForm.type === "company"
                             ? "bg-primary text-primary-foreground border-primary shadow-xs"
                             : "bg-card border-border text-muted-foreground hover:bg-muted"
@@ -2488,7 +2802,7 @@ export function ContactsView() {
                       <button
                         type="button"
                         onClick={() => setCompanyForm((prev) => ({ ...prev, type: "person" }))}
-                        className={`py-1.5 rounded-lg border text-xs font-bold transition cursor-pointer ${
+                        className={`min-h-10 py-2 px-3 rounded-lg border text-xs font-bold transition cursor-pointer ${
                           companyForm.type === "person"
                             ? "bg-primary text-primary-foreground border-primary shadow-xs"
                             : "bg-card border-border text-muted-foreground hover:bg-muted"
@@ -2569,7 +2883,7 @@ export function ContactsView() {
                       })()}
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       <div className="space-y-1">
                         <label className="text-[10px] font-extrabold uppercase text-muted-foreground">Telefone</label>
                         <PhoneCountryInput
@@ -2596,7 +2910,7 @@ export function ContactsView() {
                       <button
                         type="button"
                         onClick={() => setCreatingCompany(false)}
-                        className="h-8 rounded-lg border border-border bg-card px-3 text-xs font-semibold text-muted-foreground hover:bg-muted cursor-pointer"
+                        className="min-h-9 h-9 rounded-lg border border-border bg-card px-3 text-xs font-semibold text-muted-foreground hover:bg-muted cursor-pointer"
                       >
                         Cancelar
                       </button>
@@ -2604,7 +2918,7 @@ export function ContactsView() {
                         type="button"
                         disabled={savingCompany || !companyForm.name.trim()}
                         onClick={handleSaveQuickCompany}
-                        className="h-8 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50 cursor-pointer flex items-center gap-1.5 shadow-xs"
+                        className="min-h-9 h-9 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50 cursor-pointer flex items-center gap-1.5 shadow-xs"
                       >
                         {savingCompany && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                         {savingCompany ? "Cadastrando..." : "Salvar e Vincular"}
@@ -2660,23 +2974,23 @@ export function ContactsView() {
                 </div>
               </div>
 
-              <div className="shrink-0 border-t border-border bg-card px-6 py-4 flex items-center justify-end gap-3">
+              <div className="shrink-0 border-t border-border bg-card px-4 sm:px-6 py-3.5 sm:py-4 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 sm:gap-3">
                 <button
                   type="button"
                   onClick={() => {
                     setEditingContact(null);
                     setCreatingCompany(false);
                   }}
-                  className="h-10 rounded-xl border border-border bg-card px-5 text-xs font-bold text-muted-foreground hover:bg-muted transition cursor-pointer"
+                  className="min-h-11 sm:min-h-10 h-11 sm:h-10 w-full sm:w-auto rounded-xl border border-border bg-card px-5 text-xs font-bold text-muted-foreground hover:bg-muted transition cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
                   disabled={savingContact || creatingCompany}
-                  className="h-10 rounded-xl bg-primary px-6 text-xs font-bold text-primary-foreground hover:opacity-90 transition cursor-pointer shadow-soft disabled:opacity-50 flex items-center gap-2"
+                  className="min-h-11 sm:min-h-10 h-11 sm:h-10 w-full sm:w-auto justify-center rounded-xl bg-primary px-6 text-xs font-bold text-primary-foreground hover:opacity-90 transition cursor-pointer shadow-soft disabled:opacity-50 flex items-center gap-2"
                 >
-                  {savingContact && <Loader2 className="h-4 w-4 animate-spin" />}
+                  {savingContact && <Loader2 className="h-4 w-4 animate-spin shrink-0" />}
                   {savingContact ? "Salvando..." : "Salvar Cadastro"}
                 </button>
               </div>
@@ -2689,24 +3003,33 @@ export function ContactsView() {
       <Sheet open={showAddCompanyDrawer} onOpenChange={setShowAddCompanyDrawer}>
         <SheetContent
           side="right"
-          className="flex h-full w-full max-w-[640px] flex-col gap-0 overflow-hidden bg-card p-0 sm:max-w-[640px] shadow-2xl border-l border-border z-[60]"
+          className="z-[125] [&>button.absolute]:hidden flex h-full w-full max-w-[640px] flex-col gap-0 overflow-hidden bg-card p-0 sm:max-w-[640px] shadow-2xl border-l border-border"
         >
-          <SheetHeader className="flex h-16 shrink-0 flex-row items-center justify-between border-b border-border px-6 bg-card space-y-0">
+          <SheetHeader className="flex h-16 shrink-0 flex-row items-center justify-between border-b border-border px-4 sm:px-6 bg-card space-y-0">
             <SheetTitle className="text-base font-extrabold text-foreground flex items-center gap-2">
-              <Building2 className="h-5 w-5 text-primary" />
+              <Building2 className="h-5 w-5 text-primary shrink-0" />
               Cadastrar Nova Empresa
             </SheetTitle>
+            <SheetClose asChild>
+              <button
+                type="button"
+                aria-label="Fechar"
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground transition cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </SheetClose>
           </SheetHeader>
 
           <form data-tour="account-create.form" onSubmit={handleCreateStandaloneCompany} className="flex min-h-0 flex-1 flex-col justify-between overflow-hidden">
-            <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4 text-xs">
+            <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 sm:py-5 pb-20 sm:pb-6 space-y-4 text-xs">
               <div className="space-y-1.5">
                 <label className="text-[10px] font-extrabold uppercase text-muted-foreground">Tipo de Cadastro</label>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={() => setStandaloneCompanyForm((prev) => ({ ...prev, type: "company" }))}
-                    className={`py-2 rounded-xl border text-xs font-bold transition cursor-pointer ${
+                    className={`min-h-10 py-2 px-3 rounded-xl border text-xs font-bold transition cursor-pointer ${
                       standaloneCompanyForm.type === "company"
                         ? "bg-primary text-primary-foreground border-primary shadow-soft"
                         : "bg-card border-border text-muted-foreground hover:bg-muted"
@@ -2717,7 +3040,7 @@ export function ContactsView() {
                   <button
                     type="button"
                     onClick={() => setStandaloneCompanyForm((prev) => ({ ...prev, type: "person" }))}
-                    className={`py-2 rounded-xl border text-xs font-bold transition cursor-pointer ${
+                    className={`min-h-10 py-2 px-3 rounded-xl border text-xs font-bold transition cursor-pointer ${
                       standaloneCompanyForm.type === "person"
                         ? "bg-primary text-primary-foreground border-primary shadow-soft"
                         : "bg-card border-border text-muted-foreground hover:bg-muted"
@@ -2729,7 +3052,7 @@ export function ContactsView() {
               </div>
 
               <div className="space-y-1">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="text-[10px] font-extrabold uppercase text-muted-foreground">
                     {standaloneCompanyForm.type === "company" ? "CNPJ * (preenchimento automático na Receita)" : "CPF *"}
                   </label>
@@ -2740,7 +3063,7 @@ export function ContactsView() {
                     </span>
                   )}
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-col sm:flex-row gap-2">
                   <input
                     type="text"
                     required
@@ -2752,14 +3075,14 @@ export function ContactsView() {
                         document: formatAccountDocumentInput(e.target.value, prev.type),
                       }))
                     }
-                    className="h-10 flex-1 rounded-xl bg-muted px-3.5 text-xs text-foreground font-mono focus:outline-none focus:ring-1 focus:ring-primary border border-transparent"
+                    className="min-h-10 h-10 w-full sm:flex-1 rounded-xl bg-muted px-3.5 text-xs text-foreground font-mono focus:outline-none focus:ring-1 focus:ring-primary border border-transparent"
                   />
                   {standaloneCompanyForm.type === "company" && (
                     <button
                       type="button"
                       disabled={isSearchingStandaloneCnpj}
                       onClick={() => void queryReceitaForStandaloneCompany(standaloneCompanyForm.document, { silent: false })}
-                      className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl border border-primary/30 bg-primary/10 px-3 text-[11px] font-bold text-primary hover:bg-primary/20 transition cursor-pointer disabled:opacity-50"
+                      className="inline-flex min-h-10 h-10 w-full sm:w-auto shrink-0 items-center justify-center gap-1.5 rounded-xl border border-primary/30 bg-primary/10 px-3.5 text-[11px] font-bold text-primary hover:bg-primary/20 transition cursor-pointer disabled:opacity-50"
                     >
                       {isSearchingStandaloneCnpj ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -3128,20 +3451,20 @@ export function ContactsView() {
               />
             </div>
 
-            <div className="shrink-0 border-t border-border bg-card px-6 py-4 flex items-center justify-end gap-3">
+            <div className="shrink-0 border-t border-border bg-card px-4 sm:px-6 py-3.5 sm:py-4 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 sm:gap-3">
               <button
                 type="button"
                 onClick={() => setShowAddCompanyDrawer(false)}
-                className="h-10 rounded-xl border border-border bg-card px-5 text-xs font-bold text-muted-foreground hover:bg-muted transition cursor-pointer"
+                className="min-h-11 sm:min-h-10 h-11 sm:h-10 w-full sm:w-auto rounded-xl border border-border bg-card px-5 text-xs font-bold text-muted-foreground hover:bg-muted transition cursor-pointer"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
                 disabled={savingStandaloneCompany}
-                className="h-10 rounded-xl bg-primary px-6 text-xs font-bold text-primary-foreground hover:opacity-90 transition cursor-pointer shadow-soft disabled:opacity-50 flex items-center gap-2"
+                className="min-h-11 sm:min-h-10 h-11 sm:h-10 w-full sm:w-auto justify-center rounded-xl bg-primary px-6 text-xs font-bold text-primary-foreground hover:opacity-90 transition cursor-pointer shadow-soft disabled:opacity-50 flex items-center gap-2"
               >
-                {savingStandaloneCompany && <Loader2 className="h-4 w-4 animate-spin" />}
+                {savingStandaloneCompany && <Loader2 className="h-4 w-4 animate-spin shrink-0" />}
                 {savingStandaloneCompany ? "Cadastrando..." : "Salvar Empresa"}
               </button>
             </div>
@@ -3160,11 +3483,11 @@ export function ContactsView() {
       >
         <SheetContent
           side="right"
-          className="flex h-full w-full max-w-[520px] flex-col gap-0 overflow-hidden bg-card p-0 sm:max-w-[520px] shadow-2xl border-l border-border"
+          className="z-[120] [&>button.absolute]:hidden flex h-full w-full max-w-[520px] flex-col gap-0 overflow-hidden bg-card p-0 sm:max-w-[520px] shadow-2xl border-l border-border"
         >
-          <SheetHeader className="flex h-16 shrink-0 flex-row items-center justify-between border-b border-border px-6 bg-card space-y-0">
+          <SheetHeader className="flex h-16 shrink-0 flex-row items-center justify-between border-b border-border px-4 sm:px-6 bg-card space-y-0">
             <SheetTitle className="text-base font-extrabold text-foreground flex items-center gap-2">
-              <Briefcase className="h-4.5 w-4.5 text-primary" />
+              <Briefcase className="h-4.5 w-4.5 text-primary shrink-0" />
               Negociações Vinculadas
               {contactDealsList.length > 0 && (
                 <span className="inline-flex h-5 items-center justify-center rounded-full bg-primary/10 px-2 text-[11px] font-bold text-primary">
@@ -3172,6 +3495,15 @@ export function ContactsView() {
                 </span>
               )}
             </SheetTitle>
+            <SheetClose asChild>
+              <button
+                type="button"
+                aria-label="Fechar"
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground transition cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </SheetClose>
           </SheetHeader>
 
           {dealsDrawerContact && (

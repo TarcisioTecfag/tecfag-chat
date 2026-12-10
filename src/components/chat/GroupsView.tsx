@@ -34,8 +34,14 @@ import {
   getInitialTabFromUrl,
   readUrlSearchParam,
   useSyncModuleTabWithUrl,
+  useSyncSearchParamWithState,
 } from "@/lib/app-routes";
-import { AppNavLink } from "@/components/ui/AppNavLink";
+import {
+  AppNavLink,
+  handleMiddleClickAuxOpen,
+  handleMiddleClickMouseDown,
+  handleModifiedNewTabClick,
+} from "@/components/ui/AppNavLink";
 import {
   getDefaultSectorCopilotConfig,
   interpolateCopilotWelcomeMessage,
@@ -779,7 +785,16 @@ export function GroupsView() {
 
   // Operator Form States
   const [showOpForm, setShowOpForm] = useState(false);
+  const opFormRef = useRef<HTMLFormElement | null>(null);
   const [isCreatingOperator, setIsCreatingOperator] = useState(false);
+
+  useEffect(() => {
+    if (!showOpForm || !opFormRef.current) return;
+    const frame = window.requestAnimationFrame(() => {
+      opFormRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [showOpForm]);
   const [opForm, setOpForm] = useState({
     name: "",
     email: "",
@@ -1009,7 +1024,9 @@ export function GroupsView() {
   };
 
   // Selected Group for Editing Details
-  const [selectedGroupId, setSelectedGroupId] = useState<string>(accessGroups[0]?.id || "");
+  const [selectedGroupId, setSelectedGroupId] = useState<string>(
+    () => readUrlSearchParam("group") || accessGroups[0]?.id || "",
+  );
   const selectedGroupObj = accessGroups.find(g => g.id === selectedGroupId) || accessGroups[0] || emptyGroup;
 
   const handleCreateOperator = async (e: React.FormEvent) => {
@@ -1390,6 +1407,24 @@ export function GroupsView() {
     allowedTabs: groupTabIds,
   });
 
+  useSyncSearchParamWithState(
+    "sector",
+    activeTab === "sectors" && selectedSectorId ? selectedSectorId : null,
+    (next) => {
+      if (next) setSelectedSectorId(next);
+    },
+    { enabled: activeTab === "sectors" },
+  );
+
+  useSyncSearchParamWithState(
+    "group",
+    activeTab === "groups" && selectedGroupId ? selectedGroupId : null,
+    (next) => {
+      if (next) setSelectedGroupId(next);
+    },
+    { enabled: activeTab === "groups" },
+  );
+
   return (
     <div className="flex flex-col h-full bg-card rounded-3xl border border-border shadow-soft overflow-hidden select-none">
       <input
@@ -1412,16 +1447,17 @@ export function GroupsView() {
       </div>
 
       {/* Pill Tab Bar */}
-      <div className="flex items-center gap-1 px-3 md:px-5 py-2.5 border-b border-line bg-muted/30 shrink-0 overflow-x-auto scrollbar-none">
+      <div className="flex items-center gap-1 px-3 md:px-5 py-2 border-b border-line bg-muted/30 shrink-0 overflow-x-auto scrollbar-none">
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
           return (
             <AppNavLink
               key={tab.id}
+              isActive={isActive}
               href={buildAppRoutePath("groups", { tabId: tab.id })}
               onNavigate={() => setActiveTab(tab.id)}
-              className={`shrink-0 whitespace-nowrap flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+              className={`shrink-0 whitespace-nowrap flex items-center gap-1.5 min-h-10 md:min-h-7 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
                 isActive
                   ? "bg-primary text-primary-foreground shadow-soft"
                   : "text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -1435,7 +1471,7 @@ export function GroupsView() {
       </div>
 
       {/* Scrollable Content Area */}
-      <div className="flex-1 overflow-y-auto scrollbar-thin p-4 md:p-6">
+      <div className="flex-1 min-w-0 max-w-full overflow-y-auto overflow-x-hidden scrollbar-thin p-3.5 sm:p-4 md:p-6">
 
       {/* Tab Contents */}
       {activeTab === "users" ? (
@@ -1514,7 +1550,7 @@ export function GroupsView() {
                     : "border-border shadow-xs hover:border-primary/30"
                 }`}
               >
-                <div className="flex items-start justify-between gap-3">
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                   <div className="flex items-start gap-3 min-w-0 flex-1">
                     <Tooltip>
                       <TooltipTrigger asChild>
@@ -1690,13 +1726,14 @@ export function GroupsView() {
                   </div>
 
                   {/* Botões de Ação */}
-                  <div className="flex items-center gap-1 shrink-0">
+                  <div className="flex items-center justify-end gap-1.5 sm:gap-1 shrink-0 w-full sm:w-auto border-t border-border/40 pt-2 sm:border-0 sm:pt-0">
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <button
                           type="button"
+                          aria-label={`Editar usuário ${op.name}`}
                           onClick={() => handleOpenEditOperator(op)}
-                          className="grid h-8 w-8 place-items-center rounded-lg hover:bg-primary/10 text-muted-foreground hover:text-primary transition cursor-pointer"
+                          className="grid min-h-10 min-w-10 md:min-h-8 md:min-w-8 h-10 w-10 md:h-8 md:w-8 place-items-center rounded-lg hover:bg-primary/10 text-muted-foreground hover:text-primary transition cursor-pointer"
                         >
                           <Edit className="h-4 w-4" />
                         </button>
@@ -1710,12 +1747,13 @@ export function GroupsView() {
                       <TooltipTrigger asChild>
                         <button
                           type="button"
+                          aria-label={`Redefinir senha rápida de ${op.name}`}
                           onClick={() => {
                             setResetOpId(op.id);
                             setNewPassword("");
                             setShowPassword(false);
                           }}
-                          className="grid h-8 w-8 place-items-center rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition cursor-pointer"
+                          className="grid min-h-10 min-w-10 md:min-h-8 md:min-w-8 h-10 w-10 md:h-8 md:w-8 place-items-center rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition cursor-pointer"
                         >
                           <Key className="h-4 w-4" />
                         </button>
@@ -1728,9 +1766,14 @@ export function GroupsView() {
                       <TooltipTrigger asChild>
                         <button
                           type="button"
+                          aria-label={
+                            mustResetPassword
+                              ? `Desativar redefinição de senha obrigatória de ${op.name}`
+                              : `Desconectar ${op.name} e exigir redefinição de senha no próximo login`
+                          }
                           disabled={isTogglingThisReset}
                           onClick={() => void handleTogglePasswordResetOnLogin(op)}
-                          className={`grid h-8 w-8 place-items-center rounded-lg border transition cursor-pointer ${
+                          className={`grid min-h-10 min-w-10 md:min-h-8 md:min-w-8 h-10 w-10 md:h-8 md:w-8 place-items-center rounded-lg border transition cursor-pointer ${
                             mustResetPassword
                               ? "bg-primary/15 text-primary border-primary/30 shadow-2xs"
                               : "border-transparent hover:bg-primary/10 text-muted-foreground hover:text-primary"
@@ -1757,11 +1800,16 @@ export function GroupsView() {
                       <TooltipTrigger asChild>
                         <button
                           type="button"
+                          aria-label={
+                            isMe
+                              ? "Você não pode excluir sua própria conta"
+                              : `Excluir operador ${op.name}`
+                          }
                           disabled={isMe}
                           onClick={() => {
                             if (!isMe) handleDeleteClick(op);
                           }}
-                          className={`grid h-8 w-8 place-items-center rounded-lg transition ${
+                          className={`grid min-h-10 min-w-10 md:min-h-8 md:min-w-8 h-10 w-10 md:h-8 md:w-8 place-items-center rounded-lg transition ${
                             isMe
                               ? "text-muted-foreground/30 cursor-not-allowed"
                               : "hover:bg-destructive/10 text-muted-foreground hover:text-destructive cursor-pointer"
@@ -1896,12 +1944,12 @@ export function GroupsView() {
                       <Shield className="h-3 w-3 text-primary" />
                       Grupo:
                     </span>
-                    <div className="flex-1 max-w-[230px]">
+                    <div className="flex-1 sm:max-w-[230px]">
                       <Select
                         value={op.groupId || ""}
                         onValueChange={(val) => void handleQuickGroupChange(op, val)}
                       >
-                        <SelectTrigger className="h-7 w-full rounded-lg bg-muted/60 hover:bg-muted border border-border/70 text-[11px] font-bold text-foreground px-2.5 py-0 focus:ring-1 focus:ring-primary">
+                        <SelectTrigger className="min-h-10 md:min-h-7 h-10 md:h-7 w-full rounded-lg bg-muted/60 hover:bg-muted border border-border/70 text-[11px] font-bold text-foreground px-2.5 py-0 focus:ring-1 focus:ring-primary">
                           <SelectValue placeholder="Selecionar grupo..." />
                         </SelectTrigger>
                         <SelectContent>
@@ -1918,7 +1966,7 @@ export function GroupsView() {
                   <button
                     type="button"
                     onClick={() => handleOpenEditOperator(op)}
-                    className="inline-flex items-center gap-1 text-[11px] font-bold text-primary hover:underline cursor-pointer self-end sm:self-auto"
+                    className="inline-flex items-center gap-1 min-h-9 md:min-h-0 text-[11px] font-bold text-primary hover:underline cursor-pointer self-end sm:self-auto"
                   >
                     <Edit className="h-3 w-3" />
                     Editar cadastro / senha
@@ -1940,21 +1988,21 @@ export function GroupsView() {
                     Gerencie contas, credenciais, grupos de acesso e organize atendentes em pastas por setor.
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <AppNavLink
                     href={buildAppRoutePath("groups", { tabId: "sectors" })}
                     onNavigate={() => setActiveTab("sectors")}
-                    className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-border bg-card hover:bg-muted px-3.5 text-xs font-bold text-foreground shadow-xs cursor-pointer transition"
+                    className="inline-flex min-h-10 md:min-h-9 items-center justify-center gap-1.5 rounded-xl border border-border bg-card hover:bg-muted px-3.5 text-xs font-bold text-foreground shadow-xs cursor-pointer transition flex-1 sm:flex-initial"
                   >
-                    <FolderPlus className="h-3.5 w-3.5 text-primary" />
+                    <FolderPlus className="h-3.5 w-3.5 text-primary shrink-0" />
                     Gerenciar Setores
                   </AppNavLink>
                   <button
                     type="button"
                     onClick={() => setShowOpForm(!showOpForm)}
-                    className="inline-flex h-9 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-xs font-bold text-primary-foreground hover:opacity-90 shadow-soft cursor-pointer transition-transform duration-150 active:scale-95"
+                    className="inline-flex min-h-10 md:min-h-9 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-xs font-bold text-primary-foreground hover:opacity-90 shadow-soft cursor-pointer transition-transform duration-150 active:scale-95 flex-1 sm:flex-initial"
                   >
-                    <UserPlus className="h-4 w-4" />
+                    <UserPlus className="h-4 w-4 shrink-0" />
                     {showOpForm ? "Fechar Cadastro" : "Adicionar Operador"}
                   </button>
                 </div>
@@ -1963,8 +2011,9 @@ export function GroupsView() {
               {/* New Operator Form */}
               {showOpForm && (
                 <form
+                  ref={opFormRef}
                   onSubmit={handleCreateOperator}
-                  className="p-5 rounded-2xl bg-card border border-border shadow-soft space-y-4 animate-in fade-in slide-in-from-top-3 duration-200"
+                  className="scroll-mt-4 p-4 sm:p-5 rounded-2xl bg-card border border-border shadow-soft space-y-4 animate-in fade-in slide-in-from-top-3 duration-200"
                 >
                   <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
                     <div className="space-y-1">
@@ -2163,9 +2212,9 @@ export function GroupsView() {
                   {operatorSearch && (
                     <button
                       type="button"
+                      aria-label="Limpar busca"
                       onClick={() => setOperatorSearch("")}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
-                      title="Limpar busca"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 grid h-8 w-8 place-items-center text-muted-foreground hover:text-foreground cursor-pointer"
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>
@@ -2201,32 +2250,34 @@ export function GroupsView() {
 
                   {/* Alternador: Visão em Pastas vs Grade */}
                   <div className="inline-flex items-center rounded-xl border border-border bg-card p-1">
-                    <button
-                      type="button"
-                      onClick={() => setOperatorViewMode("folders")}
-                      className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition cursor-pointer ${
-                        operatorViewMode === "folders"
-                          ? "bg-primary text-primary-foreground shadow-xs"
-                          : "text-muted-foreground hover:text-foreground"
-                      }`}
-                      title="Agrupar operadores dentro das pastas de cada Setor"
-                    >
-                      <FolderOpen className="h-3.5 w-3.5" />
-                      Pastas
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setOperatorViewMode("grid")}
-                      className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition cursor-pointer ${
-                        operatorViewMode === "grid"
-                          ? "bg-primary text-primary-foreground shadow-xs"
-                          : "text-muted-foreground hover:text-foreground"
-                      }`}
-                      title="Exibir operadores em grade contínua"
-                    >
-                      <LayoutGrid className="h-3.5 w-3.5" />
-                      Grade
-                    </button>
+                    <SystemTooltip content="Agrupar operadores dentro das pastas de cada Setor">
+                      <button
+                        type="button"
+                        onClick={() => setOperatorViewMode("folders")}
+                        className={`min-h-9 md:min-h-8 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition cursor-pointer ${
+                          operatorViewMode === "folders"
+                            ? "bg-primary text-primary-foreground shadow-xs"
+                            : "text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        <FolderOpen className="h-3.5 w-3.5" />
+                        Pastas
+                      </button>
+                    </SystemTooltip>
+                    <SystemTooltip content="Exibir operadores em grade contínua">
+                      <button
+                        type="button"
+                        onClick={() => setOperatorViewMode("grid")}
+                        className={`min-h-9 md:min-h-8 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition cursor-pointer ${
+                          operatorViewMode === "grid"
+                            ? "bg-primary text-primary-foreground shadow-xs"
+                            : "text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        <LayoutGrid className="h-3.5 w-3.5" />
+                        Grade
+                      </button>
+                    </SystemTooltip>
                   </div>
 
                   {(operatorSearch ||
@@ -2350,12 +2401,11 @@ export function GroupsView() {
                           </span>
                         </div>
                         <div className="mt-2.5">
-                          <span
-                            className="text-xs font-extrabold text-foreground block truncate"
-                            title={sec.name}
-                          >
-                            {sec.name}
-                          </span>
+                          <SystemTooltip content={sec.name}>
+                            <span className="text-xs font-extrabold text-foreground block truncate">
+                              {sec.name}
+                            </span>
+                          </SystemTooltip>
                           <span className="text-[10px] text-muted-foreground block truncate">
                             {sectorOps.length === 1
                               ? "1 operador na pasta"
@@ -2622,12 +2672,14 @@ export function GroupsView() {
         })()
       ) : activeTab === "groups" ? (
         /* ACCESS GROUPS TAB */
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <MultiTenantAccessPanel />
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 min-w-0 max-w-full">
+          <div className="lg:col-span-3 min-w-0 max-w-full [&_button.text-red-600]:min-h-9 [&_button.text-red-600]:px-3 [&_button.text-red-600]:inline-flex [&_button.text-red-600]:items-center [&_button.text-red-600]:justify-center [&_button.text-red-600]:rounded-lg [&_button.text-red-600]:border [&_button.text-red-600]:border-destructive/25 [&_button.text-red-600]:bg-destructive/10 [&_button.text-red-600]:shrink-0 [&_button.bg-primary]:min-h-10 [&_button[role='combobox']]:min-h-10 md:[&_button[role='combobox']]:min-h-9 [&_label.flex]:min-h-10 [&_.border.bg-card]:min-w-0 [&_.border.bg-card>div]:min-w-0 [&_.border.bg-card_strong]:break-all">
+            <MultiTenantAccessPanel />
+          </div>
           
           {/* Left Column: Access Groups List */}
-          <div className="lg:col-span-1 space-y-4">
-            <div className="flex items-center justify-between">
+          <div className="lg:col-span-1 space-y-4 min-w-0 max-w-full">
+            <div className="flex items-center justify-between gap-2">
               <div>
                 <h3 className="text-base font-extrabold text-foreground">Grupos Ativos</h3>
                 <p className="text-xs text-muted-foreground mt-0.5">Clique em um grupo para editar permissões.</p>
@@ -2635,8 +2687,10 @@ export function GroupsView() {
               <Tooltip>
                 <TooltipTrigger asChild>
                   <button
+                    type="button"
+                    aria-label={showGroupForm ? "Fechar formulário de novo grupo" : "Novo grupo de acesso"}
                     onClick={() => setShowGroupForm(!showGroupForm)}
-                    className="grid h-8 w-8 place-items-center rounded-lg bg-primary text-primary-foreground hover:opacity-90 shadow-soft cursor-pointer transition-transform duration-100 active:scale-95"
+                    className="grid min-h-10 min-w-10 md:min-h-8 md:min-w-8 h-10 w-10 md:h-8 md:w-8 place-items-center rounded-lg bg-primary text-primary-foreground hover:opacity-90 shadow-soft cursor-pointer transition-transform duration-100 active:scale-95 shrink-0"
                   >
                     {showGroupForm ? <Check className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
                   </button>
@@ -2727,12 +2781,29 @@ export function GroupsView() {
               {accessGroups.map((g) => {
                 const isSelected = g.id === selectedGroupId;
                 const membersCount = operators.filter(o => o.groupId === g.id).length;
+                const groupHref = buildUrlWithSearchParams(
+                  buildAppRoutePath("groups", { tabId: "groups" }),
+                  { group: g.id },
+                );
                 
                 return (
-                  <button
+                  <div
                     key={g.id}
-                    onClick={() => setSelectedGroupId(g.id)}
-                    className={`w-full flex items-center justify-between rounded-xl p-3 text-left border transition-all ${
+                    role="button"
+                    tabIndex={0}
+                    onClick={(e) => {
+                      if (handleModifiedNewTabClick(e, groupHref)) return;
+                      setSelectedGroupId(g.id);
+                    }}
+                    onMouseDown={(e) => handleMiddleClickMouseDown(e, groupHref)}
+                    onAuxClick={(e) => handleMiddleClickAuxOpen(e, groupHref)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setSelectedGroupId(g.id);
+                      }
+                    }}
+                    className={`w-full flex items-center justify-between rounded-xl p-3 text-left border transition-all cursor-pointer ${
                       isSelected
                         ? "bg-primary-soft/40 border-primary text-foreground"
                         : "bg-card border-border hover:border-muted-foreground/20 text-muted-foreground hover:text-foreground"
@@ -2751,18 +2822,20 @@ export function GroupsView() {
                     </div>
                     {g.id !== "group-admin" && (
                       <button
+                        type="button"
+                        aria-label={`Excluir grupo ${g.name}`}
                         onClick={(e) => {
                           e.stopPropagation();
                           deleteAccessGroup(g.id);
                           setSelectedGroupId("group-admin");
                           toast.success("Grupo de acesso excluído.");
                         }}
-                        className="h-7 w-7 grid place-items-center rounded hover:bg-destructive/15 text-destructive transition cursor-pointer"
+                        className="min-h-9 min-w-9 md:min-h-7 md:min-w-7 h-9 w-9 md:h-7 md:w-7 grid place-items-center rounded-lg hover:bg-destructive/15 text-destructive transition cursor-pointer shrink-0"
                       >
                         <Trash className="h-3.5 w-3.5" />
                       </button>
                     )}
-                  </button>
+                  </div>
                 );
               })}
             </div>
@@ -2779,19 +2852,19 @@ export function GroupsView() {
             };
 
             return (
-              <div className="lg:col-span-2 rounded-3xl bg-card border border-border shadow-soft p-6 space-y-6 flex flex-col">
+              <div className="lg:col-span-2 rounded-3xl bg-card border border-border shadow-soft p-4 sm:p-6 space-y-6 flex flex-col min-w-0 max-w-full">
                 {/* Header do Grupo e Ações Rápidas */}
-                <header className="border-b border-line pb-5 space-y-4">
+                <header className="border-b border-line pb-5 space-y-4 min-w-0">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div>
-                      <div className="flex items-center gap-2">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="text-[10px] font-black uppercase tracking-wider bg-primary/10 text-primary px-2.5 py-0.5 rounded-md">
                           Controle de Acesso RBAC
                         </span>
-                        <span className="text-xs text-muted-foreground">ID: {selectedGroupObj.id}</span>
+                        <span className="text-xs text-muted-foreground break-all">ID: {selectedGroupObj.id}</span>
                       </div>
-                      <h4 className="text-lg font-black text-foreground flex items-center gap-2 mt-1">
-                        <ShieldCheck className="h-5 w-5 text-primary" /> {selectedGroupObj.name}
+                      <h4 className="text-lg font-black text-foreground flex items-center gap-2 mt-1 break-words">
+                        <ShieldCheck className="h-5 w-5 text-primary shrink-0" /> {selectedGroupObj.name}
                       </h4>
                       <p className="text-xs text-muted-foreground mt-0.5">
                         Defina com precisão cirúrgica os limites de visualização, operação e governança de cada perfil.
@@ -2806,12 +2879,14 @@ export function GroupsView() {
                         placeholder="Buscar permissão (ex: sdr, custos)..."
                         value={permissionSearch}
                         onChange={(e) => setPermissionSearch(e.target.value)}
-                        className="w-full h-9 pl-8 pr-8 rounded-xl bg-muted text-xs text-foreground outline-none focus:ring-1 focus:ring-primary border border-transparent"
+                        className="w-full min-h-10 md:min-h-9 h-10 md:h-9 pl-8 pr-8 rounded-xl bg-muted text-xs text-foreground outline-none focus:ring-1 focus:ring-primary border border-transparent"
                       />
                       {permissionSearch && (
                         <button
+                          type="button"
+                          aria-label="Limpar busca de permissões"
                           onClick={() => setPermissionSearch("")}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                          className="absolute right-1.5 top-1/2 -translate-y-1/2 grid h-8 w-8 place-items-center text-muted-foreground hover:text-foreground"
                         >
                           <X className="h-3.5 w-3.5" />
                         </button>
@@ -2821,31 +2896,31 @@ export function GroupsView() {
 
                   {/* Barra de Perfis Pré-configurados (Presets Rápidos) */}
                   <div className="p-3.5 rounded-2xl bg-muted/40 border border-border space-y-2">
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-1">
                       <span className="text-[11px] font-bold text-foreground flex items-center gap-1.5">
-                        <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+                        <Sparkles className="h-3.5 w-3.5 text-amber-500 shrink-0" />
                         Modelos de Papéis Recomendados (1-Click Presets)
                       </span>
                       <span className="text-[10px] text-muted-foreground">Substitui as permissões do grupo instantaneamente</span>
                     </div>
                     <div className="flex flex-wrap gap-2 pt-1">
                       {Object.entries(ROLE_PRESETS).map(([key, preset]) => (
-                        <button
-                          key={key}
-                          type="button"
-                          onClick={() => applyRolePreset(selectedGroupId, key)}
-                          className="px-3 py-1.5 rounded-xl border border-border bg-card hover:bg-primary hover:text-primary-foreground hover:border-primary text-xs font-semibold text-foreground transition-all cursor-pointer shadow-soft flex items-center gap-1.5"
-                          title={preset.description}
-                        >
-                          <span>{preset.name}</span>
-                        </button>
+                        <SystemTooltip key={key} content={preset.description}>
+                          <button
+                            type="button"
+                            onClick={() => applyRolePreset(selectedGroupId, key)}
+                            className="min-h-9 px-3 py-1.5 rounded-xl border border-border bg-card hover:bg-primary hover:text-primary-foreground hover:border-primary text-xs font-semibold text-foreground transition-all cursor-pointer shadow-soft inline-flex items-center gap-1.5"
+                          >
+                            <span>{preset.name}</span>
+                          </button>
+                        </SystemTooltip>
                       ))}
                     </div>
                   </div>
                 </header>
 
                 {/* Blocos Granulares de Permissões */}
-                <div className="space-y-4 max-h-[calc(100vh-320px)] overflow-y-auto pr-1 scrollbar-thin">
+                <div className="space-y-4 lg:max-h-[calc(100vh-320px)] lg:overflow-y-auto pr-0.5 lg:pr-1 scrollbar-thin [&_label]:min-h-10 [&_button[role='checkbox']]:h-4.5 [&_button[role='checkbox']]:w-4.5 md:[&_button[role='checkbox']]:h-4 md:[&_button[role='checkbox']]:w-4">
 
                   <div className="rounded-2xl border border-border bg-muted/20 p-4 text-xs text-muted-foreground">
                     Este grupo define permissões somente em {tenant === "tecfag" ? "Tecfag" : "Valem"}. O acesso às duas empresas é configurado em Acesso multiempresa acima.
@@ -2966,20 +3041,23 @@ export function GroupsView() {
 
                   {/* ── Bloco 3: Visibilidade de Módulos (Sidebar) ── */}
                   <div className="rounded-2xl border border-border bg-card overflow-hidden">
-                    <div className="px-4 py-3 bg-muted/20 flex items-center justify-between">
+                    <div className="px-3.5 sm:px-4 py-3 bg-muted/20 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                       <button
                         type="button"
                         onClick={() => toggleSection("views")}
-                        className="flex items-center gap-2 text-left flex-1"
+                        className="flex items-center justify-between sm:justify-start gap-2 text-left flex-1 min-w-0 min-h-9 cursor-pointer"
                       >
-                        <Eye className="h-4 w-4 text-primary" />
-                        <span className="text-xs font-black uppercase tracking-wide text-foreground">1. Módulos Visíveis no Menu Lateral</span>
+                        <span className="flex items-center gap-2 min-w-0">
+                          <Eye className="h-4 w-4 text-primary shrink-0" />
+                          <span className="text-xs font-black uppercase tracking-wide text-foreground">1. Módulos Visíveis no Menu Lateral</span>
+                        </span>
+                        <ChevronDown className={`sm:hidden h-4 w-4 text-muted-foreground shrink-0 transition-transform ${openSections.views ? "rotate-180" : ""}`} />
                       </button>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 shrink-0">
                         <button
                           type="button"
                           onClick={() => toggleCategoryAll(selectedGroupId, "views", true)}
-                          className="text-[10px] font-bold text-primary hover:underline"
+                          className="min-h-8 px-2 rounded-lg text-[10px] font-bold text-primary hover:underline cursor-pointer"
                         >
                           Marcar Todos
                         </button>
@@ -2987,13 +3065,13 @@ export function GroupsView() {
                         <button
                           type="button"
                           onClick={() => toggleCategoryAll(selectedGroupId, "views", false)}
-                          className="text-[10px] font-bold text-muted-foreground hover:underline"
+                          className="min-h-8 px-2 rounded-lg text-[10px] font-bold text-muted-foreground hover:underline cursor-pointer"
                         >
                           Desmarcar
                         </button>
                         <ChevronDown
                           onClick={() => toggleSection("views")}
-                          className={`h-4 w-4 text-muted-foreground cursor-pointer transition-transform ${openSections.views ? "rotate-180" : ""}`}
+                          className={`hidden sm:block h-4 w-4 text-muted-foreground cursor-pointer transition-transform ${openSections.views ? "rotate-180" : ""}`}
                         />
                       </div>
                     </div>
@@ -3040,20 +3118,23 @@ export function GroupsView() {
 
                   {/* ── Bloco 4: Operações de Atendimento (Chat) ── */}
                   <div className="rounded-2xl border border-border bg-card overflow-hidden">
-                    <div className="px-4 py-3 bg-muted/20 flex items-center justify-between">
+                    <div className="px-3.5 sm:px-4 py-3 bg-muted/20 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                       <button
                         type="button"
                         onClick={() => toggleSection("chat")}
-                        className="flex items-center gap-2 text-left flex-1"
+                        className="flex items-center justify-between sm:justify-start gap-2 text-left flex-1 min-w-0 min-h-9 cursor-pointer"
                       >
-                        <MessageSquare className="h-4 w-4 text-primary" />
-                        <span className="text-xs font-black uppercase tracking-wide text-foreground">2. Operações de Atendimento (Chat)</span>
+                        <span className="flex items-center gap-2 min-w-0">
+                          <MessageSquare className="h-4 w-4 text-primary shrink-0" />
+                          <span className="text-xs font-black uppercase tracking-wide text-foreground">2. Operações de Atendimento (Chat)</span>
+                        </span>
+                        <ChevronDown className={`sm:hidden h-4 w-4 text-muted-foreground shrink-0 transition-transform ${openSections.chat ? "rotate-180" : ""}`} />
                       </button>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 shrink-0">
                         <button
                           type="button"
                           onClick={() => toggleCategoryAll(selectedGroupId, "chat", true)}
-                          className="text-[10px] font-bold text-primary hover:underline"
+                          className="min-h-8 px-2 rounded-lg text-[10px] font-bold text-primary hover:underline cursor-pointer"
                         >
                           Marcar Todos
                         </button>
@@ -3061,13 +3142,13 @@ export function GroupsView() {
                         <button
                           type="button"
                           onClick={() => toggleCategoryAll(selectedGroupId, "chat", false)}
-                          className="text-[10px] font-bold text-muted-foreground hover:underline"
+                          className="min-h-8 px-2 rounded-lg text-[10px] font-bold text-muted-foreground hover:underline cursor-pointer"
                         >
                           Desmarcar
                         </button>
                         <ChevronDown
                           onClick={() => toggleSection("chat")}
-                          className={`h-4 w-4 text-muted-foreground cursor-pointer transition-transform ${openSections.chat ? "rotate-180" : ""}`}
+                          className={`hidden sm:block h-4 w-4 text-muted-foreground cursor-pointer transition-transform ${openSections.chat ? "rotate-180" : ""}`}
                         />
                       </div>
                     </div>
@@ -3228,29 +3309,29 @@ export function GroupsView() {
                         {/* Escopo de Visualização */}
                         <div className="p-3 rounded-xl border border-border bg-muted/30 space-y-2">
                           <span className="text-[11px] font-extrabold text-foreground block">Escopo de Visualização de Contatos:</span>
-                          <div className="grid grid-cols-2 gap-2">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                             <button
                               type="button"
                               onClick={() => updateGroupGranular(selectedGroupId, "contacts", "contactScope", "all")}
-                              className={`flex items-center gap-1.5 py-2 px-3 rounded-lg text-xs font-bold border transition cursor-pointer ${
+                              className={`min-h-10 flex items-center gap-1.5 py-2 px-3 rounded-lg text-xs font-bold border transition cursor-pointer ${
                                 perms.contacts.contactScope === "all"
                                   ? "bg-primary text-primary-foreground border-primary shadow-soft"
                                   : "bg-card text-muted-foreground border-border hover:bg-muted"
                               }`}
                             >
-                              <Globe className="h-3.5 w-3.5" />
+                              <Globe className="h-3.5 w-3.5 shrink-0" />
                               <span>Todos os Contatos da Empresa</span>
                             </button>
                             <button
                               type="button"
                               onClick={() => updateGroupGranular(selectedGroupId, "contacts", "contactScope", "wallet_only")}
-                              className={`flex items-center gap-1.5 py-2 px-3 rounded-lg text-xs font-bold border transition cursor-pointer ${
+                              className={`min-h-10 flex items-center gap-1.5 py-2 px-3 rounded-lg text-xs font-bold border transition cursor-pointer ${
                                 perms.contacts.contactScope === "wallet_only"
                                   ? "bg-primary text-primary-foreground border-primary shadow-soft"
                                   : "bg-card text-muted-foreground border-border hover:bg-muted"
                               }`}
                             >
-                              <Lock className="h-3.5 w-3.5" />
+                              <Lock className="h-3.5 w-3.5 shrink-0" />
                               <span>Somente Minha Carteira</span>
                             </button>
                           </div>
@@ -3286,20 +3367,23 @@ export function GroupsView() {
 
                   {/* ── Bloco 6: Valentina IA Hub ── */}
                   <div className="rounded-2xl border border-border bg-card overflow-hidden">
-                    <div className="px-4 py-3 bg-muted/20 flex items-center justify-between">
+                    <div className="px-3.5 sm:px-4 py-3 bg-muted/20 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                       <button
                         type="button"
                         onClick={() => toggleSection("valentina")}
-                        className="flex items-center gap-2 text-left flex-1"
+                        className="flex items-center justify-between sm:justify-start gap-2 text-left flex-1 min-w-0 min-h-9 cursor-pointer"
                       >
-                        <Bot className="h-4 w-4 text-primary" />
-                        <span className="text-xs font-black uppercase tracking-wide text-foreground">4. {aiPersona.name} IA Hub</span>
+                        <span className="flex items-center gap-2 min-w-0">
+                          <Bot className="h-4 w-4 text-primary shrink-0" />
+                          <span className="text-xs font-black uppercase tracking-wide text-foreground">4. {aiPersona.name} IA Hub</span>
+                        </span>
+                        <ChevronDown className={`sm:hidden h-4 w-4 text-muted-foreground shrink-0 transition-transform ${openSections.valentina ? "rotate-180" : ""}`} />
                       </button>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 shrink-0">
                         <button
                           type="button"
                           onClick={() => toggleCategoryAll(selectedGroupId, "valentina", true)}
-                          className="text-[10px] font-bold text-primary hover:underline"
+                          className="min-h-8 px-2 rounded-lg text-[10px] font-bold text-primary hover:underline cursor-pointer"
                         >
                           Marcar Todos
                         </button>
@@ -3307,13 +3391,13 @@ export function GroupsView() {
                         <button
                           type="button"
                           onClick={() => toggleCategoryAll(selectedGroupId, "valentina", false)}
-                          className="text-[10px] font-bold text-muted-foreground hover:underline"
+                          className="min-h-8 px-2 rounded-lg text-[10px] font-bold text-muted-foreground hover:underline cursor-pointer"
                         >
                           Desmarcar
                         </button>
                         <ChevronDown
                           onClick={() => toggleSection("valentina")}
-                          className={`h-4 w-4 text-muted-foreground cursor-pointer transition-transform ${openSections.valentina ? "rotate-180" : ""}`}
+                          className={`hidden sm:block h-4 w-4 text-muted-foreground cursor-pointer transition-transform ${openSections.valentina ? "rotate-180" : ""}`}
                         />
                       </div>
                     </div>
@@ -3352,20 +3436,23 @@ export function GroupsView() {
 
                   {/* ── Bloco 7: Ligações & Voz IA ── */}
                   <div className="rounded-2xl border border-border bg-card overflow-hidden">
-                    <div className="px-4 py-3 bg-muted/20 flex items-center justify-between">
+                    <div className="px-3.5 sm:px-4 py-3 bg-muted/20 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                       <button
                         type="button"
                         onClick={() => toggleSection("ligacoes")}
-                        className="flex items-center gap-2 text-left flex-1"
+                        className="flex items-center justify-between sm:justify-start gap-2 text-left flex-1 min-w-0 min-h-9 cursor-pointer"
                       >
-                        <PhoneCall className="h-4 w-4 text-primary" />
-                        <span className="text-xs font-black uppercase tracking-wide text-foreground">5. Ligações & Voz IA (Twilio)</span>
+                        <span className="flex items-center gap-2 min-w-0">
+                          <PhoneCall className="h-4 w-4 text-primary shrink-0" />
+                          <span className="text-xs font-black uppercase tracking-wide text-foreground">5. Ligações & Voz IA (Twilio)</span>
+                        </span>
+                        <ChevronDown className={`sm:hidden h-4 w-4 text-muted-foreground shrink-0 transition-transform ${openSections.ligacoes ? "rotate-180" : ""}`} />
                       </button>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 shrink-0">
                         <button
                           type="button"
                           onClick={() => toggleCategoryAll(selectedGroupId, "ligacoes", true)}
-                          className="text-[10px] font-bold text-primary hover:underline"
+                          className="min-h-8 px-2 rounded-lg text-[10px] font-bold text-primary hover:underline cursor-pointer"
                         >
                           Marcar Todos
                         </button>
@@ -3373,13 +3460,13 @@ export function GroupsView() {
                         <button
                           type="button"
                           onClick={() => toggleCategoryAll(selectedGroupId, "ligacoes", false)}
-                          className="text-[10px] font-bold text-muted-foreground hover:underline"
+                          className="min-h-8 px-2 rounded-lg text-[10px] font-bold text-muted-foreground hover:underline cursor-pointer"
                         >
                           Desmarcar
                         </button>
                         <ChevronDown
                           onClick={() => toggleSection("ligacoes")}
-                          className={`h-4 w-4 text-muted-foreground cursor-pointer transition-transform ${openSections.ligacoes ? "rotate-180" : ""}`}
+                          className={`hidden sm:block h-4 w-4 text-muted-foreground cursor-pointer transition-transform ${openSections.ligacoes ? "rotate-180" : ""}`}
                         />
                       </div>
                     </div>
@@ -3417,20 +3504,23 @@ export function GroupsView() {
 
                   {/* ── Bloco 8: Monitoramento & QA ── */}
                   <div className="rounded-2xl border border-border bg-card overflow-hidden">
-                    <div className="px-4 py-3 bg-muted/20 flex items-center justify-between">
+                    <div className="px-3.5 sm:px-4 py-3 bg-muted/20 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                       <button
                         type="button"
                         onClick={() => toggleSection("monitor")}
-                        className="flex items-center gap-2 text-left flex-1"
+                        className="flex items-center justify-between sm:justify-start gap-2 text-left flex-1 min-w-0 min-h-9 cursor-pointer"
                       >
-                        <ClipboardCheck className="h-4 w-4 text-primary" />
-                        <span className="text-xs font-black uppercase tracking-wide text-foreground">6. Monitoramento & Qualidade QA</span>
+                        <span className="flex items-center gap-2 min-w-0">
+                          <ClipboardCheck className="h-4 w-4 text-primary shrink-0" />
+                          <span className="text-xs font-black uppercase tracking-wide text-foreground">6. Monitoramento & Qualidade QA</span>
+                        </span>
+                        <ChevronDown className={`sm:hidden h-4 w-4 text-muted-foreground shrink-0 transition-transform ${openSections.monitor ? "rotate-180" : ""}`} />
                       </button>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 shrink-0">
                         <button
                           type="button"
                           onClick={() => toggleCategoryAll(selectedGroupId, "monitor", true)}
-                          className="text-[10px] font-bold text-primary hover:underline"
+                          className="min-h-8 px-2 rounded-lg text-[10px] font-bold text-primary hover:underline cursor-pointer"
                         >
                           Marcar Todos
                         </button>
@@ -3438,13 +3528,13 @@ export function GroupsView() {
                         <button
                           type="button"
                           onClick={() => toggleCategoryAll(selectedGroupId, "monitor", false)}
-                          className="text-[10px] font-bold text-muted-foreground hover:underline"
+                          className="min-h-8 px-2 rounded-lg text-[10px] font-bold text-muted-foreground hover:underline cursor-pointer"
                         >
                           Desmarcar
                         </button>
                         <ChevronDown
                           onClick={() => toggleSection("monitor")}
-                          className={`h-4 w-4 text-muted-foreground cursor-pointer transition-transform ${openSections.monitor ? "rotate-180" : ""}`}
+                          className={`hidden sm:block h-4 w-4 text-muted-foreground cursor-pointer transition-transform ${openSections.monitor ? "rotate-180" : ""}`}
                         />
                       </div>
                     </div>
@@ -3485,20 +3575,23 @@ export function GroupsView() {
 
                   {/* ── Bloco 9: Estatísticas & Custos ── */}
                   <div className="rounded-2xl border border-border bg-card overflow-hidden">
-                    <div className="px-4 py-3 bg-muted/20 flex items-center justify-between">
+                    <div className="px-3.5 sm:px-4 py-3 bg-muted/20 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                       <button
                         type="button"
                         onClick={() => toggleSection("analytics")}
-                        className="flex items-center gap-2 text-left flex-1"
+                        className="flex items-center justify-between sm:justify-start gap-2 text-left flex-1 min-w-0 min-h-9 cursor-pointer"
                       >
-                        <BarChart2 className="h-4 w-4 text-primary" />
-                        <span className="text-xs font-black uppercase tracking-wide text-foreground">7. Estatísticas, Relatórios & Custos</span>
+                        <span className="flex items-center gap-2 min-w-0">
+                          <BarChart2 className="h-4 w-4 text-primary shrink-0" />
+                          <span className="text-xs font-black uppercase tracking-wide text-foreground">7. Estatísticas, Relatórios & Custos</span>
+                        </span>
+                        <ChevronDown className={`sm:hidden h-4 w-4 text-muted-foreground shrink-0 transition-transform ${openSections.analytics ? "rotate-180" : ""}`} />
                       </button>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 shrink-0">
                         <button
                           type="button"
                           onClick={() => toggleCategoryAll(selectedGroupId, "analytics", true)}
-                          className="text-[10px] font-bold text-primary hover:underline"
+                          className="min-h-8 px-2 rounded-lg text-[10px] font-bold text-primary hover:underline cursor-pointer"
                         >
                           Marcar Todos
                         </button>
@@ -3506,13 +3599,13 @@ export function GroupsView() {
                         <button
                           type="button"
                           onClick={() => toggleCategoryAll(selectedGroupId, "analytics", false)}
-                          className="text-[10px] font-bold text-muted-foreground hover:underline"
+                          className="min-h-8 px-2 rounded-lg text-[10px] font-bold text-muted-foreground hover:underline cursor-pointer"
                         >
                           Desmarcar
                         </button>
                         <ChevronDown
                           onClick={() => toggleSection("analytics")}
-                          className={`h-4 w-4 text-muted-foreground cursor-pointer transition-transform ${openSections.analytics ? "rotate-180" : ""}`}
+                          className={`hidden sm:block h-4 w-4 text-muted-foreground cursor-pointer transition-transform ${openSections.analytics ? "rotate-180" : ""}`}
                         />
                       </div>
                     </div>
@@ -3556,20 +3649,23 @@ export function GroupsView() {
 
                   {/* ── Bloco 10: Gestão de Equipe & Segurança ── */}
                   <div className="rounded-2xl border border-border bg-card overflow-hidden">
-                    <div className="px-4 py-3 bg-muted/20 flex items-center justify-between">
+                    <div className="px-3.5 sm:px-4 py-3 bg-muted/20 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                       <button
                         type="button"
                         onClick={() => toggleSection("security")}
-                        className="flex items-center gap-2 text-left flex-1"
+                        className="flex items-center justify-between sm:justify-start gap-2 text-left flex-1 min-w-0 min-h-9 cursor-pointer"
                       >
-                        <Shield className="h-4 w-4 text-primary" />
-                        <span className="text-xs font-black uppercase tracking-wide text-foreground">8. Gestão de Equipe & Segurança</span>
+                        <span className="flex items-center gap-2 min-w-0">
+                          <Shield className="h-4 w-4 text-primary shrink-0" />
+                          <span className="text-xs font-black uppercase tracking-wide text-foreground">8. Gestão de Equipe & Segurança</span>
+                        </span>
+                        <ChevronDown className={`sm:hidden h-4 w-4 text-muted-foreground shrink-0 transition-transform ${openSections.security ? "rotate-180" : ""}`} />
                       </button>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 shrink-0">
                         <button
                           type="button"
                           onClick={() => toggleCategoryAll(selectedGroupId, "security", true)}
-                          className="text-[10px] font-bold text-primary hover:underline"
+                          className="min-h-8 px-2 rounded-lg text-[10px] font-bold text-primary hover:underline cursor-pointer"
                         >
                           Marcar Todos
                         </button>
@@ -3577,13 +3673,13 @@ export function GroupsView() {
                         <button
                           type="button"
                           onClick={() => toggleCategoryAll(selectedGroupId, "security", false)}
-                          className="text-[10px] font-bold text-muted-foreground hover:underline"
+                          className="min-h-8 px-2 rounded-lg text-[10px] font-bold text-muted-foreground hover:underline cursor-pointer"
                         >
                           Desmarcar
                         </button>
                         <ChevronDown
                           onClick={() => toggleSection("security")}
-                          className={`h-4 w-4 text-muted-foreground cursor-pointer transition-transform ${openSections.security ? "rotate-180" : ""}`}
+                          className={`hidden sm:block h-4 w-4 text-muted-foreground cursor-pointer transition-transform ${openSections.security ? "rotate-180" : ""}`}
                         />
                       </div>
                     </div>
@@ -3621,20 +3717,23 @@ export function GroupsView() {
 
                   {/* ── Bloco 11: Ajustes & Conexões ── */}
                   <div className="rounded-2xl border border-border bg-card overflow-hidden">
-                    <div className="px-4 py-3 bg-muted/20 flex items-center justify-between">
+                    <div className="px-3.5 sm:px-4 py-3 bg-muted/20 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                       <button
                         type="button"
                         onClick={() => toggleSection("settings")}
-                        className="flex items-center gap-2 text-left flex-1"
+                        className="flex items-center justify-between sm:justify-start gap-2 text-left flex-1 min-w-0 min-h-9 cursor-pointer"
                       >
-                        <Settings className="h-4 w-4 text-primary" />
-                        <span className="text-xs font-black uppercase tracking-wide text-foreground">9. Ajustes & Conexões Técnicas</span>
+                        <span className="flex items-center gap-2 min-w-0">
+                          <Settings className="h-4 w-4 text-primary shrink-0" />
+                          <span className="text-xs font-black uppercase tracking-wide text-foreground">9. Ajustes & Conexões Técnicas</span>
+                        </span>
+                        <ChevronDown className={`sm:hidden h-4 w-4 text-muted-foreground shrink-0 transition-transform ${openSections.settings ? "rotate-180" : ""}`} />
                       </button>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 shrink-0">
                         <button
                           type="button"
                           onClick={() => toggleCategoryAll(selectedGroupId, "settings", true)}
-                          className="text-[10px] font-bold text-primary hover:underline"
+                          className="min-h-8 px-2 rounded-lg text-[10px] font-bold text-primary hover:underline cursor-pointer"
                         >
                           Marcar Todos
                         </button>
@@ -3642,13 +3741,13 @@ export function GroupsView() {
                         <button
                           type="button"
                           onClick={() => toggleCategoryAll(selectedGroupId, "settings", false)}
-                          className="text-[10px] font-bold text-muted-foreground hover:underline"
+                          className="min-h-8 px-2 rounded-lg text-[10px] font-bold text-muted-foreground hover:underline cursor-pointer"
                         >
                           Desmarcar
                         </button>
                         <ChevronDown
                           onClick={() => toggleSection("settings")}
-                          className={`h-4 w-4 text-muted-foreground cursor-pointer transition-transform ${openSections.settings ? "rotate-180" : ""}`}
+                          className={`hidden sm:block h-4 w-4 text-muted-foreground cursor-pointer transition-transform ${openSections.settings ? "rotate-180" : ""}`}
                         />
                       </div>
                     </div>
@@ -3701,8 +3800,10 @@ export function GroupsView() {
               <Tooltip>
                 <TooltipTrigger asChild>
                   <button
+                    type="button"
+                    aria-label={showSectorForm ? "Fechar formulário de novo setor" : "Novo setor"}
                     onClick={() => setShowSectorForm(!showSectorForm)}
-                    className="grid h-8 w-8 place-items-center rounded-lg bg-primary text-primary-foreground hover:opacity-90 shadow-soft cursor-pointer transition-transform duration-100 active:scale-95 animate-in fade-in"
+                    className="grid min-h-10 min-w-10 md:min-h-8 md:min-w-8 h-10 w-10 md:h-8 md:w-8 place-items-center rounded-lg bg-primary text-primary-foreground hover:opacity-90 shadow-soft cursor-pointer transition-transform duration-100 active:scale-95 animate-in fade-in shrink-0"
                   >
                     {showSectorForm ? <Check className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
                   </button>
@@ -3753,11 +3854,28 @@ export function GroupsView() {
                 const validManagersCount = operators.filter((op) =>
                   Array.isArray(s.managerIds) && s.managerIds.includes(op.id),
                 ).length;
+                const sectorHref = buildUrlWithSearchParams(
+                  buildAppRoutePath("groups", { tabId: "sectors" }),
+                  { sector: s.id },
+                );
                 
                 return (
-                  <button
+                  <div
                     key={s.id}
-                    onClick={() => setSelectedSectorId(s.id)}
+                    role="button"
+                    tabIndex={0}
+                    onClick={(e) => {
+                      if (handleModifiedNewTabClick(e, sectorHref)) return;
+                      setSelectedSectorId(s.id);
+                    }}
+                    onMouseDown={(e) => handleMiddleClickMouseDown(e, sectorHref)}
+                    onAuxClick={(e) => handleMiddleClickAuxOpen(e, sectorHref)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setSelectedSectorId(s.id);
+                      }
+                    }}
                     className={`w-full flex items-center justify-between rounded-xl p-3 text-left border transition-all cursor-pointer ${
                       isSelected
                         ? "bg-primary-soft/40 border-primary text-foreground font-bold"
@@ -3782,6 +3900,7 @@ export function GroupsView() {
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <button
+                          type="button"
                           onClick={(e) => {
                             e.stopPropagation();
                             deleteSector(s.id);
@@ -3794,7 +3913,7 @@ export function GroupsView() {
                       </TooltipTrigger>
                       <TooltipContent side="top">Excluir Setor</TooltipContent>
                     </Tooltip>
-                  </button>
+                  </div>
                 );
               })}
             </div>
@@ -4598,9 +4717,11 @@ export function GroupsView() {
                         {qr.shortcut}
                       </span>
                       {qr.description && (
-                        <span className="text-[10px] text-muted-foreground truncate max-w-[120px]" title={qr.description}>
-                          {qr.description}
-                        </span>
+                        <SystemTooltip content={qr.description}>
+                          <span className="text-[10px] text-muted-foreground truncate max-w-[120px]">
+                            {qr.description}
+                          </span>
+                        </SystemTooltip>
                       )}
                     </div>
                     <p className="text-xs text-foreground leading-relaxed line-clamp-3 bg-muted/40 p-2.5 rounded-xl border border-border/30 font-medium">

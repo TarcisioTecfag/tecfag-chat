@@ -771,8 +771,9 @@ export function SettingsView() {
               <SystemTooltip key={tab.id} content={`Acessar parâmetros de ${tab.label}`}>
                 <AppNavLink
                   href={buildAppRoutePath("settings", { tabId: tab.id })}
+                  isActive={isActive}
                   onNavigate={() => setActiveTab(tab.id as SettingsTab)}
-                  className={`shrink-0 flex items-center gap-2 px-3.5 md:px-4 py-2 md:py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap active:scale-[0.98] ${
+                  className={`shrink-0 inline-flex min-h-10 md:min-h-8 items-center gap-2 px-3.5 md:px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap active:scale-[0.98] ${
                     isActive
                       ? "bg-primary text-primary-foreground shadow-soft"
                       : "bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -788,7 +789,7 @@ export function SettingsView() {
       </header>
 
       {/* Tab Body */}
-      <div className="flex-1 overflow-y-auto p-4 md:p-8 bg-background/50 space-y-6">
+      <div className="flex-1 min-w-0 max-w-full overflow-y-auto overflow-x-hidden p-4 md:p-8 bg-background/50 space-y-6">
         {activeTab === "webhook" && <WebhookSettingsTab tenant={tenant || "valem"} />}
         {/* ABA 1: WHATSAPP MULTI-TENANT (META OU BAILEYS) */}
         {activeTab === "whatsapp" && (
@@ -905,7 +906,7 @@ export function SettingsView() {
               <button
                 type="button"
                 onClick={() => setShowMetaConfiguration((open) => !open)}
-                className="rounded-lg border border-border px-3 py-2 text-xs font-semibold text-foreground"
+                className="inline-flex min-h-10 md:min-h-8 items-center rounded-lg border border-border px-3 py-2 text-xs font-semibold text-foreground cursor-pointer hover:bg-muted/60 transition"
               >
                 {showMetaConfiguration ? "Ocultar configuração Meta" : "Configurar Meta antes da ativação"}
               </button>
@@ -927,7 +928,7 @@ export function SettingsView() {
                           type="button"
                           onClick={handleCheckMetaCallingEligibility}
                           disabled={testingMetaCalling}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/10 text-primary text-xs font-semibold hover:bg-primary/15 transition cursor-pointer border border-primary/25"
+                          className="inline-flex min-h-10 md:min-h-8 items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/10 text-primary text-xs font-semibold hover:bg-primary/15 transition cursor-pointer border border-primary/25"
                         >
                           {testingMetaCalling ? <Loader2 className="h-3 w-3 animate-spin" /> : <PhoneCall className="h-3 w-3" />}
                           Testar Ligações Meta
@@ -937,7 +938,7 @@ export function SettingsView() {
                         type="button"
                         onClick={handleTestMetaCredentials}
                         disabled={testingMeta}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-muted text-foreground text-xs font-semibold hover:bg-muted/80 transition cursor-pointer border border-border"
+                        className="inline-flex min-h-10 md:min-h-8 items-center gap-1.5 px-3 py-1.5 rounded-lg bg-muted text-foreground text-xs font-semibold hover:bg-muted/80 transition cursor-pointer border border-border"
                       >
                         {testingMeta ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
                         Testar Conexão Meta
@@ -1006,7 +1007,7 @@ export function SettingsView() {
                                   type="button"
                                   onClick={() => handleSetMetaCallingStatus(true)}
                                   disabled={updatingMetaCalling}
-                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-xs font-bold hover:opacity-90 transition cursor-pointer shadow-soft"
+                                  className="inline-flex min-h-10 md:min-h-8 items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-xs font-bold hover:opacity-90 transition cursor-pointer shadow-soft"
                                 >
                                   {updatingMetaCalling ? <Loader2 className="h-3 w-3 animate-spin" /> : <PhoneCall className="h-3 w-3" />}
                                   Testar Ativação na Meta
@@ -1017,7 +1018,7 @@ export function SettingsView() {
                                 type="button"
                                 onClick={() => handleSetMetaCallingStatus(false)}
                                 disabled={updatingMetaCalling}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-muted text-foreground text-xs font-semibold hover:bg-muted/80 transition cursor-pointer border border-border"
+                                className="inline-flex min-h-10 md:min-h-8 items-center gap-1.5 px-3 py-1.5 rounded-lg bg-muted text-foreground text-xs font-semibold hover:bg-muted/80 transition cursor-pointer border border-border"
                               >
                                 {updatingMetaCalling ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
                                 Desativar Ligações
@@ -1159,14 +1160,14 @@ export function SettingsView() {
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between pt-3 border-t border-border">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-border">
                     <span className="text-[11px] text-muted-foreground">
                       Tokens são armazenados de forma isolada para este inquilino ({tenant}).
                     </span>
                     <button
                       type="submit"
                       disabled={savingChannel}
-                      className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-bold text-primary-foreground transition hover:opacity-90 cursor-pointer shadow-soft"
+                      className="inline-flex min-h-10 md:min-h-9 w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-bold text-primary-foreground transition hover:opacity-90 cursor-pointer shadow-soft shrink-0"
                     >
                       {savingChannel ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : isSaved ? <Check className="h-3.5 w-3.5" /> : <Save className="h-3.5 w-3.5" />}
                       {isSaved ? "Salvo com Sucesso!" : "Salvar Configurações"}
@@ -1175,7 +1176,7 @@ export function SettingsView() {
                 </form>
 
                 {/* Box de Webhook */}
-                <div className="rounded-2xl bg-card p-6 border border-border shadow-soft space-y-4">
+                <div className="rounded-2xl bg-card p-6 border border-border shadow-soft space-y-4 min-w-0">
                   <div className="flex items-center gap-2">
                     <Link className="h-4 w-4 text-primary" />
                     <h4 className="font-bold text-foreground text-sm">Webhook Meta Developer</h4>
@@ -1196,10 +1197,11 @@ export function SettingsView() {
                         type="text"
                         readOnly
                         value={typeof window !== "undefined" ? `${window.location.origin}/api/webhooks/meta` : "/api/webhooks/meta"}
-                        className="h-8 flex-1 rounded-lg bg-muted px-2.5 text-[11px] font-mono text-foreground border border-border"
+                        className="min-h-10 md:min-h-8 min-w-0 flex-1 rounded-lg bg-muted px-2.5 text-[11px] font-mono text-foreground border border-border"
                       />
                       <button
                         type="button"
+                        aria-label="Copiar URL de Callback"
                         onClick={() => {
                           if (typeof navigator !== "undefined") {
                             navigator.clipboard.writeText(`${window.location.origin}/api/webhooks/meta`);
@@ -1207,7 +1209,7 @@ export function SettingsView() {
                             setTimeout(() => setCopiedWebhook(false), 2000);
                           }
                         }}
-                        className="h-8 px-2.5 rounded-lg bg-muted border border-border text-xs font-semibold hover:bg-muted/80 flex items-center gap-1 cursor-pointer"
+                        className="min-h-10 min-w-10 md:min-h-8 md:min-w-0 px-2.5 rounded-lg bg-muted border border-border text-xs font-semibold hover:bg-muted/80 flex items-center justify-center gap-1 cursor-pointer shrink-0"
                       >
                         {copiedWebhook ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
                       </button>
@@ -1226,9 +1228,9 @@ export function SettingsView() {
             ) : (
               /* PAINEL BAILEYS */
               <div className="rounded-2xl bg-card p-6 border border-border shadow-soft space-y-6">
-                <div className="flex items-center justify-between border-b border-border pb-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-4">
                   <div className="flex items-center gap-3">
-                    <div className="grid h-10 w-10 place-items-center rounded-xl bg-primary/10 text-primary">
+                    <div className="grid h-10 w-10 place-items-center rounded-xl bg-primary/10 text-primary shrink-0">
                       <Smartphone className="h-5 w-5" />
                     </div>
                     <div>
@@ -1240,15 +1242,17 @@ export function SettingsView() {
                   <div className="flex items-center gap-2">
                     {baileysConfig.status === "connected" ? (
                       <button
+                        type="button"
                         onClick={disconnectBaileys}
-                        className="h-9 px-4 rounded-xl border border-red-500/20 bg-red-500/10 text-xs font-bold text-red-600 dark:text-red-400 hover:bg-red-500/20 transition cursor-pointer"
+                        className="min-h-10 md:min-h-9 w-full sm:w-auto px-4 rounded-xl border border-red-500/20 bg-red-500/10 text-xs font-bold text-red-600 dark:text-red-400 hover:bg-red-500/20 transition cursor-pointer"
                       >
                         Desconectar Dispositivo
                       </button>
                     ) : (
                       <button
+                        type="button"
                         onClick={() => connectBaileys(true)}
-                        className="h-9 px-4 rounded-xl bg-primary text-xs font-bold text-primary-foreground hover:opacity-90 transition cursor-pointer shadow-soft flex items-center gap-1.5"
+                        className="min-h-10 md:min-h-9 w-full sm:w-auto justify-center px-4 rounded-xl bg-primary text-xs font-bold text-primary-foreground hover:opacity-90 transition cursor-pointer shadow-soft flex items-center gap-1.5"
                       >
                         <RefreshCw className="h-3.5 w-3.5" />
                         Gerar Novo QR Code
@@ -1368,7 +1372,7 @@ export function SettingsView() {
                 <button
                   type="submit"
                   disabled={testStatus.type === "sending"}
-                  className="inline-flex h-9 items-center justify-center gap-2 rounded-xl bg-primary px-5 text-xs font-bold text-primary-foreground transition hover:opacity-90 disabled:opacity-50 cursor-pointer shadow-soft"
+                  className="inline-flex min-h-10 md:min-h-9 w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-primary px-5 text-xs font-bold text-primary-foreground transition hover:opacity-90 disabled:opacity-50 cursor-pointer shadow-soft"
                 >
                   {testStatus.type === "sending" ? (
                     <>
@@ -1413,7 +1417,7 @@ export function SettingsView() {
 
         {/* ABA 3: RD STATION CRM */}
         {activeTab === "rd" && (
-          <div className="w-full space-y-6">
+          <div className="w-full min-w-0 max-w-full space-y-6">
             {sessionRole === "admin" && tenant && <RdMarketingSettings key={tenant} tenant={tenant} />}
             {renderRdCrmCard()}
           </div>
@@ -1429,7 +1433,7 @@ export function SettingsView() {
               <AppNavLink
                 href={buildCrmModalHref("pipelines")}
                 onNavigate={() => setPipelineSettingsOpen(true)}
-                className="mt-5 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground transition hover:opacity-90 cursor-pointer self-start shadow-soft inline-flex items-center"
+                className="mt-5 min-h-10 md:min-h-8 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground transition hover:opacity-90 cursor-pointer self-start shadow-soft inline-flex items-center"
               >
                 Gerenciar funis e etapas
               </AppNavLink>
@@ -1445,7 +1449,7 @@ export function SettingsView() {
                   setCustomFieldsInitialEntity(undefined);
                   setCustomFieldsOpen(true);
                 }}
-                className="mt-5 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground transition hover:opacity-90 cursor-pointer self-start shadow-soft inline-flex items-center"
+                className="mt-5 min-h-10 md:min-h-8 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground transition hover:opacity-90 cursor-pointer self-start shadow-soft inline-flex items-center"
               >
                 Configurar campos de cadastro
               </AppNavLink>
@@ -1458,7 +1462,7 @@ export function SettingsView() {
               <AppNavLink
                 href={buildCrmModalHref("products")}
                 onNavigate={() => setProductsSettingsOpen(true)}
-                className="mt-5 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground transition hover:opacity-90 cursor-pointer self-start shadow-soft inline-flex items-center"
+                className="mt-5 min-h-10 md:min-h-8 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground transition hover:opacity-90 cursor-pointer self-start shadow-soft inline-flex items-center"
               >
                 Configurar produtos e serviços
               </AppNavLink>
@@ -1471,7 +1475,7 @@ export function SettingsView() {
               <AppNavLink
                 href={buildCrmModalHref("segments")}
                 onNavigate={() => setSegmentsOpen(true)}
-                className="mt-5 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground transition hover:opacity-90 cursor-pointer self-start shadow-soft inline-flex items-center"
+                className="mt-5 min-h-10 md:min-h-8 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground transition hover:opacity-90 cursor-pointer self-start shadow-soft inline-flex items-center"
               >
                 Configurar segmentos
               </AppNavLink>
@@ -1485,7 +1489,7 @@ export function SettingsView() {
               <AppNavLink
                 href={buildCrmModalHref("sources")}
                 onNavigate={() => setSourcesCampaignsOpen(true)}
-                className="mt-5 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground transition hover:opacity-90 cursor-pointer self-start shadow-soft inline-flex items-center"
+                className="mt-5 min-h-10 md:min-h-8 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground transition hover:opacity-90 cursor-pointer self-start shadow-soft inline-flex items-center"
               >
                 Configurar fontes e campanhas
               </AppNavLink>
@@ -1499,7 +1503,7 @@ export function SettingsView() {
               <AppNavLink
                 href={buildCrmModalHref("loss-reasons")}
                 onNavigate={() => setLossReasonsOpen(true)}
-                className="mt-5 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground transition hover:opacity-90 cursor-pointer self-start shadow-soft inline-flex items-center"
+                className="mt-5 min-h-10 md:min-h-8 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground transition hover:opacity-90 cursor-pointer self-start shadow-soft inline-flex items-center"
               >
                 Configurar motivos de perda
               </AppNavLink>
@@ -1515,7 +1519,7 @@ export function SettingsView() {
                 <AppNavLink
                   href={buildCrmModalHref("reports")}
                   onNavigate={() => setReportsOpen(true)}
-                  className="mt-5 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground transition hover:opacity-90 cursor-pointer self-start shadow-soft inline-flex items-center"
+                  className="mt-5 min-h-10 md:min-h-8 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground transition hover:opacity-90 cursor-pointer self-start shadow-soft inline-flex items-center"
                 >
                   Acessar relatórios
                 </AppNavLink>
@@ -1530,7 +1534,7 @@ export function SettingsView() {
                 <AppNavLink
                   href={buildCrmModalHref("action-history")}
                   onNavigate={() => setActionHistoryOpen(true)}
-                  className="mt-5 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground transition hover:opacity-90 cursor-pointer self-start shadow-soft inline-flex items-center"
+                  className="mt-5 min-h-10 md:min-h-8 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground transition hover:opacity-90 cursor-pointer self-start shadow-soft inline-flex items-center"
                 >
                   Ver histórico
                 </AppNavLink>
@@ -1541,14 +1545,14 @@ export function SettingsView() {
 
         {/* ABA 4: E-MAIL & AUTOMATION (PREFERÊNCIAS DE ENVIO REDESENHADAS) */}
         {activeTab === "email" && (
-          <div className="space-y-6 w-full">
+          <div className="space-y-6 w-full min-w-0 max-w-full">
             <form onSubmit={handleReportSave} className="space-y-6">
               {/* Header do Módulo de Automação */}
-              <div className="rounded-2xl bg-card border border-border p-6 shadow-soft flex items-center justify-between">
-                <div>
+              <div className="rounded-2xl bg-card border border-border p-4 sm:p-6 shadow-soft flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div className="min-w-0">
                   <h3 className="text-base font-bold text-foreground flex items-center gap-2">
-                    <FileText className="h-5 w-5 text-primary" />
-                    Automações e Relatórios Executivos
+                    <FileText className="h-5 w-5 text-primary shrink-0" />
+                    <span>Automações e Relatórios Executivos</span>
                   </h3>
                   <p className="text-xs text-muted-foreground mt-0.5">
                     Configure os disparos agendados de relatórios gerados pela Inteligência Artificial.
@@ -1557,7 +1561,7 @@ export function SettingsView() {
 
                 <button
                   type="submit"
-                  className="flex items-center gap-2 px-5 py-2.5 bg-primary hover:opacity-90 text-primary-foreground rounded-xl text-xs font-bold shadow-soft transition cursor-pointer"
+                  className="inline-flex min-h-10 w-full sm:w-auto items-center justify-center gap-2 px-5 py-2.5 bg-primary hover:opacity-90 text-primary-foreground rounded-xl text-xs font-bold shadow-soft transition cursor-pointer shrink-0"
                 >
                   {isReportSaved ? <Check className="h-4 w-4 text-emerald-300" /> : <Save className="h-4 w-4" />}
                   {isReportSaved ? "Salvo com sucesso!" : "Salvar Configurações"}
@@ -1566,9 +1570,9 @@ export function SettingsView() {
 
               {/* Redesign Premium das Preferências de Envio */}
               <div className="space-y-4">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
                   <h4 className="text-xs font-extrabold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
-                    <Bell className="h-4 w-4 text-primary" />
+                    <Bell className="h-4 w-4 text-primary shrink-0" />
                     Preferências de Envio por Canal & Frequência
                   </h4>
                   <span className="text-[11px] text-muted-foreground">Disparos automáticos às 18h00</span>
@@ -1577,21 +1581,21 @@ export function SettingsView() {
                 {/* Grid de 4 Cards Elegantes */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {/* Card 1: Diário WhatsApp */}
-                  <div className={`rounded-2xl border p-5 transition-all shadow-soft flex items-center justify-between ${
+                  <div className={`rounded-2xl border p-4 sm:p-5 transition-all shadow-soft flex items-center justify-between gap-3 min-h-11 ${
                     reportForm.reportDailyWhatsapp 
                       ? "bg-primary/5 border-primary/30" 
                       : "bg-card border-border hover:border-border/80"
                   }`}>
-                    <div className="flex items-start gap-3.5">
-                      <div className={`p-2.5 rounded-xl transition-colors mt-0.5 ${
+                    <div className="flex items-start gap-3.5 min-w-0">
+                      <div className={`p-2.5 rounded-xl transition-colors mt-0.5 shrink-0 ${
                         reportForm.reportDailyWhatsapp
                           ? "bg-primary/10 text-primary"
                           : "bg-muted/60 text-muted-foreground"
                       }`}>
                         <Smartphone className="h-5 w-5" />
                       </div>
-                      <div>
-                        <div className="flex items-center gap-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <h5 className="text-xs font-extrabold text-foreground">Relatório Diário via WhatsApp</h5>
                           <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border transition-colors ${
                             reportForm.reportDailyWhatsapp
@@ -1609,33 +1613,38 @@ export function SettingsView() {
 
                     <button
                       type="button"
+                      role="switch"
+                      aria-checked={reportForm.reportDailyWhatsapp}
+                      aria-label="Relatório Diário via WhatsApp"
                       onClick={() => setReportForm({ ...reportForm, reportDailyWhatsapp: !reportForm.reportDailyWhatsapp })}
-                      className={`w-12 h-6 rounded-full p-1 transition-colors duration-200 ease-in-out cursor-pointer shrink-0 ml-4 ${
-                        reportForm.reportDailyWhatsapp ? "bg-primary" : "bg-muted border border-border"
-                      }`}
+                      className="inline-flex min-h-11 items-center justify-end pl-2 cursor-pointer shrink-0"
                     >
-                      <div className={`w-4 h-4 rounded-full bg-white transition-transform duration-200 ease-in-out ${
-                        reportForm.reportDailyWhatsapp ? "translate-x-6" : "translate-x-0"
-                      }`} />
+                      <span className={`w-12 h-6 rounded-full p-1 transition-colors duration-200 ease-in-out inline-flex items-center ${
+                        reportForm.reportDailyWhatsapp ? "bg-primary" : "bg-muted border border-border"
+                      }`}>
+                        <span className={`w-4 h-4 rounded-full bg-white transition-transform duration-200 ease-in-out ${
+                          reportForm.reportDailyWhatsapp ? "translate-x-6" : "translate-x-0"
+                        }`} />
+                      </span>
                     </button>
                   </div>
 
                   {/* Card 2: Diário E-mail */}
-                  <div className={`rounded-2xl border p-5 transition-all shadow-soft flex items-center justify-between ${
+                  <div className={`rounded-2xl border p-4 sm:p-5 transition-all shadow-soft flex items-center justify-between gap-3 min-h-11 ${
                     reportForm.reportDailyEmail 
                       ? "bg-primary/5 border-primary/30" 
                       : "bg-card border-border hover:border-border/80"
                   }`}>
-                    <div className="flex items-start gap-3.5">
-                      <div className={`p-2.5 rounded-xl transition-colors mt-0.5 ${
+                    <div className="flex items-start gap-3.5 min-w-0">
+                      <div className={`p-2.5 rounded-xl transition-colors mt-0.5 shrink-0 ${
                         reportForm.reportDailyEmail
                           ? "bg-primary/10 text-primary"
                           : "bg-muted/60 text-muted-foreground"
                       }`}>
                         <Mail className="h-5 w-5" />
                       </div>
-                      <div>
-                        <div className="flex items-center gap-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <h5 className="text-xs font-extrabold text-foreground">Relatório Diário via E-mail</h5>
                           <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border transition-colors ${
                             reportForm.reportDailyEmail
@@ -1653,33 +1662,38 @@ export function SettingsView() {
 
                     <button
                       type="button"
+                      role="switch"
+                      aria-checked={reportForm.reportDailyEmail}
+                      aria-label="Relatório Diário via E-mail"
                       onClick={() => setReportForm({ ...reportForm, reportDailyEmail: !reportForm.reportDailyEmail })}
-                      className={`w-12 h-6 rounded-full p-1 transition-colors duration-200 ease-in-out cursor-pointer shrink-0 ml-4 ${
-                        reportForm.reportDailyEmail ? "bg-primary" : "bg-muted border border-border"
-                      }`}
+                      className="inline-flex min-h-11 items-center justify-end pl-2 cursor-pointer shrink-0"
                     >
-                      <div className={`w-4 h-4 rounded-full bg-white transition-transform duration-200 ease-in-out ${
-                        reportForm.reportDailyEmail ? "translate-x-6" : "translate-x-0"
-                      }`} />
+                      <span className={`w-12 h-6 rounded-full p-1 transition-colors duration-200 ease-in-out inline-flex items-center ${
+                        reportForm.reportDailyEmail ? "bg-primary" : "bg-muted border border-border"
+                      }`}>
+                        <span className={`w-4 h-4 rounded-full bg-white transition-transform duration-200 ease-in-out ${
+                          reportForm.reportDailyEmail ? "translate-x-6" : "translate-x-0"
+                        }`} />
+                      </span>
                     </button>
                   </div>
 
                   {/* Card 3: Semanal WhatsApp */}
-                  <div className={`rounded-2xl border p-5 transition-all shadow-soft flex items-center justify-between ${
+                  <div className={`rounded-2xl border p-4 sm:p-5 transition-all shadow-soft flex items-center justify-between gap-3 min-h-11 ${
                     reportForm.reportWeeklyWhatsapp 
                       ? "bg-primary/5 border-primary/30" 
                       : "bg-card border-border hover:border-border/80"
                   }`}>
-                    <div className="flex items-start gap-3.5">
-                      <div className={`p-2.5 rounded-xl transition-colors mt-0.5 ${
+                    <div className="flex items-start gap-3.5 min-w-0">
+                      <div className={`p-2.5 rounded-xl transition-colors mt-0.5 shrink-0 ${
                         reportForm.reportWeeklyWhatsapp
                           ? "bg-primary/10 text-primary"
                           : "bg-muted/60 text-muted-foreground"
                       }`}>
                         <Calendar className="h-5 w-5" />
                       </div>
-                      <div>
-                        <div className="flex items-center gap-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <h5 className="text-xs font-extrabold text-foreground">Relatório Semanal via WhatsApp</h5>
                           <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border transition-colors ${
                             reportForm.reportWeeklyWhatsapp
@@ -1697,33 +1711,38 @@ export function SettingsView() {
 
                     <button
                       type="button"
+                      role="switch"
+                      aria-checked={reportForm.reportWeeklyWhatsapp}
+                      aria-label="Relatório Semanal via WhatsApp"
                       onClick={() => setReportForm({ ...reportForm, reportWeeklyWhatsapp: !reportForm.reportWeeklyWhatsapp })}
-                      className={`w-12 h-6 rounded-full p-1 transition-colors duration-200 ease-in-out cursor-pointer shrink-0 ml-4 ${
-                        reportForm.reportWeeklyWhatsapp ? "bg-primary" : "bg-muted border border-border"
-                      }`}
+                      className="inline-flex min-h-11 items-center justify-end pl-2 cursor-pointer shrink-0"
                     >
-                      <div className={`w-4 h-4 rounded-full bg-white transition-transform duration-200 ease-in-out ${
-                        reportForm.reportWeeklyWhatsapp ? "translate-x-6" : "translate-x-0"
-                      }`} />
+                      <span className={`w-12 h-6 rounded-full p-1 transition-colors duration-200 ease-in-out inline-flex items-center ${
+                        reportForm.reportWeeklyWhatsapp ? "bg-primary" : "bg-muted border border-border"
+                      }`}>
+                        <span className={`w-4 h-4 rounded-full bg-white transition-transform duration-200 ease-in-out ${
+                          reportForm.reportWeeklyWhatsapp ? "translate-x-6" : "translate-x-0"
+                        }`} />
+                      </span>
                     </button>
                   </div>
 
                   {/* Card 4: Semanal E-mail */}
-                  <div className={`rounded-2xl border p-5 transition-all shadow-soft flex items-center justify-between ${
+                  <div className={`rounded-2xl border p-4 sm:p-5 transition-all shadow-soft flex items-center justify-between gap-3 min-h-11 ${
                     reportForm.reportWeeklyEmail 
                       ? "bg-primary/5 border-primary/30" 
                       : "bg-card border-border hover:border-border/80"
                   }`}>
-                    <div className="flex items-start gap-3.5">
-                      <div className={`p-2.5 rounded-xl transition-colors mt-0.5 ${
+                    <div className="flex items-start gap-3.5 min-w-0">
+                      <div className={`p-2.5 rounded-xl transition-colors mt-0.5 shrink-0 ${
                         reportForm.reportWeeklyEmail
                           ? "bg-primary/10 text-primary"
                           : "bg-muted/60 text-muted-foreground"
                       }`}>
                         <FileText className="h-5 w-5" />
                       </div>
-                      <div>
-                        <div className="flex items-center gap-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <h5 className="text-xs font-extrabold text-foreground">Relatório Semanal via E-mail</h5>
                           <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border transition-colors ${
                             reportForm.reportWeeklyEmail
@@ -1741,34 +1760,39 @@ export function SettingsView() {
 
                     <button
                       type="button"
+                      role="switch"
+                      aria-checked={reportForm.reportWeeklyEmail}
+                      aria-label="Relatório Semanal via E-mail"
                       onClick={() => setReportForm({ ...reportForm, reportWeeklyEmail: !reportForm.reportWeeklyEmail })}
-                      className={`w-12 h-6 rounded-full p-1 transition-colors duration-200 ease-in-out cursor-pointer shrink-0 ml-4 ${
-                        reportForm.reportWeeklyEmail ? "bg-primary" : "bg-muted border border-border"
-                      }`}
+                      className="inline-flex min-h-11 items-center justify-end pl-2 cursor-pointer shrink-0"
                     >
-                      <div className={`w-4 h-4 rounded-full bg-white transition-transform duration-200 ease-in-out ${
-                        reportForm.reportWeeklyEmail ? "translate-x-6" : "translate-x-0"
-                      }`} />
+                      <span className={`w-12 h-6 rounded-full p-1 transition-colors duration-200 ease-in-out inline-flex items-center ${
+                        reportForm.reportWeeklyEmail ? "bg-primary" : "bg-muted border border-border"
+                      }`}>
+                        <span className={`w-4 h-4 rounded-full bg-white transition-transform duration-200 ease-in-out ${
+                          reportForm.reportWeeklyEmail ? "translate-x-6" : "translate-x-0"
+                        }`} />
+                      </span>
                     </button>
                   </div>
                 </div>
 
                 {/* Card 5: Gate de Aprovação Obrigatória */}
-                <div className={`rounded-2xl border p-5 transition-all shadow-soft flex items-center justify-between col-span-full mt-2 ${
+                <div className={`rounded-2xl border p-4 sm:p-5 transition-all shadow-soft flex items-center justify-between gap-3 min-h-11 col-span-full mt-2 ${
                   reportForm.reportRequiresApproval
                     ? "bg-primary/5 border-primary/30"
                     : "bg-card border-border hover:border-border/80"
                 }`}>
-                  <div className="flex items-start gap-3.5">
-                    <div className={`p-2.5 rounded-xl transition-colors mt-0.5 ${
+                  <div className="flex items-start gap-3.5 min-w-0">
+                    <div className={`p-2.5 rounded-xl transition-colors mt-0.5 shrink-0 ${
                       reportForm.reportRequiresApproval
                         ? "bg-primary/10 text-primary"
                         : "bg-muted/60 text-muted-foreground"
                     }`}>
                       <Shield className="h-5 w-5" />
                     </div>
-                    <div>
-                      <div className="flex items-center gap-2">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <h5 className="text-xs font-extrabold text-foreground">Exigir aprovação antes de enviar</h5>
                         <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border transition-colors ${
                           reportForm.reportRequiresApproval
@@ -1787,14 +1811,19 @@ export function SettingsView() {
 
                   <button
                     type="button"
+                    role="switch"
+                    aria-checked={reportForm.reportRequiresApproval}
+                    aria-label="Exigir aprovação antes de enviar"
                     onClick={() => setReportForm({ ...reportForm, reportRequiresApproval: !reportForm.reportRequiresApproval })}
-                    className={`w-12 h-6 rounded-full p-1 transition-colors duration-200 ease-in-out cursor-pointer shrink-0 ml-4 ${
-                      reportForm.reportRequiresApproval ? "bg-primary" : "bg-muted border border-border"
-                    }`}
+                    className="inline-flex min-h-11 items-center justify-end pl-2 cursor-pointer shrink-0"
                   >
-                    <div className={`w-4 h-4 rounded-full bg-white transition-transform duration-200 ease-in-out ${
-                      reportForm.reportRequiresApproval ? "translate-x-6" : "translate-x-0"
-                    }`} />
+                    <span className={`w-12 h-6 rounded-full p-1 transition-colors duration-200 ease-in-out inline-flex items-center ${
+                      reportForm.reportRequiresApproval ? "bg-primary" : "bg-muted border border-border"
+                    }`}>
+                      <span className={`w-4 h-4 rounded-full bg-white transition-transform duration-200 ease-in-out ${
+                        reportForm.reportRequiresApproval ? "translate-x-6" : "translate-x-0"
+                      }`} />
+                    </span>
                   </button>
                 </div>
               </div>
@@ -1906,15 +1935,15 @@ export function SettingsView() {
               </div>
 
               {/* Botão de Salvar Rodapé */}
-              <div className="flex items-center justify-between pt-4 border-t border-border">
-                <div className="text-xs text-muted-foreground flex items-center gap-1.5">
-                  <AlertCircle className="h-4 w-4 text-primary" />
-                  Configurações salvas são aplicadas automaticamente aos próximos disparos agendados.
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-4 border-t border-border">
+                <div className="text-xs text-muted-foreground flex items-start sm:items-center gap-1.5">
+                  <AlertCircle className="h-4 w-4 text-primary shrink-0 mt-0.5 sm:mt-0" />
+                  <span>Configurações salvas são aplicadas automaticamente aos próximos disparos agendados.</span>
                 </div>
 
                 <button
                   type="submit"
-                  className="flex items-center gap-2 px-6 py-2.5 bg-primary hover:opacity-90 text-primary-foreground rounded-xl text-xs font-bold shadow-soft transition cursor-pointer"
+                  className="inline-flex min-h-10 w-full sm:w-auto items-center justify-center gap-2 px-6 py-2.5 bg-primary hover:opacity-90 text-primary-foreground rounded-xl text-xs font-bold shadow-soft transition cursor-pointer shrink-0"
                 >
                   {isReportSaved ? <Check className="h-4 w-4 text-emerald-300" /> : <Save className="h-4 w-4" />}
                   {isReportSaved ? "Salvo com sucesso!" : "Salvar Todas as Automações"}

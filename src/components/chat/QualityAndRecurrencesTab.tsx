@@ -1160,10 +1160,10 @@ export function QualityAndRecurrencesTab({
   }, [qualityData?.nps?.frictionFactors]);
 
   return (
-    <div className="flex flex-col gap-4 pb-6">
+    <div className="flex flex-col gap-4 pb-6 w-full max-w-full min-w-0">
       {/* Cabeçalho + Seletor de Sub-abas + Ações */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-3.5 shadow-soft">
-        <div className="flex flex-wrap items-center gap-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-3 sm:p-3.5 shadow-soft min-w-0 max-w-full">
+        <div className="flex items-center gap-1.5 w-full sm:w-auto max-w-full min-w-0 overflow-x-auto scrollbar-none">
           {(
             [
               {
@@ -1201,13 +1201,14 @@ export function QualityAndRecurrencesTab({
             return (
               <AppNavLink
                 key={item.id}
+                isActive={active}
                 href={buildUrlWithSearchParams(
                   buildAppRoutePath("analytics", { tabId: "quality" }),
                   { subtab: item.id === "nps" ? null : item.id },
                 )}
                 onNavigate={() => setSubTab(item.id)}
                 className={cn(
-                  "inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition cursor-pointer border",
+                  "shrink-0 whitespace-nowrap min-h-10 md:min-h-8 inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 md:py-1.5 text-xs font-bold transition cursor-pointer border",
                   active
                     ? "bg-primary text-primary-foreground border-primary shadow-soft"
                     : "bg-muted/40 text-muted-foreground border-transparent hover:bg-muted hover:text-foreground",
@@ -1234,7 +1235,7 @@ export function QualityAndRecurrencesTab({
           })}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 w-full sm:w-auto">
           {qualityData?.period?.comparisonBadge && (
             <span className="hidden sm:inline-flex items-center gap-1 rounded-lg bg-muted/60 px-2.5 py-1 text-[11px] font-semibold text-muted-foreground border border-border/60">
               {qualityData.period.currentLabel} · {qualityData.period.comparisonBadge}
@@ -1242,14 +1243,17 @@ export function QualityAndRecurrencesTab({
           )}
           {onOpenOneOnOneDeck && (
             <SystemTooltip content="Abrir prévia e exportar PDF executivo 16:9 de Apresentação Mensal / One-on-One">
-              <button
-                type="button"
-                onClick={() => onOpenOneOnOneDeck(null)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-primary/10 text-primary hover:bg-primary/20 border border-primary/25 px-3 py-1.5 text-xs font-bold transition cursor-pointer"
+              <AppNavLink
+                href={buildUrlWithSearchParams(
+                  buildAppRoutePath("analytics", { tabId: "quality" }),
+                  { deck: "all" },
+                )}
+                onNavigate={() => onOpenOneOnOneDeck(null)}
+                className="w-full sm:w-auto min-h-10 md:min-h-8 inline-flex items-center justify-center gap-1.5 rounded-xl bg-primary/10 text-primary hover:bg-primary/20 border border-primary/25 px-3 py-1.5 text-xs font-bold transition cursor-pointer"
               >
-                <FileText className="h-3.5 w-3.5" />
+                <FileText className="h-3.5 w-3.5 shrink-0" />
                 <span>PDF 1:1 / Apresentação</span>
-              </button>
+              </AppNavLink>
             </SystemTooltip>
           )}
         </div>
@@ -1565,7 +1569,7 @@ export function QualityAndRecurrencesTab({
                           type="button"
                           onClick={() => setTrendMetric("avgNps10")}
                           className={cn(
-                            "rounded-lg px-2.5 py-1 text-[10px] font-bold transition cursor-pointer",
+                            "min-h-9 md:min-h-7 inline-flex items-center rounded-lg px-3 md:px-2.5 py-1 text-[10px] font-bold transition cursor-pointer",
                             trendMetric === "avgNps10"
                               ? "bg-foreground text-background"
                               : "text-muted-foreground hover:text-foreground",
@@ -1577,7 +1581,7 @@ export function QualityAndRecurrencesTab({
                           type="button"
                           onClick={() => setTrendMetric("npsIndex")}
                           className={cn(
-                            "rounded-lg px-2.5 py-1 text-[10px] font-bold transition cursor-pointer",
+                            "min-h-9 md:min-h-7 inline-flex items-center rounded-lg px-3 md:px-2.5 py-1 text-[10px] font-bold transition cursor-pointer",
                             trendMetric === "npsIndex"
                               ? "bg-foreground text-background"
                               : "text-muted-foreground hover:text-foreground",
@@ -1751,9 +1755,9 @@ export function QualityAndRecurrencesTab({
               </div>
 
               {/* Ranking NPS por Operador */}
-              <div className="rounded-2xl border border-border bg-card shadow-soft overflow-hidden">
-                <div className="px-5 py-3.5 border-b border-line flex items-center justify-between">
-                  <div>
+              <div className="rounded-2xl border border-border bg-card shadow-soft overflow-hidden min-w-0 max-w-full">
+                <div className="px-4 sm:px-5 py-3.5 border-b border-line flex items-center justify-between">
+                  <div className="min-w-0">
                     <h3 className="text-sm font-extrabold text-foreground">
                       NPS Implícito &amp; Qualidade por Operador
                     </h3>
@@ -1762,7 +1766,108 @@ export function QualityAndRecurrencesTab({
                     </p>
                   </div>
                 </div>
-                <div className="overflow-x-auto">
+
+                {/* Versão Mobile em Cards (375px) */}
+                <div className="md:hidden divide-y divide-line">
+                  {(qualityData?.nps?.byOperator?.length ?? 0) === 0 ? (
+                    <div className="py-10 px-4 text-center text-xs text-muted-foreground">
+                      Nenhum operador com atendimentos avaliados neste recorte.
+                    </div>
+                  ) : (
+                    qualityData?.nps?.byOperator.map((op) => (
+                      <div key={op.operatorId} className="p-4 space-y-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <QualityOperatorAvatar
+                              name={op.operatorName}
+                              avatar={op.operatorAvatar}
+                              size="md"
+                            />
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold text-foreground truncate">
+                                {op.operatorName}
+                              </p>
+                              <p className="text-[11px] text-muted-foreground truncate">
+                                {op.sectorName} · {op.auditedCount} aval.
+                              </p>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span
+                              className={cn(
+                                "inline-flex items-center rounded-lg border px-2 py-0.5 text-xs font-black tabular-nums",
+                                (op.npsIndex ?? 0) >= 50
+                                  ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                                  : (op.npsIndex ?? 0) >= 0
+                                    ? "border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                                    : "border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400",
+                              )}
+                            >
+                              NPS {op.npsIndex ?? "–"}
+                            </span>
+                            <DeltaPill value={op.npsDeltaPoints} suffix=" pts" />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-2 text-xs">
+                          <div className="rounded-xl bg-muted/30 border border-line px-2.5 py-1.5">
+                            <span className="text-[10px] text-muted-foreground block">Nota 0–10</span>
+                            <span className="font-bold text-foreground tabular-nums">
+                              {op.avgNps10 !== null ? op.avgNps10 : "–"}
+                            </span>
+                          </div>
+                          <div className="rounded-xl bg-muted/30 border border-line px-2.5 py-1.5">
+                            <span className="text-[10px] text-muted-foreground block">Score QA</span>
+                            <span className="font-bold text-foreground tabular-nums">
+                              {op.avgScore100 !== null ? `${op.avgScore100}/100` : "–"}
+                            </span>
+                          </div>
+                          <div className="rounded-xl bg-muted/30 border border-line px-2.5 py-1.5">
+                            <span className="text-[10px] text-muted-foreground block">Resolução</span>
+                            <span className="font-bold text-foreground tabular-nums">
+                              {op.resolutionRatePct !== null ? `${op.resolutionRatePct}%` : "–"}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 pt-0.5">
+                          <div className="text-xs tabular-nums">
+                            <span className="text-[10px] font-semibold text-muted-foreground mr-1.5">
+                              P / N / D:
+                            </span>
+                            <span className="text-emerald-600 dark:text-emerald-400 font-bold">
+                              {op.promoters}
+                            </span>
+                            <span className="text-muted-foreground"> / </span>
+                            <span className="text-amber-600 dark:text-amber-400 font-bold">
+                              {op.passives}
+                            </span>
+                            <span className="text-muted-foreground"> / </span>
+                            <span className="text-rose-600 dark:text-rose-400 font-bold">
+                              {op.detractors}
+                            </span>
+                          </div>
+
+                          {onOpenOneOnOneDeck && (
+                            <AppNavLink
+                              href={buildUrlWithSearchParams(
+                                buildAppRoutePath("analytics", { tabId: "quality" }),
+                                { deck: op.operatorId },
+                              )}
+                              onNavigate={() => onOpenOneOnOneDeck(op.operatorId)}
+                              className="min-h-9 inline-flex items-center gap-1.5 rounded-xl border border-border bg-muted/40 hover:border-primary/40 hover:text-primary px-3 py-1.5 text-xs font-bold transition cursor-pointer"
+                            >
+                              <FileText className="h-3.5 w-3.5" /> PDF 1:1
+                            </AppNavLink>
+                          )}
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                {/* Versão Desktop em Tabela */}
+                <div className="hidden md:block w-full max-w-full min-w-0 overflow-x-auto">
                   <table className="w-full text-xs">
                     <thead>
                       <tr className="border-b border-line bg-muted/30 text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground">
@@ -1848,13 +1953,16 @@ export function QualityAndRecurrencesTab({
                                 <SystemTooltip
                                   content={`Gerar PDF Individual 1:1 de ${op.operatorName}`}
                                 >
-                                  <button
-                                    type="button"
-                                    onClick={() => onOpenOneOnOneDeck(op.operatorId)}
+                                  <AppNavLink
+                                    href={buildUrlWithSearchParams(
+                                      buildAppRoutePath("analytics", { tabId: "quality" }),
+                                      { deck: op.operatorId },
+                                    )}
+                                    onNavigate={() => onOpenOneOnOneDeck(op.operatorId)}
                                     className="inline-flex items-center gap-1 rounded-lg border border-border bg-muted/40 hover:border-primary/40 hover:text-primary px-2 py-1 text-[10px] font-bold transition cursor-pointer"
                                   >
                                     <FileText className="h-3 w-3" /> PDF 1:1
-                                  </button>
+                                  </AppNavLink>
                                 </SystemTooltip>
                               </td>
                             )}
@@ -1902,7 +2010,7 @@ export function QualityAndRecurrencesTab({
                             type="button"
                             onClick={() => setDetractorView(opt.key)}
                             className={cn(
-                              "inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition cursor-pointer tabular-nums",
+                              "min-h-9 md:min-h-7 inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition cursor-pointer tabular-nums",
                               detractorView === opt.key
                                 ? "bg-foreground text-background shadow-xs"
                                 : "text-muted-foreground hover:text-foreground",
@@ -2066,7 +2174,7 @@ export function QualityAndRecurrencesTab({
                                       onClick={() =>
                                         void handleToggleDetractorAck([item.auditId], true)
                                       }
-                                      className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 px-3 py-1.5 text-[11px] font-bold transition cursor-pointer disabled:opacity-50"
+                                      className="min-h-9 md:min-h-7 inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 px-3 py-1.5 text-[11px] font-bold transition cursor-pointer disabled:opacity-50"
                                     >
                                       {isAckLoading ? (
                                         <Loader2 className="h-3 w-3 animate-spin" />
@@ -2084,7 +2192,7 @@ export function QualityAndRecurrencesTab({
                                       onClick={() =>
                                         void handleToggleDetractorAck([item.auditId], false)
                                       }
-                                      className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background hover:border-amber-500/40 hover:text-amber-600 dark:hover:text-amber-400 px-3 py-1.5 text-[11px] font-bold transition cursor-pointer disabled:opacity-50"
+                                      className="min-h-9 md:min-h-7 inline-flex items-center gap-1.5 rounded-xl border border-border bg-background hover:border-amber-500/40 hover:text-amber-600 dark:hover:text-amber-400 px-3 py-1.5 text-[11px] font-bold transition cursor-pointer disabled:opacity-50"
                                     >
                                       {isAckLoading ? (
                                         <Loader2 className="h-3 w-3 animate-spin" />
@@ -2099,7 +2207,7 @@ export function QualityAndRecurrencesTab({
                                   <AppNavLink
                                     href={buildChatRoutePath(item.conversationId)}
                                     onNavigate={() => handleOpenConversation(item.conversationId)}
-                                    className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background hover:border-primary/40 hover:text-primary px-3 py-1.5 text-[11px] font-bold transition cursor-pointer"
+                                    className="min-h-9 md:min-h-7 inline-flex items-center gap-1.5 rounded-xl border border-border bg-background hover:border-primary/40 hover:text-primary px-3 py-1.5 text-[11px] font-bold transition cursor-pointer"
                                   >
                                     <span>Abrir conversa</span>
                                     <ExternalLink className="h-3 w-3" />
@@ -2168,7 +2276,7 @@ export function QualityAndRecurrencesTab({
                   type="button"
                   onClick={() => setRecurrenceAxis(opt.id)}
                   className={cn(
-                    "rounded-xl px-3 py-1.5 text-xs font-bold border transition cursor-pointer",
+                    "min-h-9 md:min-h-8 inline-flex items-center rounded-xl px-3 py-1.5 text-xs font-bold border transition cursor-pointer",
                     recurrenceAxis === opt.id
                       ? "bg-foreground text-background border-foreground"
                       : "bg-card text-muted-foreground border-border hover:text-foreground",
@@ -2184,7 +2292,7 @@ export function QualityAndRecurrencesTab({
                     setSelectedCategoryKey(null);
                     setSelectedMachineModel(null);
                   }}
-                  className="inline-flex items-center gap-1 rounded-xl bg-primary/10 text-primary border border-primary/25 px-2.5 py-1.5 text-xs font-bold cursor-pointer"
+                  className="min-h-9 md:min-h-8 inline-flex items-center gap-1 rounded-xl bg-primary/10 text-primary border border-primary/25 px-2.5 py-1.5 text-xs font-bold cursor-pointer"
                 >
                   <X className="h-3 w-3" />
                   Limpar filtro
@@ -2198,7 +2306,7 @@ export function QualityAndRecurrencesTab({
               <button
                 type="button"
                 onClick={() => setCategoriesModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card hover:border-primary/40 hover:text-primary px-3 py-1.5 text-xs font-bold transition cursor-pointer"
+                className="min-h-9 md:min-h-8 inline-flex items-center gap-1.5 rounded-xl border border-border bg-card hover:border-primary/40 hover:text-primary px-3 py-1.5 text-xs font-bold transition cursor-pointer"
               >
                 <Settings2 className="h-3.5 w-3.5" />
                 <span>Gerenciar Categorias</span>
@@ -2524,22 +2632,22 @@ export function QualityAndRecurrencesTab({
           </div>
 
           {/* Filtros + Exportação XLSX / CSV */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-card p-3 shadow-soft">
-            <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
-              <div className="relative flex-1 max-w-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-card p-3 shadow-soft min-w-0 max-w-full">
+            <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0 w-full sm:w-auto">
+              <div className="relative flex-1 min-w-0 w-full sm:max-w-xs">
                 <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   value={mpSearch}
                   onChange={(e) => setMpSearch(e.target.value)}
                   placeholder="Buscar peça, insumo, máquina ou cliente..."
-                  className="w-full h-8 pl-8 pr-3 rounded-xl border border-border bg-background text-xs focus:outline-none focus:ring-2 focus:ring-primary/30"
+                  className="w-full min-h-10 md:min-h-8 h-10 md:h-8 pl-8 pr-3 rounded-xl border border-border bg-background text-xs focus:outline-none focus:ring-2 focus:ring-primary/30"
                 />
               </div>
 
-              <div className="w-48">
+              <div className="w-full sm:w-48">
                 <Select value={mpStatusFilter} onValueChange={setMpStatusFilter}>
-                  <SelectTrigger className="h-8 rounded-xl text-xs font-bold">
+                  <SelectTrigger className="min-h-10 md:min-h-8 h-10 md:h-8 rounded-xl text-xs font-bold">
                     <SelectValue placeholder="Status" />
                   </SelectTrigger>
                   <SelectContent>
@@ -2568,7 +2676,7 @@ export function QualityAndRecurrencesTab({
                 <button
                   type="button"
                   onClick={() => handleExportMissingParts("xlsx")}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 px-3 py-1.5 text-xs font-bold transition cursor-pointer"
+                  className="min-h-10 md:min-h-8 inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 px-3 py-1.5 text-xs font-bold transition cursor-pointer"
                 >
                   <FileSpreadsheet className="h-3.5 w-3.5" />
                   <span>Exportar Excel</span>
@@ -2578,7 +2686,7 @@ export function QualityAndRecurrencesTab({
                 <button
                   type="button"
                   onClick={() => handleExportMissingParts("csv")}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background hover:border-primary/40 px-3 py-1.5 text-xs font-bold transition cursor-pointer"
+                  className="min-h-10 md:min-h-8 inline-flex items-center gap-1.5 rounded-xl border border-border bg-background hover:border-primary/40 px-3 py-1.5 text-xs font-bold transition cursor-pointer"
                 >
                   <Download className="h-3.5 w-3.5" />
                   <span>CSV</span>
@@ -2595,9 +2703,9 @@ export function QualityAndRecurrencesTab({
           ) : (
             <>
               {/* Ranking Consolidado de Peças Mais Demandadas sem Pronta Entrega */}
-              <div className="rounded-2xl border border-border bg-card shadow-soft overflow-hidden">
-                <div className="px-5 py-3.5 border-b border-line flex items-center justify-between">
-                  <div>
+              <div className="rounded-2xl border border-border bg-card shadow-soft overflow-hidden min-w-0 max-w-full">
+                <div className="px-4 sm:px-5 py-3.5 border-b border-line flex items-center justify-between">
+                  <div className="min-w-0">
                     <h3 className="text-sm font-extrabold text-foreground">
                       Ranking de Peças &amp; Insumos Mais Procurados sem Pronta Entrega
                     </h3>
@@ -2607,7 +2715,7 @@ export function QualityAndRecurrencesTab({
                     </p>
                   </div>
                 </div>
-                <div className="overflow-x-auto">
+                <div className="w-full max-w-full min-w-0 overflow-x-auto">
                   <table className="w-full text-xs">
                     <thead>
                       <tr className="border-b border-line bg-muted/30 text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground">

@@ -321,21 +321,22 @@ export function CommercialSettingsPanel() {
     <div className="space-y-6">
       {/* Sub-navegação das Configurações */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/80 pb-3">
-        <div className="flex flex-wrap items-center gap-1.5 rounded-[4px] bg-muted/20 dark:bg-zinc-900/60 p-1 border border-border/80 dark:border-zinc-800">
+        <div className="flex items-center gap-1.5 rounded-[4px] bg-muted/20 dark:bg-zinc-900/60 p-1 border border-border/80 dark:border-zinc-800 overflow-x-auto max-w-full scrollbar-none">
           <SystemTooltip content="Configuração dos limites de tempo e faixas de TMA para o semáforo da TV">
             <AppNavLink
               href={buildUrlWithSearchParams(settingsBasePath, { subtab: null })}
+              isActive={subTab === "sla"}
               onNavigate={() => {
                 setSubTab("sla");
                 setError(null);
               }}
-              className={`flex items-center gap-2 px-3 py-1.5 rounded-[2px] font-mono text-xs font-bold tracking-tight transition-all cursor-pointer ${
+              className={`flex items-center gap-2 px-3 py-1.5 min-h-10 md:min-h-8 whitespace-nowrap rounded-[2px] font-mono text-xs font-bold tracking-tight transition-all cursor-pointer ${
                 subTab === "sla"
                   ? "bg-primary text-primary-foreground shadow-sm"
                   : "text-muted-foreground hover:text-foreground hover:bg-muted/70 dark:hover:bg-zinc-800/60"
               }`}
             >
-              <Clock className="h-3.5 w-3.5" />
+              <Clock className="h-3.5 w-3.5 shrink-0" />
               <span>Parâmetros de SLA</span>
             </AppNavLink>
           </SystemTooltip>
@@ -343,17 +344,18 @@ export function CommercialSettingsPanel() {
           <SystemTooltip content="Régua dos 5 grupos de maturação (dias e limites em R$) para o BI TV">
             <AppNavLink
               href={buildUrlWithSearchParams(settingsBasePath, { subtab: "maturity" })}
+              isActive={subTab === "maturity"}
               onNavigate={() => {
                 setSubTab("maturity");
                 setError(null);
               }}
-              className={`flex items-center gap-2 px-3 py-1.5 rounded-[2px] font-mono text-xs font-bold tracking-tight transition-all cursor-pointer ${
+              className={`flex items-center gap-2 px-3 py-1.5 min-h-10 md:min-h-8 whitespace-nowrap rounded-[2px] font-mono text-xs font-bold tracking-tight transition-all cursor-pointer ${
                 subTab === "maturity"
                   ? "bg-primary text-primary-foreground shadow-sm"
                   : "text-muted-foreground hover:text-foreground hover:bg-muted/70 dark:hover:bg-zinc-800/60"
               }`}
             >
-              <BarChart3 className="h-3.5 w-3.5" />
+              <BarChart3 className="h-3.5 w-3.5 shrink-0" />
               <span>Régua De-Para</span>
             </AppNavLink>
           </SystemTooltip>
@@ -361,17 +363,18 @@ export function CommercialSettingsPanel() {
           <SystemTooltip content="Controle de rotação, módulos ativos, painel lateral e avisos ao vivo do BI TV">
             <AppNavLink
               href={buildUrlWithSearchParams(settingsBasePath, { subtab: "tv" })}
+              isActive={subTab === "tv"}
               onNavigate={() => {
                 setSubTab("tv");
                 setError(null);
               }}
-              className={`flex items-center gap-2 px-3 py-1.5 rounded-[2px] font-mono text-xs font-bold tracking-tight transition-all cursor-pointer ${
+              className={`flex items-center gap-2 px-3 py-1.5 min-h-10 md:min-h-8 whitespace-nowrap rounded-[2px] font-mono text-xs font-bold tracking-tight transition-all cursor-pointer ${
                 subTab === "tv"
                   ? "bg-primary text-primary-foreground shadow-sm"
                   : "text-muted-foreground hover:text-foreground hover:bg-muted/70 dark:hover:bg-zinc-800/60"
               }`}
             >
-              <Tv className="h-3.5 w-3.5" />
+              <Tv className="h-3.5 w-3.5 shrink-0" />
               <span>Controle da TV</span>
             </AppNavLink>
           </SystemTooltip>
@@ -379,17 +382,18 @@ export function CommercialSettingsPanel() {
           <SystemTooltip content="Etapas fora do pipeline e taxonomia de motivos de perda do CRM">
             <AppNavLink
               href={buildUrlWithSearchParams(settingsBasePath, { subtab: "taxonomy" })}
+              isActive={subTab === "taxonomy"}
               onNavigate={() => {
                 setSubTab("taxonomy");
                 setError(null);
               }}
-              className={`flex items-center gap-2 px-3 py-1.5 rounded-[2px] font-mono text-xs font-bold tracking-tight transition-all cursor-pointer ${
+              className={`flex items-center gap-2 px-3 py-1.5 min-h-10 md:min-h-8 whitespace-nowrap rounded-[2px] font-mono text-xs font-bold tracking-tight transition-all cursor-pointer ${
                 subTab === "taxonomy"
                   ? "bg-primary text-primary-foreground shadow-sm"
                   : "text-muted-foreground hover:text-foreground hover:bg-muted/70 dark:hover:bg-zinc-800/60"
               }`}
             >
-              <Sliders className="h-3.5 w-3.5" />
+              <Sliders className="h-3.5 w-3.5 shrink-0" />
               <span>Categorias & Etapas</span>
             </AppNavLink>
           </SystemTooltip>
@@ -434,7 +438,7 @@ export function CommercialSettingsPanel() {
                 type="button"
                 onClick={() => void saveAll("Parâmetros de SLA salvos com sucesso.")}
                 disabled={saving}
-                className="flex items-center gap-2 rounded-[2px] font-mono bg-primary px-4 py-2 text-xs font-bold text-primary-foreground shadow-sm hover:brightness-110 transition cursor-pointer disabled:opacity-50"
+                className="flex items-center gap-2 min-h-10 md:min-h-0 rounded-[2px] font-mono bg-primary px-4 py-2 text-xs font-bold text-primary-foreground shadow-sm hover:brightness-110 transition cursor-pointer disabled:opacity-50"
               >
                 <Save className="h-3.5 w-3.5" />
                 <span>{saving ? "Salvando..." : "Salvar parâmetros"}</span>
@@ -664,7 +668,7 @@ export function CommercialSettingsPanel() {
                 type="button"
                 onClick={() => void saveAll("Régua De-Para salva com sucesso.")}
                 disabled={saving}
-                className="flex items-center gap-2 rounded-[2px] font-mono bg-primary px-4 py-2 text-xs font-bold text-primary-foreground shadow-sm hover:brightness-110 transition cursor-pointer disabled:opacity-50"
+                className="flex items-center gap-2 min-h-10 md:min-h-0 rounded-[2px] font-mono bg-primary px-4 py-2 text-xs font-bold text-primary-foreground shadow-sm hover:brightness-110 transition cursor-pointer disabled:opacity-50"
               >
                 <Save className="h-3.5 w-3.5" />
                 <span>{saving ? "Salvando..." : "Salvar régua"}</span>
@@ -946,14 +950,14 @@ export function CommercialSettingsPanel() {
                 Gerencie quais módulos aparecem no BI TV, o tempo de rotação e envie avisos ao vivo.
               </p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <SystemTooltip content="Abrir o cockpit e semáforo da TV em visualização dedicada">
                 <AppNavLink
                   href={buildAppRoutePath("commercialBi")}
                   onNavigate={() => setActiveView("commercialBi")}
-                  className="flex items-center gap-1.5 rounded-[2px] font-mono border border-border/80 bg-card px-3.5 py-2 text-xs font-bold text-foreground hover:bg-muted transition cursor-pointer dark:border-zinc-800 dark:bg-zinc-900"
+                  className="flex items-center gap-1.5 min-h-10 md:min-h-0 whitespace-nowrap rounded-[2px] font-mono border border-border/80 bg-card px-3.5 py-2 text-xs font-bold text-foreground hover:bg-muted transition cursor-pointer dark:border-zinc-800 dark:bg-zinc-900"
                 >
-                  <ExternalLink className="h-3.5 w-3.5 text-muted-foreground" />
+                  <ExternalLink className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
                   <span>Abrir BI TV</span>
                 </AppNavLink>
               </SystemTooltip>
@@ -963,9 +967,9 @@ export function CommercialSettingsPanel() {
                   type="button"
                   onClick={() => void saveAll("Configurações do BI TV aplicadas com sucesso.")}
                   disabled={saving}
-                  className="flex items-center gap-1.5 rounded-[2px] font-mono bg-primary px-4 py-2 text-xs font-bold text-primary-foreground shadow-sm hover:brightness-110 transition cursor-pointer disabled:opacity-50"
+                  className="flex items-center gap-1.5 min-h-10 md:min-h-0 whitespace-nowrap rounded-[2px] font-mono bg-primary px-4 py-2 text-xs font-bold text-primary-foreground shadow-sm hover:brightness-110 transition cursor-pointer disabled:opacity-50"
                 >
-                  <Check className="h-4 w-4" />
+                  <Check className="h-4 w-4 shrink-0" />
                   <span>{saving ? "Salvando..." : "Aplicar configurações"}</span>
                 </button>
               </SystemTooltip>
@@ -1275,7 +1279,7 @@ export function CommercialSettingsPanel() {
                 type="button"
                 onClick={() => void saveAll("Categorias e etapas salvas com sucesso.")}
                 disabled={saving}
-                className="flex items-center gap-2 rounded-[2px] font-mono bg-primary px-4 py-2 text-xs font-bold text-primary-foreground shadow-sm hover:brightness-110 transition cursor-pointer disabled:opacity-50"
+                className="flex items-center gap-2 min-h-10 md:min-h-0 rounded-[2px] font-mono bg-primary px-4 py-2 text-xs font-bold text-primary-foreground shadow-sm hover:brightness-110 transition cursor-pointer disabled:opacity-50"
               >
                 <Save className="h-3.5 w-3.5" />
                 <span>{saving ? "Salvando..." : "Salvar alterações"}</span>
@@ -1346,7 +1350,7 @@ export function CommercialSettingsPanel() {
                   Agrupe motivos cadastrados no CRM para o ranking executivo do War Room.
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <SystemTooltip content="Preencher o editor com as 5 categorias e os 26 motivos reais mapeados do CRM Tecfag">
                   <button
                     type="button"
@@ -1359,9 +1363,9 @@ export function CommercialSettingsPanel() {
                         };
                       });
                     }}
-                    className="flex items-center gap-1.5 rounded-[2px] font-mono border border-border/80 bg-background px-3 py-1.5 text-xs font-bold text-muted-foreground hover:text-foreground hover:bg-muted transition cursor-pointer dark:border-zinc-800 dark:bg-zinc-900"
+                    className="flex items-center gap-1.5 min-h-9 md:min-h-0 rounded-[2px] font-mono border border-border/80 bg-background px-3 py-1.5 text-xs font-bold text-muted-foreground hover:text-foreground hover:bg-muted transition cursor-pointer dark:border-zinc-800 dark:bg-zinc-900"
                   >
-                    <RotateCcw className="h-3.5 w-3.5 text-primary" />
+                    <RotateCcw className="h-3.5 w-3.5 text-primary shrink-0" />
                     <span>Restaurar 5 Categorias Oficiais</span>
                   </button>
                 </SystemTooltip>
@@ -1379,9 +1383,9 @@ export function CommercialSettingsPanel() {
                       };
                     });
                   }}
-                  className="flex items-center gap-1.5 rounded-[2px] font-mono border border-border/80 bg-background px-3 py-1.5 text-xs font-bold text-primary hover:bg-muted transition cursor-pointer dark:border-zinc-800 dark:bg-zinc-900"
+                  className="flex items-center gap-1.5 min-h-9 md:min-h-0 rounded-[2px] font-mono border border-border/80 bg-background px-3 py-1.5 text-xs font-bold text-primary hover:bg-muted transition cursor-pointer dark:border-zinc-800 dark:bg-zinc-900"
                 >
-                  <Plus className="h-3.5 w-3.5" />
+                  <Plus className="h-3.5 w-3.5 shrink-0" />
                   <span>Adicionar categoria</span>
                 </button>
               </div>
@@ -1444,7 +1448,7 @@ export function CommercialSettingsPanel() {
                             };
                           });
                         }}
-                        className="rounded-[2px] border border-destructive/20 p-2 text-destructive hover:bg-destructive/10 transition cursor-pointer dark:border-destructive/30"
+                        className="min-h-10 min-w-10 md:min-h-0 md:min-w-0 flex items-center justify-center rounded-[2px] border border-destructive/20 p-2 text-destructive hover:bg-destructive/10 transition cursor-pointer dark:border-destructive/30"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>

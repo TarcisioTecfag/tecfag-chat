@@ -1,10 +1,20 @@
 import React, { useState } from "react";
 import { Phone, Clock, MessageSquare, ShieldAlert, Save, Check } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useChat } from "@/hooks/useChatState";
+import { getAiPersona } from "@/lib/ai-persona";
 
 export function ConfiguracaoTab() {
+  const { tenant } = useChat();
+  const persona = getAiPersona(tenant || "valem");
+  const artA = persona.gender === "male" ? "o" : "a";
+  const prepDa = persona.gender === "male" ? "do" : "da";
+  const prepPela = persona.gender === "male" ? "pelo" : "pela";
+
   const [twilioNumber, setTwilioNumber] = useState("+55 14 398-0186");
-  const [greeting, setGreeting] = useState("Olá, boa tarde! Aqui é a Valentina da Valem Válvulas e Embalagens. Tudo bem com você?");
+  const [greeting, setGreeting] = useState(
+    () => `Olá, boa tarde! Aqui é ${artA} ${persona.name} da ${persona.company}. Tudo bem com você?`,
+  );
   const [maxDuration, setMaxDuration] = useState("10");
   const [autoWhatsappFollowup, setAutoWhatsappFollowup] = useState(true);
   const [saved, setSaved] = useState(false);
@@ -16,15 +26,15 @@ export function ConfiguracaoTab() {
 
   return (
     <div className="flex flex-col gap-6 w-full">
-      <div className="bg-card border border-border rounded-2xl p-5 shadow-soft flex items-center justify-between">
+      <div className="bg-card border border-border rounded-2xl p-5 shadow-soft flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="text-base font-bold text-foreground">Configurações do Agente de Voz (Valentina)</h3>
+          <h3 className="text-base font-bold text-foreground">Configurações do Agente de Voz ({persona.name})</h3>
           <p className="text-xs text-muted-foreground mt-0.5">Ajuste os parâmetros operacionais da IA para chamadas telefônicas via Twilio.</p>
         </div>
 
         <button 
           onClick={handleSave}
-          className="flex items-center gap-1.5 px-4 py-2 bg-primary hover:opacity-90 text-primary-foreground rounded-xl text-xs font-semibold shadow-soft transition cursor-pointer"
+          className="min-h-10 md:min-h-0 flex items-center gap-1.5 px-4 py-2 bg-primary hover:opacity-90 text-primary-foreground rounded-xl text-xs font-semibold shadow-soft transition cursor-pointer"
         >
           {saved ? <Check className="w-4 h-4 text-emerald-300" /> : <Save className="w-4 h-4" />}
           {saved ? "Salvo com sucesso!" : "Salvar Alterações"}
@@ -39,7 +49,7 @@ export function ConfiguracaoTab() {
             <Phone className="w-4 h-4 text-primary" />
             Número de Telefone Ativo
           </div>
-          <p className="text-xs text-muted-foreground">Número da linha Twilio conectada ao Webhook de atendimento da Valentina.</p>
+          <p className="text-xs text-muted-foreground">Número da linha Twilio conectada ao Webhook de atendimento {prepDa} {persona.name}.</p>
           <input 
             type="text"
             value={twilioNumber}
@@ -78,7 +88,7 @@ export function ConfiguracaoTab() {
           <MessageSquare className="w-4 h-4 text-emerald-500" />
           Saudação Inicial (Script Falado)
         </div>
-        <p className="text-xs text-muted-foreground">Primeira frase falada pela Valentina imediatamente após o cliente atender.</p>
+        <p className="text-xs text-muted-foreground">Primeira frase falada {prepPela} {persona.name} imediatamente após o cliente atender.</p>
         <textarea 
           rows={3}
           value={greeting}

@@ -656,7 +656,70 @@ export const SdrKanbanBoard = React.memo(function SdrKanbanBoard({
 
   return (
     <div className="relative flex flex-col flex-1 h-full min-h-0 shrink-0 sdr-enter">
-      {/* ── INDICADOR DISCRETO ESQUERDO ── */}
+      {/* ── FAIXA DE NAVEGAÇÃO OFFSCREEN NO MOBILE (< sm) — SEM SOBREPOR CARDS ── */}
+      {(offscreenIndicators.left || offscreenIndicators.right) && (
+        <div className="sm:hidden flex items-center justify-between gap-2 pb-1.5 shrink-0">
+          {offscreenIndicators.left ? (
+            <button
+              type="button"
+              data-no-pan="true"
+              aria-label={`Rolar para ${offscreenIndicators.left.targetColumnLabel} (${offscreenIndicators.left.targetCount})`}
+              onClick={() =>
+                offscreenIndicators.left &&
+                handleScrollToColumn("left", offscreenIndicators.left.targetColumnKey)
+              }
+              className="min-h-9 px-2.5 py-1 rounded-xl bg-card border border-border/90 hover:border-primary/60 shadow-2xs flex items-center gap-1.5 text-[10px] font-bold text-foreground active:scale-95 transition cursor-pointer max-w-[48%]"
+            >
+              <ChevronLeft className="h-3.5 w-3.5 text-primary shrink-0" />
+              <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded-full bg-primary text-primary-foreground leading-none shrink-0">
+                {offscreenIndicators.left.targetCount}
+              </span>
+              <span className="truncate uppercase tracking-wide text-muted-foreground">
+                {offscreenIndicators.left.targetColumnLabel}
+              </span>
+            </button>
+          ) : (
+            <span />
+          )}
+
+          {offscreenIndicators.right ? (
+            <button
+              type="button"
+              data-no-pan="true"
+              aria-label={`Rolar para ${offscreenIndicators.right.targetColumnLabel} (${offscreenIndicators.right.targetCount})`}
+              onClick={() =>
+                offscreenIndicators.right &&
+                handleScrollToColumn("right", offscreenIndicators.right.targetColumnKey)
+              }
+              className={`min-h-9 px-2.5 py-1 rounded-xl bg-card border shadow-2xs flex items-center gap-1.5 text-[10px] font-bold text-foreground active:scale-95 transition cursor-pointer max-w-[48%] ml-auto ${
+                hasNewRightArrival
+                  ? "border-primary ring-1 ring-primary/30"
+                  : "border-border/90 hover:border-primary/60"
+              }`}
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full shrink-0 ${
+                  hasNewRightArrival ? "bg-primary animate-ping" : ""
+                }`}
+                style={{
+                  backgroundColor: hasNewRightArrival
+                    ? undefined
+                    : offscreenIndicators.right.accentColor,
+                }}
+              />
+              <span className="truncate uppercase tracking-wide text-muted-foreground">
+                {offscreenIndicators.right.targetColumnLabel}
+              </span>
+              <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded-full bg-primary text-primary-foreground leading-none shrink-0">
+                {offscreenIndicators.right.targetCount}
+              </span>
+              <ChevronRight className="h-3.5 w-3.5 text-primary shrink-0" />
+            </button>
+          ) : null}
+        </div>
+      )}
+
+      {/* ── INDICADOR DISCRETO ESQUERDO (DESKTOP >= sm) ── */}
       <AnimatePresence>
       {offscreenIndicators.left && (
         <motion.div
@@ -665,7 +728,7 @@ export const SdrKanbanBoard = React.memo(function SdrKanbanBoard({
           animate={{ opacity: 1, x: 0, scale: 1 }}
           exit={{ opacity: 0, x: -10, scale: 0.94 }}
           transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-          className="pointer-events-none absolute left-1.5 sm:left-2 top-11 sm:top-1/2 sm:-translate-y-1/2 z-20"
+          className="hidden sm:block pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 z-20"
         >
           <SystemTooltip
             content={`${offscreenIndicators.left.targetCount} atendimento(s) em ${offscreenIndicators.left.targetColumnLabel} — Clique para rolar`}
@@ -692,7 +755,7 @@ export const SdrKanbanBoard = React.memo(function SdrKanbanBoard({
       )}
       </AnimatePresence>
 
-      {/* ── INDICADOR DISCRETO DIREITO ── */}
+      {/* ── INDICADOR DISCRETO DIREITO (DESKTOP >= sm) ── */}
       <AnimatePresence>
       {offscreenIndicators.right && (
         <motion.div
@@ -701,7 +764,7 @@ export const SdrKanbanBoard = React.memo(function SdrKanbanBoard({
           animate={{ opacity: 1, x: 0, scale: 1 }}
           exit={{ opacity: 0, x: 10, scale: 0.94 }}
           transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-          className="pointer-events-none absolute right-1.5 sm:right-2 top-11 sm:top-1/2 sm:-translate-y-1/2 z-20"
+          className="hidden sm:block pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 z-20"
         >
           <SystemTooltip
             content={

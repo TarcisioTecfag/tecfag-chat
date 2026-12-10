@@ -189,12 +189,12 @@ export function AttributionAndDeparaSubtab({
   return (
     <div className="space-y-4 pb-6">
       {/* Faixa explicativa clara */}
-      <div className="rounded-2xl border border-border bg-card p-4 flex flex-wrap items-start justify-between gap-3">
-        <div className="flex items-start gap-3 min-w-0 flex-1">
+      <div className="rounded-2xl border border-border bg-card p-4 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+        <div className="flex items-start gap-3 min-w-0 w-full sm:flex-1">
           <div className="h-9 w-9 rounded-xl bg-primary/10 text-primary border border-primary/20 flex items-center justify-center shrink-0">
             <GitMerge className="h-4 w-4" />
           </div>
-          <div className="space-y-1 min-w-0">
+          <div className="space-y-1 min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-xs font-extrabold text-foreground">
                 Campanhas &amp; Duplicidades (RD Marketing × WhatsApp)
@@ -235,9 +235,9 @@ export function AttributionAndDeparaSubtab({
               { subtab: "settings", section: "attribution_depara" },
             )}
             onNavigate={onOpenSettings}
-            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl border border-border bg-muted/30 hover:bg-muted text-xs font-bold text-foreground transition cursor-pointer shrink-0"
+            className="w-full sm:w-auto min-h-10 md:min-h-8 px-3.5 rounded-xl border border-border bg-muted/30 hover:bg-muted text-xs font-bold text-foreground transition cursor-pointer shrink-0 inline-flex items-center justify-center gap-1.5"
           >
-            <Settings2 className="h-3.5 w-3.5 text-primary" />
+            <Settings2 className="h-3.5 w-3.5 text-primary shrink-0" />
             <span>Configurar Regras &amp; De-Para</span>
           </AppNavLink>
         </SystemTooltip>
@@ -273,9 +273,10 @@ export function AttributionAndDeparaSubtab({
           <SystemTooltip content="Recarregar fila de revisão RD × WhatsApp">
             <button
               type="button"
+              aria-label="Recarregar fila de revisão RD × WhatsApp"
               onClick={() => void fetchPending()}
               disabled={loadingPending}
-              className="p-1.5 rounded-xl border border-border bg-card hover:bg-muted text-muted-foreground hover:text-foreground transition cursor-pointer disabled:opacity-50"
+              className="min-h-9 min-w-9 md:min-h-7 md:min-w-7 p-1.5 inline-flex items-center justify-center rounded-xl border border-border bg-card hover:bg-muted text-muted-foreground hover:text-foreground transition cursor-pointer disabled:opacity-50"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loadingPending ? "animate-spin" : ""}`} />
             </button>
@@ -455,9 +456,9 @@ export function AttributionAndDeparaSubtab({
                         <button
                           type="button"
                           onClick={() => setInspectAuditId(item.id)}
-                          className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold shadow-xs transition cursor-pointer"
+                          className="inline-flex items-center justify-center gap-1.5 min-h-10 md:min-h-8 px-3.5 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold shadow-xs transition cursor-pointer"
                         >
-                          <Eye className="h-3.5 w-3.5" />
+                          <Eye className="h-3.5 w-3.5 shrink-0" />
                           <span>
                             {hasRdCandidate
                               ? "Analisar Caso (Chat + Card)"
@@ -474,7 +475,7 @@ export function AttributionAndDeparaSubtab({
                           setReviewNotes((prev) => ({ ...prev, [item.id]: e.target.value }))
                         }
                         placeholder="Observação opcional..."
-                        className="flex-1 min-w-[180px] h-8 rounded-xl border border-border bg-card px-3 text-xs text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-60"
+                        className="w-full sm:w-auto flex-1 min-w-[180px] h-10 md:h-8 rounded-xl border border-border bg-card px-3 text-xs text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-60"
                       />
 
                       {hasRdCandidate && (
@@ -489,7 +490,7 @@ export function AttributionAndDeparaSubtab({
                             type="button"
                             disabled={!canManage || busy}
                             onClick={() => void handleResolvePending(item, "approve")}
-                            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl border border-primary/35 bg-primary/10 hover:bg-primary/15 text-primary text-xs font-bold transition cursor-pointer disabled:opacity-50"
+                            className="inline-flex items-center justify-center gap-1.5 min-h-10 md:min-h-8 px-3 rounded-xl border border-primary/35 bg-primary/10 hover:bg-primary/15 text-primary text-xs font-bold transition cursor-pointer disabled:opacity-50"
                           >
                             {busy ? (
                               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -513,7 +514,7 @@ export function AttributionAndDeparaSubtab({
                             type="button"
                             disabled={!canManage || busy}
                             onClick={() => void handleResolvePending(item, "apply_phrase_only")}
-                            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl border border-border bg-card hover:bg-muted text-foreground text-xs font-bold transition cursor-pointer disabled:opacity-50"
+                            className="inline-flex items-center justify-center gap-1.5 min-h-10 md:min-h-8 px-3 rounded-xl border border-border bg-card hover:bg-muted text-foreground text-xs font-bold transition cursor-pointer disabled:opacity-50"
                           >
                             <Tag className="h-3.5 w-3.5 text-muted-foreground" />
                             <span>Só Campanha da Frase</span>
@@ -532,7 +533,7 @@ export function AttributionAndDeparaSubtab({
                           type="button"
                           disabled={!canManage || busy}
                           onClick={() => void handleResolvePending(item, "reject")}
-                          className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl border border-border bg-card hover:border-destructive/40 hover:bg-destructive/10 text-muted-foreground hover:text-destructive text-xs font-bold transition cursor-pointer disabled:opacity-50"
+                          className="inline-flex items-center justify-center gap-1.5 min-h-10 md:min-h-8 px-3 rounded-xl border border-border bg-card hover:border-destructive/40 hover:bg-destructive/10 text-muted-foreground hover:text-destructive text-xs font-bold transition cursor-pointer disabled:opacity-50"
                         >
                           <XCircle className="h-3.5 w-3.5" />
                           <span>Descartar</span>
@@ -563,9 +564,9 @@ export function AttributionAndDeparaSubtab({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative">
-              <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
+          <div className="w-full sm:w-auto flex flex-wrap items-center gap-2">
+            <div className="relative w-full sm:w-52">
+              <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={auditSearch}
@@ -574,7 +575,8 @@ export function AttributionAndDeparaSubtab({
                   setAuditOffset(0);
                 }}
                 placeholder="Buscar contato, telefone, campanha..."
-                className="h-8 pl-8 pr-3 w-52 rounded-xl border border-border bg-background text-xs text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 focus:ring-primary/30"
+                aria-label="Buscar histórico de atribuição"
+                className="h-10 md:h-8 pl-8 pr-3 w-full rounded-xl border border-border bg-background text-xs text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 focus:ring-primary/30"
               />
             </div>
 
@@ -585,7 +587,7 @@ export function AttributionAndDeparaSubtab({
                 setAuditOffset(0);
               }}
             >
-              <SelectTrigger className="h-8 w-44 text-xs rounded-xl">
+              <SelectTrigger className="h-10 md:h-8 flex-1 sm:flex-initial sm:w-44 text-xs rounded-xl">
                 <SelectValue placeholder="Filtrar status" />
               </SelectTrigger>
               <SelectContent>
@@ -623,7 +625,7 @@ export function AttributionAndDeparaSubtab({
                 setAuditOffset(0);
               }}
             >
-              <SelectTrigger className="h-8 w-44 text-xs rounded-xl">
+              <SelectTrigger className="h-10 md:h-8 flex-1 sm:flex-initial sm:w-44 text-xs rounded-xl">
                 <SelectValue placeholder="Filtrar origem" />
               </SelectTrigger>
               <SelectContent>
@@ -648,9 +650,10 @@ export function AttributionAndDeparaSubtab({
             <SystemTooltip content="Atualizar tabela de histórico">
               <button
                 type="button"
+                aria-label="Atualizar histórico de atribuição"
                 onClick={() => void fetchAudits()}
                 disabled={loadingAudits}
-                className="p-1.5 rounded-xl border border-border bg-card hover:bg-muted text-muted-foreground hover:text-foreground transition cursor-pointer disabled:opacity-50"
+                className="min-h-10 min-w-10 md:min-h-8 md:min-w-8 p-1.5 inline-flex items-center justify-center rounded-xl border border-border bg-card hover:bg-muted text-muted-foreground hover:text-foreground transition cursor-pointer disabled:opacity-50"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${loadingAudits ? "animate-spin" : ""}`} />
               </button>
@@ -658,7 +661,7 @@ export function AttributionAndDeparaSubtab({
           </div>
         </div>
 
-        <div className="overflow-x-auto scrollbar-none">
+        <div>
           {loadingAudits ? (
             <div className="py-10 flex items-center justify-center gap-2 text-xs text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin text-primary" />
@@ -669,19 +672,9 @@ export function AttributionAndDeparaSubtab({
               Nenhum registro encontrado com os filtros atuais.
             </div>
           ) : (
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-line bg-muted/30 text-[10px] font-extrabold uppercase tracking-wide text-muted-foreground">
-                  <th className="px-3.5 py-2.5">Data / Hora</th>
-                  <th className="px-3.5 py-2.5">Resultado</th>
-                  <th className="px-3.5 py-2.5">Como chegou</th>
-                  <th className="px-3.5 py-2.5">Contato / Card</th>
-                  <th className="px-3.5 py-2.5">Campanha &amp; Fonte Aplicadas</th>
-                  <th className="px-3.5 py-2.5">Confiança</th>
-                  <th className="px-3.5 py-2.5 text-right">Ação</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-line text-xs">
+            <>
+              {/* Cards mobile empilhados (< md) */}
+              <div className="md:hidden divide-y divide-line">
                 {audits.map((row) => {
                   const st = formatAttributionStatusMeta(row.status);
                   const appliedCampaign =
@@ -695,62 +688,156 @@ export function AttributionAndDeparaSubtab({
                     null;
 
                   return (
-                    <tr key={row.id} className="hover:bg-muted/20 transition-colors">
-                      <td className="px-3.5 py-2.5 whitespace-nowrap text-[11px] text-muted-foreground tabular-nums">
-                        {formatDateTimeBr(row.createdAt)}
-                      </td>
-                      <td className="px-3.5 py-2.5 whitespace-nowrap">
-                        <span
-                          className={`inline-flex px-2 py-0.5 rounded-md border text-[10px] font-bold ${st.className}`}
-                        >
-                          {st.label}
+                    <div key={row.id} className="p-3.5 space-y-2.5 bg-card">
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`inline-flex px-2 py-0.5 rounded-md border text-[10px] font-bold ${st.className}`}
+                          >
+                            {st.label}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-md bg-muted/50 border border-border text-[10px] font-semibold text-foreground">
+                            {formatAttributionDirectionLabel(row.direction)}
+                          </span>
+                        </div>
+                        <span className="text-[10px] text-muted-foreground tabular-nums">
+                          {formatDateTimeBr(row.createdAt)}
                         </span>
-                      </td>
-                      <td className="px-3.5 py-2.5 whitespace-nowrap text-[11px] font-medium text-foreground">
-                        {formatAttributionDirectionLabel(row.direction)}
-                      </td>
-                      <td className="px-3.5 py-2.5 max-w-[260px]">
-                        <p className="font-bold text-foreground truncate">
+                      </div>
+
+                      <div className="space-y-0.5">
+                        <p className="text-xs font-extrabold text-foreground break-words">
                           {row.winnerContactName || row.waPushName || row.winnerContactId || "—"}
                         </p>
-                        <p className="text-[10px] text-muted-foreground truncate">
+                        <p className="text-[11px] text-muted-foreground break-words">
                           {row.winnerDealTitle || row.winnerDealId || "Sem card vinculado"}
                           {row.loserDealId ? " · Duplicata unificada" : ""}
                         </p>
-                      </td>
-                      <td className="px-3.5 py-2.5 max-w-[260px]">
-                        <p className="font-semibold text-foreground truncate">{appliedCampaign}</p>
-                        {appliedSource && (
-                          <p className="text-[10px] text-muted-foreground truncate">
-                            Fonte: {appliedSource}
+                      </div>
+
+                      <div className="rounded-xl border border-border/70 bg-muted/20 px-3 py-2 flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <span className="block text-[9px] font-extrabold uppercase tracking-wider text-muted-foreground">
+                            Campanha &amp; Fonte
+                          </span>
+                          <p className="text-xs font-bold text-foreground break-words mt-0.5">
+                            {appliedCampaign}
                           </p>
-                        )}
-                      </td>
-                      <td className="px-3.5 py-2.5 whitespace-nowrap font-bold tabular-nums text-[11px]">
-                        {formatConfidencePct(row.confidenceScore)}
-                      </td>
-                      <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
-                        <SystemTooltip content="Abrir análise completa lado a lado: conversa do WhatsApp, cards do CRM, UTMs e justificativa do match">
-                          <button
-                            type="button"
-                            onClick={() => setInspectAuditId(row.id)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-border bg-card hover:bg-muted text-[11px] font-bold text-foreground transition cursor-pointer"
-                          >
-                            <Eye className="h-3 w-3 text-muted-foreground" />
-                            <span>Analisar</span>
-                          </button>
-                        </SystemTooltip>
-                      </td>
-                    </tr>
+                          {appliedSource && (
+                            <p className="text-[10px] text-muted-foreground break-words">
+                              Fonte: {appliedSource}
+                            </p>
+                          )}
+                        </div>
+                        <div className="text-right shrink-0">
+                          <span className="block text-[9px] font-extrabold uppercase tracking-wider text-muted-foreground">
+                            Confiança
+                          </span>
+                          <span className="text-xs font-extrabold text-foreground tabular-nums">
+                            {formatConfidencePct(row.confidenceScore)}
+                          </span>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setInspectAuditId(row.id)}
+                        className="w-full min-h-10 px-3 rounded-xl border border-border bg-muted/30 hover:bg-muted text-xs font-bold text-foreground inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
+                      >
+                        <Eye className="h-3.5 w-3.5 text-primary shrink-0" />
+                        <span>Analisar / Inspecionar</span>
+                      </button>
+                    </div>
                   );
                 })}
-              </tbody>
-            </table>
+              </div>
+
+              {/* Tabela completa desktop (>= md) */}
+              <div className="hidden md:block overflow-x-auto scrollbar-none">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-line bg-muted/30 text-[10px] font-extrabold uppercase tracking-wide text-muted-foreground">
+                      <th className="px-3.5 py-2.5">Data / Hora</th>
+                      <th className="px-3.5 py-2.5">Resultado</th>
+                      <th className="px-3.5 py-2.5">Como chegou</th>
+                      <th className="px-3.5 py-2.5">Contato / Card</th>
+                      <th className="px-3.5 py-2.5">Campanha &amp; Fonte Aplicadas</th>
+                      <th className="px-3.5 py-2.5">Confiança</th>
+                      <th className="px-3.5 py-2.5 text-right">Ação</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-line text-xs">
+                    {audits.map((row) => {
+                      const st = formatAttributionStatusMeta(row.status);
+                      const appliedCampaign =
+                        (row.appliedAttribution?.campaign as string) ||
+                        (row.appliedAttribution?.utmCampaign as string) ||
+                        row.rulePrimaryCampaign ||
+                        "—";
+                      const appliedSource =
+                        (row.appliedAttribution?.source as string) ||
+                        (row.appliedAttribution?.utmSource as string) ||
+                        null;
+
+                      return (
+                        <tr key={row.id} className="hover:bg-muted/20 transition-colors">
+                          <td className="px-3.5 py-2.5 whitespace-nowrap text-[11px] text-muted-foreground tabular-nums">
+                            {formatDateTimeBr(row.createdAt)}
+                          </td>
+                          <td className="px-3.5 py-2.5 whitespace-nowrap">
+                            <span
+                              className={`inline-flex px-2 py-0.5 rounded-md border text-[10px] font-bold ${st.className}`}
+                            >
+                              {st.label}
+                            </span>
+                          </td>
+                          <td className="px-3.5 py-2.5 whitespace-nowrap text-[11px] font-medium text-foreground">
+                            {formatAttributionDirectionLabel(row.direction)}
+                          </td>
+                          <td className="px-3.5 py-2.5 max-w-[260px]">
+                            <p className="font-bold text-foreground truncate">
+                              {row.winnerContactName || row.waPushName || row.winnerContactId || "—"}
+                            </p>
+                            <p className="text-[10px] text-muted-foreground truncate">
+                              {row.winnerDealTitle || row.winnerDealId || "Sem card vinculado"}
+                              {row.loserDealId ? " · Duplicata unificada" : ""}
+                            </p>
+                          </td>
+                          <td className="px-3.5 py-2.5 max-w-[260px]">
+                            <p className="font-semibold text-foreground truncate">{appliedCampaign}</p>
+                            {appliedSource && (
+                              <p className="text-[10px] text-muted-foreground truncate">
+                                Fonte: {appliedSource}
+                              </p>
+                            )}
+                          </td>
+                          <td className="px-3.5 py-2.5 whitespace-nowrap font-bold tabular-nums text-[11px]">
+                            {formatConfidencePct(row.confidenceScore)}
+                          </td>
+                          <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
+                            <SystemTooltip content="Abrir análise completa lado a lado: conversa do WhatsApp, cards do CRM, UTMs e justificativa do match">
+                              <button
+                                type="button"
+                                onClick={() => setInspectAuditId(row.id)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-border bg-card hover:bg-muted text-[11px] font-bold text-foreground transition cursor-pointer"
+                              >
+                                <Eye className="h-3 w-3 text-muted-foreground" />
+                                <span>Analisar</span>
+                              </button>
+                            </SystemTooltip>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </div>
 
         {auditsTotal > AUDIT_PAGE_SIZE && (
-          <div className="px-4 py-2.5 border-t border-line flex items-center justify-between text-xs text-muted-foreground">
+          <div className="px-4 py-2.5 border-t border-line flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
             <span>
               Página {currentPage} de {totalPages} ({auditsTotal.toLocaleString("pt-BR")} registros)
             </span>
@@ -759,7 +846,7 @@ export function AttributionAndDeparaSubtab({
                 type="button"
                 disabled={auditOffset === 0}
                 onClick={() => setAuditOffset((o) => Math.max(0, o - AUDIT_PAGE_SIZE))}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-border bg-card hover:bg-muted text-foreground font-semibold disabled:opacity-40 cursor-pointer"
+                className="min-h-9 md:min-h-7 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-border bg-card hover:bg-muted text-foreground font-semibold disabled:opacity-40 cursor-pointer"
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
                 Anterior
@@ -768,7 +855,7 @@ export function AttributionAndDeparaSubtab({
                 type="button"
                 disabled={auditOffset + AUDIT_PAGE_SIZE >= auditsTotal}
                 onClick={() => setAuditOffset((o) => o + AUDIT_PAGE_SIZE)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-border bg-card hover:bg-muted text-foreground font-semibold disabled:opacity-40 cursor-pointer"
+                className="min-h-9 md:min-h-7 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-border bg-card hover:bg-muted text-foreground font-semibold disabled:opacity-40 cursor-pointer"
               >
                 Próxima
                 <ChevronRight className="h-3.5 w-3.5" />

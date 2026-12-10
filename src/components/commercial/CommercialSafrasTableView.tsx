@@ -158,20 +158,24 @@ function CohortAutonomousTvOverlay({
   );
 
   const getDistanceForX = useCallback((pathEl: SVGPathElement, targetX: number): number => {
-    const totalLen = pathEl.getTotalLength();
-    if (totalLen <= 0) return 0;
-    let low = 0;
-    let high = totalLen;
-    for (let step = 0; step < 14; step++) {
-      const mid = (low + high) / 2;
-      const pt = pathEl.getPointAtLength(mid);
-      if (pt.x < targetX) {
-        low = mid;
-      } else {
-        high = mid;
+    try {
+      const totalLen = pathEl.getTotalLength();
+      if (!Number.isFinite(totalLen) || totalLen <= 0) return 0;
+      let low = 0;
+      let high = totalLen;
+      for (let step = 0; step < 14; step++) {
+        const mid = (low + high) / 2;
+        const pt = pathEl.getPointAtLength(mid);
+        if (pt && typeof pt.x === "number" && pt.x < targetX) {
+          low = mid;
+        } else {
+          high = mid;
+        }
       }
+      return (low + high) / 2;
+    } catch {
+      return 0;
     }
-    return (low + high) / 2;
   }, []);
 
   // Pré-calcula a tabela de lookup de trajetórias para cada tier (executado UMA ÚNICA VEZ por mudança de dados/layout)
@@ -179,8 +183,11 @@ function CohortAutonomousTvOverlay({
     if (!chartWrapperRef.current) return;
 
     visibleTiers.forEach((tier) => {
-      const points = sortedPointsMap[tier.index];
-      if (!points || points.length < 2) return;
+      const points = (sortedPointsMap[tier.index] || []).filter(
+        (pt): pt is TVPointData =>
+          Boolean(pt) && typeof pt.x === "number" && typeof pt.y === "number",
+      );
+      if (points.length < 2) return;
 
       const pathEl = getPathForColor(tier.color);
       const tierSegments: { x: number; y: number }[][] = [];
@@ -188,20 +195,28 @@ function CohortAutonomousTvOverlay({
       for (let s = 0; s < points.length - 1; s++) {
         const pStart = points[s];
         const pEnd = points[s + 1];
+        if (!pStart || !pEnd) continue;
         const segmentSamples: { x: number; y: number }[] = [];
         const numSamples = 60;
 
         if (pathEl) {
-          const dStart = getDistanceForX(pathEl, pStart.x);
-          const dEnd = getDistanceForX(pathEl, pEnd.x);
+          try {
+            const dStart = getDistanceForX(pathEl, pStart.x);
+            const dEnd = getDistanceForX(pathEl, pEnd.x);
 
-          for (let k = 0; k < numSamples; k++) {
-            const frac = k / (numSamples - 1);
-            const dist = dStart + frac * (dEnd - dStart);
-            const pt = pathEl.getPointAtLength(dist);
-            segmentSamples.push({ x: pt.x, y: pt.y });
+            for (let k = 0; k < numSamples; k++) {
+              const frac = k / (numSamples - 1);
+              const dist = dStart + frac * (dEnd - dStart);
+              const pt = pathEl.getPointAtLength(dist);
+              if (pt && typeof pt.x === "number" && typeof pt.y === "number") {
+                segmentSamples.push({ x: pt.x, y: pt.y });
+              }
+            }
+          } catch {
+            // Fallback linear caso SVG path ainda não esteja pronto
           }
-        } else {
+        }
+        if (segmentSamples.length === 0) {
           for (let k = 0; k < numSamples; k++) {
             const frac = k / (numSamples - 1);
             segmentSamples.push({
@@ -244,24 +259,37 @@ function CohortAutonomousTvOverlay({
     const RESET_TIME = 1200;
 
     const tick = (now: number) => {
-      const elapsed = now - startTimeRef.current;
+      // requestAnimationFrame pode entregar timestamp anterior ao performance.now() do commit inicial;
+      // garante elapsed >= 0 para nunca gerar índice negativo (points[-1].x)!
+      const elapsed = Math.max(0, now - startTimeRef.current);
 
       visibleTiers.forEach((tier, tierRank) => {
         const pEl = particleRefs.current[tier.index];
         const samples = lookupTablesRef.current[tier.index];
-        const points = sortedPointsMap[tier.index];
-        if (!pEl || !points || points.length < 2) return;
+        const rawPoints = sortedPointsMap[tier.index];
+        const points = rawPoints
+          ? rawPoints.filter(
+              (pt): pt is TVPointData =>
+                Boolean(pt) && typeof pt.x === "number" && typeof pt.y === "number",
+            )
+          : [];
+        if (!pEl || points.length < 2) return;
 
         const numPoints = points.length;
         const forwardTime = (numPoints - 1) * SEGMENT_TIME + DWELL_TIME;
         const totalCycle = forwardTime + RESET_TIME;
+        if (totalCycle <= 0) return;
 
-        // Deslocamento escalonado (staggered) assíncrono entre as faixas
+        // Deslocamento escalonado (staggered) assíncrono entre as faixas (módulo sempre não-negativo)
         const staggerOffset = (tierRank * totalCycle) / Math.max(1, visibleTiers.length);
-        const localTime = (elapsed + staggerOffset) % totalCycle;
+        const localTime = (((elapsed + staggerOffset) % totalCycle) + totalCycle) % totalCycle;
 
-        let curX = points[0].x;
-        let curY = points[0].y;
+        const firstPt = points[0];
+        const lastPt = points[numPoints - 1];
+        if (!firstPt || !lastPt) return;
+
+        let curX = firstPt.x;
+        let curY = firstPt.y;
         let pOpacity = 1;
         let activeIdx = 0;
         let activeOpacity = 0;
@@ -269,17 +297,22 @@ function CohortAutonomousTvOverlay({
         let incomingOpacity = 0;
 
         if (localTime < (numPoints - 1) * SEGMENT_TIME) {
-          const segIdx = Math.floor(localTime / SEGMENT_TIME);
-          const timeInSeg = localTime % SEGMENT_TIME;
+          const segIdx = Math.min(
+            numPoints - 2,
+            Math.max(0, Math.floor(localTime / SEGMENT_TIME)),
+          );
+          const timeInSeg = Math.max(0, localTime - segIdx * SEGMENT_TIME);
+          const segStartPt = points[segIdx] || firstPt;
+          const segEndPt = points[segIdx + 1] || lastPt;
 
           if (timeInSeg < DWELL_TIME) {
-            curX = points[segIdx].x;
-            curY = points[segIdx].y;
+            curX = segStartPt.x;
+            curY = segStartPt.y;
             pOpacity = 1;
             activeIdx = segIdx;
             activeOpacity = 1;
           } else {
-            const travelProgress = (timeInSeg - DWELL_TIME) / TRAVEL_TIME;
+            const travelProgress = Math.min(1, Math.max(0, (timeInSeg - DWELL_TIME) / TRAVEL_TIME));
             const eased = travelProgress * travelProgress * (3 - 2 * travelProgress);
 
             const segSamples = samples?.[segIdx];
@@ -288,11 +321,12 @@ function CohortAutonomousTvOverlay({
                 segSamples.length - 1,
                 Math.max(0, Math.floor(eased * (segSamples.length - 1))),
               );
-              curX = segSamples[sampleIdx].x;
-              curY = segSamples[sampleIdx].y;
+              const samplePt = segSamples[sampleIdx];
+              curX = samplePt ? samplePt.x : segStartPt.x;
+              curY = samplePt ? samplePt.y : segStartPt.y;
             } else {
-              curX = points[segIdx].x + eased * (points[segIdx + 1].x - points[segIdx].x);
-              curY = points[segIdx].y + eased * (points[segIdx + 1].y - points[segIdx].y);
+              curX = segStartPt.x + eased * (segEndPt.x - segStartPt.x);
+              curY = segStartPt.y + eased * (segEndPt.y - segStartPt.y);
             }
 
             pOpacity = 1;
@@ -311,22 +345,22 @@ function CohortAutonomousTvOverlay({
             }
           }
         } else if (localTime < forwardTime) {
-          curX = points[numPoints - 1].x;
-          curY = points[numPoints - 1].y;
+          curX = lastPt.x;
+          curY = lastPt.y;
           pOpacity = 1;
           activeIdx = numPoints - 1;
           activeOpacity = 1;
         } else {
-          const resetProgress = (localTime - forwardTime) / RESET_TIME;
+          const resetProgress = Math.min(1, Math.max(0, (localTime - forwardTime) / RESET_TIME));
           if (resetProgress < 0.5) {
-            curX = points[numPoints - 1].x;
-            curY = points[numPoints - 1].y;
+            curX = lastPt.x;
+            curY = lastPt.y;
             pOpacity = 1 - resetProgress / 0.5;
             activeIdx = numPoints - 1;
             activeOpacity = Math.max(0, 1 - resetProgress / 0.35);
           } else {
-            curX = points[0].x;
-            curY = points[0].y;
+            curX = firstPt.x;
+            curY = firstPt.y;
             pOpacity = (resetProgress - 0.5) / 0.5;
             activeIdx = 0;
             activeOpacity = Math.max(0, (resetProgress - 0.65) / 0.35);
@@ -420,7 +454,10 @@ function CohortAutonomousTvOverlay({
 
       {/* 2. Mini Popups fixos ancorados diretamente nos pontos, ativados via GPU opacity */}
       {visibleTiers.map((tier) => {
-        const points = sortedPointsMap[tier.index] || [];
+        const points = (sortedPointsMap[tier.index] || []).filter(
+          (pt): pt is TVPointData =>
+            Boolean(pt) && typeof pt.x === "number" && typeof pt.y === "number",
+        );
         return points.map((pt) => {
           const isNearTop = pt.y < 65;
           return (
@@ -649,7 +686,7 @@ export const CommercialSafrasTableView = React.memo(function CommercialSafrasTab
   }, [data]);
 
   return (
-    <div className="w-full h-full flex flex-col justify-between overflow-hidden">
+    <div className="w-full h-auto md:h-full flex flex-col justify-start md:justify-between overflow-visible md:overflow-hidden gap-2 md:gap-0">
       {/* ─── 1. HEADER DO SLIDE 9: SAFRAS & RÉGUA DE-PARA ─── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 dark:border-zinc-800/80 pb-2 mb-1.5 shrink-0">
         <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
@@ -736,7 +773,7 @@ export const CommercialSafrasTableView = React.memo(function CommercialSafrasTab
                   ? "border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-500/60 dark:bg-blue-950/40 dark:text-blue-300 shadow-xs"
                   : "border-slate-200 bg-slate-100 text-slate-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400"
               }`}
-              title={
+              aria-label={
                 isTvModeActive
                   ? "Pausar rastreador autônomo da TV"
                   : "Ativar rastreador autônomo da TV"
@@ -753,7 +790,7 @@ export const CommercialSafrasTableView = React.memo(function CommercialSafrasTab
                 whileTap={{ scale: 0.92 }}
                 onClick={onFullscreen}
                 className="rounded-[2px] border border-slate-200 bg-slate-100 text-slate-500 hover:bg-slate-200 hover:text-slate-900 dark:border-zinc-800 dark:bg-zinc-900 p-1 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white transition-colors cursor-pointer"
-                title="Expandir tela cheia"
+                aria-label="Expandir tela cheia"
               >
                 <Maximize2 className="h-3.5 w-3.5" />
               </motion.button>
@@ -810,9 +847,9 @@ export const CommercialSafrasTableView = React.memo(function CommercialSafrasTab
       </div>
 
       {/* ─── 3. GRÁFICO CENTRAL MULTILINHAS COM RASTREADOR AUTÔNOMO ─── */}
-      <div className="flex-1 min-h-[220px] max-h-[460px] rounded-[4px] border border-slate-200 bg-white dark:border-zinc-800 dark:bg-[#0c0d12] p-3 flex flex-col relative mb-2">
-        <div className="flex items-center justify-between mb-1 px-1 shrink-0">
-          <div className="flex items-center gap-2">
+      <div className="flex-1 min-h-[240px] md:min-h-[220px] max-h-[460px] rounded-[4px] border border-slate-200 bg-white dark:border-zinc-800 dark:bg-[#0c0d12] p-3 flex flex-col relative mb-2">
+        <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1 px-1 shrink-0">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-600 dark:text-zinc-400">
               Volume de Cards Criados (Por Mês de Criação)
             </span>
@@ -829,9 +866,9 @@ export const CommercialSafrasTableView = React.memo(function CommercialSafrasTab
           </span>
         </div>
 
-        <div ref={chartWrapperRef} className="flex-1 w-full min-h-0 relative">
-          <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={chartData} margin={{ top: 12, right: 24, left: 0, bottom: 4 }}>
+        <div ref={chartWrapperRef} className="flex-1 w-full min-h-[190px] md:min-h-0 relative">
+          <ResponsiveContainer width="100%" height="100%" minWidth={240} minHeight={180}>
+            <LineChart data={chartData} margin={{ top: 12, right: 20, left: -12, bottom: 4 }}>
               <CartesianGrid
                 stroke={isDark ? "#1f2026" : "#e2e8f0"}
                 strokeDasharray="3 3"
@@ -842,11 +879,15 @@ export const CommercialSafrasTableView = React.memo(function CommercialSafrasTab
                 stroke={isDark ? "#52525b" : "#94a3b8"}
                 tickLine={false}
                 axisLine={{ stroke: isDark ? "#3f3f46" : "#cbd5e1" }}
-                tick={({ x, y, payload }) => {
-                  const monthObj = chartData.find((m) => m.monthName === payload.value);
+                tick={(tickProps: { x?: number; y?: number; payload?: { value?: string } }) => {
+                  if (!tickProps) return <g />;
+                  const tx = typeof tickProps.x === "number" && !isNaN(tickProps.x) ? tickProps.x : 0;
+                  const ty = typeof tickProps.y === "number" && !isNaN(tickProps.y) ? tickProps.y : 0;
+                  const tickValue = tickProps.payload?.value ?? "";
+                  const monthObj = chartData.find((m) => m.monthName === tickValue);
                   const isCurr = monthObj?.isCurrentMonth;
                   return (
-                    <g transform={`translate(${x},${y})`}>
+                    <g transform={`translate(${tx},${ty})`}>
                       <text
                         x={0}
                         y={0}
@@ -855,11 +896,11 @@ export const CommercialSafrasTableView = React.memo(function CommercialSafrasTab
                         fill={
                           isCurr ? (isDark ? "#ffffff" : "#0f172a") : isDark ? "#a1a1aa" : "#64748b"
                         }
-                        fontSize={11}
+                        fontSize={10}
                         fontWeight={isCurr ? 800 : 600}
                         fontFamily="monospace"
                       >
-                        {payload.value} {isCurr ? "★" : ""}
+                        {tickValue} {isCurr ? "★" : ""}
                       </text>
                       {isCurr && (
                         <text
@@ -1040,7 +1081,7 @@ export const CommercialSafrasTableView = React.memo(function CommercialSafrasTab
                     ? "border-amber-400 bg-amber-50 shadow-xs dark:border-amber-500/50 dark:bg-amber-950/25"
                     : "border-slate-200 bg-white hover:border-amber-300 hover:bg-amber-50/50 dark:border-zinc-800 dark:bg-zinc-950/60 dark:hover:border-amber-500/40 dark:hover:bg-zinc-900/60"
                 }`}
-                title={`Clique para ver as ${m.unclassifiedCount} oportunidades sem valor em ${m.monthName}`}
+                aria-label={`Clique para ver as ${m.unclassifiedCount} oportunidades sem valor em ${m.monthName}`}
               >
                 {m.isCurrentMonth && (
                   <span className="absolute top-1.5 right-1.5 text-[8px] font-mono font-black bg-red-600 text-white px-1.5 py-0.2 rounded-[2px]">

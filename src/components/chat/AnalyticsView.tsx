@@ -46,7 +46,7 @@ import {
   useSyncModuleTabWithUrl,
   useSyncSearchParamWithState,
 } from "@/lib/app-routes";
-import { AppNavLink } from "@/components/ui/AppNavLink";
+import { AppNavLink, useHorizontalActiveTabScroll } from "@/components/ui/AppNavLink";
 import { useEnhancedAvatarSrc } from "@/lib/avatar-image";
 import { getAiPersona } from "@/lib/ai-persona";
 import {
@@ -985,10 +985,13 @@ function PerformanceTab({
     ];
   }, [operationalFunnel, kpis, totalConcluidasPeriodo, persona.name]);
 
+  const periodStripRef = useHorizontalActiveTabScroll<HTMLDivElement>(period);
+  const channelStripRef = useHorizontalActiveTabScroll<HTMLDivElement>(channelFilter);
+
   return (
-    <div className="flex flex-col gap-5 overflow-y-auto scrollbar-thin pr-1 pb-4">
+    <div className="flex flex-col gap-5 w-full max-w-full min-w-0 overflow-y-auto overflow-x-hidden scrollbar-thin pr-1 pb-4">
       {/* ── 1. BARRA EXECUTIVA DE FILTROS DA DIRETORIA ─────────────────────────── */}
-      <div className="bg-card rounded-2xl p-3.5 border border-border shadow-soft flex flex-wrap items-center justify-between gap-3">
+      <div className="bg-card rounded-2xl p-3.5 border border-border shadow-soft flex flex-wrap items-center justify-between gap-3 min-w-0 max-w-full">
         <div className="flex items-center gap-2.5">
           <div className="h-8 w-8 rounded-xl bg-primary/10 border border-primary/20 text-primary flex items-center justify-center shrink-0">
             <Layers className="h-4 w-4" />
@@ -1011,9 +1014,12 @@ function PerformanceTab({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 w-full xl:w-auto min-w-0 max-w-full">
           {/* Seletor de Período */}
-          <div className="flex items-center bg-muted/40 p-1 rounded-xl border border-line">
+          <div
+            ref={periodStripRef}
+            className="flex items-center gap-0.5 w-full sm:w-auto max-w-full min-w-0 overflow-x-auto scrollbar-none bg-muted/40 p-1 rounded-xl border border-line"
+          >
             <Calendar className="h-3.5 w-3.5 text-muted-foreground ml-2 mr-1.5 shrink-0" />
             {periodOptions.map((opt) => {
               const active = period === opt.id;
@@ -1021,8 +1027,9 @@ function PerformanceTab({
                 <SystemTooltip key={opt.id} content={opt.tip} side="bottom">
                   <button
                     type="button"
+                    data-active-tab={active ? "true" : undefined}
                     onClick={() => onChangePeriod(opt.id)}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                    className={`shrink-0 whitespace-nowrap min-h-10 md:min-h-8 px-3 md:px-2.5 py-1 rounded-lg text-[11px] font-bold inline-flex items-center justify-center transition-all cursor-pointer ${
                       active
                         ? "bg-primary text-primary-foreground shadow-soft"
                         : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
@@ -1036,10 +1043,10 @@ function PerformanceTab({
           </div>
 
           {/* Seletor de Setor / Divisão */}
-          <div className="w-[215px]">
+          <div className="w-full sm:w-[215px] min-w-0">
             <Select value={sectorFilter} onValueChange={onChangeSectorFilter}>
               <SystemTooltip content="Filtrar indicadores por Divisão Comercial ou Setor" side="bottom">
-                <SelectTrigger className="h-8 text-[11px] font-bold rounded-xl bg-muted/40 border-line px-2.5">
+                <SelectTrigger className="min-h-10 md:min-h-8 h-10 md:h-8 text-[11px] font-bold rounded-xl bg-muted/40 border-line px-2.5">
                   <div className="flex items-center gap-1.5 truncate">
                     <Building2 className="h-3.5 w-3.5 text-primary shrink-0" />
                     <SelectValue placeholder="Todos os Setores" />
@@ -1068,15 +1075,19 @@ function PerformanceTab({
           </div>
 
           {/* Seletor de Canal */}
-          <div className="flex items-center bg-muted/40 p-1 rounded-xl border border-line">
+          <div
+            ref={channelStripRef}
+            className="flex items-center gap-0.5 w-full sm:w-auto max-w-full min-w-0 overflow-x-auto scrollbar-none bg-muted/40 p-1 rounded-xl border border-line"
+          >
             {channelOptions.map((ch) => {
               const active = channelFilter === ch.id;
               return (
                 <SystemTooltip key={ch.id} content={ch.tip} side="bottom">
                   <button
                     type="button"
+                    data-active-tab={active ? "true" : undefined}
                     onClick={() => onChangeChannelFilter(ch.id)}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                    className={`shrink-0 whitespace-nowrap min-h-10 md:min-h-8 px-3 md:px-2.5 py-1 rounded-lg text-[11px] font-bold inline-flex items-center justify-center transition-all cursor-pointer ${
                       active
                         ? "bg-primary text-primary-foreground shadow-soft"
                         : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
@@ -1847,7 +1858,7 @@ function PerformanceTab({
       </div>
 
       {/* ── 6. TABELA EXECUTIVA POR SETOR & DIVISÃO COMERCIAL ─────────────────── */}
-      <div className="bg-card rounded-2xl border border-border shadow-soft overflow-hidden">
+      <div className="bg-card rounded-2xl border border-border shadow-soft overflow-hidden min-w-0 max-w-full">
         <div className="px-5 py-4 border-b border-line flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <div className="h-8 w-8 rounded-xl bg-primary/10 border border-primary/20 text-primary flex items-center justify-center shrink-0">
@@ -1868,7 +1879,7 @@ function PerformanceTab({
           </span>
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="w-full max-w-full min-w-0 overflow-x-auto">
           {effectiveSectorDetails.length === 0 ? (
             <div className="p-8 text-center text-xs text-muted-foreground">
               Nenhum setor cadastrado ou com atendimentos registrados.
@@ -2148,14 +2159,17 @@ function PerformanceTab({
 
                 {onOpenOneOnOneDeck && (
                   <SystemTooltip content="Gerar apresentação PDF 16:9 com o fechamento e feedback 1:1 deste período">
-                    <button
-                      type="button"
-                      onClick={() => onOpenOneOnOneDeck(null)}
+                    <AppNavLink
+                      href={buildUrlWithSearchParams(
+                        buildAppRoutePath("analytics", { tabId: "performance" }),
+                        { deck: "all" },
+                      )}
+                      onNavigate={() => onOpenOneOnOneDeck(null)}
                       className="inline-flex items-center gap-1.5 rounded-xl bg-primary text-primary-foreground hover:opacity-90 px-3 py-1.5 text-[11px] font-bold transition cursor-pointer shadow-soft"
                     >
                       <FileText className="h-3.5 w-3.5" />
                       <span>Gerar PDF 1:1</span>
-                    </button>
+                    </AppNavLink>
                   </SystemTooltip>
                 )}
               </div>
@@ -2217,14 +2231,17 @@ function PerformanceTab({
                 </div>
                 {onOpenOneOnOneDeck && monthlyHighlights.topVolume?.operatorId && (
                   <SystemTooltip content={`Abrir PDF Individual 1:1 de ${monthlyHighlights.topVolume.name}`}>
-                    <button
-                      type="button"
-                      onClick={() => onOpenOneOnOneDeck(monthlyHighlights.topVolume!.operatorId)}
+                    <AppNavLink
+                      href={buildUrlWithSearchParams(
+                        buildAppRoutePath("analytics", { tabId: "performance" }),
+                        { deck: monthlyHighlights.topVolume.operatorId },
+                      )}
+                      onNavigate={() => onOpenOneOnOneDeck(monthlyHighlights.topVolume!.operatorId)}
                       className="inline-flex items-center gap-1 text-[11px] font-bold text-muted-foreground hover:text-primary transition cursor-pointer"
                     >
                       <FileText className="h-3 w-3" />
                       <span>Ver ficha 1:1</span>
-                    </button>
+                    </AppNavLink>
                   </SystemTooltip>
                 )}
               </div>
@@ -2282,14 +2299,17 @@ function PerformanceTab({
                 </div>
                 {onOpenOneOnOneDeck && monthlyHighlights.topCompleted?.operatorId && (
                   <SystemTooltip content={`Abrir PDF Individual 1:1 de ${monthlyHighlights.topCompleted.name}`}>
-                    <button
-                      type="button"
-                      onClick={() => onOpenOneOnOneDeck(monthlyHighlights.topCompleted!.operatorId)}
+                    <AppNavLink
+                      href={buildUrlWithSearchParams(
+                        buildAppRoutePath("analytics", { tabId: "performance" }),
+                        { deck: monthlyHighlights.topCompleted.operatorId },
+                      )}
+                      onNavigate={() => onOpenOneOnOneDeck(monthlyHighlights.topCompleted!.operatorId)}
                       className="inline-flex items-center gap-1 text-[11px] font-bold text-muted-foreground hover:text-primary transition cursor-pointer"
                     >
                       <FileText className="h-3 w-3" />
                       <span>Ver ficha 1:1</span>
-                    </button>
+                    </AppNavLink>
                   </SystemTooltip>
                 )}
               </div>
@@ -2342,14 +2362,17 @@ function PerformanceTab({
                 </div>
                 {onOpenOneOnOneDeck && monthlyHighlights.topQuality?.operatorId && (
                   <SystemTooltip content={`Abrir PDF Individual 1:1 de ${monthlyHighlights.topQuality.name}`}>
-                    <button
-                      type="button"
-                      onClick={() => onOpenOneOnOneDeck(monthlyHighlights.topQuality!.operatorId)}
+                    <AppNavLink
+                      href={buildUrlWithSearchParams(
+                        buildAppRoutePath("analytics", { tabId: "performance" }),
+                        { deck: monthlyHighlights.topQuality.operatorId },
+                      )}
+                      onNavigate={() => onOpenOneOnOneDeck(monthlyHighlights.topQuality!.operatorId)}
                       className="inline-flex items-center gap-1 text-[11px] font-bold text-muted-foreground hover:text-primary transition cursor-pointer"
                     >
                       <FileText className="h-3 w-3" />
                       <span>Ver ficha 1:1</span>
-                    </button>
+                    </AppNavLink>
                   </SystemTooltip>
                 )}
               </div>
@@ -2409,14 +2432,17 @@ function PerformanceTab({
                 </div>
                 {onOpenOneOnOneDeck && monthlyHighlights.fastestResponse?.operatorId && (
                   <SystemTooltip content={`Abrir PDF Individual 1:1 de ${monthlyHighlights.fastestResponse.name}`}>
-                    <button
-                      type="button"
-                      onClick={() => onOpenOneOnOneDeck(monthlyHighlights.fastestResponse!.operatorId)}
+                    <AppNavLink
+                      href={buildUrlWithSearchParams(
+                        buildAppRoutePath("analytics", { tabId: "performance" }),
+                        { deck: monthlyHighlights.fastestResponse.operatorId },
+                      )}
+                      onNavigate={() => onOpenOneOnOneDeck(monthlyHighlights.fastestResponse!.operatorId)}
                       className="inline-flex items-center gap-1 text-[11px] font-bold text-muted-foreground hover:text-primary transition cursor-pointer"
                     >
                       <FileText className="h-3 w-3" />
                       <span>Ver ficha 1:1</span>
-                    </button>
+                    </AppNavLink>
                   </SystemTooltip>
                 )}
               </div>
@@ -2425,7 +2451,7 @@ function PerformanceTab({
         )}
 
       {/* ── 7. MATRIZ DE PRODUTIVIDADE & CONVERSÃO POR CONSULTOR ──────────────── */}
-      <div className="bg-card rounded-2xl border border-border shadow-soft overflow-hidden">
+      <div className="bg-card rounded-2xl border border-border shadow-soft overflow-hidden min-w-0 max-w-full">
         <div className="px-5 py-4 border-b border-line flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div className="h-8 w-8 rounded-xl bg-primary/10 border border-primary/20 text-primary flex items-center justify-center shrink-0">
@@ -2445,16 +2471,16 @@ function PerformanceTab({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             {/* Busca por consultor */}
-            <div className="relative">
+            <div className="relative flex-1 sm:flex-initial">
               <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={consultantSearch}
                 onChange={(e) => setConsultantSearch(e.target.value)}
                 placeholder="Buscar consultor ou setor..."
-                className="h-8 pl-8 pr-3 rounded-xl bg-muted/40 border border-line text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary/40 w-48"
+                className="min-h-10 md:min-h-8 h-10 md:h-8 pl-8 pr-3 rounded-xl bg-muted/40 border border-line text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary/40 w-full sm:w-48"
               />
             </div>
 
@@ -2463,7 +2489,7 @@ function PerformanceTab({
               <button
                 type="button"
                 onClick={() => setConsultantFilterMode("active")}
-                className={`px-2.5 py-1 rounded-lg text-[10px] font-bold transition cursor-pointer ${
+                className={`min-h-9 md:min-h-7 px-3 md:px-2.5 py-1 rounded-lg text-[10px] font-bold transition cursor-pointer inline-flex items-center ${
                   consultantFilterMode === "active"
                     ? "bg-primary text-primary-foreground"
                     : "text-muted-foreground hover:text-foreground"
@@ -2474,7 +2500,7 @@ function PerformanceTab({
               <button
                 type="button"
                 onClick={() => setConsultantFilterMode("all")}
-                className={`px-2.5 py-1 rounded-lg text-[10px] font-bold transition cursor-pointer ${
+                className={`min-h-9 md:min-h-7 px-3 md:px-2.5 py-1 rounded-lg text-[10px] font-bold transition cursor-pointer inline-flex items-center ${
                   consultantFilterMode === "all"
                     ? "bg-primary text-primary-foreground"
                     : "text-muted-foreground hover:text-foreground"
@@ -2485,13 +2511,13 @@ function PerformanceTab({
             </div>
 
             {/* Ordenação */}
-            <div className="w-[175px]">
+            <div className="w-full sm:w-[175px]">
               <Select
                 value={consultantSortBy}
                 onValueChange={(v) => setConsultantSortBy(v as any)}
               >
                 <SystemTooltip content="Ordenar ranking de consultores por critério" side="top">
-                  <SelectTrigger className="h-8 text-[11px] font-bold rounded-xl bg-muted/40 border-line px-2.5">
+                  <SelectTrigger className="min-h-10 md:min-h-8 h-10 md:h-8 text-[11px] font-bold rounded-xl bg-muted/40 border-line px-2.5">
                     <div className="flex items-center gap-1.5 truncate">
                       <ArrowUpDown className="h-3 w-3 text-primary shrink-0" />
                       <SelectValue placeholder="Ordenar por" />
@@ -2523,7 +2549,7 @@ function PerformanceTab({
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="w-full max-w-full min-w-0 overflow-x-auto">
           {filteredConsultants.length === 0 ? (
             <div className="p-8 text-center text-xs text-muted-foreground">
               Nenhum consultor encontrado para os critérios selecionados.
@@ -2729,14 +2755,17 @@ function PerformanceTab({
                     {onOpenOneOnOneDeck && (
                       <td className="px-3 py-3 text-right">
                         <SystemTooltip content={`Gerar PDF Individual 1:1 de ${op.name}`}>
-                          <button
-                            type="button"
-                            onClick={() => onOpenOneOnOneDeck(op.id)}
+                          <AppNavLink
+                            href={buildUrlWithSearchParams(
+                              buildAppRoutePath("analytics", { tabId: "performance" }),
+                              { deck: op.id },
+                            )}
+                            onNavigate={() => onOpenOneOnOneDeck(op.id)}
                             className="inline-flex items-center gap-1 rounded-lg border border-border bg-muted/40 hover:border-primary/40 hover:text-primary px-2 py-1 text-[10px] font-bold transition cursor-pointer"
                           >
                             <FileText className="h-3 w-3" />
                             <span>1:1</span>
-                          </button>
+                          </AppNavLink>
                         </SystemTooltip>
                       </td>
                     )}
@@ -2871,9 +2900,9 @@ function SlaTab({
   };
 
   return (
-    <div className="grid grid-cols-1 xl:grid-cols-3 gap-5 overflow-y-auto scrollbar-thin pr-1 pb-2">
+    <div className="grid grid-cols-1 xl:grid-cols-3 gap-5 w-full max-w-full min-w-0 overflow-y-auto overflow-x-hidden scrollbar-thin pr-1 pb-2">
       {/* 1. Card Esquerdo: Gauge Circular SLA Geral da Operação */}
-      <div className="bg-card rounded-2xl p-5 border border-border shadow-soft flex flex-col justify-between">
+      <div className="bg-card rounded-2xl p-5 border border-border shadow-soft flex flex-col justify-between min-w-0 max-w-full">
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <div className="h-8 w-8 rounded-xl bg-primary/10 border border-primary/20 text-primary flex items-center justify-center shrink-0">
@@ -2936,13 +2965,13 @@ function SlaTab({
       </div>
 
       {/* 2. Card Direito: Ranking Visual de Cumprimento de SLA por Operador */}
-      <div className="xl:col-span-2 bg-card rounded-2xl p-5 border border-border shadow-soft flex flex-col min-h-[340px]">
+      <div className="xl:col-span-2 bg-card rounded-2xl p-4 sm:p-5 border border-border shadow-soft flex flex-col min-h-[340px] min-w-0 max-w-full">
         <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-line">
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
             <div className="h-8 w-8 rounded-xl bg-primary/10 border border-primary/20 text-primary flex items-center justify-center shrink-0">
               <Award className="h-4 w-4" />
             </div>
-            <div>
+            <div className="min-w-0">
               <h3 className="text-xs font-extrabold text-foreground">Cumprimento de SLA por Operador</h3>
               <p className="text-[10px] text-muted-foreground">
                 Ranking de conformidade por agente ativo · Linha tracejada indica a meta de 90%
@@ -2967,7 +2996,7 @@ function SlaTab({
               <button
                 type="button"
                 onClick={() => setChartSortBy("sla")}
-                className={`px-2.5 py-1 rounded-lg text-[10px] font-bold transition cursor-pointer ${
+                className={`min-h-9 px-3 rounded-lg text-[11px] md:text-[10px] font-bold inline-flex items-center justify-center transition cursor-pointer ${
                   chartSortBy === "sla"
                     ? "bg-primary text-primary-foreground shadow-xs"
                     : "text-muted-foreground hover:text-foreground"
@@ -2978,7 +3007,7 @@ function SlaTab({
               <button
                 type="button"
                 onClick={() => setChartSortBy("volume")}
-                className={`px-2.5 py-1 rounded-lg text-[10px] font-bold transition cursor-pointer ${
+                className={`min-h-9 px-3 rounded-lg text-[11px] md:text-[10px] font-bold inline-flex items-center justify-center transition cursor-pointer ${
                   chartSortBy === "volume"
                     ? "bg-primary text-primary-foreground shadow-xs"
                     : "text-muted-foreground hover:text-foreground"
@@ -2992,11 +3021,11 @@ function SlaTab({
 
         {/* Régua de Escala Superior (0% — 25% — 50% — 75% — Meta 90% — 100%) */}
         {chartOperators.length > 0 ? (
-          <div className="flex-1 flex flex-col justify-between mt-3">
-            <div>
-              <div className="flex items-center gap-3 px-2 pb-2 text-[9px] font-bold text-muted-foreground uppercase tracking-wider">
+          <div className="flex-1 flex flex-col justify-between mt-3 min-w-0 max-w-full">
+            <div className="min-w-0 max-w-full">
+              <div className="hidden sm:flex items-center gap-3 px-2 pb-2 text-[9px] font-bold text-muted-foreground uppercase tracking-wider">
                 <div className="w-44 sm:w-52 shrink-0">Operador / Volume</div>
-                <div className="flex-1 relative h-4 hidden sm:block">
+                <div className="flex-1 relative h-4">
                   <span className="absolute left-0 -translate-x-0">0%</span>
                   <span className="absolute left-1/4 -translate-x-1/2">25%</span>
                   <span className="absolute left-1/2 -translate-x-1/2">50%</span>
@@ -3010,7 +3039,7 @@ function SlaTab({
               </div>
 
               {/* Lista de Barras Horizontais com Scroll Suave */}
-              <div className="space-y-1.5 max-h-[310px] overflow-y-auto scrollbar-thin pr-1">
+              <div className="space-y-1.5 max-h-[310px] overflow-y-auto scrollbar-thin pr-1 min-w-0 max-w-full">
                 {chartOperators.map((op, index) => {
                   const isGoalMet = op.slaPct >= 90;
                   const isModerate = op.slaPct >= 70 && op.slaPct < 90;
@@ -3026,38 +3055,55 @@ function SlaTab({
                     op.avgResponseSeconds
                   )}`;
 
+                  const slaBadge = (
+                    <span
+                      className={`inline-flex items-center justify-center min-w-[48px] px-2 py-0.5 rounded-lg text-[11px] font-extrabold border tabular-nums ${
+                        isGoalMet
+                          ? "bg-primary/10 text-primary border-primary/25"
+                          : isModerate
+                          ? "bg-muted text-foreground border-border"
+                          : "bg-muted/60 text-muted-foreground border-border"
+                      }`}
+                    >
+                      {op.slaPct}%
+                    </span>
+                  );
+
                   return (
                     <SystemTooltip key={op.id || op.name} content={tooltipText} side="top">
-                      <div className="flex items-center gap-3 px-2.5 py-2 rounded-xl bg-muted/20 hover:bg-muted/45 border border-transparent hover:border-line transition group">
+                      <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 px-2.5 py-2 rounded-xl bg-muted/20 hover:bg-muted/45 border border-transparent hover:border-line transition group min-w-0 max-w-full">
                         {/* Identificação do Agente */}
-                        <div className="w-44 sm:w-52 shrink-0 flex items-center gap-2.5 min-w-0">
-                          <span
-                            className={`h-5 w-5 rounded-md text-[10px] font-extrabold flex items-center justify-center shrink-0 border tabular-nums ${
-                              isGoalMet
-                                ? "bg-primary/15 text-primary border-primary/30"
-                                : "bg-muted text-muted-foreground border-border"
-                            }`}
-                          >
-                            {index + 1}
-                          </span>
-                          <OperatorAvatarBadge
-                            name={op.name}
-                            avatar={op.avatar}
-                            highlight={isGoalMet}
-                          />
-                          <div className="min-w-0 flex-1">
-                            <p className="text-xs font-bold text-foreground truncate leading-tight">
-                              {op.name}
-                            </p>
-                            <p className="text-[10px] text-muted-foreground truncate tabular-nums mt-0.5">
-                              {op.chats} {op.chats === 1 ? "chat" : "chats"} · TME{" "}
-                              {formatDurationHuman(op.avgResponseSeconds)}
-                            </p>
+                        <div className="w-full sm:w-52 shrink-0 flex items-center justify-between sm:justify-start gap-2.5 min-w-0">
+                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                            <span
+                              className={`h-5 w-5 rounded-md text-[10px] font-extrabold flex items-center justify-center shrink-0 border tabular-nums ${
+                                isGoalMet
+                                  ? "bg-primary/15 text-primary border-primary/30"
+                                  : "bg-muted text-muted-foreground border-border"
+                              }`}
+                            >
+                              {index + 1}
+                            </span>
+                            <OperatorAvatarBadge
+                              name={op.name}
+                              avatar={op.avatar}
+                              highlight={isGoalMet}
+                            />
+                            <div className="min-w-0 flex-1">
+                              <p className="text-xs font-bold text-foreground truncate leading-tight">
+                                {op.name}
+                              </p>
+                              <p className="text-[10px] text-muted-foreground truncate tabular-nums mt-0.5">
+                                {op.chats} {op.chats === 1 ? "chat" : "chats"} · TME{" "}
+                                {formatDurationHuman(op.avgResponseSeconds)}
+                              </p>
+                            </div>
                           </div>
+                          <div className="sm:hidden shrink-0">{slaBadge}</div>
                         </div>
 
                         {/* Trilha da Barra Horizontal + Linha de Meta 90% */}
-                        <div className="flex-1 relative h-3.5 rounded-lg bg-muted/70 border border-border/60 overflow-hidden">
+                        <div className="w-full sm:flex-1 relative h-3.5 rounded-lg bg-muted/70 border border-border/60 overflow-hidden">
                           {/* Grades verticais discretas */}
                           <div className="absolute inset-y-0 left-1/4 border-l border-line/50 pointer-events-none" />
                           <div className="absolute inset-y-0 left-1/2 border-l border-line/50 pointer-events-none" />
@@ -3076,19 +3122,9 @@ function SlaTab({
                           />
                         </div>
 
-                        {/* Percentual à Direita */}
-                        <div className="w-20 shrink-0 flex items-center justify-end">
-                          <span
-                            className={`inline-flex items-center justify-center min-w-[48px] px-2 py-0.5 rounded-lg text-[11px] font-extrabold border tabular-nums ${
-                              isGoalMet
-                                ? "bg-primary/10 text-primary border-primary/25"
-                                : isModerate
-                                ? "bg-muted text-foreground border-border"
-                                : "bg-muted/60 text-muted-foreground border-border"
-                            }`}
-                          >
-                            {op.slaPct}%
-                          </span>
+                        {/* Percentual à Direita (Desktop) */}
+                        <div className="hidden sm:flex w-20 shrink-0 items-center justify-end">
+                          {slaBadge}
                         </div>
                       </div>
                     </SystemTooltip>
@@ -3132,8 +3168,8 @@ function SlaTab({
       </div>
 
       {/* 3. Card Inferior: Tabela Executiva de Métricas de Tempo e SLA por Operador */}
-      <div className="xl:col-span-3 bg-card rounded-2xl border border-border shadow-soft overflow-hidden">
-        <div className="px-5 py-4 border-b border-line flex flex-wrap items-center justify-between gap-3">
+      <div className="xl:col-span-3 bg-card rounded-2xl border border-border shadow-soft overflow-hidden min-w-0 max-w-full">
+        <div className="px-4 sm:px-5 py-4 border-b border-line flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="text-xs font-extrabold text-foreground">Métricas de Tempo e SLA por Operador</h3>
             <p className="text-[10px] text-muted-foreground">
@@ -3141,16 +3177,16 @@ function SlaTab({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             {/* Busca Rápida de Operador */}
-            <div className="relative">
+            <div className="relative flex-1 sm:flex-initial">
               <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={tableSearch}
                 onChange={(e) => setTableSearch(e.target.value)}
                 placeholder="Buscar agente..."
-                className="h-8 pl-8 pr-3 rounded-xl bg-muted/40 border border-line text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary/40 w-40 sm:w-48"
+                className="min-h-10 md:min-h-8 h-10 md:h-8 pl-8 pr-3 rounded-xl bg-muted/40 border border-line text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary/40 w-full sm:w-48"
               />
             </div>
 
@@ -3159,7 +3195,7 @@ function SlaTab({
               <button
                 type="button"
                 onClick={() => setTableFilter("active")}
-                className={`px-2.5 py-1 rounded-lg text-[10px] font-bold transition cursor-pointer ${
+                className={`min-h-9 px-3 md:min-h-7 md:px-2.5 py-1 rounded-lg text-[10px] font-bold inline-flex items-center transition cursor-pointer ${
                   tableFilter === "active"
                     ? "bg-primary text-primary-foreground shadow-xs"
                     : "text-muted-foreground hover:text-foreground"
@@ -3170,7 +3206,7 @@ function SlaTab({
               <button
                 type="button"
                 onClick={() => setTableFilter("all")}
-                className={`px-2.5 py-1 rounded-lg text-[10px] font-bold transition cursor-pointer ${
+                className={`min-h-9 px-3 md:min-h-7 md:px-2.5 py-1 rounded-lg text-[10px] font-bold inline-flex items-center transition cursor-pointer ${
                   tableFilter === "all"
                     ? "bg-primary text-primary-foreground shadow-xs"
                     : "text-muted-foreground hover:text-foreground"
@@ -3182,13 +3218,101 @@ function SlaTab({
           </div>
         </div>
 
-        <div className="overflow-x-auto">
-          {filteredTableOperators.length === 0 ? (
-            <div className="p-8 text-center text-xs text-muted-foreground">
-              Nenhum operador encontrado para o filtro selecionado.
+        {filteredTableOperators.length === 0 ? (
+          <div className="p-8 text-center text-xs text-muted-foreground">
+            Nenhum operador encontrado para o filtro selecionado.
+          </div>
+        ) : (
+          <>
+            {/* Versão Mobile em Cards (375px) */}
+            <div className="md:hidden divide-y divide-line">
+              {filteredTableOperators.map((op) => {
+                const hasActivity = op.chats > 0 || (op.slaSampleCount ?? 0) > 0;
+                const volumeSharePct =
+                  totalChatsAll > 0 ? Math.round((op.chats / totalChatsAll) * 100) : 0;
+                const isFastResponse =
+                  op.avgResponseSeconds > 0 && op.avgResponseSeconds <= 15 * 60;
+                const isGoalMet = hasActivity && op.slaPct >= 90;
+
+                return (
+                  <div key={op.id || op.name} className="p-4 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <OperatorAvatarBadge
+                          name={op.name}
+                          avatar={op.avatar}
+                          highlight={isGoalMet}
+                        />
+                        <div className="min-w-0">
+                          <span className="text-xs text-foreground font-bold block truncate">
+                            {op.name}
+                          </span>
+                          {!hasActivity && (
+                            <span className="text-[10px] text-muted-foreground block">
+                              Sem atendimentos no período
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      {hasActivity ? (
+                        <span
+                          className={`inline-flex items-center justify-center min-w-[52px] px-2.5 py-1 rounded-full text-[11px] font-extrabold border tabular-nums shrink-0 ${
+                            isGoalMet
+                              ? "bg-primary/10 text-primary border-primary/25"
+                              : op.slaPct >= 70
+                              ? "bg-muted text-foreground border-border"
+                              : "bg-muted/60 text-muted-foreground border-border"
+                          }`}
+                        >
+                          SLA {op.slaPct}%
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground font-mono text-xs">–</span>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 text-xs">
+                      <div className="rounded-xl bg-muted/30 border border-line px-3 py-2">
+                        <span className="text-[10px] text-muted-foreground block">Atendimentos</span>
+                        <span className="font-extrabold text-foreground tabular-nums">
+                          {op.chats}
+                        </span>
+                        {op.chats > 0 && totalChatsAll > 0 && (
+                          <span className="text-[10px] text-muted-foreground ml-1 tabular-nums">
+                            ({volumeSharePct}%)
+                          </span>
+                        )}
+                      </div>
+                      <div className="rounded-xl bg-muted/30 border border-line px-3 py-2">
+                        <span className="text-[10px] text-muted-foreground block">Tempo Médio</span>
+                        {hasActivity && op.avgResponseSeconds > 0 ? (
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-bold text-foreground tabular-nums">
+                              {formatDurationHuman(op.avgResponseSeconds)}
+                            </span>
+                            <span
+                              className={`text-[9px] font-bold px-1.5 py-0.5 rounded border ${
+                                isFastResponse
+                                  ? "bg-primary/10 text-primary border-primary/20"
+                                  : "bg-muted text-muted-foreground border-border"
+                              }`}
+                            >
+                              {isFastResponse ? "≤ 15m" : "> 15m"}
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="text-muted-foreground font-mono">–</span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
-          ) : (
-            <table className="w-full text-left text-xs border-collapse">
+
+            {/* Versão Desktop em Tabela */}
+            <div className="hidden md:block w-full max-w-full min-w-0 overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse">
               <thead>
                 <tr className="bg-muted/40 text-muted-foreground font-semibold border-b border-line">
                   <th className="px-5 py-3">
@@ -3346,8 +3470,9 @@ function SlaTab({
                 })}
               </tbody>
             </table>
-          )}
-        </div>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );
@@ -3493,7 +3618,12 @@ function ContactsTab({
 
 // 4. Aba: Relatórios Automáticos de IA
 function ReportsTab({ reports, loading }: { reports: AiReportData[]; loading: boolean }) {
-  const [selectedReportId, setSelectedReportId] = useState<string | null>(null);
+  const [selectedReportId, setSelectedReportId] = useState<string | null>(
+    () => readUrlSearchParam("report") ?? null,
+  );
+  useSyncSearchParamWithState("report", selectedReportId, (next) =>
+    setSelectedReportId(next || null),
+  );
 
   useEffect(() => {
     if (reports.length > 0 && !selectedReportId) {
@@ -3524,10 +3654,14 @@ function ReportsTab({ reports, loading }: { reports: AiReportData[]; loading: bo
           </div>
         ) : (
           reports.map((rep) => (
-            <button
+            <AppNavLink
               key={rep.id}
-              onClick={() => setSelectedReportId(rep.id)}
-              className={`w-full text-left p-3 rounded-xl border transition-all cursor-pointer ${
+              href={buildUrlWithSearchParams(
+                buildAppRoutePath("analytics", { tabId: "reports" }),
+                { report: rep.id },
+              )}
+              onNavigate={() => setSelectedReportId(rep.id)}
+              className={`block w-full text-left p-3 rounded-xl border transition-all cursor-pointer ${
                 selectedReportId === rep.id
                   ? "border-primary bg-primary-soft/50 text-primary font-bold shadow-soft"
                   : "border-border bg-card text-foreground hover:bg-muted/40"
@@ -3542,7 +3676,7 @@ function ReportsTab({ reports, loading }: { reports: AiReportData[]; loading: bo
               <p className="text-[9px] text-muted-foreground/80">
                 Gerado em: {new Date(rep.generatedAt).toLocaleDateString("pt-BR")}
               </p>
-            </button>
+            </AppNavLink>
           ))
         )}
       </div>
@@ -3595,8 +3729,27 @@ export function AnalyticsView() {
   const [performanceError, setPerformanceError] = useState<string | null>(null);
   const [minConvsCutoff, setMinConvsCutoff] = useState<number>(10);
   const [minAuditsCutoff, setMinAuditsCutoff] = useState<number>(5);
-  const [oneOnOneModalOpen, setOneOnOneModalOpen] = useState(false);
-  const [oneOnOneTargetOpId, setOneOnOneTargetOpId] = useState<string | null>(null);
+  const [oneOnOneModalOpen, setOneOnOneModalOpen] = useState<boolean>(() =>
+    Boolean(readUrlSearchParam("deck")),
+  );
+  const [oneOnOneTargetOpId, setOneOnOneTargetOpId] = useState<string | null>(() => {
+    const raw = readUrlSearchParam("deck");
+    return raw && raw !== "all" ? raw : null;
+  });
+
+  useSyncSearchParamWithState(
+    "deck",
+    oneOnOneModalOpen ? oneOnOneTargetOpId || "all" : null,
+    (next) => {
+      if (!next) {
+        setOneOnOneModalOpen(false);
+        setOneOnOneTargetOpId(null);
+      } else {
+        setOneOnOneTargetOpId(next === "all" ? null : next);
+        setOneOnOneModalOpen(true);
+      }
+    },
+  );
 
   const openOneOnOneDeckModal = useCallback((operatorId?: string | null) => {
     setOneOnOneTargetOpId(operatorId ?? null);
@@ -3981,7 +4134,7 @@ export function AnalyticsView() {
                     ? "Alternar para Custos de I.A. (Vertex AI)"
                     : "Ver Custos WhatsApp (Meta Oficial API)"
                 }
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                className={`flex items-center gap-1.5 min-h-10 px-2.5 md:min-h-7 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
                   costViewMode === "meta"
                     ? "bg-primary text-primary-foreground border-primary shadow-soft"
                     : "bg-muted/40 border-line text-muted-foreground hover:text-primary hover:border-primary/40 hover:bg-primary/5"
@@ -3998,7 +4151,8 @@ export function AnalyticsView() {
             <button
               type="button"
               onClick={() => void fetchData(true)}
-              className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-primary transition cursor-pointer shrink-0"
+              aria-label="Atualizar indicadores agora"
+              className="inline-flex items-center gap-1.5 min-h-10 px-2.5 md:min-h-7 rounded-xl text-xs font-semibold text-muted-foreground hover:text-primary hover:bg-muted/40 transition cursor-pointer shrink-0"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin text-primary" : ""}`} />
               {lastRefresh.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}
@@ -4008,16 +4162,17 @@ export function AnalyticsView() {
       </div>
 
       {/* Interna Tab Bar */}
-      <div className="flex items-center gap-1 px-3 md:px-5 py-2.5 border-b border-line bg-muted/30 shrink-0 overflow-x-auto scrollbar-none">
+      <div className="flex items-center gap-1 px-3 md:px-5 py-2 border-b border-line bg-muted/30 shrink-0 overflow-x-auto scrollbar-none">
         {allowedTabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
           return (
             <AppNavLink
               key={tab.id}
+              isActive={isActive}
               href={buildAppRoutePath("analytics", { tabId: tab.id })}
               onNavigate={() => setActiveTab(tab.id)}
-              className={`shrink-0 whitespace-nowrap relative flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+              className={`shrink-0 whitespace-nowrap relative flex items-center gap-1.5 min-h-10 md:min-h-7 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
                 isActive
                   ? "bg-primary text-primary-foreground shadow-soft"
                   : "text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -4059,7 +4214,7 @@ export function AnalyticsView() {
           onOpenOneOnOneDeck={openOneOnOneDeckModal}
         />
       ) : (
-        <div className="flex-1 overflow-y-auto scrollbar-thin px-3 md:px-5 py-4 flex flex-col">
+        <div className="flex-1 min-w-0 max-w-full overflow-y-auto overflow-x-hidden scrollbar-thin px-3 md:px-5 py-4 flex flex-col">
           {activeTab === "overview" && (
             <>
               <OverviewTab
@@ -4180,11 +4335,13 @@ export function AnalyticsView() {
             />
           )}
           {activeTab === "costs" && (
-            <CostsTab
-              tenant={tenant}
-              costViewMode={costViewMode}
-              onChangeCostViewMode={setCostViewMode}
-            />
+            <div className="w-full max-w-full min-w-0 [&_.shadow-xs]:max-w-full [&_.shadow-xs]:overflow-x-auto [&_.shadow-xs>button]:min-h-9 [&_.shadow-xs>button]:px-3 [&_.shadow-xs>button]:whitespace-nowrap [&_.shadow-xs>button]:shrink-0 [&_button[role='combobox']]:min-h-10 md:[&_button[role='combobox']]:min-h-8">
+              <CostsTab
+                tenant={tenant}
+                costViewMode={costViewMode}
+                onChangeCostViewMode={setCostViewMode}
+              />
+            </div>
           )}
         </div>
       )}

@@ -52,11 +52,11 @@ export const CommercialDiretrizesTableView = memo(function CommercialDiretrizesT
     const total = consultant.totalDirectives;
     if (total === 0) {
       return (
-        <div className="w-full">
-          <div className="flex items-center justify-between font-mono text-xs sm:text-[13px] text-slate-400 dark:text-zinc-500 mb-1.5 font-semibold">
-            <span>0 conc.</span>
-            <span>0 hoje</span>
-            <span>0 atras.</span>
+        <div className="w-full min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] sm:text-[13px] text-slate-400 dark:text-zinc-500 mb-1.5 font-semibold">
+            <span className="whitespace-nowrap">Conc: 0</span>
+            <span className="whitespace-nowrap">Hoje: 0</span>
+            <span className="whitespace-nowrap">Atras: 0</span>
           </div>
           <div className="h-3 sm:h-3.5 xl:h-4 w-full rounded-full bg-slate-200 border border-slate-300 dark:bg-zinc-800/80 dark:border-zinc-700/40" />
         </div>
@@ -68,34 +68,34 @@ export const CommercialDiretrizesTableView = memo(function CommercialDiretrizesT
     const pctAtras = (consultant.atrasadas / total) * 100;
 
     return (
-      <div className="w-full">
-        <div className="flex items-center justify-between font-mono text-xs sm:text-[13px] mb-1.5 font-bold">
+      <div className="w-full min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] sm:text-[13px] mb-1.5 font-bold">
           <span
-            className={
+            className={`whitespace-nowrap ${
               consultant.concluidas > 0
                 ? "text-emerald-700 dark:text-emerald-400 font-black"
                 : "text-slate-400 dark:text-zinc-500 font-semibold"
-            }
+            }`}
           >
-            {consultant.concluidas} conc.
+            Conc: {consultant.concluidas}
           </span>
           <span
-            className={
+            className={`whitespace-nowrap ${
               consultant.pendenteHoje > 0
                 ? "text-amber-700 dark:text-amber-400 font-black"
                 : "text-slate-400 dark:text-zinc-500 font-semibold"
-            }
+            }`}
           >
-            {consultant.pendenteHoje} hoje
+            Hoje: {consultant.pendenteHoje}
           </span>
           <span
-            className={
+            className={`whitespace-nowrap ${
               consultant.atrasadas > 0
                 ? "text-red-700 dark:text-red-400 font-black"
                 : "text-slate-400 dark:text-zinc-500 font-semibold"
-            }
+            }`}
           >
-            {consultant.atrasadas} atras.
+            Atras: {consultant.atrasadas}
           </span>
         </div>
         <div className="h-3 sm:h-3.5 xl:h-4 w-full overflow-hidden rounded-full bg-slate-200 border border-slate-300 dark:bg-zinc-800/80 dark:border-zinc-700/50 flex shadow-inner">
@@ -138,12 +138,12 @@ export const CommercialDiretrizesTableView = memo(function CommercialDiretrizesT
         whileTap={{ scale: 0.995 }}
         transition={{ duration: 0.12 }}
         onClick={() => onConsultantClick?.(consultant)}
-        className={`flex items-center justify-between gap-3 sm:gap-4 rounded-[4px] border border-slate-200 bg-white hover:bg-slate-50 dark:border-zinc-800/80 dark:bg-zinc-950/60 dark:hover:bg-zinc-900/60 px-3 sm:px-4 py-2 sm:py-2.5 xl:py-3 transition-colors cursor-pointer ${
+        className={`grid grid-cols-[1fr_auto] md:flex md:items-center md:justify-between gap-2.5 sm:gap-4 rounded-[4px] border border-slate-200 bg-white hover:bg-slate-50 dark:border-zinc-800/80 dark:bg-zinc-950/60 dark:hover:bg-zinc-900/60 px-3 sm:px-4 py-2.5 xl:py-3 transition-colors cursor-pointer ${
           hasDirectives ? "shadow-sm" : ""
         }`}
       >
         {/* Esquerda: Avatar + Nome + Quantidade de Diretrizes */}
-        <div className="flex items-center gap-2.5 sm:gap-3 w-48 sm:w-56 xl:w-64 shrink-0">
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 md:w-56 xl:w-64 md:shrink-0">
           <img
             src={consultant.avatarUrl || getDeterministicConsultantAvatar(consultant.name)}
             alt={consultant.name}
@@ -156,7 +156,7 @@ export const CommercialDiretrizesTableView = memo(function CommercialDiretrizesT
               }
             }}
           />
-          <div className="truncate">
+          <div className="min-w-0 truncate">
             <span className="block font-mono text-xs sm:text-sm font-bold text-slate-900 dark:text-white tracking-tight truncate">
               {consultant.name}
             </span>
@@ -166,11 +166,8 @@ export const CommercialDiretrizesTableView = memo(function CommercialDiretrizesT
           </div>
         </div>
 
-        {/* Centro: Barra de Progresso com Contadores que se estende por quase toda a largura */}
-        <div className="flex-1 px-3 sm:px-6 xl:px-8">{renderProgressBar(consultant)}</div>
-
-        {/* Direita: Taxa de Execução + Valor */}
-        <div className="w-20 sm:w-24 text-right font-mono shrink-0">
+        {/* Direita no mobile (linha 1) / Direita no desktop (ordem 3): Taxa de Execução + Valor */}
+        <div className="md:order-3 md:w-24 text-right font-mono shrink-0">
           <span
             className={`block text-xs sm:text-sm font-black ${
               hasDirectives
@@ -188,12 +185,17 @@ export const CommercialDiretrizesTableView = memo(function CommercialDiretrizesT
             {consultant.formattedValue}
           </span>
         </div>
+
+        {/* Centro no desktop (ordem 2) / Linha inteira no mobile: Barra de Progresso com Contadores */}
+        <div className="col-span-2 md:col-span-1 md:order-2 md:flex-1 md:px-6 xl:px-8 min-w-0">
+          {renderProgressBar(consultant)}
+        </div>
       </motion.div>
     );
   };
 
   return (
-    <div className="flex h-full w-full flex-col justify-between overflow-hidden gap-2.5 sm:gap-3">
+    <div className="flex h-auto md:h-full w-full flex-col justify-start md:justify-between overflow-visible md:overflow-hidden gap-2.5 sm:gap-3">
       {/* ─── 1. TOP KPIS CARDS (FOTO 1) ─── */}
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
         {/* Card 1: Total Sob Gestão (Borda verde ativa) */}
@@ -267,20 +269,20 @@ export const CommercialDiretrizesTableView = memo(function CommercialDiretrizesT
       </div>
 
       {/* ─── 2. ABAS SUPERIORES (FOTO 1 E FOTO 4) ─── */}
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
         <MotionAppNavLink
           href={buildUrlWithSearchParams(diretrizesBasePath, { subtab: null })}
           whileHover={{ scale: 1.01 }}
           whileTap={{ scale: 0.98 }}
           onNavigate={() => setActiveTab("geral")}
-          className={`flex flex-1 items-center justify-center gap-2 rounded-[3px] py-2 sm:py-2.5 font-mono text-xs sm:text-[13px] font-bold uppercase tracking-wide transition-colors cursor-pointer ${
+          className={`flex flex-1 min-w-[140px] min-h-10 items-center justify-center gap-1.5 sm:gap-2 rounded-[3px] px-2 py-2 sm:py-2.5 font-mono text-[11px] sm:text-[13px] font-bold uppercase tracking-wide transition-colors cursor-pointer ${
             activeTab === "geral"
               ? "border border-[#c53030] bg-red-50 text-red-700 dark:bg-zinc-950/90 dark:text-white shadow-sm"
               : "border border-slate-200 bg-slate-100 text-slate-600 hover:text-slate-900 dark:border-zinc-800 dark:bg-zinc-950/40 dark:text-zinc-400 dark:hover:text-white"
           }`}
         >
-          <Users className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-          <span>GERAL DE TODOS ({totalConsultants})</span>
+          <Users className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
+          <span className="truncate">GERAL DE TODOS ({totalConsultants})</span>
         </MotionAppNavLink>
 
         <MotionAppNavLink
@@ -288,39 +290,39 @@ export const CommercialDiretrizesTableView = memo(function CommercialDiretrizesT
           whileHover={{ scale: 1.01 }}
           whileTap={{ scale: 0.98 }}
           onNavigate={() => setActiveTab("atrasados")}
-          className={`flex flex-1 items-center justify-center gap-2 rounded-[3px] py-2 sm:py-2.5 font-mono text-xs sm:text-[13px] font-bold uppercase tracking-wide transition-colors cursor-pointer ${
+          className={`flex flex-1 min-w-[140px] min-h-10 items-center justify-center gap-1.5 sm:gap-2 rounded-[3px] px-2 py-2 sm:py-2.5 font-mono text-[11px] sm:text-[13px] font-bold uppercase tracking-wide transition-colors cursor-pointer ${
             activeTab === "atrasados"
               ? "border border-[#c53030] bg-red-50 text-red-700 dark:bg-zinc-950/90 dark:text-white shadow-sm"
               : "border border-slate-200 bg-slate-100 text-slate-600 hover:text-slate-900 dark:border-zinc-800 dark:bg-zinc-950/40 dark:text-zinc-400 dark:hover:text-white"
           }`}
         >
-          <span className="h-2 w-2 rounded-full bg-red-500" />
-          <span>MAIS ATRASADOS ({kpis.atrasoCount})</span>
+          <span className="h-2 w-2 rounded-full bg-red-500 shrink-0" />
+          <span className="truncate">MAIS ATRASADOS ({kpis.atrasoCount})</span>
         </MotionAppNavLink>
       </div>
 
       {/* ─── 3. CORPO DA SESSÃO CONFORME ABA SELECIONADA ─── */}
       {activeTab === "geral" ? (
-        <div className="flex-1 flex flex-col justify-between gap-2.5 sm:gap-3 xl:gap-4 overflow-hidden">
+        <div className="flex-1 flex flex-col justify-start md:justify-between gap-2.5 sm:gap-3 xl:gap-4 overflow-visible md:overflow-hidden">
           {/* EQUIPE 1: ★ TIME PERSONNALITÉ */}
           <div className="rounded-[4px] border border-slate-200 bg-slate-50/60 dark:border-zinc-800/80 dark:bg-zinc-950/50 p-2.5 sm:p-3 xl:p-3.5 shadow-sm flex flex-col justify-between">
-            <div className="flex items-center justify-between mb-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
               <span
                 className={`font-mono text-xs sm:text-sm font-bold uppercase tracking-wider ${personnaliteData.badgeColorClass}`}
               >
                 {personnaliteData.teamLabel}
               </span>
-              <div className="flex items-center gap-3 sm:gap-4 font-mono text-[11px] sm:text-xs text-slate-600 dark:text-zinc-400">
-                <span className="flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-emerald-500" />
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 sm:gap-4 font-mono text-[11px] sm:text-xs text-slate-600 dark:text-zinc-400">
+                <span className="flex items-center gap-1.5 whitespace-nowrap">
+                  <span className="h-2 w-2 rounded-full bg-emerald-500 shrink-0" />
                   Concluídas
                 </span>
-                <span className="flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-amber-500" />
+                <span className="flex items-center gap-1.5 whitespace-nowrap">
+                  <span className="h-2 w-2 rounded-full bg-amber-500 shrink-0" />
                   Pendente Hoje
                 </span>
-                <span className="flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-red-500" />
+                <span className="flex items-center gap-1.5 whitespace-nowrap">
+                  <span className="h-2 w-2 rounded-full bg-red-500 shrink-0" />
                   Atrasadas
                 </span>
               </div>
@@ -333,23 +335,23 @@ export const CommercialDiretrizesTableView = memo(function CommercialDiretrizesT
 
           {/* EQUIPE 2: 🗝 TIME MÁQUINAS / SEMI */}
           <div className="rounded-[4px] border border-slate-200 bg-slate-50/60 dark:border-zinc-800/80 dark:bg-zinc-950/50 p-2.5 sm:p-3 xl:p-3.5 shadow-sm flex flex-col justify-between">
-            <div className="flex items-center justify-between mb-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
               <span
                 className={`font-mono text-xs sm:text-sm font-bold uppercase tracking-wider ${semiMaquinasData.badgeColorClass}`}
               >
                 {semiMaquinasData.teamLabel}
               </span>
-              <div className="flex items-center gap-3 sm:gap-4 font-mono text-[11px] sm:text-xs text-slate-600 dark:text-zinc-400">
-                <span className="flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-emerald-500" />
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 sm:gap-4 font-mono text-[11px] sm:text-xs text-slate-600 dark:text-zinc-400">
+                <span className="flex items-center gap-1.5 whitespace-nowrap">
+                  <span className="h-2 w-2 rounded-full bg-emerald-500 shrink-0" />
                   Concluídas
                 </span>
-                <span className="flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-amber-500" />
+                <span className="flex items-center gap-1.5 whitespace-nowrap">
+                  <span className="h-2 w-2 rounded-full bg-amber-500 shrink-0" />
                   Pendente Hoje
                 </span>
-                <span className="flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-red-500" />
+                <span className="flex items-center gap-1.5 whitespace-nowrap">
+                  <span className="h-2 w-2 rounded-full bg-red-500 shrink-0" />
                   Atrasadas
                 </span>
               </div>
@@ -363,9 +365,9 @@ export const CommercialDiretrizesTableView = memo(function CommercialDiretrizesT
       ) : (
         /* FILA DE COBRANÇA (FOTO 4) */
         <div className="flex-1 flex flex-col justify-start">
-          <div className="flex items-center justify-between py-2 font-mono text-xs sm:text-sm">
-            <div className="flex items-center gap-2">
-              <span className="h-2 w-2 rounded-full bg-red-500" />
+          <div className="flex flex-wrap items-center justify-between gap-2 py-2 font-mono text-xs sm:text-sm">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="h-2 w-2 rounded-full bg-red-500 shrink-0" />
               <span className="font-bold text-red-600 uppercase tracking-wider">
                 FILA DE COBRANÇA
               </span>

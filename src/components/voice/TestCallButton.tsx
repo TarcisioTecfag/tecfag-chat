@@ -1,7 +1,13 @@
 import React, { useState, useEffect } from "react";
 import { PhoneCall, Sparkles, X, Loader2, CheckCircle2, AlertCircle, Key } from "lucide-react";
+import { useChat } from "@/hooks/useChatState";
+import { getAiPersona } from "@/lib/ai-persona";
+import { SystemTooltip } from "@/components/ui/tooltip";
 
-export function TestCallButton({ tenantId = "valem" }: { tenantId?: string }) {
+export function TestCallButton({ tenantId }: { tenantId?: string }) {
+  const { tenant } = useChat();
+  const activeTenant = tenantId || tenant || "valem";
+  const persona = getAiPersona(activeTenant);
   const [isOpen, setIsOpen] = useState(false);
   const [phone, setPhone] = useState("14998364338");
   const [fromPhone, setFromPhone] = useState("551423980186");
@@ -34,7 +40,7 @@ export function TestCallButton({ tenantId = "valem" }: { tenantId?: string }) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          tenantId,
+          tenantId: activeTenant,
           phone: targetPhone,
           accountSid: accountSid.trim() || undefined,
           authToken: authToken.trim() || undefined,
@@ -77,19 +83,21 @@ export function TestCallButton({ tenantId = "valem" }: { tenantId?: string }) {
   return (
     <>
       {/* Botão de disparo rápido no Header */}
-      <button
-        onClick={() => handleCall("14998364338")}
-        disabled={loading}
-        className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-bold shadow-md hover:shadow-lg transition-all cursor-pointer disabled:opacity-50"
-        title="Disparar ligação de teste imediata para 14998364338"
-      >
-        {loading ? (
-          <Loader2 className="h-4 w-4 animate-spin text-white" />
-        ) : (
-          <PhoneCall className="h-4 w-4 text-white animate-bounce" />
-        )}
-        <span>TESTE: Valentina ligar para (14) 99836-4338</span>
-      </button>
+      <SystemTooltip content="Disparar ligação de teste imediata para 14998364338">
+        <button
+          type="button"
+          onClick={() => handleCall("14998364338")}
+          disabled={loading}
+          className="w-full sm:w-auto min-h-10 inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-bold shadow-md hover:shadow-lg transition-all cursor-pointer disabled:opacity-50"
+        >
+          {loading ? (
+            <Loader2 className="h-4 w-4 shrink-0 animate-spin text-white" />
+          ) : (
+            <PhoneCall className="h-4 w-4 shrink-0 text-white animate-bounce" />
+          )}
+          <span className="truncate">TESTE: {persona.name} ligar para (14) 99836-4338</span>
+        </button>
+      </SystemTooltip>
 
       {/* Modal de Configuração de Credenciais & Status */}
       {isOpen && (

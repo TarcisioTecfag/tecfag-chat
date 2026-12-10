@@ -255,7 +255,7 @@ function CustomSelect({
       </SystemTooltip>
       <PopoverContent
         align="start"
-        className="w-[var(--radix-popover-trigger-width)] min-w-[260px] max-w-[460px] rounded-2xl border border-border bg-card p-1.5 shadow-card z-[9999]"
+        className="w-[var(--radix-popover-trigger-width)] min-w-[min(260px,calc(100vw-2rem))] max-w-[min(460px,calc(100vw-2rem))] rounded-2xl border border-border bg-card p-1.5 shadow-card z-[9999]"
       >
         {searchable && (
           <div className="p-1 border-b border-border mb-1">
@@ -1021,21 +1021,23 @@ export function RdMarketingSettings({ tenant }: { tenant: string }) {
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.28, ease: "easeOut" }}
-      className="space-y-6"
+      className="w-full min-w-0 max-w-full space-y-6"
     >
-      <RdMarketingConnection key={tenant} />
-      <RdMarketingSyncSettings key={`sync:${tenant}`} />
+      <div className="w-full min-w-0 max-w-full space-y-6 [&_section]:min-w-0 [&_section]:max-w-full [&_section]:overflow-hidden [&_section]:p-4 sm:[&_section]:p-6 [&_fieldset]:min-w-0 [&_fieldset]:max-w-full [&_input]:min-w-0">
+        <RdMarketingConnection key={tenant} />
+        <RdMarketingSyncSettings key={`sync:${tenant}`} />
+      </div>
       {/* 1. CABEÇALHO DA INTEGRAÇÃO COM BARRA DE SELEÇÃO DE FLUXO */}
       <ComprehensiveTemplateCreator open={createTemplateOpen} onOpenChange={setCreateTemplateOpen} onCreated={load} />
       <MetaTemplateManagerModal open={isOfficialManagerOpen} onOpenChange={setIsOfficialManagerOpen} tenant={tenant} />
-      <div className="rounded-3xl border border-border bg-card p-6 shadow-soft transition-all">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5 border-b border-border pb-6">
-          <div className="flex items-start gap-4">
+      <div className="rounded-3xl border border-border bg-card p-4 sm:p-6 shadow-soft transition-all min-w-0 max-w-full">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5 border-b border-border pb-6 min-w-0">
+          <div className="flex items-start gap-4 min-w-0">
             <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary text-primary-foreground font-black text-sm select-none shadow-soft shrink-0">
               RD
             </div>
-            <div>
-              <div className="flex items-center gap-2">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-extrabold uppercase tracking-wider text-primary">
                   Integração Oficial de Leads
                 </span>
@@ -1044,7 +1046,7 @@ export function RdMarketingSettings({ tenant }: { tenant: string }) {
                   {tenant.toUpperCase()}
                 </span>
               </div>
-              <h3 className="text-xl font-extrabold text-foreground mt-0.5">
+              <h3 className="text-lg sm:text-xl font-extrabold text-foreground mt-0.5 break-words">
                 RD Station Marketing → CRM Tecfag
               </h3>
               <p className="text-xs text-muted-foreground mt-1 max-w-2xl leading-relaxed">
@@ -1057,12 +1059,12 @@ export function RdMarketingSettings({ tenant }: { tenant: string }) {
 
           {/* Status Geral do Fluxo Atual */}
           {selectedFlow && (
-            <div className="flex items-center gap-3 bg-muted/40 border border-border rounded-2xl p-3 shrink-0">
-              <div className="text-right">
+            <div className="flex items-center gap-3 bg-muted/40 border border-border rounded-2xl p-3 shrink-0 self-start lg:self-auto">
+              <div className="text-left lg:text-right">
                 <div className="text-[11px] font-bold text-muted-foreground uppercase">
                   Status do Fluxo
                 </div>
-                <div className="text-xs font-extrabold text-foreground flex items-center justify-end gap-1.5 mt-0.5">
+                <div className="text-xs font-extrabold text-foreground flex items-center lg:justify-end gap-1.5 mt-0.5">
                   <span
                     className={cn(
                       "h-2 w-2 rounded-full",
@@ -1079,9 +1081,9 @@ export function RdMarketingSettings({ tenant }: { tenant: string }) {
         </div>
 
         {/* BARRA DE CONTROLE: SELETOR DE FLUXO COM CUSTOMSELECT E BOTÃO NOVO FLUXO */}
-        <div className="pt-5 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-          <div className="flex-1 flex flex-col sm:flex-row sm:items-center gap-3">
-            <div className="relative flex-1 max-w-md">
+        <div className="pt-5 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 min-w-0">
+          <div className="flex-1 min-w-0 flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3">
+            <div className="relative flex-1 min-w-0 sm:min-w-[220px] max-w-full sm:max-w-md">
               <CustomSelect
                 value={id}
                 disabled={busy}
@@ -1140,12 +1142,12 @@ export function RdMarketingSettings({ tenant }: { tenant: string }) {
           </div>
 
           {/* Atalho Rápido de Salvar no Topo */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 w-full sm:w-auto">
             <SystemTooltip content="Salva e sincroniza as definições do fluxo ativo no servidor">
               <button
                 type="button"
                 disabled={busy || !form.name.trim()}
-                className="h-10 px-5 inline-flex items-center justify-center gap-2 rounded-xl bg-primary text-primary-foreground text-xs font-extrabold shadow-soft transition-all hover:opacity-90 active:scale-[0.98] cursor-pointer disabled:opacity-50"
+                className="h-10 w-full sm:w-auto px-5 inline-flex items-center justify-center gap-2 rounded-xl bg-primary text-primary-foreground text-xs font-extrabold shadow-soft transition-all hover:opacity-90 active:scale-[0.98] cursor-pointer disabled:opacity-50"
                 onClick={() => perform("save")}
               >
                 {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
@@ -1162,13 +1164,13 @@ export function RdMarketingSettings({ tenant }: { tenant: string }) {
       </p>
 
       {/* CARD: WEBHOOK & URL DE INTEGRAÇÃO (SEMPRE VISÍVEL AO SELECIONAR UM FLUXO SALVO) */}
-      <div ref={webhookCardRef}>
+      <div ref={webhookCardRef} className="w-full min-w-0 max-w-full">
         {url && (
           <motion.div
             key={url}
             initial={{ opacity: 0, scale: 0.99 }}
             animate={{ opacity: 1, scale: 1 }}
-            className="space-y-3 rounded-3xl border border-primary/40 bg-primary/5 p-6 shadow-soft"
+            className="space-y-3 rounded-3xl border border-primary/40 bg-primary/5 p-4 sm:p-6 shadow-soft min-w-0 max-w-full"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
@@ -1198,12 +1200,12 @@ export function RdMarketingSettings({ tenant }: { tenant: string }) {
               </span>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 min-w-0">
               <input
                 aria-label="URL da integração"
                 readOnly
                 onClick={(e) => e.currentTarget.select()}
-                className="w-full h-11 rounded-2xl border border-primary/30 bg-background px-4 font-mono text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 shadow-sm"
+                className="w-full min-w-0 h-11 rounded-2xl border border-primary/30 bg-background px-4 font-mono text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 shadow-sm"
                 value={url}
               />
               <SystemTooltip content={copied ? "URL copiada!" : "Copiar URL do Webhook"}>
@@ -1284,13 +1286,13 @@ export function RdMarketingSettings({ tenant }: { tenant: string }) {
         )}
       </div>
 
-      <fieldset disabled={busy} className="space-y-6 disabled:opacity-75">
+      <fieldset disabled={busy} className="w-full min-w-0 max-w-full space-y-6 disabled:opacity-75">
         {/* 2. CARD: DESTINO & REGRAS DO FLUXO COM CUSTOMSELECTS */}
         <motion.div
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.25, delay: 0.05 }}
-          className="rounded-3xl border border-border bg-card p-6 shadow-soft space-y-5"
+          className="rounded-3xl border border-border bg-card p-4 sm:p-6 shadow-soft space-y-5 min-w-0 max-w-full"
         >
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-4">
             <div className="flex items-center gap-2.5">
@@ -1633,14 +1635,14 @@ export function RdMarketingSettings({ tenant }: { tenant: string }) {
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.25, delay: 0.1 }}
-          className="rounded-3xl border border-border bg-card p-6 shadow-soft space-y-5"
+          className="rounded-3xl border border-border bg-card p-4 sm:p-6 shadow-soft space-y-5 min-w-0 max-w-full"
         >
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-4">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/10 text-primary">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
                 <Megaphone className="h-4 w-4" />
               </div>
-              <div>
+              <div className="min-w-0">
                 <h4 className="text-sm font-extrabold text-foreground">
                   2. Atribuição de Marketing (Fonte & Campanha)
                 </h4>
@@ -1655,7 +1657,7 @@ export function RdMarketingSettings({ tenant }: { tenant: string }) {
             <SystemTooltip content="Adiciona automaticamente as variáveis de Fonte e Campanha padrão ao mapeamento de campos do CRM">
               <button
                 type="button"
-                className="inline-flex items-center gap-1.5 text-xs font-extrabold text-primary bg-primary/10 hover:bg-primary/20 border border-primary/20 px-3.5 py-1.5 rounded-xl transition-all cursor-pointer shadow-xs active:scale-[0.98]"
+                className="inline-flex min-h-10 sm:min-h-8 items-center justify-center gap-1.5 text-xs font-extrabold text-primary bg-primary/10 hover:bg-primary/20 border border-primary/20 px-3.5 py-1.5 rounded-xl transition-all cursor-pointer shadow-xs active:scale-[0.98]"
                 onClick={() => {
                   change({
                     mappings: [
@@ -1750,15 +1752,15 @@ export function RdMarketingSettings({ tenant }: { tenant: string }) {
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.25, delay: 0.15 }}
-          className="rounded-3xl border border-border bg-card p-6 shadow-soft space-y-5"
+          className="rounded-3xl border border-border bg-card p-4 sm:p-6 shadow-soft space-y-5 min-w-0 max-w-full"
         >
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-4">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/10 text-primary">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
                 <ArrowRightLeft className="h-4 w-4" />
               </div>
-              <div>
-                <div className="flex items-center gap-2">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
                   <h4 className="text-sm font-extrabold text-foreground">
                     3. Mapeamento de Campos (De / Para)
                   </h4>
@@ -1776,7 +1778,7 @@ export function RdMarketingSettings({ tenant }: { tenant: string }) {
             <SystemTooltip content="Adiciona uma nova linha de correspondência de campo">
               <button
                 type="button"
-                className="inline-flex items-center gap-1.5 text-xs font-extrabold text-primary-foreground bg-primary hover:bg-primary/90 px-4 py-2 rounded-xl transition-all cursor-pointer shadow-soft active:scale-[0.98]"
+                className="inline-flex min-h-10 sm:min-h-9 items-center justify-center gap-1.5 text-xs font-extrabold text-primary-foreground bg-primary hover:bg-primary/90 px-4 py-2 rounded-xl transition-all cursor-pointer shadow-soft active:scale-[0.98] shrink-0"
                 onClick={() =>
                   change({
                     mappings: [...form.mappings, { source: "", target: "deal.initialNote" }],
@@ -2046,7 +2048,7 @@ export function RdMarketingSettings({ tenant }: { tenant: string }) {
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.25, delay: 0.2 }}
-          className="rounded-3xl border border-border bg-card p-6 shadow-soft space-y-4"
+          className="rounded-3xl border border-border bg-card p-4 sm:p-6 shadow-soft space-y-4 min-w-0 max-w-full"
         >
           <div
             className="flex items-center justify-between cursor-pointer select-none"
@@ -2246,13 +2248,13 @@ export function RdMarketingSettings({ tenant }: { tenant: string }) {
         </motion.div>
 
         {/* 6. BARRA DE AÇÕES INFERIOR */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-          <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 min-w-0">
+          <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
             <SystemTooltip content="Salva todas as configurações de destino, atribuição e mapeamento deste fluxo">
               <button
                 type="button"
                 disabled={busy || !form.name.trim()}
-                className="h-12 px-6 inline-flex items-center justify-center gap-2 rounded-2xl bg-primary text-primary-foreground text-xs font-extrabold shadow-soft transition-all hover:opacity-90 active:scale-[0.98] cursor-pointer disabled:opacity-50"
+                className="h-12 w-full sm:w-auto px-6 inline-flex items-center justify-center gap-2 rounded-2xl bg-primary text-primary-foreground text-xs font-extrabold shadow-soft transition-all hover:opacity-90 active:scale-[0.98] cursor-pointer disabled:opacity-50"
                 onClick={() => perform("save")}
               >
                 {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
@@ -2265,7 +2267,7 @@ export function RdMarketingSettings({ tenant }: { tenant: string }) {
                 <button
                   type="button"
                   disabled={busy}
-                  className="h-12 px-5 inline-flex items-center justify-center gap-2 rounded-2xl border border-border bg-card hover:bg-muted text-foreground text-xs font-bold transition-all cursor-pointer disabled:opacity-50 shadow-2xs"
+                  className="h-12 w-full sm:w-auto px-5 inline-flex items-center justify-center gap-2 rounded-2xl border border-border bg-card hover:bg-muted text-foreground text-xs font-bold transition-all cursor-pointer disabled:opacity-50 shadow-2xs"
                   onClick={() => {
                     if (
                       confirm(
@@ -2285,7 +2287,11 @@ export function RdMarketingSettings({ tenant }: { tenant: string }) {
         </div>
       </fieldset>
 
-      {id && <RdMarketingDiagnostics tenant={tenant} flowId={id} />}
+      {id && (
+        <div className="w-full min-w-0 max-w-full [&_section]:min-w-0 [&_section]:max-w-full [&_section]:overflow-hidden [&_section]:p-4 sm:[&_section]:p-6 [&_section>div]:min-w-0 [&_section>div]:max-w-full [&_.overflow-x-auto]:w-full [&_.overflow-x-auto]:max-w-full [&_.overflow-x-auto]:min-w-0 [&_table]:min-w-[420px]">
+          <RdMarketingDiagnostics tenant={tenant} flowId={id} />
+        </div>
+      )}
 
       {/* 7.2. CARD: TEMPLATES AGENDADOS (AGUARDANDO JANELA DE RESPOSTA DO CLIENTE) */}
       {scheduledTemplateDispatches.length > 0 && (
@@ -2293,7 +2299,7 @@ export function RdMarketingSettings({ tenant }: { tenant: string }) {
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.25, delay: 0.18 }}
-          className="rounded-3xl border border-sky-500/30 bg-sky-500/5 p-6 shadow-soft space-y-4"
+          className="rounded-3xl border border-sky-500/30 bg-sky-500/5 p-4 sm:p-6 shadow-soft space-y-4 min-w-0 max-w-full"
         >
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-sky-500/20 pb-4">
             <div className="flex items-center gap-2.5">
@@ -2433,7 +2439,7 @@ export function RdMarketingSettings({ tenant }: { tenant: string }) {
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.25, delay: 0.2 }}
-          className="rounded-3xl border border-amber-500/30 bg-amber-500/5 p-6 shadow-soft space-y-5"
+          className="rounded-3xl border border-amber-500/30 bg-amber-500/5 p-4 sm:p-6 shadow-soft space-y-5 min-w-0 max-w-full"
         >
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-amber-500/20 pb-4">
             <div className="flex items-center gap-2.5">
@@ -2638,14 +2644,14 @@ export function RdMarketingSettings({ tenant }: { tenant: string }) {
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.25, delay: 0.25 }}
-        className="rounded-3xl border border-border bg-card p-6 shadow-soft space-y-4"
+        className="rounded-3xl border border-border bg-card p-4 sm:p-6 shadow-soft space-y-4 min-w-0 max-w-full"
       >
-        <div className="flex items-center justify-between border-b border-border pb-4">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/10 text-primary">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border pb-4">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
               <Clock className="h-4 w-4" />
             </div>
-            <div>
+            <div className="min-w-0">
               <h4 className="text-sm font-extrabold text-foreground">
                 Últimos Recebimentos de Webhook
               </h4>
@@ -2659,7 +2665,7 @@ export function RdMarketingSettings({ tenant }: { tenant: string }) {
             <button
               type="button"
               disabled={busy || refreshingLogs}
-              className="inline-flex items-center gap-1.5 text-xs font-bold text-foreground bg-muted/60 hover:bg-muted border border-border px-3.5 py-1.5 rounded-xl transition-all cursor-pointer"
+              className="inline-flex min-h-9 items-center gap-1.5 text-xs font-bold text-foreground bg-muted/60 hover:bg-muted border border-border px-3.5 py-1.5 rounded-xl transition-all cursor-pointer shrink-0"
               onClick={handleRefreshLogs}
             >
               <RefreshCw

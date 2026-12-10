@@ -7,7 +7,14 @@
 
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { AppNavLink } from "@/components/ui/AppNavLink";
-import { buildChatRoutePath } from "@/lib/app-routes";
+import {
+  buildAppRoutePath,
+  buildChatRoutePath,
+  buildDealRoutePath,
+  buildUrlWithSearchParams,
+  readUrlSearchParam,
+  useSyncSearchParamWithState,
+} from "@/lib/app-routes";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Bell,
@@ -486,7 +493,7 @@ function OperatorFilterPopover({
         <PopoverTrigger asChild>
           <button
             type="button"
-            className={`h-9 px-3 rounded-xl border text-xs font-extrabold transition flex items-center gap-2 cursor-pointer shadow-2xs min-w-[195px] justify-between ${
+            className={`min-h-10 sm:h-9 px-3 rounded-xl border text-xs font-extrabold transition flex items-center gap-2 cursor-pointer shadow-2xs flex-1 sm:flex-initial min-w-[170px] sm:min-w-[195px] justify-between ${
               selectedOperatorId !== "all"
                 ? "bg-primary-soft/60 border-primary/40 text-foreground"
                 : "bg-card border-border text-foreground hover:border-primary/30"
@@ -676,13 +683,13 @@ function SupervisorDateRangePopover({
         <PopoverTrigger asChild>
           <button
             type="button"
-            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition flex items-center gap-1.5 cursor-pointer ${
+            className={`min-h-9 md:min-h-7 px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap shrink-0 transition flex items-center gap-1.5 cursor-pointer ${
               isActive
                 ? "bg-primary text-primary-foreground shadow-xs"
                 : "text-muted-foreground hover:text-foreground"
             }`}
           >
-            <CalendarRange className="h-3.5 w-3.5" />
+            <CalendarRange className="h-3.5 w-3.5 shrink-0" />
             <span>
               {isActive && dateFrom && dateTo
                 ? `${formatYmdShort(dateFrom)} - ${formatYmdShort(dateTo)}`
@@ -863,14 +870,60 @@ export function SupervisorTab() {
   const [loading, setLoading] = useState(true);
 
   // Filtros
-  const [period, setPeriod] = useState<QuickPeriod>("7d");
+  const QUICK_PERIOD_KEYS: readonly QuickPeriod[] = ["today", "yesterday", "7d", "30d", "custom"];
+  const [period, setPeriod] = useState<QuickPeriod>(
+    () =>
+      readUrlSearchParam<QuickPeriod>("period", {
+        allowed: QUICK_PERIOD_KEYS,
+        fallback: "7d",
+      }) || "7d",
+  );
+  useSyncSearchParamWithState<QuickPeriod>("period", period, setPeriod, {
+    defaultValue: "7d",
+    allowed: QUICK_PERIOD_KEYS,
+  });
   const [customFrom, setCustomFrom] = useState<string>("");
   const [customTo, setCustomTo] = useState<string>("");
-  const [activeType, setActiveType] = useState<string>("all");
-  const [selectedOperatorId, setSelectedOperatorId] = useState<string>("all");
+  const [activeType, setActiveType] = useState<string>(
+    () => readUrlSearchParam("type") || "all",
+  );
+  useSyncSearchParamWithState("type", activeType, setActiveType, {
+    defaultValue: "all",
+  });
+  const [selectedOperatorId, setSelectedOperatorId] = useState<string>(
+    () => readUrlSearchParam("operator") || "all",
+  );
+  useSyncSearchParamWithState("operator", selectedOperatorId, setSelectedOperatorId, {
+    defaultValue: "all",
+  });
+
+  const buildSupervisorHref = (overrides: {
+    period?: string | null;
+    type?: string | null;
+    operator?: string | null;
+  }) => {
+    const nextPeriod = overrides.period !== undefined ? overrides.period : period;
+    const nextType = overrides.type !== undefined ? overrides.type : activeType;
+    const nextOperator = overrides.operator !== undefined ? overrides.operator : selectedOperatorId;
+    return buildUrlWithSearchParams(
+      buildAppRoutePath("valentina", { tabId: "supervisor" }),
+      {
+        period: nextPeriod && nextPeriod !== "7d" ? nextPeriod : null,
+        type: nextType && nextType !== "all" ? nextType : null,
+        operator: nextOperator && nextOperator !== "all" ? nextOperator : null,
+      },
+    );
+  };
 
   // IDs de notificações com accordion aberto
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
+  const TIMELINE_PAGE_SIZE = 30;
+  const [visibleTimelineCount, setVisibleTimelineCount] = useState(TIMELINE_PAGE_SIZE);
+
+  useEffect(() => {
+    setVisibleTimelineCount(TIMELINE_PAGE_SIZE);
+  }, [period, customFrom, customTo, activeType, selectedOperatorId]);
+
   const toggleExpand = (id: string) =>
     setExpandedIds((prev) => {
       const next = new Set(prev);
@@ -920,6 +973,10 @@ export function SupervisorTab() {
     leadsTransferred: 0,
   };
   const notifications = data?.notifications || [];
+  const visibleNotifications = useMemo(
+    () => notifications.slice(0, visibleTimelineCount),
+    [notifications, visibleTimelineCount],
+  );
   const recentQuestions = data?.recentQuestions || [];
 
   // Lista de operadores (API + fallback do contexto global)
@@ -973,28 +1030,28 @@ export function SupervisorTab() {
     <div className="flex flex-col gap-4 h-full overflow-y-auto pr-0.5 scrollbar-thin">
       {/* ── BARRA EXECUTIVA SUPERIOR (FILTRO POR USUÁRIO + PERÍODO) ────────── */}
       <div className="bg-card rounded-2xl border border-border px-4 py-3 shadow-soft flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
-        <div className="flex items-center gap-3 min-w-0">
+        <div className="flex items-start sm:items-center gap-3 min-w-0">
           <div className="h-9 w-9 rounded-xl bg-primary-soft text-primary border border-primary/20 grid place-items-center shrink-0">
             <ShieldAlert className="h-4.5 w-4.5" />
           </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <h2 className="text-sm font-extrabold text-foreground truncate">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="text-sm font-extrabold text-foreground">
                 Supervisão Operacional · {persona.name}
               </h2>
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-primary-soft text-primary border border-primary/25">
-                <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" />
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-primary-soft text-primary border border-primary/25 whitespace-nowrap">
+                <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse shrink-0" />
                 Monitoramento SLA Ativo
               </span>
             </div>
-            <p className="text-[11px] text-muted-foreground truncate mt-0.5">
+            <p className="text-[11px] text-muted-foreground sm:truncate mt-0.5 leading-snug">
               Acompanhamento de tempo de resposta (8m / 15m / 24h), sobrecarga de carteira e dúvidas da equipe
             </p>
           </div>
         </div>
 
         {/* Controles Direitos: Filtro de Usuário + Período + Refresh */}
-        <div className="flex items-center gap-2 flex-wrap justify-end shrink-0">
+        <div className="flex items-center gap-2 flex-wrap sm:justify-end shrink-0 w-full sm:w-auto">
           {/* Filtro por Usuário / Consultor */}
           <OperatorFilterPopover
             operators={operatorOptions}
@@ -1003,20 +1060,20 @@ export function SupervisorTab() {
           />
 
           {/* Seletor de Período Rápido + Custom Popover */}
-          <div className="flex items-center gap-0.5 bg-muted/60 rounded-xl p-1 border border-border">
+          <div className="flex items-center gap-0.5 bg-muted/60 rounded-xl p-1 border border-border overflow-x-auto scrollbar-none max-w-full">
             {QUICK_PERIODS.map((p) => (
-              <button
+              <AppNavLink
                 key={p.value}
-                type="button"
-                onClick={() => setPeriod(p.value)}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                href={buildSupervisorHref({ period: p.value })}
+                onNavigate={() => setPeriod(p.value)}
+                className={`min-h-9 md:min-h-7 inline-flex items-center px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
                   period === p.value
                     ? "bg-card text-foreground shadow-xs"
                     : "text-muted-foreground hover:text-foreground"
                 }`}
               >
                 {p.label}
-              </button>
+              </AppNavLink>
             ))}
 
             <SupervisorDateRangePopover
@@ -1039,8 +1096,9 @@ export function SupervisorTab() {
           <SystemTooltip content="Atualizar dados de supervisão">
             <button
               type="button"
+              aria-label="Atualizar dados de supervisão"
               onClick={() => fetchData(false)}
-              className="h-9 w-9 rounded-xl bg-card border border-border text-muted-foreground hover:text-foreground hover:border-primary/30 grid place-items-center transition cursor-pointer shadow-2xs"
+              className="h-10 w-10 sm:h-9 sm:w-9 shrink-0 rounded-xl bg-card border border-border text-muted-foreground hover:text-foreground hover:border-primary/30 grid place-items-center transition cursor-pointer shadow-2xs"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin text-primary" : ""}`} />
             </button>
@@ -1123,18 +1181,18 @@ export function SupervisorTab() {
               {ALERT_TYPES.map((t) => {
                 const isSelected = activeType === t.value;
                 return (
-                  <button
+                  <AppNavLink
                     key={t.value}
-                    type="button"
-                    onClick={() => setActiveType(t.value)}
-                    className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border transition cursor-pointer ${
+                    href={buildSupervisorHref({ type: t.value })}
+                    onNavigate={() => setActiveType(t.value)}
+                    className={`min-h-8 md:min-h-0 inline-flex items-center px-2.5 py-1 rounded-lg text-[10px] font-bold whitespace-nowrap border transition cursor-pointer ${
                       isSelected
                         ? "bg-primary text-primary-foreground border-primary shadow-2xs"
                         : "bg-muted/40 border-border text-muted-foreground hover:text-foreground hover:border-primary/30"
                     }`}
                   >
                     {t.label}
-                  </button>
+                  </AppNavLink>
                 );
               })}
             </div>
@@ -1166,7 +1224,7 @@ export function SupervisorTab() {
               <div className="relative">
                 <div className="absolute left-[13px] top-3 bottom-3 w-px bg-border" />
                 <div className="space-y-2">
-                  {notifications.map((notif, idx) => {
+                  {visibleNotifications.map((notif) => {
                     const { icon: NotifIcon, label, boxClass, badgeClass } = getNotifVisual(
                       notif.type,
                       notif.priority
@@ -1176,11 +1234,8 @@ export function SupervisorTab() {
                     const isExpanded = expandedIds.has(notif.id);
 
                     return (
-                      <motion.div
+                      <div
                         key={notif.id}
-                        initial={{ opacity: 0, y: 4 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ duration: 0.16, delay: Math.min(idx * 0.02, 0.25) }}
                         className="flex gap-3 p-2.5 rounded-xl border border-transparent hover:border-border hover:bg-muted/20 transition relative"
                       >
                         {/* Ícone */}
@@ -1253,16 +1308,16 @@ export function SupervisorTab() {
                             {/* Botão "Ver Lead" quando há dealId */}
                             {notif.dealId && (
                               <SystemTooltip content={`Abrir negociação ${notif.dealTitle || notif.dealId} no CRM`}>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    window.location.href = `/crm/deals/${encodeURIComponent(notif.dealId!)}?from=crm`;
+                                <AppNavLink
+                                  href={buildDealRoutePath(notif.dealId, { from: "crm" })}
+                                  onNavigate={() => {
+                                    window.location.href = buildDealRoutePath(notif.dealId!, { from: "crm" });
                                   }}
                                   className="shrink-0 flex items-center gap-1 px-2 py-0.5 rounded-lg bg-card hover:bg-muted text-foreground border border-border text-[9px] font-extrabold transition cursor-pointer shadow-2xs"
                                 >
                                   <Briefcase className="h-2.5 w-2.5 text-primary" />
                                   Abrir Lead
-                                </button>
+                                </AppNavLink>
                               </SystemTooltip>
                             )}
 
@@ -1290,9 +1345,18 @@ export function SupervisorTab() {
 
                           {/* Rodapé do Item: Operador + Horário + Cliente */}
                           <div className="flex items-center gap-2 mt-1.5 flex-wrap">
-                            <button
-                              type="button"
-                              onClick={() => {
+                            <AppNavLink
+                              href={
+                                notif.operatorId
+                                  ? buildSupervisorHref({
+                                      operator:
+                                        selectedOperatorId === notif.operatorId
+                                          ? "all"
+                                          : notif.operatorId,
+                                    })
+                                  : buildSupervisorHref({})
+                              }
+                              onNavigate={() => {
                                 if (notif.operatorId) {
                                   setSelectedOperatorId((prev) =>
                                     prev === notif.operatorId ? "all" : notif.operatorId!
@@ -1308,7 +1372,7 @@ export function SupervisorTab() {
                                 textSize="text-[7px]"
                               />
                               <span>{notif.operatorName}</span>
-                            </button>
+                            </AppNavLink>
 
                             <span className="text-[9px] text-muted-foreground/50">·</span>
 
@@ -1379,9 +1443,23 @@ export function SupervisorTab() {
                             )}
                           </AnimatePresence>
                         </div>
-                      </motion.div>
+                      </div>
                     );
                   })}
+
+                  {notifications.length > visibleTimelineCount && (
+                    <div className="pt-3 flex justify-center relative z-10">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setVisibleTimelineCount((prev) => prev + TIMELINE_PAGE_SIZE)
+                        }
+                        className="min-h-10 px-4 py-2 rounded-xl border border-border bg-muted/40 hover:bg-muted text-xs font-extrabold text-foreground transition cursor-pointer shadow-2xs"
+                      >
+                        Carregar mais eventos (+{notifications.length - visibleTimelineCount})
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -1404,10 +1482,12 @@ export function SupervisorTab() {
                 {operatorAlertSummary.map((item) => {
                   const isSelected = selectedOperatorId === item.id;
                   return (
-                    <button
+                    <AppNavLink
                       key={item.id}
-                      type="button"
-                      onClick={() =>
+                      href={buildSupervisorHref({
+                        operator: isSelected ? "all" : item.id,
+                      })}
+                      onNavigate={() =>
                         setSelectedOperatorId((prev) => (prev === item.id ? "all" : item.id))
                       }
                       className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl border text-left transition cursor-pointer ${
@@ -1435,7 +1515,7 @@ export function SupervisorTab() {
                           {item.total} total
                         </span>
                       </div>
-                    </button>
+                    </AppNavLink>
                   );
                 })}
               </div>

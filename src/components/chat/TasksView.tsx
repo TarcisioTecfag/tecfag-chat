@@ -545,7 +545,7 @@ export function TasksView() {
   });
 
   const tasks = calendarQuery.data?.tasks ?? EMPTY_TASKS;
-  const loading = calendarQuery.isPending && tasks.length === 0;
+  const loading = calendarQuery.isLoading && tasks.length === 0;
   const isRefreshingTasks = calendarQuery.isFetching && !loading;
   const calendarErrorMessage = calendarQuery.isError
     ? calendarQuery.error instanceof Error
@@ -1153,14 +1153,15 @@ export function TasksView() {
 
     if (isDone) {
       return (
-        <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center gap-1.5 md:gap-1" onClick={(e) => e.stopPropagation()}>
           <SystemTooltip content="Excluir tarefa">
             <button
               type="button"
+              aria-label="Excluir tarefa"
               onClick={() => setTaskActionConfirm({ task, action: "delete" })}
-              className="p-1 rounded-lg text-muted-foreground hover:text-red-500 hover:bg-red-500/10 transition cursor-pointer"
+              className="inline-flex h-9 w-9 md:h-7 md:w-7 items-center justify-center rounded-lg text-muted-foreground hover:text-red-500 hover:bg-red-500/10 transition cursor-pointer"
             >
-              <Trash2 className="h-3.5 w-3.5" />
+              <Trash2 className="h-4 w-4 md:h-3.5 md:w-3.5" />
             </button>
           </SystemTooltip>
         </div>
@@ -1168,7 +1169,7 @@ export function TasksView() {
     }
 
     return (
-      <div className="flex items-center gap-0.5 shrink-0" onClick={(e) => e.stopPropagation()}>
+      <div className="flex items-center gap-1.5 md:gap-0.5 shrink-0" onClick={(e) => e.stopPropagation()}>
         {/* Popover de Reagendamento Rápido */}
         <Popover
           open={rescheduleTaskId === task.id}
@@ -1191,9 +1192,10 @@ export function TasksView() {
             <PopoverTrigger asChild>
               <button
                 type="button"
-                className="p-1 rounded-lg text-muted-foreground hover:text-primary hover:bg-primary/10 transition cursor-pointer"
+                aria-label="Reagendar tarefa"
+                className="inline-flex h-9 w-9 md:h-7 md:w-7 items-center justify-center rounded-lg text-muted-foreground hover:text-primary hover:bg-primary/10 transition cursor-pointer"
               >
-                <CalendarClock className={compact ? "h-3.5 w-3.5" : "h-4 w-4"} />
+                <CalendarClock className={compact ? "h-4 w-4 md:h-3.5 md:w-3.5" : "h-4 w-4"} />
               </button>
             </PopoverTrigger>
           </SystemTooltip>
@@ -1261,10 +1263,11 @@ export function TasksView() {
         <SystemTooltip content="Editar tarefa">
           <button
             type="button"
+            aria-label="Editar tarefa"
             onClick={() => handleOpenEditTask(task)}
-            className="p-1 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition cursor-pointer"
+            className="inline-flex h-9 w-9 md:h-7 md:w-7 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition cursor-pointer"
           >
-            <Pencil className={compact ? "h-3.5 w-3.5" : "h-4 w-4"} />
+            <Pencil className={compact ? "h-4 w-4 md:h-3.5 md:w-3.5" : "h-4 w-4"} />
           </button>
         </SystemTooltip>
 
@@ -1273,8 +1276,9 @@ export function TasksView() {
           <SystemTooltip content="Cancelar tarefa">
             <button
               type="button"
+              aria-label="Cancelar tarefa"
               onClick={() => setTaskActionConfirm({ task, action: "cancel" })}
-              className="p-1 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition cursor-pointer"
+              className="inline-flex h-9 w-9 md:h-7 md:w-7 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition cursor-pointer"
             >
               <Ban className="h-4 w-4" />
             </button>
@@ -1285,10 +1289,11 @@ export function TasksView() {
         <SystemTooltip content="Excluir tarefa">
           <button
             type="button"
+            aria-label="Excluir tarefa"
             onClick={() => setTaskActionConfirm({ task, action: "delete" })}
-            className="p-1 rounded-lg text-muted-foreground hover:text-red-500 hover:bg-red-500/10 transition cursor-pointer"
+            className="inline-flex h-9 w-9 md:h-7 md:w-7 items-center justify-center rounded-lg text-muted-foreground hover:text-red-500 hover:bg-red-500/10 transition cursor-pointer"
           >
-            <Trash2 className={compact ? "h-3.5 w-3.5" : "h-4 w-4"} />
+            <Trash2 className={compact ? "h-4 w-4 md:h-3.5 md:w-3.5" : "h-4 w-4"} />
           </button>
         </SystemTooltip>
       </div>
@@ -1323,8 +1328,9 @@ export function TasksView() {
             >
               <button
                 type="button"
+                aria-label={isDone ? "Tarefa concluída" : `Concluir tarefa: ${task.name}`}
                 onClick={() => handleRequestCompleteTask(task)}
-                className={`mt-0.5 shrink-0 ${isDone ? "cursor-default" : "cursor-pointer"}`}
+                className={`inline-flex h-9 w-9 md:h-7 md:w-7 -ml-1.5 -mt-1 md:ml-0 md:mt-0 items-center justify-center rounded-full shrink-0 ${isDone ? "cursor-default" : "hover:bg-primary/10 cursor-pointer"}`}
               >
                 {isDone ? (
                   <CheckCircle2 className="h-5 w-5 text-primary" />
@@ -1506,7 +1512,7 @@ export function TasksView() {
             <AppNavLink
               href={buildAppRoutePath("tasks", { tabId: "month" })}
               onNavigate={() => setViewMode("month")}
-              className={`flex items-center gap-1.5 px-2.5 md:px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+              className={`flex min-h-10 md:min-h-8 items-center gap-1.5 px-2.5 md:px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
                 viewMode === "month"
                   ? "bg-card text-foreground shadow-xs"
                   : "text-muted-foreground hover:text-foreground"
@@ -1518,7 +1524,7 @@ export function TasksView() {
             <AppNavLink
               href={buildAppRoutePath("tasks", { tabId: "week" })}
               onNavigate={() => setViewMode("week")}
-              className={`flex items-center gap-1.5 px-2.5 md:px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+              className={`flex min-h-10 md:min-h-8 items-center gap-1.5 px-2.5 md:px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
                 viewMode === "week"
                   ? "bg-card text-foreground shadow-xs"
                   : "text-muted-foreground hover:text-foreground"
@@ -1530,7 +1536,7 @@ export function TasksView() {
             <AppNavLink
               href={buildAppRoutePath("tasks", { tabId: "day" })}
               onNavigate={() => setViewMode("day")}
-              className={`flex items-center gap-1.5 px-2.5 md:px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+              className={`flex min-h-10 md:min-h-8 items-center gap-1.5 px-2.5 md:px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
                 viewMode === "day"
                   ? "bg-card text-foreground shadow-xs"
                   : "text-muted-foreground hover:text-foreground"
@@ -1548,7 +1554,7 @@ export function TasksView() {
                 <PopoverTrigger asChild>
                   <button
                     type="button"
-                    className="flex items-center gap-1.5 rounded-xl border border-border px-2.5 py-2 text-xs font-semibold text-foreground hover:bg-card transition cursor-pointer"
+                    className="flex min-h-10 md:min-h-8 items-center gap-1.5 rounded-xl border border-border px-2.5 py-2 text-xs font-semibold text-foreground hover:bg-card transition cursor-pointer"
                   >
                     <UserCheck className="h-3.5 w-3.5 text-primary" />
                     <span className="max-w-[110px] truncate">
@@ -1605,7 +1611,7 @@ export function TasksView() {
               setStatusFilter("all");
               setIsAllTasksModalOpen(true);
             }}
-            className="rounded-xl border border-border px-2.5 sm:px-3 py-2 text-xs font-semibold text-foreground transition-all hover:bg-card hover:shadow-xs flex items-center gap-1.5 cursor-pointer"
+            className="min-h-10 md:min-h-8 rounded-xl border border-border px-2.5 sm:px-3 py-2 text-xs font-semibold text-foreground transition-all hover:bg-card hover:shadow-xs flex items-center gap-1.5 cursor-pointer"
           >
             <List className="h-3.5 w-3.5" />
             Todas
@@ -1615,7 +1621,7 @@ export function TasksView() {
           <button
             type="button"
             onClick={goToday}
-            className="rounded-xl border border-border px-2.5 sm:px-3 py-2 text-xs font-semibold text-foreground transition-all hover:bg-card hover:shadow-xs cursor-pointer"
+            className="min-h-10 md:min-h-8 rounded-xl border border-border px-2.5 sm:px-3 py-2 text-xs font-semibold text-foreground transition-all hover:bg-card hover:shadow-xs inline-flex items-center cursor-pointer"
           >
             Hoje
           </button>
@@ -1623,9 +1629,10 @@ export function TasksView() {
           <SystemTooltip content="Atualizar agenda">
             <button
               type="button"
+              aria-label="Atualizar agenda"
               onClick={() => void fetchTasks()}
               disabled={isRefreshingTasks}
-              className="rounded-xl border border-border p-2 text-muted-foreground hover:text-foreground transition-all hover:bg-card hover:shadow-xs cursor-pointer disabled:opacity-60"
+              className="inline-flex min-h-10 min-w-10 md:min-h-8 md:min-w-8 items-center justify-center rounded-xl border border-border p-2 text-muted-foreground hover:text-foreground transition-all hover:bg-card hover:shadow-xs cursor-pointer disabled:opacity-60"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${isRefreshingTasks ? "animate-spin text-primary" : ""}`} />
             </button>
@@ -1638,7 +1645,7 @@ export function TasksView() {
               setEditingTask(null);
               setIsCreateTaskModalOpen(true);
             }}
-            className="flex items-center gap-1.5 rounded-xl px-3 sm:px-3.5 py-2 text-xs font-semibold text-white transition-all hover:scale-105 active:scale-95 cursor-pointer shadow-xs"
+            className="flex min-h-10 md:min-h-8 items-center gap-1.5 rounded-xl px-3 sm:px-3.5 py-2 text-xs font-semibold text-white transition-all hover:scale-105 active:scale-95 cursor-pointer shadow-xs"
             style={{ background: "var(--primary)" }}
           >
             <Plus className="h-4 w-4" />
@@ -1653,9 +1660,10 @@ export function TasksView() {
           <SystemTooltip content="Período anterior">
             <motion.button
               type="button"
+              aria-label="Período anterior"
               whileTap={{ scale: 0.9 }}
               onClick={handlePrev}
-              className="rounded-xl p-1.5 md:p-2 hover:bg-card transition-colors border border-border/50 cursor-pointer"
+              className="inline-flex min-h-10 min-w-10 md:min-h-8 md:min-w-8 items-center justify-center rounded-xl p-1.5 md:p-2 hover:bg-card transition-colors border border-border/50 cursor-pointer"
             >
               <ChevronLeft className="h-4 w-4 text-foreground" />
             </motion.button>
@@ -1675,9 +1683,10 @@ export function TasksView() {
           <SystemTooltip content="Próximo período">
             <motion.button
               type="button"
+              aria-label="Próximo período"
               whileTap={{ scale: 0.9 }}
               onClick={handleNext}
-              className="rounded-xl p-1.5 md:p-2 hover:bg-card transition-colors border border-border/50 cursor-pointer"
+              className="inline-flex min-h-10 min-w-10 md:min-h-8 md:min-w-8 items-center justify-center rounded-xl p-1.5 md:p-2 hover:bg-card transition-colors border border-border/50 cursor-pointer"
             >
               <ChevronRight className="h-4 w-4 text-foreground" />
             </motion.button>
@@ -1964,9 +1973,11 @@ export function TasksView() {
                     {selectedDate.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" })}
                   </h3>
                   <p className="text-xs text-muted-foreground mt-0.5">
-                    {selectedTasks.length === 0
-                      ? "Nenhuma tarefa nesta data"
-                      : `${selectedTasks.length} tarefa(s) vinculada(s)`}
+                    {loading
+                      ? "Carregando tarefas..."
+                      : selectedTasks.length === 0
+                        ? "Nenhuma tarefa nesta data"
+                        : `${selectedTasks.length} tarefa(s) vinculada(s)`}
                   </p>
                 </div>
                 <button
@@ -1975,7 +1986,7 @@ export function TasksView() {
                     setEditingTask(null);
                     setIsCreateTaskModalOpen(true);
                   }}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-semibold text-primary bg-primary/10 border border-primary/20 hover:bg-primary/20 transition cursor-pointer"
+                  className="inline-flex min-h-10 md:min-h-8 items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-semibold text-primary bg-primary/10 border border-primary/20 hover:bg-primary/20 transition cursor-pointer"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   Nova
@@ -1984,11 +1995,11 @@ export function TasksView() {
 
               {/* Filtros em Abas de Status */}
               {selectedTasks.length > 0 && (
-                <div data-tour="tasks.day-filters" className="mt-3 flex items-center gap-1.5 p-1 bg-muted/60 rounded-xl overflow-x-auto">
+                <div data-tour="tasks.day-filters" className="mt-3 flex items-center gap-1.5 p-1 bg-muted/60 rounded-xl overflow-x-auto scrollbar-none">
                   <button
                     type="button"
                     onClick={() => setSelectedDayStatus("all")}
-                    className={`px-2.5 py-1 text-[11px] font-bold rounded-lg transition cursor-pointer shrink-0 ${
+                    className={`min-h-9 md:min-h-7 px-2.5 py-1 text-[11px] font-bold rounded-lg transition cursor-pointer shrink-0 ${
                       selectedDayStatus === "all" ? "bg-card text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground"
                     }`}
                   >
@@ -1997,7 +2008,7 @@ export function TasksView() {
                   <button
                     type="button"
                     onClick={() => setSelectedDayStatus("pending")}
-                    className={`px-2.5 py-1 text-[11px] font-bold rounded-lg transition cursor-pointer shrink-0 ${
+                    className={`min-h-9 md:min-h-7 px-2.5 py-1 text-[11px] font-bold rounded-lg transition cursor-pointer shrink-0 ${
                       selectedDayStatus === "pending" ? "bg-card text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground"
                     }`}
                   >
@@ -2007,7 +2018,7 @@ export function TasksView() {
                     <button
                       type="button"
                       onClick={() => setSelectedDayStatus("overdue")}
-                      className={`px-2.5 py-1 text-[11px] font-bold rounded-lg transition cursor-pointer shrink-0 ${
+                      className={`min-h-9 md:min-h-7 px-2.5 py-1 text-[11px] font-bold rounded-lg transition cursor-pointer shrink-0 ${
                         selectedDayStatus === "overdue" ? "bg-red-500/15 text-red-600 shadow-2xs" : "text-red-500/80 hover:text-red-600"
                       }`}
                     >
@@ -2017,7 +2028,7 @@ export function TasksView() {
                   <button
                     type="button"
                     onClick={() => setSelectedDayStatus("done")}
-                    className={`px-2.5 py-1 text-[11px] font-bold rounded-lg transition cursor-pointer shrink-0 ${
+                    className={`min-h-9 md:min-h-7 px-2.5 py-1 text-[11px] font-bold rounded-lg transition cursor-pointer shrink-0 ${
                       selectedDayStatus === "done" ? "bg-card text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground"
                     }`}
                   >
@@ -2049,7 +2060,7 @@ export function TasksView() {
                     )}
                   </div>
 
-                  <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+                  <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none">
                     {["all", ...ALL_TASK_TYPES].map((tType) => {
                       const count = tType === "all" ? selectedTasks.length : selectedTasks.filter((t) => t.type === tType).length;
                       if (tType !== "all" && count === 0) return null;
@@ -2058,7 +2069,7 @@ export function TasksView() {
                           type="button"
                           key={tType}
                           onClick={() => setSelectedDayType(tType)}
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold shrink-0 transition cursor-pointer ${
+                          className={`inline-flex min-h-9 md:min-h-7 items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold shrink-0 transition cursor-pointer ${
                             selectedDayType === tType
                               ? "bg-primary text-primary-foreground"
                               : "bg-muted text-muted-foreground hover:text-foreground"
@@ -2075,7 +2086,7 @@ export function TasksView() {
             </div>
 
             {/* Lista de tarefas do dia com ordenação temporal */}
-            <div className="flex-1 overflow-y-auto p-4 space-y-3">
+            <div className="flex-1 overflow-y-auto p-4 pb-20 lg:pb-4 space-y-3">
               {(() => {
                 const dayAllTasks = sortTasksByTime(selectedTasks);
                 const dayFilteredTasks = dayAllTasks.filter((t) => {
@@ -2096,7 +2107,7 @@ export function TasksView() {
                   return true;
                 });
 
-                if (loading && tasks.length === 0) {
+                if (loading && !calendarQuery.isFetched && tasks.length === 0) {
                   return (
                     <div className="space-y-3 animate-in fade-in duration-150">
                       {[1, 2, 3, 4].map((i) => (
@@ -2128,7 +2139,7 @@ export function TasksView() {
                           setEditingTask(null);
                           setIsCreateTaskModalOpen(true);
                         }}
-                        className="mt-3 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold text-primary bg-primary/10 border border-primary/20 hover:bg-primary/20 transition cursor-pointer"
+                        className="mt-3 inline-flex min-h-10 md:min-h-8 items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold text-primary bg-primary/10 border border-primary/20 hover:bg-primary/20 transition cursor-pointer"
                       >
                         <Plus className="h-3.5 w-3.5" />
                         Nova Tarefa
@@ -2172,8 +2183,9 @@ export function TasksView() {
                         >
                           <button
                             type="button"
+                            aria-label={isDone ? "Tarefa concluída" : `Concluir tarefa: ${task.name}`}
                             onClick={() => handleRequestCompleteTask(task)}
-                            className={`mt-0.5 shrink-0 ${isDone ? "cursor-default" : "cursor-pointer"}`}
+                            className={`inline-flex h-9 w-9 md:h-7 md:w-7 -ml-1.5 -mt-1 md:ml-0 md:mt-0 items-center justify-center rounded-full shrink-0 ${isDone ? "cursor-default" : "hover:bg-primary/10 cursor-pointer"}`}
                           >
                             {isDone ? (
                               <CheckCircle2 className="h-5 w-5 text-primary" />
@@ -2316,7 +2328,7 @@ export function TasksView() {
 
       {/* Visão Semana (7 Colunas com Scroll Vertical) */}
       {viewMode === "week" && (
-        <div data-tour="tasks.week-grid" className="flex-1 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-2.5 p-3 md:p-4 overflow-y-auto lg:overflow-hidden bg-muted/10">
+        <div data-tour="tasks.week-grid" className="flex-1 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-2.5 p-3 pb-20 md:p-4 lg:pb-4 overflow-y-auto lg:overflow-hidden bg-muted/10">
           {weekDays.map((wDate, idx) => {
             const isColToday = isSameDay(wDate, today);
             const isColSelected = isSameDay(wDate, selectedDate);
@@ -2411,11 +2423,12 @@ export function TasksView() {
                             >
                               <button
                                 type="button"
+                                aria-label={isDone ? "Tarefa concluída" : `Concluir tarefa: ${t.name}`}
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   handleRequestCompleteTask(t);
                                 }}
-                                className={`mt-0.5 shrink-0 ${isDone ? "cursor-default" : "cursor-pointer"}`}
+                                className={`inline-flex h-9 w-9 md:h-6 md:w-6 -ml-1.5 -mt-1 md:ml-0 md:mt-0 items-center justify-center rounded-full shrink-0 ${isDone ? "cursor-default" : "hover:bg-primary/10 cursor-pointer"}`}
                               >
                                 {isDone ? (
                                   <CheckCircle2 className="h-4 w-4 text-primary" />
@@ -2507,7 +2520,7 @@ export function TasksView() {
 
       {/* Visão Dia (Agenda por Blocos de Horário) */}
       {viewMode === "day" && (
-        <div data-tour="tasks.day-agenda" className="flex-1 flex flex-col overflow-y-auto p-6 bg-muted/10 space-y-6">
+        <div data-tour="tasks.day-agenda" className="flex-1 flex flex-col overflow-y-auto p-3 sm:p-6 pb-20 sm:pb-6 bg-muted/10 space-y-3 sm:space-y-6">
           {(() => {
             const dayTasks = getTasksForDate(selectedDate);
             const blocks = groupTasksByTimeBlock(dayTasks);
@@ -2518,20 +2531,20 @@ export function TasksView() {
 
             return (
               <>
-                {/* Cards de Resumo no Topo */}
-                <div data-tour="tasks.day-filters" className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-                  <div className="rounded-2xl border border-border bg-card p-4 shadow-2xs">
-                    <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Total do Dia</span>
-                    <p className="text-2xl font-extrabold text-foreground mt-1">{dayTotal}</p>
+                {/* Cards de Resumo no Topo (2x2 compacto no mobile para exibir tarefas na 1ª dobra) */}
+                <div data-tour="tasks.day-filters" className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-4">
+                  <div className="rounded-2xl border border-border bg-card p-3 sm:p-4 shadow-2xs">
+                    <span className="text-[10px] sm:text-xs font-bold text-muted-foreground uppercase tracking-wider">Total do Dia</span>
+                    <p className="text-xl sm:text-2xl font-extrabold text-foreground mt-0.5 sm:mt-1">{dayTotal}</p>
                   </div>
-                  <div className="rounded-2xl border border-border bg-card p-4 shadow-2xs">
-                    <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Pendentes</span>
-                    <p className="text-2xl font-extrabold text-primary mt-1">{dayPending}</p>
+                  <div className="rounded-2xl border border-border bg-card p-3 sm:p-4 shadow-2xs">
+                    <span className="text-[10px] sm:text-xs font-bold text-muted-foreground uppercase tracking-wider">Pendentes</span>
+                    <p className="text-xl sm:text-2xl font-extrabold text-primary mt-0.5 sm:mt-1">{dayPending}</p>
                   </div>
-                  <div className="rounded-2xl border border-border bg-card p-4 shadow-2xs flex items-center justify-between">
-                    <div>
-                      <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Atrasadas</span>
-                      <p className={`text-2xl font-extrabold mt-1 ${dayOverdue > 0 ? "text-red-600" : "text-foreground"}`}>
+                  <div className="rounded-2xl border border-border bg-card p-3 sm:p-4 shadow-2xs flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="text-[10px] sm:text-xs font-bold text-muted-foreground uppercase tracking-wider">Atrasadas</span>
+                      <p className={`text-xl sm:text-2xl font-extrabold mt-0.5 sm:mt-1 ${dayOverdue > 0 ? "text-red-600" : "text-foreground"}`}>
                         {dayOverdue}
                       </p>
                     </div>
@@ -2545,17 +2558,17 @@ export function TasksView() {
                             buildQuickRescheduleDate("plus1h"),
                           )
                         }
-                        className="px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-red-500/15 text-red-600 hover:bg-red-500/25 transition cursor-pointer"
+                        className="min-h-8 px-2.5 py-1 rounded-xl text-[11px] font-bold bg-red-500/15 text-red-600 hover:bg-red-500/25 transition cursor-pointer shrink-0"
                       >
                         Adiar +1h
                       </button>
                     )}
                   </div>
-                  <div className="rounded-2xl border border-border bg-card p-4 shadow-2xs">
-                    <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Concluídas</span>
-                    <p className="text-2xl font-extrabold text-primary mt-1">
+                  <div className="rounded-2xl border border-border bg-card p-3 sm:p-4 shadow-2xs">
+                    <span className="text-[10px] sm:text-xs font-bold text-muted-foreground uppercase tracking-wider">Concluídas</span>
+                    <p className="text-xl sm:text-2xl font-extrabold text-primary mt-0.5 sm:mt-1">
                       {dayCompleted}{" "}
-                      <span className="text-xs font-normal text-muted-foreground">
+                      <span className="text-[11px] sm:text-xs font-normal text-muted-foreground">
                         ({dayTotal > 0 ? Math.round((dayCompleted / dayTotal) * 100) : 0}%)
                       </span>
                     </p>
@@ -2563,7 +2576,7 @@ export function TasksView() {
                 </div>
 
                 {dayTotal === 0 ? (
-                  <div className="flex flex-col items-center justify-center py-20 text-center bg-card rounded-3xl border border-border">
+                  <div className="flex flex-col items-center justify-center py-12 sm:py-20 px-4 text-center bg-card rounded-3xl border border-border">
                     <Calendar className="h-12 w-12 text-muted-foreground/30 mb-3" />
                     <h3 className="text-base font-bold text-foreground">Nenhuma tarefa nesta data</h3>
                     <p className="text-xs text-muted-foreground mt-1">
@@ -2575,7 +2588,7 @@ export function TasksView() {
                         setEditingTask(null);
                         setIsCreateTaskModalOpen(true);
                       }}
-                      className="mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold text-white shadow-xs cursor-pointer"
+                      className="mt-4 inline-flex min-h-10 items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold text-white shadow-xs cursor-pointer"
                       style={{ background: "var(--primary)" }}
                     >
                       <Plus className="h-4 w-4" />
@@ -2659,9 +2672,12 @@ export function TasksView() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 backdrop-blur-xs p-4"
+            className="fixed inset-0 z-[120] flex items-center justify-center bg-black/40 backdrop-blur-xs p-3 sm:p-4"
           >
             <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Lista Completa de Tarefas e Compromissos"
               initial={{ opacity: 0, scale: 0.95, y: 15 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 15 }}
@@ -2669,17 +2685,17 @@ export function TasksView() {
               className="w-full max-w-4xl rounded-3xl bg-card border border-border shadow-card flex flex-col max-h-[90vh] overflow-hidden"
             >
               {/* Header */}
-              <div className="flex items-center justify-between border-b border-line px-6 py-4.5">
-                <div>
-                  <h3 className="text-base font-extrabold text-foreground flex items-center gap-2">
-                    <ClipboardCheck className="h-5 w-5 text-primary" />
+              <div className="flex items-center justify-between gap-3 border-b border-line px-4 sm:px-6 py-4">
+                <div className="min-w-0">
+                  <h3 className="text-sm sm:text-base font-extrabold text-foreground flex items-center gap-2">
+                    <ClipboardCheck className="h-5 w-5 text-primary shrink-0" />
                     Lista Completa de Tarefas e Compromissos
                   </h3>
                   <p className="text-xs text-muted-foreground mt-0.5">
                     Visualize, pesquise, reagende e gerencie todas as suas tarefas do Kanban CRM.
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 shrink-0">
                   {overdueCount > 0 && (
                     <button
                       type="button"
@@ -2689,18 +2705,20 @@ export function TasksView() {
                         target.setHours(target.getHours() + 1, 0, 0, 0);
                         void handleBulkRescheduleAllOverdue(target, overdueCount);
                       }}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-red-500/15 text-red-600 dark:text-red-400 border border-red-500/30 px-3 py-1.5 text-xs font-bold hover:bg-red-500/25 transition cursor-pointer disabled:opacity-50"
+                      className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-red-500/15 text-red-600 dark:text-red-400 border border-red-500/30 px-3 py-1.5 text-xs font-bold hover:bg-red-500/25 transition cursor-pointer disabled:opacity-50"
                     >
                       {isBulkRescheduling ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
                       ) : (
                         <CalendarClock className="h-3.5 w-3.5" />
                       )}
-                      Reagendar {overdueCount} atrasada(s) para Hoje
+                      <span className="hidden sm:inline">Reagendar {overdueCount} atrasada(s) para Hoje</span>
+                      <span className="sm:hidden">Adiar {overdueCount}</span>
                     </button>
                   )}
                   <button
                     type="button"
+                    aria-label="Fechar"
                     onClick={() => {
                       setIsAllTasksModalOpen(false);
                       setSearchQuery("");
@@ -2708,7 +2726,7 @@ export function TasksView() {
                       setTypeFilterGlobal("all");
                       setDateFilter("");
                     }}
-                    className="grid h-8 w-8 place-items-center rounded-full hover:bg-muted text-muted-foreground transition cursor-pointer"
+                    className="grid h-10 w-10 md:h-8 md:w-8 place-items-center rounded-full hover:bg-muted text-muted-foreground transition cursor-pointer"
                   >
                     <X className="h-4.5 w-4.5" />
                   </button>
@@ -2716,7 +2734,7 @@ export function TasksView() {
               </div>
 
               {/* Filters Bar */}
-              <div className="p-5 border-b border-line bg-background/30 space-y-3">
+              <div className="p-4 sm:p-5 border-b border-line bg-background/30 space-y-3">
                 <div className="flex flex-col md:flex-row gap-3 items-center">
                   {/* Search Input */}
                   <div className="relative w-full md:flex-1">
@@ -2731,8 +2749,9 @@ export function TasksView() {
                     {searchQuery && (
                       <button
                         type="button"
+                        aria-label="Limpar busca"
                         onClick={() => setSearchQuery("")}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+                        className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex h-8 w-8 items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer"
                       >
                         <X className="h-3.5 w-3.5" />
                       </button>
@@ -2740,13 +2759,13 @@ export function TasksView() {
                   </div>
 
                   {/* Status Toggle */}
-                  <div className="flex bg-muted rounded-xl p-1 shrink-0 w-full md:w-auto">
+                  <div className="flex overflow-x-auto scrollbar-none bg-muted rounded-xl p-1 shrink-0 w-full md:w-auto">
                     {(["all", "open", "overdue", "completed"] as const).map((status) => (
                       <button
                         type="button"
                         key={status}
                         onClick={() => setStatusFilter(status)}
-                        className={`flex-1 md:flex-initial px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap ${
+                        className={`flex-1 md:flex-initial min-h-9 md:min-h-8 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap ${
                           statusFilter === status
                             ? "bg-card text-foreground shadow-sm"
                             : "text-muted-foreground hover:text-foreground"
@@ -2775,13 +2794,13 @@ export function TasksView() {
                 </div>
 
                 {/* Chips de Tipo (Todos os 7 tipos) */}
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none">
                   {["all", ...ALL_TASK_TYPES].map((tType) => (
                     <button
                       type="button"
                       key={tType}
                       onClick={() => setTypeFilterGlobal(tType)}
-                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold shrink-0 transition cursor-pointer ${
+                      className={`inline-flex min-h-9 md:min-h-7 items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold shrink-0 transition cursor-pointer ${
                         typeFilterGlobal === tType
                           ? "bg-primary text-primary-foreground"
                           : "bg-muted text-muted-foreground hover:text-foreground"
@@ -2795,9 +2814,9 @@ export function TasksView() {
               </div>
 
               {/* Tasks List */}
-              <div className="flex-1 overflow-y-auto p-6 bg-background/10 space-y-3">
+              <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-background/10 space-y-3">
                 {(() => {
-                  if (allTasksModalQuery.isPending && modalLoadedTasks.length === 0) {
+                  if (allTasksModalQuery.isLoading && modalLoadedTasks.length === 0) {
                     return (
                       <div className="space-y-3 animate-in fade-in duration-150">
                         {[1, 2, 3, 4, 5].map((i) => (
@@ -2900,8 +2919,9 @@ export function TasksView() {
                               >
                                 <button
                                   type="button"
+                                  aria-label={isDone ? "Tarefa concluída" : `Concluir tarefa: ${task.name}`}
                                   onClick={() => handleRequestCompleteTask(task)}
-                                  className={`mt-0.5 shrink-0 ${isDone ? "cursor-default" : "cursor-pointer"}`}
+                                  className={`inline-flex h-9 w-9 md:h-7 md:w-7 -ml-1.5 -mt-1 md:ml-0 md:mt-0 items-center justify-center rounded-full shrink-0 ${isDone ? "cursor-default" : "hover:bg-primary/10 cursor-pointer"}`}
                                 >
                                   {isDone ? (
                                     <CheckCircle2 className="h-5 w-5 text-primary" />

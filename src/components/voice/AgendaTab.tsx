@@ -30,6 +30,16 @@ import {
   Download,
 } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { SystemDateTimePicker } from "@/components/ui/system-date-time-picker";
+import { SystemTooltip } from "@/components/ui/tooltip";
+import { AppNavLink } from "@/components/ui/AppNavLink";
+import { getAiPersona } from "@/lib/ai-persona";
+import {
+  buildAppRoutePath,
+  buildUrlWithSearchParams,
+  readUrlSearchParam,
+  useSyncSearchParamWithState,
+} from "@/lib/app-routes";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -120,12 +130,36 @@ function getStatusBadge(status: VoiceAgendaItem["status"]) {
 
 export function AgendaTab() {
   const { tenant } = useChat();
-  const [viewMode, setViewMode] = useState<"calendar" | "list">("calendar");
+  const activeTenant = tenant || "valem";
+  const persona = getAiPersona(activeTenant);
+  const prepDa = persona.gender === "male" ? "do" : "da";
+  const AGENDA_VIEWS = ["calendar", "list"] as const;
+  const AGENDA_METRICS = ["all", "today", "pending", "completed", "follow_up"] as const;
+  type AgendaMetric = (typeof AGENDA_METRICS)[number];
+  const [viewMode, setViewMode] = useState<"calendar" | "list">(() =>
+    readUrlSearchParam<"calendar" | "list">("view", {
+      allowed: AGENDA_VIEWS,
+      fallback: "calendar",
+    }) || "calendar",
+  );
+  useSyncSearchParamWithState<"calendar" | "list">("view", viewMode, setViewMode, {
+    defaultValue: "calendar",
+    allowed: AGENDA_VIEWS,
+  });
   const [agenda, setAgenda] = useState<VoiceAgendaItem[]>([]);
   const [loading, setLoading] = useState(false);
 
   // Filtro de Métrica Superior (Hoje, Pendentes, Atendidas, Follow-ups ou Todos)
-  const [metricFilter, setMetricFilter] = useState<"all" | "today" | "pending" | "completed" | "follow_up">("all");
+  const [metricFilter, setMetricFilter] = useState<AgendaMetric>(() =>
+    readUrlSearchParam<AgendaMetric>("filter", {
+      allowed: AGENDA_METRICS,
+      fallback: "all",
+    }) || "all",
+  );
+  useSyncSearchParamWithState<AgendaMetric>("filter", metricFilter, setMetricFilter, {
+    defaultValue: "all",
+    allowed: AGENDA_METRICS,
+  });
 
   // Filtros da Visão Listagem
   const [searchQuery, setSearchQuery] = useState("");
@@ -282,7 +316,7 @@ export function AgendaTab() {
       type: formData.type,
       priority: formData.priority,
       notes: formData.notes,
-      assignedAgent: "Valentina",
+      assignedAgent: persona.name,
     };
 
     try {
@@ -459,153 +493,205 @@ export function AgendaTab() {
   };
 
   return (
-    <div className="flex flex-col h-full overflow-hidden space-y-4">
+    <div className="flex flex-col h-full overflow-y-auto lg:overflow-hidden space-y-4 pr-0.5">
       {/* ─── Top Bar Controls & Metrics (Filtros Verdes Institucionais) ────── */}
-      <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 bg-card p-4 rounded-2xl border border-border shadow-soft shrink-0">
+      <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 bg-card p-3.5 sm:p-4 rounded-2xl border border-border shadow-soft shrink-0">
         {/* Metric Badges / Filtros */}
         <div className="flex items-center gap-2 flex-wrap">
-          <button
-            type="button"
-            onClick={() => setMetricFilter((prev) => (prev === "all" ? "all" : "all"))}
-            className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
-              metricFilter === "all"
-                ? "bg-primary text-primary-foreground shadow-soft border-primary font-extrabold"
-                : "bg-primary-soft/60 hover:bg-primary-soft text-primary border-primary/20"
-            }`}
-            title="Exibir todas as ligações"
-          >
-            <PhoneCall className="h-4 w-4" />
-            <span>Todos:</span>
-            <span className="text-sm font-extrabold">{totalAll}</span>
-          </button>
+          <SystemTooltip content="Exibir todas as ligações">
+            <AppNavLink
+              href={buildUrlWithSearchParams(
+                buildAppRoutePath("ligacoes", { tabId: "agenda" }),
+                { view: viewMode === "calendar" ? null : viewMode, filter: null },
+              )}
+              isActive={metricFilter === "all"}
+              onNavigate={() => setMetricFilter("all")}
+              className={`flex min-h-9 md:min-h-0 items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                metricFilter === "all"
+                  ? "bg-primary text-primary-foreground shadow-soft border-primary font-extrabold"
+                  : "bg-primary-soft/60 hover:bg-primary-soft text-primary border-primary/20"
+              }`}
+            >
+              <PhoneCall className="h-4 w-4" />
+              <span>Todos:</span>
+              <span className="text-sm font-extrabold">{totalAll}</span>
+            </AppNavLink>
+          </SystemTooltip>
 
-          <button
-            type="button"
-            onClick={() => setMetricFilter((prev) => (prev === "today" ? "all" : "today"))}
-            className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
-              metricFilter === "today"
-                ? "bg-primary text-primary-foreground shadow-soft border-primary font-extrabold"
-                : "bg-primary-soft/60 hover:bg-primary-soft text-primary border-primary/20"
-            }`}
-            title="Filtrar ligações de Hoje"
-          >
-            <CalendarDays className="h-4 w-4" />
-            <span>Hoje:</span>
-            <span className="text-sm font-extrabold">{totalToday}</span>
-          </button>
+          <SystemTooltip content="Filtrar ligações de Hoje">
+            <AppNavLink
+              href={buildUrlWithSearchParams(
+                buildAppRoutePath("ligacoes", { tabId: "agenda" }),
+                {
+                  view: viewMode === "calendar" ? null : viewMode,
+                  filter: metricFilter === "today" ? null : "today",
+                },
+              )}
+              isActive={metricFilter === "today"}
+              onNavigate={() => setMetricFilter((prev) => (prev === "today" ? "all" : "today"))}
+              className={`flex min-h-9 md:min-h-0 items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                metricFilter === "today"
+                  ? "bg-primary text-primary-foreground shadow-soft border-primary font-extrabold"
+                  : "bg-primary-soft/60 hover:bg-primary-soft text-primary border-primary/20"
+              }`}
+            >
+              <CalendarDays className="h-4 w-4" />
+              <span>Hoje:</span>
+              <span className="text-sm font-extrabold">{totalToday}</span>
+            </AppNavLink>
+          </SystemTooltip>
 
-          <button
-            type="button"
-            onClick={() => setMetricFilter((prev) => (prev === "pending" ? "all" : "pending"))}
-            className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
-              metricFilter === "pending"
-                ? "bg-primary text-primary-foreground shadow-soft border-primary font-extrabold"
-                : "bg-primary-soft/60 hover:bg-primary-soft text-primary border-primary/20"
-            }`}
-            title="Filtrar ligações Pendentes"
-          >
-            <Clock className="h-4 w-4" />
-            <span>Pendentes:</span>
-            <span className="text-sm font-extrabold">{totalPending}</span>
-          </button>
+          <SystemTooltip content="Filtrar ligações Pendentes">
+            <AppNavLink
+              href={buildUrlWithSearchParams(
+                buildAppRoutePath("ligacoes", { tabId: "agenda" }),
+                {
+                  view: viewMode === "calendar" ? null : viewMode,
+                  filter: metricFilter === "pending" ? null : "pending",
+                },
+              )}
+              isActive={metricFilter === "pending"}
+              onNavigate={() => setMetricFilter((prev) => (prev === "pending" ? "all" : "pending"))}
+              className={`flex min-h-9 md:min-h-0 items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                metricFilter === "pending"
+                  ? "bg-primary text-primary-foreground shadow-soft border-primary font-extrabold"
+                  : "bg-primary-soft/60 hover:bg-primary-soft text-primary border-primary/20"
+              }`}
+            >
+              <Clock className="h-4 w-4" />
+              <span>Pendentes:</span>
+              <span className="text-sm font-extrabold">{totalPending}</span>
+            </AppNavLink>
+          </SystemTooltip>
 
-          <button
-            type="button"
-            onClick={() => setMetricFilter((prev) => (prev === "completed" ? "all" : "completed"))}
-            className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
-              metricFilter === "completed"
-                ? "bg-primary text-primary-foreground shadow-soft border-primary font-extrabold"
-                : "bg-primary-soft/60 hover:bg-primary-soft text-primary border-primary/20"
-            }`}
-            title="Filtrar ligações Atendidas/Realizadas"
-          >
-            <CheckCircle2 className="h-4 w-4" />
-            <span>Atendidas:</span>
-            <span className="text-sm font-extrabold">{totalCompleted}</span>
-          </button>
+          <SystemTooltip content="Filtrar ligações Atendidas/Realizadas">
+            <AppNavLink
+              href={buildUrlWithSearchParams(
+                buildAppRoutePath("ligacoes", { tabId: "agenda" }),
+                {
+                  view: viewMode === "calendar" ? null : viewMode,
+                  filter: metricFilter === "completed" ? null : "completed",
+                },
+              )}
+              isActive={metricFilter === "completed"}
+              onNavigate={() => setMetricFilter((prev) => (prev === "completed" ? "all" : "completed"))}
+              className={`flex min-h-9 md:min-h-0 items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                metricFilter === "completed"
+                  ? "bg-primary text-primary-foreground shadow-soft border-primary font-extrabold"
+                  : "bg-primary-soft/60 hover:bg-primary-soft text-primary border-primary/20"
+              }`}
+            >
+              <CheckCircle2 className="h-4 w-4" />
+              <span>Atendidas:</span>
+              <span className="text-sm font-extrabold">{totalCompleted}</span>
+            </AppNavLink>
+          </SystemTooltip>
 
-          <button
-            type="button"
-            onClick={() => setMetricFilter((prev) => (prev === "follow_up" ? "all" : "follow_up"))}
-            className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
-              metricFilter === "follow_up"
-                ? "bg-primary text-primary-foreground shadow-soft border-primary font-extrabold"
-                : "bg-primary-soft/60 hover:bg-primary-soft text-primary border-primary/20"
-            }`}
-            title="Filtrar ligações de Follow-up"
-          >
-            <PhoneCall className="h-4 w-4" />
-            <span>Follow-ups:</span>
-            <span className="text-sm font-extrabold">{totalFollowUp}</span>
-          </button>
+          <SystemTooltip content="Filtrar ligações de Follow-up">
+            <AppNavLink
+              href={buildUrlWithSearchParams(
+                buildAppRoutePath("ligacoes", { tabId: "agenda" }),
+                {
+                  view: viewMode === "calendar" ? null : viewMode,
+                  filter: metricFilter === "follow_up" ? null : "follow_up",
+                },
+              )}
+              isActive={metricFilter === "follow_up"}
+              onNavigate={() => setMetricFilter((prev) => (prev === "follow_up" ? "all" : "follow_up"))}
+              className={`flex min-h-9 md:min-h-0 items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                metricFilter === "follow_up"
+                  ? "bg-primary text-primary-foreground shadow-soft border-primary font-extrabold"
+                  : "bg-primary-soft/60 hover:bg-primary-soft text-primary border-primary/20"
+              }`}
+            >
+              <PhoneCall className="h-4 w-4" />
+              <span>Follow-ups:</span>
+              <span className="text-sm font-extrabold">{totalFollowUp}</span>
+            </AppNavLink>
+          </SystemTooltip>
         </div>
 
         {/* View Switcher & Action Buttons */}
-        <div className="flex items-center gap-2 shrink-0 self-end md:self-auto">
+        <div className="flex flex-wrap items-center gap-2 shrink-0 w-full md:w-auto justify-between md:justify-end">
           {/* Alternador de Visão (2 Ícones) */}
           <div className="flex items-center p-1 rounded-xl bg-muted border border-border">
-            <button
-              onClick={() => setViewMode("calendar")}
-              title="Visão Calendário"
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                viewMode === "calendar"
-                  ? "bg-card text-foreground shadow-sm"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <CalendarIcon className="h-4 w-4 text-primary" />
-              <span>Calendário</span>
-            </button>
+            <SystemTooltip content="Visão Calendário">
+              <AppNavLink
+                href={buildUrlWithSearchParams(
+                  buildAppRoutePath("ligacoes", { tabId: "agenda" }),
+                  { view: null, filter: metricFilter === "all" ? null : metricFilter },
+                )}
+                isActive={viewMode === "calendar"}
+                onNavigate={() => setViewMode("calendar")}
+                className={`flex min-h-9 md:min-h-0 items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  viewMode === "calendar"
+                    ? "bg-card text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <CalendarIcon className="h-4 w-4 text-primary" />
+                <span>Calendário</span>
+              </AppNavLink>
+            </SystemTooltip>
 
-            <button
-              onClick={() => setViewMode("list")}
-              title="Visão Listagem"
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                viewMode === "list"
-                  ? "bg-card text-foreground shadow-sm"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <List className="h-4 w-4 text-primary" />
-              <span>Listagem</span>
-            </button>
+            <SystemTooltip content="Visão Listagem">
+              <AppNavLink
+                href={buildUrlWithSearchParams(
+                  buildAppRoutePath("ligacoes", { tabId: "agenda" }),
+                  { view: "list", filter: metricFilter === "all" ? null : metricFilter },
+                )}
+                isActive={viewMode === "list"}
+                onNavigate={() => setViewMode("list")}
+                className={`flex min-h-9 md:min-h-0 items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  viewMode === "list"
+                    ? "bg-card text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <List className="h-4 w-4 text-primary" />
+                <span>Listagem</span>
+              </AppNavLink>
+            </SystemTooltip>
           </div>
 
-          <button
-            onClick={() => setIsExcelModalOpen(true)}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-600/20 border border-emerald-500/20 text-xs font-bold transition-all"
-          >
-            <FileSpreadsheet className="h-4 w-4" />
-            <span className="hidden sm:inline">Importar Excel</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setIsExcelModalOpen(true)}
+              className="flex min-h-10 md:min-h-0 items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-600/20 border border-emerald-500/20 text-xs font-bold transition-all whitespace-nowrap cursor-pointer"
+            >
+              <FileSpreadsheet className="h-4 w-4 shrink-0" />
+              <span className="hidden sm:inline">Importar Excel</span>
+            </button>
 
-          <button
-            onClick={() => setIsCreateModalOpen(true)}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-primary text-primary-foreground hover:opacity-90 text-xs font-bold transition-all shadow-soft"
-          >
-            <Plus className="h-4 w-4" />
-            <span>Agendar Ligação</span>
-          </button>
+            <button
+              onClick={() => setIsCreateModalOpen(true)}
+              className="flex min-h-10 md:min-h-0 items-center gap-1.5 px-3 py-2 rounded-xl bg-primary text-primary-foreground hover:opacity-90 text-xs font-bold transition-all shadow-soft whitespace-nowrap cursor-pointer"
+            >
+              <Plus className="h-4 w-4 shrink-0" />
+              <span>Agendar Ligação</span>
+            </button>
 
-          <button
-            onClick={fetchAgenda}
-            disabled={loading}
-            title="Atualizar Agenda"
-            className="p-2 rounded-xl bg-muted hover:bg-muted/80 text-muted-foreground hover:text-foreground border border-border transition-all"
-          >
-            <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
-          </button>
+            <SystemTooltip content="Atualizar Agenda">
+              <button
+                onClick={fetchAgenda}
+                disabled={loading}
+                className="flex min-h-10 min-w-10 md:min-h-0 md:min-w-0 items-center justify-center p-2 rounded-xl bg-muted hover:bg-muted/80 text-muted-foreground hover:text-foreground border border-border transition-all cursor-pointer"
+              >
+                <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+              </button>
+            </SystemTooltip>
+          </div>
         </div>
       </div>
 
       {/* ─── VISÃO CALENDÁRIO ──────────────────────────────────────────────── */}
       {viewMode === "calendar" && (
-        <div className="flex-1 grid grid-cols-1 lg:grid-cols-3 gap-4 overflow-hidden">
+        <div className="flex-1 grid grid-cols-1 lg:grid-cols-3 gap-4 overflow-visible lg:overflow-hidden">
           {/* Main Month Grid (2 Columns on Desktop) */}
-          <div className="lg:col-span-2 flex flex-col bg-card rounded-2xl border border-border shadow-soft overflow-hidden p-4">
+          <div className="lg:col-span-2 flex flex-col bg-card rounded-2xl border border-border shadow-soft overflow-visible lg:overflow-hidden p-3 sm:p-4">
             {/* Month Header Navigation */}
-            <div className="flex items-center justify-between mb-4 pb-2 border-b border-border">
-              <h2 className="text-lg font-extrabold text-foreground flex items-center gap-2">
+            <div className="flex items-center justify-between mb-3 sm:mb-4 pb-2 border-b border-border">
+              <h2 className="text-base sm:text-lg font-extrabold text-foreground flex items-center gap-2">
                 {MONTHS[currentMonth]} {currentYear}
               </h2>
 
@@ -621,7 +707,7 @@ export function AgendaTab() {
                     setCurrentMonth(m);
                     setCurrentYear(y);
                   }}
-                  className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground"
+                  className="flex h-9 w-9 items-center justify-center rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer"
                 >
                   <ChevronLeft className="h-5 w-5" />
                 </button>
@@ -632,7 +718,7 @@ export function AgendaTab() {
                     setCurrentYear(today.getFullYear());
                     setSelectedDate(today);
                   }}
-                  className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-muted hover:bg-muted/80 text-foreground"
+                  className="min-h-9 px-3 py-1 text-xs font-semibold rounded-lg bg-muted hover:bg-muted/80 text-foreground cursor-pointer"
                 >
                   Hoje
                 </button>
@@ -648,7 +734,7 @@ export function AgendaTab() {
                     setCurrentMonth(m);
                     setCurrentYear(y);
                   }}
-                  className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground"
+                  className="flex h-9 w-9 items-center justify-center rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer"
                 >
                   <ChevronRight className="h-5 w-5" />
                 </button>
@@ -658,14 +744,14 @@ export function AgendaTab() {
             {/* Weekdays Header */}
             <div className="grid grid-cols-7 gap-1 text-center mb-2">
               {WEEKDAYS.map((w, idx) => (
-                <div key={w} className={`text-xs font-extrabold uppercase py-1 ${idx === 0 || idx === 6 ? "text-muted-foreground/60" : "text-primary"}`}>
+                <div key={w} className={`text-[11px] sm:text-xs font-extrabold uppercase py-1 ${idx === 0 || idx === 6 ? "text-muted-foreground/60" : "text-primary"}`}>
                   {w}
                 </div>
               ))}
             </div>
 
             {/* Days Grid */}
-            <div className="grid grid-cols-7 grid-rows-6 gap-1.5 flex-1 overflow-auto">
+            <div className="grid grid-cols-7 auto-rows-fr gap-1 sm:gap-1.5 flex-1 lg:overflow-auto">
               {days.map((day, idx) => {
                 const isCurrentMonth = day.getMonth() === currentMonth;
                 const isToday = isSameDay(day, today);
@@ -678,7 +764,7 @@ export function AgendaTab() {
                   <div
                     key={idx}
                     onClick={() => setSelectedDate(day)}
-                    className={`relative flex flex-col justify-between p-1.5 rounded-xl border transition-all cursor-pointer min-h-[70px] ${
+                    className={`relative flex flex-col justify-between p-1 sm:p-1.5 rounded-lg sm:rounded-xl border transition-all cursor-pointer min-h-[46px] sm:min-h-[70px] ${
                       isSelected
                         ? "border-primary bg-primary/10 shadow-sm"
                         : isToday
@@ -734,7 +820,7 @@ export function AgendaTab() {
           </div>
 
           {/* Side Panel: Selected Day Calls Timeline */}
-          <div className="flex flex-col bg-card rounded-2xl border border-border shadow-soft overflow-hidden p-4">
+          <div className="flex flex-col bg-card rounded-2xl border border-border shadow-soft overflow-hidden p-4 min-h-[220px] lg:min-h-0">
             <div className="flex items-center justify-between pb-3 mb-3 border-b border-border">
               <div>
                 <span className="text-[10px] font-extrabold uppercase tracking-wider text-primary">Agenda do Dia</span>
@@ -813,44 +899,47 @@ export function AgendaTab() {
                       {/* Quick Actions */}
                       <div className="flex items-center justify-end gap-1.5 pt-1 border-t border-border/40">
                         {item.status !== "completed" && (
-                          <button
-                            onClick={() => handleUpdateStatus(item.id, "completed")}
-                            title="Marcar como Concluída"
-                            className="flex items-center gap-1 text-[10px] font-bold px-2 py-1 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20"
-                          >
-                            <Check className="h-3 w-3" />
-                            Concluir
-                          </button>
+                          <SystemTooltip content="Marcar como Concluída">
+                            <button
+                              onClick={() => handleUpdateStatus(item.id, "completed")}
+                              className="flex items-center gap-1 text-[10px] font-bold px-2.5 py-1.5 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20 cursor-pointer"
+                            >
+                              <Check className="h-3 w-3" />
+                              Concluir
+                            </button>
+                          </SystemTooltip>
                         )}
 
-                        <button
-                          onClick={() => {
-                            setRescheduleItem(item);
-                            setFormData({
-                              clientName: item.clientName,
-                              clientPhone: item.clientPhone,
-                              company: item.company || "",
-                              date: new Date(item.scheduledAt).toISOString().split("T")[0],
-                              time: new Date(item.scheduledAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
-                              type: item.type,
-                              priority: item.priority,
-                              notes: item.notes || "",
-                            });
-                          }}
-                          title="Reagendar Data/Hora"
-                          className="flex items-center gap-1 text-[10px] font-bold px-2 py-1 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400 hover:bg-blue-500/20"
-                        >
-                          <Clock className="h-3 w-3" />
-                          Reagendar
-                        </button>
+                        <SystemTooltip content="Reagendar Data/Hora">
+                          <button
+                            onClick={() => {
+                              setRescheduleItem(item);
+                              setFormData({
+                                clientName: item.clientName,
+                                clientPhone: item.clientPhone,
+                                company: item.company || "",
+                                date: new Date(item.scheduledAt).toISOString().split("T")[0],
+                                time: new Date(item.scheduledAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
+                                type: item.type,
+                                priority: item.priority,
+                                notes: item.notes || "",
+                              });
+                            }}
+                            className="flex items-center gap-1 text-[10px] font-bold px-2.5 py-1.5 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400 hover:bg-blue-500/20 cursor-pointer"
+                          >
+                            <Clock className="h-3 w-3" />
+                            Reagendar
+                          </button>
+                        </SystemTooltip>
 
-                        <button
-                          onClick={() => handleDeleteItem(item.id)}
-                          title="Excluir"
-                          className="p-1 text-muted-foreground hover:text-rose-500 rounded-lg hover:bg-muted"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                        <SystemTooltip content="Excluir">
+                          <button
+                            onClick={() => handleDeleteItem(item.id)}
+                            className="p-1.5 text-muted-foreground hover:text-rose-500 rounded-lg hover:bg-muted cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </SystemTooltip>
                       </div>
                     </div>
                   );
@@ -1033,49 +1122,58 @@ export function AgendaTab() {
                           </span>
                         </td>
 
-                        <td className="py-3 px-3 max-w-xs truncate text-muted-foreground" title={item.notes}>
-                          {item.notes || "—"}
+                        <td className="py-3 px-3 max-w-xs truncate text-muted-foreground">
+                          {item.notes ? (
+                            <SystemTooltip content={item.notes}>
+                              <span className="truncate block">{item.notes}</span>
+                            </SystemTooltip>
+                          ) : (
+                            "—"
+                          )}
                         </td>
 
                         <td className="py-3 px-3 text-right">
                           <div className="flex items-center justify-end gap-1">
                             {item.status !== "completed" && (
-                              <button
-                                onClick={() => handleUpdateStatus(item.id, "completed")}
-                                title="Concluir Ligação"
-                                className="p-1.5 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 rounded-lg"
-                              >
-                                <Check className="h-4 w-4" />
-                              </button>
+                              <SystemTooltip content="Concluir Ligação">
+                                <button
+                                  onClick={() => handleUpdateStatus(item.id, "completed")}
+                                  className="p-2 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 rounded-lg cursor-pointer"
+                                >
+                                  <Check className="h-4 w-4" />
+                                </button>
+                              </SystemTooltip>
                             )}
 
-                            <button
-                              onClick={() => {
-                                setRescheduleItem(item);
-                                setFormData({
-                                  clientName: item.clientName,
-                                  clientPhone: item.clientPhone,
-                                  company: item.company || "",
-                                  date: new Date(item.scheduledAt).toISOString().split("T")[0],
-                                  time: new Date(item.scheduledAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
-                                  type: item.type,
-                                  priority: item.priority,
-                                  notes: item.notes || "",
-                                });
-                              }}
-                              title="Reagendar"
-                              className="p-1.5 text-blue-600 dark:text-blue-400 hover:bg-blue-500/10 rounded-lg"
-                            >
-                              <Clock className="h-4 w-4" />
-                            </button>
+                            <SystemTooltip content="Reagendar">
+                              <button
+                                onClick={() => {
+                                  setRescheduleItem(item);
+                                  setFormData({
+                                    clientName: item.clientName,
+                                    clientPhone: item.clientPhone,
+                                    company: item.company || "",
+                                    date: new Date(item.scheduledAt).toISOString().split("T")[0],
+                                    time: new Date(item.scheduledAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
+                                    type: item.type,
+                                    priority: item.priority,
+                                    notes: item.notes || "",
+                                  });
+                                }}
+                                className="p-2 text-blue-600 dark:text-blue-400 hover:bg-blue-500/10 rounded-lg cursor-pointer"
+                              >
+                                <Clock className="h-4 w-4" />
+                              </button>
+                            </SystemTooltip>
 
-                            <button
-                              onClick={() => handleDeleteItem(item.id)}
-                              title="Excluir"
-                              className="p-1.5 text-muted-foreground hover:text-rose-500 hover:bg-muted rounded-lg"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
+                            <SystemTooltip content="Excluir">
+                              <button
+                                onClick={() => handleDeleteItem(item.id)}
+                                className="p-2 text-muted-foreground hover:text-rose-500 hover:bg-muted rounded-lg cursor-pointer"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </button>
+                            </SystemTooltip>
                           </div>
                         </td>
                       </tr>
@@ -1100,14 +1198,14 @@ export function AgendaTab() {
             <div className="flex items-center justify-between pb-3 border-b border-border">
               <h3 className="text-base font-extrabold text-foreground flex items-center gap-2">
                 <CalendarDays className="h-5 w-5 text-primary" />
-                {rescheduleItem ? "Reagendar Ligação da Valentina" : "Agendar Nova Ligação"}
+                {rescheduleItem ? `Reagendar Ligação ${prepDa} ${persona.name}` : "Agendar Nova Ligação"}
               </h3>
               <button
                 onClick={() => {
                   setIsCreateModalOpen(false);
                   setRescheduleItem(null);
                 }}
-                className="p-1 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground"
+                className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -1122,11 +1220,11 @@ export function AgendaTab() {
                   value={formData.clientName}
                   onChange={(e) => setFormData({ ...formData, clientName: e.target.value })}
                   placeholder="Ex: Marcos Oliveira"
-                  className="w-full px-3 py-2 rounded-xl bg-background border border-border text-xs focus:ring-2 focus:ring-primary/30 outline-none"
+                  className="w-full min-h-10 md:min-h-0 px-3 py-2 rounded-xl bg-background border border-border text-xs focus:ring-2 focus:ring-primary/30 outline-none"
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold text-foreground mb-1">Telefone *</label>
                   <input
@@ -1135,7 +1233,7 @@ export function AgendaTab() {
                     value={formData.clientPhone}
                     onChange={(e) => setFormData({ ...formData, clientPhone: e.target.value })}
                     placeholder="(11) 98765-4321"
-                    className="w-full px-3 py-2 rounded-xl bg-background border border-border text-xs focus:ring-2 focus:ring-primary/30 outline-none"
+                    className="w-full min-h-10 md:min-h-0 px-3 py-2 rounded-xl bg-background border border-border text-xs focus:ring-2 focus:ring-primary/30 outline-none"
                   />
                 </div>
 
@@ -1146,33 +1244,27 @@ export function AgendaTab() {
                     value={formData.company}
                     onChange={(e) => setFormData({ ...formData, company: e.target.value })}
                     placeholder="Ex: Embalagens SA"
-                    className="w-full px-3 py-2 rounded-xl bg-background border border-border text-xs focus:ring-2 focus:ring-primary/30 outline-none"
+                    className="w-full min-h-10 md:min-h-0 px-3 py-2 rounded-xl bg-background border border-border text-xs focus:ring-2 focus:ring-primary/30 outline-none"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-bold text-foreground mb-1">Data *</label>
-                  <input
-                    type="date"
-                    required
-                    value={formData.date}
-                    onChange={(e) => setFormData({ ...formData, date: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl bg-background border border-border text-xs focus:ring-2 focus:ring-primary/30 outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-bold text-foreground mb-1">Horário *</label>
-                  <input
-                    type="time"
-                    required
-                    value={formData.time}
-                    onChange={(e) => setFormData({ ...formData, time: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl bg-background border border-border text-xs focus:ring-2 focus:ring-primary/30 outline-none"
-                  />
-                </div>
+              <div>
+                <label className="block font-bold text-foreground mb-1">Data e Horário *</label>
+                <SystemDateTimePicker
+                  mode="datetime"
+                  value={`${formData.date}T${formData.time}`}
+                  onChange={(nextValue) => {
+                    const [nextDate, nextTime] = nextValue.split("T");
+                    setFormData((prev) => ({
+                      ...prev,
+                      date: nextDate || prev.date,
+                      time: (nextTime || prev.time).slice(0, 5),
+                    }));
+                  }}
+                  tooltip="Selecionar data e horário da ligação"
+                  className="w-full"
+                />
               </div>
 
               <div>
@@ -1181,7 +1273,7 @@ export function AgendaTab() {
                   value={formData.type}
                   onValueChange={(val) => setFormData({ ...formData, type: val as VoiceAgendaItem["type"] })}
                 >
-                  <SelectTrigger className="w-full rounded-xl bg-background border border-border text-xs">
+                  <SelectTrigger className="w-full min-h-10 md:min-h-9 rounded-xl bg-background border border-border text-xs">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -1199,7 +1291,7 @@ export function AgendaTab() {
                   rows={3}
                   value={formData.notes}
                   onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-                  placeholder="Instruções para Valentina (ex: confirmar orçamento de válvulas spray e seladora pedal)..."
+                  placeholder={`Instruções para ${persona.name} (ex: confirmar orçamento ou detalhes do atendimento)...`}
                   className="w-full px-3 py-2 rounded-xl bg-background border border-border text-xs focus:ring-2 focus:ring-primary/30 outline-none resize-none"
                 />
               </div>
@@ -1211,13 +1303,13 @@ export function AgendaTab() {
                     setIsCreateModalOpen(false);
                     setRescheduleItem(null);
                   }}
-                  className="px-4 py-2 rounded-xl bg-muted text-muted-foreground hover:bg-muted/80 font-bold"
+                  className="min-h-11 md:min-h-9 px-4 py-2 rounded-xl bg-muted text-muted-foreground hover:bg-muted/80 font-bold cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-xl bg-primary text-primary-foreground font-bold hover:opacity-90 shadow-soft"
+                  className="min-h-11 md:min-h-9 px-4 py-2 rounded-xl bg-primary text-primary-foreground font-bold hover:opacity-90 shadow-soft cursor-pointer"
                 >
                   {rescheduleItem ? "Confirmar Reagendamento" : "Salvar Agendamento"}
                 </button>
@@ -1255,15 +1347,16 @@ export function AgendaTab() {
                   <h4 className="font-bold text-foreground text-xs">Planilha Modelo</h4>
                   <p className="text-[11px] text-muted-foreground">Baixe o modelo com as colunas certas para preencher.</p>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleDownloadTemplate}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary text-primary-foreground font-bold hover:opacity-90 transition text-xs shadow-soft shrink-0 cursor-pointer"
-                  title="Baixar planilha modelo (.xlsx)"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  <span>Baixar Modelo (.xlsx)</span>
-                </button>
+                <SystemTooltip content="Baixar planilha modelo (.xlsx)">
+                  <button
+                    type="button"
+                    onClick={handleDownloadTemplate}
+                    className="flex min-h-10 md:min-h-0 items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary text-primary-foreground font-bold hover:opacity-90 transition text-xs shadow-soft shrink-0 cursor-pointer"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    <span>Baixar Modelo (.xlsx)</span>
+                  </button>
+                </SystemTooltip>
               </div>
 
               <div>

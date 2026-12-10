@@ -395,11 +395,15 @@ export function MaturityCohortFullscreenModal({
                     stroke={isDark ? "#52525b" : "#94a3b8"}
                     tickLine={false}
                     axisLine={{ stroke: isDark ? "#3f3f46" : "#cbd5e1" }}
-                    tick={({ x, y, payload }) => {
-                      const monthObj = chartData.find((m) => m.monthName === payload.value);
+                    tick={(tickProps: { x?: number; y?: number; payload?: { value?: string } }) => {
+                      if (!tickProps) return <g />;
+                      const tx = typeof tickProps.x === "number" && !isNaN(tickProps.x) ? tickProps.x : 0;
+                      const ty = typeof tickProps.y === "number" && !isNaN(tickProps.y) ? tickProps.y : 0;
+                      const tickValue = tickProps.payload?.value ?? "";
+                      const monthObj = chartData.find((m) => m.monthName === tickValue);
                       const isCurr = monthObj?.isCurrentMonth;
                       return (
-                        <g transform={`translate(${x},${y})`}>
+                        <g transform={`translate(${tx},${ty})`}>
                           <text
                             x={0}
                             y={0}
@@ -418,7 +422,7 @@ export function MaturityCohortFullscreenModal({
                             fontWeight={isCurr ? 800 : 600}
                             fontFamily="monospace"
                           >
-                            {payload.value} {isCurr ? "★" : ""}
+                            {tickValue} {isCurr ? "★" : ""}
                           </text>
                           {isCurr && (
                             <text

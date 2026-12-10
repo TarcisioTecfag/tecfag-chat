@@ -306,15 +306,18 @@ export const MobileActionsModal: React.FC<MobileActionsModalProps> = ({
           <div className="absolute inset-0" onClick={onClose} />
 
           <motion.div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Ações de atendimento"
             initial={{ opacity: 0, y: 100 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 100 }}
             transition={{ type: "spring", damping: 25, stiffness: 300 }}
-            className="relative w-full max-w-md bg-card border border-border rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl z-10 flex flex-col gap-4"
+            className="relative w-full max-w-md max-h-[88dvh] min-w-0 overflow-y-auto bg-card border border-border rounded-t-3xl sm:rounded-3xl p-4 sm:p-5 shadow-2xl z-10 flex flex-col gap-4"
           >
             {/* Header do Modal */}
-            <div className="flex items-center justify-between border-b border-border pb-3">
-              <div className="flex items-center gap-3">
+            <div className="flex items-center justify-between gap-2 border-b border-border pb-3 min-w-0">
+              <div className="flex items-center gap-3 min-w-0 flex-1">
                 <div className="w-10 h-10 rounded-full bg-primary-soft text-primary font-bold flex items-center justify-center text-sm border border-primary/20 shrink-0 overflow-hidden">
                   {isAiChat ? (
                     <AiAvatar tenantId={tenant} className="w-full h-full rounded-full" />
@@ -328,18 +331,20 @@ export const MobileActionsModal: React.FC<MobileActionsModalProps> = ({
                     activeChat.name.charAt(0)
                   )}
                 </div>
-                <div className="flex flex-col min-w-0">
+                <div className="flex flex-col min-w-0 flex-1">
                   <h3 className="text-sm font-bold text-foreground leading-tight truncate">
                     {activeChat.name}
                   </h3>
-                  <span className="text-[11px] text-muted-foreground font-medium">
+                  <span className="text-[11px] text-muted-foreground font-medium truncate">
                     {isAiChat ? "Assistente Virtual IA" : "Ações de Atendimento"}
                   </span>
                 </div>
               </div>
               <button
+                type="button"
+                aria-label="Fechar"
                 onClick={onClose}
-                className="w-8 h-8 rounded-full flex items-center justify-center bg-muted text-muted-foreground hover:text-foreground transition cursor-pointer shrink-0"
+                className="w-10 h-10 rounded-full flex items-center justify-center bg-muted text-muted-foreground hover:text-foreground transition cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -453,9 +458,9 @@ export const MobileActionsModal: React.FC<MobileActionsModalProps> = ({
               </div>
             ) : (
               /* Seleção de Operador ou Setor para Transferência */
-              <div className="flex flex-col gap-2.5 py-1">
-                <div className="flex items-center justify-between border-b border-border pb-2">
-                  <span className="text-xs font-bold text-foreground">
+              <div className="flex flex-col gap-2.5 py-1 w-full max-w-full min-w-0">
+                <div className="flex items-center justify-between gap-2 border-b border-border pb-2 min-w-0">
+                  <span className="text-xs font-bold text-foreground truncate">
                     Selecione o Operador Responsável:
                   </span>
                   <button
@@ -466,21 +471,23 @@ export const MobileActionsModal: React.FC<MobileActionsModalProps> = ({
                       setHighlightedOpId(null);
                       setInitialMeta(null);
                     }}
-                    className="text-xs text-primary font-bold hover:underline cursor-pointer"
+                    className="inline-flex min-h-9 items-center px-2 text-xs text-primary font-bold hover:underline cursor-pointer shrink-0"
                   >
                     Voltar
                   </button>
                 </div>
 
                 {activeChat.id !== "valentina" && (
-                  <ConversationDealTransferContext
-                    conversationId={activeChat.id}
-                    onChange={setTransferDealSelection}
-                  />
+                  <div className="w-full max-w-full min-w-0 overflow-hidden [&_button]:w-full [&_button]:max-w-full [&_button]:min-w-0 [&_button]:min-h-10 [&_button]:h-auto [&_button]:py-2 [&_button>span]:min-w-0 [&_button>span]:flex-1 [&_button>span]:whitespace-normal [&_button>span]:break-words [&_button>span]:line-clamp-2 [&_button>span]:text-left [&>div>span:last-child]:whitespace-normal [&>div>span:last-child]:break-words">
+                    <ConversationDealTransferContext
+                      conversationId={activeChat.id}
+                      onChange={setTransferDealSelection}
+                    />
+                  </div>
                 )}
 
                 {sortedSectors.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5">
+                  <div className="flex flex-wrap gap-1.5 min-w-0">
                     <button
                       type="button"
                       onClick={() => {
@@ -488,7 +495,7 @@ export const MobileActionsModal: React.FC<MobileActionsModalProps> = ({
                         setHighlightedOpId(null);
                         setInitialMeta(null);
                       }}
-                      className={`rounded-full px-2.5 py-1 text-[10px] font-bold transition cursor-pointer ${
+                      className={`inline-flex min-h-9 items-center justify-center rounded-full px-3 py-1.5 text-[11px] font-bold transition cursor-pointer ${
                         selectedSectorFilterId === null
                           ? "bg-primary text-primary-foreground"
                           : "bg-muted text-muted-foreground hover:bg-muted/80"
@@ -507,7 +514,7 @@ export const MobileActionsModal: React.FC<MobileActionsModalProps> = ({
                             setHighlightedOpId(null);
                             setInitialMeta(null);
                           }}
-                          className={`rounded-full px-2.5 py-1 text-[10px] font-bold transition cursor-pointer ${
+                          className={`inline-flex min-h-9 items-center justify-center rounded-full px-3 py-1.5 text-[11px] font-bold transition cursor-pointer ${
                             active
                               ? "bg-primary text-primary-foreground"
                               : "bg-muted text-muted-foreground hover:bg-muted/80"
@@ -521,25 +528,27 @@ export const MobileActionsModal: React.FC<MobileActionsModalProps> = ({
                 )}
 
                 {sortedOperators.length > 0 && (
-                  <OperatorInitialQuickBar
-                    initials={availableInitials}
-                    activeLetter={
-                      highlightedOpId
-                        ? normalizeInitialLetter(
-                            sortedOperators.find((op) => op.id === highlightedOpId)?.name,
-                          )
-                        : null
-                    }
-                    matchMeta={initialMeta}
-                    onSelectLetter={handleCycleInitial}
-                  />
+                  <div className="w-full max-w-full min-w-0 [&_button]:min-h-8 [&_button]:min-w-8 [&_button]:h-8 [&_button]:px-2 [&_button]:text-[11px]">
+                    <OperatorInitialQuickBar
+                      initials={availableInitials}
+                      activeLetter={
+                        highlightedOpId
+                          ? normalizeInitialLetter(
+                              sortedOperators.find((op) => op.id === highlightedOpId)?.name,
+                            )
+                          : null
+                      }
+                      matchMeta={initialMeta}
+                      onSelectLetter={handleCycleInitial}
+                    />
+                  </div>
                 )}
 
                 <div
                   ref={transferListRef}
-                  className="max-h-60 overflow-y-auto flex flex-col gap-1.5 pr-1"
+                  className="max-h-60 overflow-y-auto flex flex-col gap-1.5 pr-1 min-w-0"
                 >
-                  <div className="text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground px-1 pt-0.5">
+                  <div className="text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground px-1 pt-0.5 truncate">
                     {selectedSectorFilter
                       ? `Operadores em ${selectedSectorFilter.name} (A–Z)`
                       : "Operadores (A–Z)"}
@@ -553,28 +562,29 @@ export const MobileActionsModal: React.FC<MobileActionsModalProps> = ({
                       const isHighlighted = op.id === highlightedOpId;
                       return (
                         <motion.button
+                          type="button"
                           whileTap={{ scale: 0.97 }}
                           key={op.id}
                           data-transfer-op-id={op.id}
                           onClick={() => handleTransfer(op.id, selectedSectorFilter?.name ?? null)}
-                          className={`flex items-center justify-between p-2.5 rounded-xl text-left transition cursor-pointer ${
+                          className={`flex min-h-11 min-w-0 items-center justify-between gap-2 p-2.5 rounded-xl text-left transition cursor-pointer ${
                             isHighlighted
                               ? "bg-primary/15 ring-1 ring-primary/40 shadow-2xs"
                               : "bg-muted/60 hover:bg-primary-soft"
                           }`}
                         >
-                          <div className="flex items-center gap-2.5">
+                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
                             <OperatorAvatarWithInitial
                               name={op.name}
                               avatar={op.avatar}
                               sizeClassName="w-7 h-7 text-[11px]"
                               highlighted={isHighlighted}
                             />
-                            <span className="text-xs font-bold text-foreground">
+                            <span className="text-xs font-bold text-foreground truncate">
                               {op.name}
                             </span>
                           </div>
-                          <span className="text-[10px] font-bold text-primary">
+                          <span className="text-[10px] font-bold text-primary shrink-0">
                             {isHighlighted ? "Transferir ↵" : "Transferir"}
                           </span>
                         </motion.button>
@@ -592,6 +602,9 @@ export const MobileActionsModal: React.FC<MobileActionsModalProps> = ({
           <div className="absolute inset-0" onClick={() => setShowCustomerFile(false)} />
 
           <motion.div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Ficha cadastral completa"
             initial={{ opacity: 0, y: "100%" }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: "100%" }}
@@ -599,8 +612,8 @@ export const MobileActionsModal: React.FC<MobileActionsModalProps> = ({
             className="relative w-full max-w-lg h-[92dvh] bg-card border border-border rounded-t-3xl sm:rounded-3xl shadow-2xl z-10 flex flex-col overflow-hidden"
           >
             {/* Header Ficha Cadastral */}
-            <div className="flex items-center justify-between p-4 border-b border-border bg-muted/40 shrink-0">
-              <div className="flex items-center gap-3">
+            <div className="flex items-center justify-between gap-2 p-4 border-b border-border bg-muted/40 shrink-0 min-w-0">
+              <div className="flex items-center gap-3 min-w-0 flex-1">
                 <div className="w-10 h-10 rounded-full bg-primary-soft text-primary font-bold flex items-center justify-center text-sm border border-primary/20 shrink-0 overflow-hidden">
                   {isAiChat ? (
                     <AiAvatar tenantId={tenant} className="w-full h-full rounded-full" />
@@ -614,18 +627,20 @@ export const MobileActionsModal: React.FC<MobileActionsModalProps> = ({
                     activeChat.name.charAt(0)
                   )}
                 </div>
-                <div className="flex flex-col min-w-0">
+                <div className="flex flex-col min-w-0 flex-1">
                   <h3 className="text-sm font-bold text-foreground leading-tight truncate">
                     {activeChat.name}
                   </h3>
-                  <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">
+                  <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold truncate">
                     Ficha Cadastral Completa
                   </span>
                 </div>
               </div>
               <button
+                type="button"
+                aria-label="Fechar ficha cadastral"
                 onClick={() => setShowCustomerFile(false)}
-                className="w-8 h-8 rounded-full flex items-center justify-center bg-muted text-muted-foreground hover:text-foreground transition cursor-pointer shrink-0"
+                className="w-10 h-10 rounded-full flex items-center justify-center bg-muted text-muted-foreground hover:text-foreground transition cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
