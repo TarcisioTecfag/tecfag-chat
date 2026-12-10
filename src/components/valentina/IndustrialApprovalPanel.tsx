@@ -707,7 +707,7 @@ export const IndustrialApprovalPanel = React.memo(function IndustrialApprovalPan
         blockCode: null,
         blockMessage: null,
         diverged: false,
-        divergedFields: [] as Array<"sector" | "operator" | "line">,
+        divergedFields: [] as Array<"sector" | "line">,
         requiresDivergenceJustification: false,
       };
     }
@@ -1710,18 +1710,14 @@ export const IndustrialApprovalPanel = React.memo(function IndustrialApprovalPan
                           key={field}
                           className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-900 dark:text-amber-100 border border-amber-500/35 text-[9px] font-bold"
                         >
-                          {field === "sector"
-                            ? "Setor"
-                            : field === "operator"
-                              ? "Operador"
-                              : "Linha"}
+                          {field === "sector" ? "Setor" : "Linha"}
                         </span>
                       ))}
                     </div>
                   </div>
                   <p className="text-[10px] text-amber-900/85 dark:text-amber-200/85 leading-snug">
-                    Você alterou a sugestão original de {personaName}. Escolha o motivo na lista e
-                    complemente por escrito para registrar o critério no card e na auditoria.
+                    Você alterou o setor ou a linha sugeridos por {personaName}. Escolha o motivo na
+                    lista e complemente por escrito para registrar o critério no card e na auditoria.
                   </p>
                   <div className="space-y-1">
                     <label className="text-[10px] font-bold uppercase tracking-wide text-amber-900/90 dark:text-amber-200/90 block">

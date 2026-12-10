@@ -296,7 +296,7 @@ export function resolveDestinationKeyFromCommercialLine(params: {
   return null;
 }
 
-export type ApprovalDivergedField = "sector" | "operator" | "line";
+export type ApprovalDivergedField = "sector" | "line";
 
 export interface EvaluateIndustrialApprovalGovernanceInput {
   /** Sugestão original do Fagner (pendingApproval) */
@@ -424,12 +424,14 @@ export function evaluateIndustrialApprovalGovernance(
   }
 
   // ── 2. Detecção de Divergência da Sugestão do Fagner (R2) ──
+  // Exige justificativa apenas quando há mudança de SETOR/DESTINO (ex.: Semi ↔ Personnalité,
+  // Máquinas ↔ Peças, Peças ↔ Suporte, Máquinas ↔ SDR) ou de LINHA comercial.
+  // Trocar de operador dentro do MESMO setor (ex.: vendedor Semi A → vendedor Semi B) não exige justificativa.
   const divergedFields: ApprovalDivergedField[] = [];
   const hasAnyOriginalSuggestion = Boolean(
     input.suggestedSectorId ||
       input.suggestedSectorName ||
       input.suggestedTargetFunnel ||
-      input.suggestedOperatorId ||
       originalLine,
   );
 
@@ -445,17 +447,16 @@ export function evaluateIndustrialApprovalGovernance(
         destinationKind !== "OTHER" &&
         suggestedKind !== destinationKind,
     );
-    if (sectorChangedById || sectorChangedByKind) {
+    const normSuggestedSectorName = normalizeTriageText(input.suggestedSectorName || "");
+    const normApprovedSectorName = normalizeTriageText(input.approvedSectorName || "");
+    const sectorChangedByName = Boolean(
+      !input.suggestedSectorId &&
+        normSuggestedSectorName &&
+        normApprovedSectorName &&
+        normSuggestedSectorName !== normApprovedSectorName,
+    );
+    if (sectorChangedById || sectorChangedByKind || sectorChangedByName) {
       divergedFields.push("sector");
-    }
-
-    // Divergência de operador (furar rodízio ou trocar vendedor sugerido)
-    if (
-      input.suggestedOperatorId &&
-      input.approvedOperator?.id &&
-      input.suggestedOperatorId !== input.approvedOperator.id
-    ) {
-      divergedFields.push("operator");
     }
 
     // Divergência de linha comercial (quando destino final é comercial)

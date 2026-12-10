@@ -143,7 +143,7 @@ export const MCP_SDR_ORCHESTRATOR_TOOLS: McpToolDefinition[] = [
           type: "string",
           enum: APPROVAL_DIVERGENCE_REASONS.map((r) => r.code),
           description:
-            "Código do motivo pronto de divergência (OBRIGATÓRIO junto com 'note' sempre que divergir da sugestão do Fagner em setor, operador ou linha comercial).",
+            "Código do motivo pronto de divergência (OBRIGATÓRIO junto com 'note' sempre que divergir da sugestão do Fagner em setor ou linha comercial; trocar apenas o operador no mesmo setor não exige justificativa).",
         },
         note: {
           type: "string",
