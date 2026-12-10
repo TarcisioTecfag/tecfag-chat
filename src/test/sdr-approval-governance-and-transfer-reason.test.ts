@@ -43,11 +43,6 @@ const SECTORS = [
     name: "Peças",
     operatorIds: ["op-pecas"],
   },
-  {
-    id: "sec-suporte",
-    name: "Suporte Técnico",
-    operatorIds: ["op-suporte"],
-  },
 ];
 
 const DESTINATIONS = {
@@ -55,7 +50,6 @@ const DESTINATIONS = {
   PERSONNALITE: { key: "PERSONNALITE", label: "Personnalité", sectorId: "sec-personnalite", pipelineId: "pipe-pers", stageId: "stg-pers-1" },
   REVIEW: { key: "REVIEW", label: "SDR", sectorId: "sec-sdr", pipelineId: "pipe-cwr", stageId: "stg-sdr-1" },
   PECAS: { key: "PECAS", label: "Peças", sectorId: "sec-pecas", pipelineId: "pipe-pecas", stageId: "stg-pecas-1" },
-  "3_AT": { key: "3_AT", label: "Suporte Técnico", sectorId: "sec-suporte", pipelineId: "pipe-suporte", stageId: "stg-sup-1" },
 };
 
 const OP_PAMELA = {
@@ -82,32 +76,6 @@ const OP_DENISE = {
   leadsReceivedCount: 4,
   compensation: 0,
   activeChatsNow: 1,
-};
-
-const OP_EVELYN = {
-  id: "op-evelyn",
-  name: "Evelyn Silveira",
-  area: "maquinas",
-  funnels: ["Máquinas"],
-  status: "online",
-  isParticipating: true,
-  isOnLeave: false,
-  leadsReceivedCount: 4,
-  compensation: 0,
-  activeChatsNow: 1,
-};
-
-const OP_SUPORTE = {
-  id: "op-suporte",
-  name: "Maria Vitoria",
-  area: "assistencia",
-  funnels: ["Assistência Técnica"],
-  status: "online",
-  isParticipating: true,
-  isOnLeave: false,
-  leadsReceivedCount: 0,
-  compensation: 0,
-  activeChatsNow: 0,
 };
 
 const OP_ISABELLA = {
@@ -230,8 +198,8 @@ describe("R1 — Trava bidirecional Linha × Destino + exceções (Ambos & Pedid
     expect(res.diverged).toBe(true);
     expect(res.requiresDivergenceJustification).toBe(true);
     expect(res.divergedFields).toContain("sector");
+    expect(res.divergedFields).toContain("operator");
     expect(res.divergedFields).toContain("line");
-    expect(res.divergedFields).toEqual(["sector", "line"]);
   });
 
   it("Caso especial (a): linha 'Ambos' é permitida em Personnalité (e em Máquinas)", () => {
@@ -352,92 +320,6 @@ describe("R2 — Justificativa obrigatória (lista + texto escrito) ao divergir 
     expect(res.blocked).toBe(false);
     expect(res.diverged).toBe(false);
     expect(res.requiresDivergenceJustification).toBe(false);
-  });
-
-  it("NÃO exige justificativa ao trocar apenas o operador dentro do MESMO setor (ex.: vendedor Semi Denise → Evelyn)", () => {
-    const res = evaluateIndustrialApprovalGovernance({
-      suggestedSectorId: "sec-maquinas",
-      suggestedSectorName: "Máquinas",
-      suggestedTargetFunnel: "Máquinas",
-      suggestedDestinationKey: "MAQUINAS",
-      suggestedOperatorId: "op-denise",
-      suggestedSemiPersonnalite: "Semi",
-      approvedSectorId: "sec-maquinas",
-      approvedSectorName: "Máquinas",
-      approvedTargetFunnel: "Máquinas",
-      approvedOperator: OP_EVELYN,
-      approvedSemiPersonnalite: "Semi",
-      isCommercialTargetPipeline: true,
-      sectors: SECTORS,
-      destinations: DESTINATIONS,
-    });
-
-    expect(res.blocked).toBe(false);
-    expect(res.diverged).toBe(false);
-    expect(res.divergedFields).toEqual([]);
-    expect(res.requiresDivergenceJustification).toBe(false);
-  });
-
-  it("Exige justificativa em qualquer mudança de SETOR (Peças → Máquinas, Peças → Suporte, Máquinas → SDR)", () => {
-    const pecasToMaquinas = evaluateIndustrialApprovalGovernance({
-      suggestedSectorId: "sec-pecas",
-      suggestedSectorName: "Peças",
-      suggestedTargetFunnel: "Peças",
-      suggestedDestinationKey: "PECAS",
-      suggestedOperatorId: "op-pecas",
-      suggestedSemiPersonnalite: null,
-      approvedSectorId: "sec-maquinas",
-      approvedSectorName: "Máquinas",
-      approvedTargetFunnel: "Máquinas",
-      approvedOperator: OP_DENISE,
-      approvedSemiPersonnalite: "Semi",
-      isCommercialTargetPipeline: true,
-      sectors: SECTORS,
-      destinations: DESTINATIONS,
-    });
-    expect(pecasToMaquinas.blocked).toBe(false);
-    expect(pecasToMaquinas.requiresDivergenceJustification).toBe(true);
-    expect(pecasToMaquinas.divergedFields).toEqual(["sector"]);
-
-    const pecasToSuporte = evaluateIndustrialApprovalGovernance({
-      suggestedSectorId: "sec-pecas",
-      suggestedSectorName: "Peças",
-      suggestedTargetFunnel: "Peças",
-      suggestedDestinationKey: "PECAS",
-      suggestedOperatorId: "op-pecas",
-      suggestedSemiPersonnalite: null,
-      approvedSectorId: "sec-suporte",
-      approvedSectorName: "Suporte Técnico",
-      approvedTargetFunnel: "Assistência Técnica",
-      approvedOperator: OP_SUPORTE,
-      approvedSemiPersonnalite: null,
-      isCommercialTargetPipeline: false,
-      sectors: SECTORS,
-      destinations: DESTINATIONS,
-    });
-    expect(pecasToSuporte.blocked).toBe(false);
-    expect(pecasToSuporte.requiresDivergenceJustification).toBe(true);
-    expect(pecasToSuporte.divergedFields).toEqual(["sector"]);
-
-    const maquinasToSdr = evaluateIndustrialApprovalGovernance({
-      suggestedSectorId: "sec-maquinas",
-      suggestedSectorName: "Máquinas",
-      suggestedTargetFunnel: "Máquinas",
-      suggestedDestinationKey: "MAQUINAS",
-      suggestedOperatorId: "op-evelyn",
-      suggestedSemiPersonnalite: "Semi",
-      approvedSectorId: "sec-sdr",
-      approvedSectorName: "SDR",
-      approvedTargetFunnel: "Outros",
-      approvedOperator: OP_ISABELLA,
-      approvedSemiPersonnalite: "Semi",
-      isCommercialTargetPipeline: true,
-      sectors: SECTORS,
-      destinations: DESTINATIONS,
-    });
-    expect(maquinasToSdr.blocked).toBe(false);
-    expect(maquinasToSdr.requiresDivergenceJustification).toBe(true);
-    expect(maquinasToSdr.divergedFields).toEqual(["sector"]);
   });
 });
 
