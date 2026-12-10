@@ -32,6 +32,7 @@ import { filterLiveDataset, type FilteredLiveDataset } from "@/lib/monitor/live-
 import { formatMetaErrorMessagePt } from "@/lib/whatsapp/meta-template-common";
 import { analyzeMetaUnsupportedMessage } from "@/lib/whatsapp/meta-message-text";
 import { MetaUnsupportedNoticeCard } from "@/components/chat/MetaUnsupportedNoticeCard";
+import { renderTextWithLinks } from "@/components/chat/ChatPanel";
 import { DealDetailModal } from "@/components/crm/DealDetailModal";
 import { SupervisorWhisperModal } from "@/components/chat/SupervisorWhisperModal";
 import { CreateTaskModal, type EditingTaskData } from "@/components/crm/CreateTaskModal";
@@ -7442,6 +7443,10 @@ function LiveMessageBubble({
         {renderQuotedBlock()}
         {unsupportedInfo ? (
           <MetaUnsupportedNoticeCard info={unsupportedInfo} compact />
+        ) : msg.isInternalNote ? (
+          <p className="whitespace-pre-wrap break-words">
+            {renderTextWithLinks(content, false, true)}
+          </p>
         ) : (
           <p className="whitespace-pre-wrap break-words">{content}</p>
         )}

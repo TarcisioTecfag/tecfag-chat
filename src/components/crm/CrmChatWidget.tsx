@@ -3355,18 +3355,26 @@ export function CrmChatWidget() {
                               return (
                                 <div key={message.id || i} className="flex justify-center my-1 w-full">
                                   <div
-                                    className={`w-full max-w-[92%] rounded-xl px-3.5 py-2.5 text-xs text-foreground shadow-xs ${
+                                    className={`w-full max-w-[92%] rounded-xl px-3.5 py-2.5 text-xs shadow-xs ${
                                       isSupervisorWhisper
-                                        ? "border-2 border-primary/40 bg-primary/12"
-                                        : "border border-primary/25 bg-primary/10"
+                                        ? "border-2 border-primary/40 bg-primary/12 text-foreground"
+                                        : "border border-amber-500/25 bg-amber-500/10 dark:bg-amber-950/40 dark:border-amber-500/30 text-amber-950 dark:text-amber-100"
                                     }`}
                                   >
-                                    <div className="flex items-center justify-between gap-1.5 text-[10px] font-bold uppercase tracking-wider text-primary mb-1">
+                                    <div
+                                      className={`flex items-center justify-between gap-1.5 text-[10px] font-bold uppercase tracking-wider mb-1 ${
+                                        isSupervisorWhisper
+                                          ? "text-primary"
+                                          : "text-amber-700 dark:text-amber-400"
+                                      }`}
+                                    >
                                       <span className="flex items-center gap-1.5">
                                         <Lock className="h-3 w-3 shrink-0" />
                                         {isSupervisorWhisper
                                           ? `Orientação da Supervisão (${message.author || "Supervisão"})`
-                                          : "Nota interna"}
+                                          : message.author
+                                            ? `Anotação interna — ${message.author}`
+                                            : "Nota interna"}
                                       </span>
                                       <span>{message.time}</span>
                                     </div>

@@ -276,6 +276,28 @@ export async function escalateIndustrialFlowToHumanReview(
     );
   }
 
+  void import("./industrial-approval-note")
+    .then(({ ensureIndustrialApprovalInternalNote }) =>
+      ensureIndustrialApprovalInternalNote(database, {
+        tenantId,
+        conversationId,
+        cycle: flow.startedAt.toISOString(),
+        suggestion: prep.suggestion!,
+        collectedData,
+        route: reviewRoute,
+        machineDecision: (meta.machineDecision as any) ?? null,
+        escalationReason: reason,
+        escalationDetail: detail ?? null,
+        sourceChannel: conversationId.startsWith("conv-lc-") ? "site" : "whatsapp",
+      }),
+    )
+    .catch((noteErr: any) =>
+      console.warn(
+        `[IndustrialEscalation][${tenantId}] Aviso ao criar nota interna da triagem (${conversationId}):`,
+        noteErr?.message || noteErr,
+      ),
+    );
+
   try {
     const { SessionManager } = await import("../baileys/session-manager");
     SessionManager.getInstance().notifyPublic(tenantId, {

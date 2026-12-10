@@ -578,6 +578,27 @@ export class SdrFollowupEngine {
                   err?.message,
                 ),
               );
+              void import("../triage/industrial-approval-note")
+                .then(({ ensureIndustrialApprovalInternalNote }) =>
+                  ensureIndustrialApprovalInternalNote(db, {
+                    tenantId,
+                    conversationId: flow.conversationId,
+                    cycle: cycleIsoForRescue,
+                    suggestion: approvalPrep.suggestion!,
+                    collectedData,
+                    route: sitePartialContext.routeForFallbackApproval,
+                    machineDecision: (meta.machineDecision as any) ?? null,
+                    escalationReason: "site_partial_abandonment",
+                    escalationDetail: whatsappFallbackReason,
+                    sourceChannel: "site",
+                  }),
+                )
+                .catch((noteErr: any) =>
+                  console.warn(
+                    "[SdrFollowupEngine] Aviso ao criar nota interna da triagem (fallback parcial Site):",
+                    noteErr?.message,
+                  ),
+                );
             }
           } catch (approvalErr: any) {
             console.warn(

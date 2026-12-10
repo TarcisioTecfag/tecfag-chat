@@ -41,7 +41,9 @@ import {
   Sparkles,
   AlertTriangle,
   EyeOff,
+  Lock,
 } from "lucide-react";
+import { renderTextWithLinks } from "@/components/chat/ChatPanel";
 import { useChat } from "@/hooks/useChatState";
 import { getAiPersona } from "@/lib/ai-persona";
 import { AiAvatar } from "@/components/ui/AiAvatar";
@@ -1176,6 +1178,31 @@ const SdrTimelineRow = React.memo(function SdrTimelineRow({
     mediaType === "document" ||
     (mediaUrl && /\.(pdf|doc|docx|xls|xlsx|json|rar|zip)/i.test(mediaUrl)) ||
     /\.(pdf|doc|docx|xls|xlsx|json|rar|zip)/i.test(text);
+
+  if (msg.isInternalNote && !isImage && !isVideo && !isAudio && !isDoc) {
+    const noteAuthor =
+      msg.senderName || (isBot ? personaName : agentName || "Equipe");
+    return (
+      <div className="flex justify-center my-2 w-full [contain:layout_style]">
+        <div className="w-full max-w-[92%] rounded-2xl border border-amber-500/25 bg-amber-500/10 dark:bg-amber-950/40 dark:border-amber-500/30 px-4 py-3 shadow-soft text-left">
+          <div className="flex items-center justify-between gap-2 flex-wrap mb-1.5">
+            <span className="inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-amber-700 dark:text-amber-400">
+              <Lock className="h-3 w-3 shrink-0" />
+              <span>
+                Anotação Interna — {noteAuthor} às {msg.time}
+              </span>
+            </span>
+            <span className="rounded-full bg-amber-500/15 border border-amber-500/25 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
+              Invisível ao cliente
+            </span>
+          </div>
+          <p className="text-[11px] leading-relaxed font-medium text-amber-950 dark:text-amber-100 whitespace-pre-wrap break-words">
+            {renderTextWithLinks(hasMediaTag ? captionText || text : text, false, true)}
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className={`flex [contain:layout_style] ${isOutbound ? "justify-end" : "justify-start"}`}>

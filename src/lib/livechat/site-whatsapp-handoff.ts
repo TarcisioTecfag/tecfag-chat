@@ -1250,6 +1250,7 @@ export async function dispatchSiteTriageToWhatsApp(
   }
 
   // 7. Notificar setor SDR apontando para a conversa do WhatsApp (onde já aguarda aprovação)
+  //    e gerar nota interna formatada do Fagner (resumo, demanda e justificativa de setor/pessoa/subcategoria).
   if (!waPrep.hasActiveHuman) {
     void notifySdrTeamApprovalPending(database, {
       tenantId,
@@ -1258,6 +1259,22 @@ export async function dispatchSiteTriageToWhatsApp(
     }).catch((err: any) =>
       console.warn("[Site→WhatsApp] Aviso ao notificar SDR sobre aprovação pendente:", err?.message),
     );
+    void import("../triage/industrial-approval-note")
+      .then(({ ensureIndustrialApprovalInternalNote }) =>
+        ensureIndustrialApprovalInternalNote(database, {
+          tenantId,
+          conversationId: waConversationId,
+          cycle,
+          suggestion: committed.suggestion,
+          collectedData: enrichedData,
+          route: input.route,
+          machineDecision: input.machineDecision ?? null,
+          sourceChannel: "site_to_whatsapp",
+        }),
+      )
+      .catch((err: any) =>
+        console.warn("[Site→WhatsApp] Aviso ao criar nota interna da triagem:", err?.message),
+      );
   }
 
   return {

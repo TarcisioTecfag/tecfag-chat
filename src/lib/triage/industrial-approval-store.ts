@@ -122,6 +122,12 @@ export interface PendingApprovalSuggestion {
   suggestedOperatorName: string | null;
   suggestedOperatorIsAbsent: boolean;
   suggestedBySectorFallback?: boolean;
+  operatorSelectionBasis?:
+    | "direct_request"
+    | "rodizio_sector"
+    | "rodizio_funnel"
+    | "sector_fallback"
+    | "none";
   suggestedPipelineId: string | null;
   suggestedPipelineName: string | null;
   suggestedStageId: string | null;
@@ -133,6 +139,10 @@ export interface PendingApprovalSuggestion {
   highCapitalSocialAlert?: boolean;
   capitalSocial?: number | null;
   modelSelectionPending?: boolean;
+  machineDecisionReason?: string | null;
+  machineDecisionStatus?: "confirmed" | "review" | "not_offered" | null;
+  machineDecisionMethod?: string | null;
+  lineCorrectedFromCatalog?: boolean;
   suggestedSemiPersonnalite?: CwrMachineLineLabel | null;
   originalSuggestedSemiPersonnalite?: CwrMachineLineLabel | null;
   suggestedMachineOfInterest?: string | null;
@@ -612,6 +622,12 @@ export async function computePendingApprovalSuggestion(
   let suggestedOperatorName: string | null = null;
   let suggestedOperatorIsAbsent = false;
   let suggestedBySectorFallback = false;
+  let operatorSelectionBasis:
+    | "direct_request"
+    | "rodizio_sector"
+    | "rodizio_funnel"
+    | "sector_fallback"
+    | "none" = "none";
 
   // Caso 1: pedido nominal de operador específico (ainda assim aguarda aprovação do SDR!)
   if (route.reason === "direct_operator_requested" && route.targetOperator?.id) {
@@ -620,6 +636,7 @@ export async function computePendingApprovalSuggestion(
       const flowOp = flowOps.find((o) => o.id === targetOp.id);
       suggestedOperatorId = targetOp.id;
       suggestedOperatorName = targetOp.name;
+      operatorSelectionBasis = "direct_request";
       suggestedOperatorIsAbsent = Boolean(
         route.targetOperator.isAbsent ||
           (flowOp && isOperatorOnLeaveToday(flowOp, todayBrt)) ||
@@ -699,13 +716,15 @@ export async function computePendingApprovalSuggestion(
       return sorted[0] || null;
     };
 
-    const chosen = pickFromRodizio(true) || pickFromRodizio(false);
+    const chosenInSector = pickFromRodizio(true);
+    const chosen = chosenInSector || pickFromRodizio(false);
     if (chosen) {
       const opRow = opById.get(chosen.id);
       if (opRow) {
         suggestedOperatorId = opRow.id;
         suggestedOperatorName = opRow.name;
         suggestedOperatorIsAbsent = normalizeTriageText(opRow.status || "") === "ausente";
+        operatorSelectionBasis = chosenInSector ? "rodizio_sector" : "rodizio_funnel";
         if (!suggestedSector) {
           suggestedSector =
             tenantSectors.find(
@@ -763,6 +782,7 @@ export async function computePendingApprovalSuggestion(
         suggestedOperatorName = fallbackSorted[0].name;
         suggestedOperatorIsAbsent = false;
         suggestedBySectorFallback = true;
+        operatorSelectionBasis = "sector_fallback";
       }
     }
   }
@@ -834,6 +854,7 @@ export async function computePendingApprovalSuggestion(
     suggestedOperatorName,
     suggestedOperatorIsAbsent,
     suggestedBySectorFallback,
+    operatorSelectionBasis,
     suggestedPipelineId: suggestedPipeline?.id || null,
     suggestedPipelineName: suggestedPipeline?.name || null,
     suggestedStageId: suggestedStage?.id || null,
@@ -849,6 +870,10 @@ export async function computePendingApprovalSuggestion(
       linePromotion.modelSelectionPending ||
         (validLineGroupDecision && machine?.reason === "catalog_line_confirmed_model_tbd"),
     ),
+    machineDecisionReason: machine?.reason || null,
+    machineDecisionStatus: machine?.status || null,
+    machineDecisionMethod: machine?.method || null,
+    lineCorrectedFromCatalog: Boolean(machine?.lineCorrectedFromCatalog),
     dealId: resolvedDealId,
     clientName: params.clientName,
     companyName: params.companyName,

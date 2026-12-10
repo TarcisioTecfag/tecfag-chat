@@ -506,6 +506,24 @@ export class SdrEngine {
     signal?: AbortSignal
   ): Promise<boolean> {
     const endSdrTrack = trackEventLoopOperation(`sdr:${tenantId}:${conversationId}`);
+    let pendingApprovalNoteInput: import("../triage/industrial-approval-note").IndustrialApprovalNoteInput | null =
+      null;
+    let pendingApprovalNoteDispatched = false;
+    const dispatchPendingApprovalNote = () => {
+      if (!pendingApprovalNoteInput || pendingApprovalNoteDispatched) return;
+      pendingApprovalNoteDispatched = true;
+      const noteInput = pendingApprovalNoteInput;
+      void import("../triage/industrial-approval-note")
+        .then(({ ensureIndustrialApprovalInternalNote }) =>
+          ensureIndustrialApprovalInternalNote(db, noteInput),
+        )
+        .catch((noteErr: any) =>
+          console.warn(
+            "[SdrEngine] Aviso ao criar nota interna formatada de aprovação SDR:",
+            noteErr?.message || noteErr,
+          ),
+        );
+    };
     try {
       if (!batchItems || batchItems.length === 0) return false;
 
@@ -4418,6 +4436,17 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
                 allocatedOp = null;
                 localCrmResult = industrialHandoff.deal;
 
+                pendingApprovalNoteInput = {
+                  tenantId,
+                  conversationId,
+                  cycle: flowState.startedAt.toISOString(),
+                  suggestion: approvalPrep.suggestion,
+                  collectedData: updatedCollectedData,
+                  route: industrialRoute,
+                  machineDecision: machineDecision ?? null,
+                  sourceChannel: isSiteConversationId(conversationId) ? "site" : "whatsapp",
+                };
+
                 void notifySdrTeamApprovalPending(db, {
                   tenantId,
                   conversationId,
@@ -4802,6 +4831,16 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
                   industrialHandoffPersisted = true;
                   allocatedOp = null;
                   localCrmResult = industrialHandoff.deal;
+                  pendingApprovalNoteInput = {
+                    tenantId,
+                    conversationId,
+                    cycle: flowState.startedAt.toISOString(),
+                    suggestion: approvalPrep.suggestion,
+                    collectedData: updatedCollectedData,
+                    route: reviewRoute,
+                    machineDecision: machineDecision ?? null,
+                    sourceChannel: isSiteConversationId(conversationId) ? "site" : "whatsapp",
+                  };
                   void notifySdrTeamApprovalPending(db, {
                     tenantId,
                     conversationId,
@@ -5293,6 +5332,7 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
               eq(messages.tenantId, tenantId),
               eq(messages.conversationId, conversationId),
               eq(messages.senderType, "bot"),
+              eq(messages.isInternalNote, false),
               ...(industrialTriage ? [inArray(messages.status, ["sent", "accepted", "delivered", "read"])] : []),
               ...(flowState?.startedAt ? [gte(messages.sentAt, flowState.startedAt)] : [])
             )
@@ -6175,6 +6215,8 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
         );
       }
 
+      dispatchPendingApprovalNote();
+
       return true;
 
     } catch (e: any) {
@@ -6185,6 +6227,7 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
       console.error("[SdrEngine] Erro no fluxo SDR:", e);
       return false;
     } finally {
+      dispatchPendingApprovalNote();
       endSdrTrack();
     }
   }
