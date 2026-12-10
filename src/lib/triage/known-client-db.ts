@@ -5,6 +5,7 @@ import { collectedValue, type CollectedFields } from "./industrial-policy";
 import {
   isValidKnownCompanyName,
   isValidKnownContactName,
+  looksLikePersonalNameUsedAsCompany,
   type KnownClientProfile,
 } from "./known-client-lookup";
 
@@ -107,20 +108,35 @@ export async function lookupKnownClientByPhoneOrContact(
         : [];
 
     for (const acc of linkedAccounts) {
+      const primaryContact =
+        validContacts.find((c) => c.accountId === acc.id) || validContacts[0];
+      const contactName = isValidKnownContactName(primaryContact?.name)
+        ? primaryContact!.name
+        : null;
       const receitaRazao =
         typeof (acc.address as Record<string, any> | null)?.razaoSocial === "string"
           ? String((acc.address as Record<string, any>).razaoSocial).trim()
           : null;
-      const companyName = isValidKnownCompanyName(acc.name)
-        ? acc.name
-        : isValidKnownCompanyName(acc.tradeName)
-          ? acc.tradeName!
-          : isValidKnownCompanyName(receitaRazao)
+      // W12 / C-6 (caso Jacqueline Ferreira): se acc.name foi salvo apenas com o nome pessoal do contato,
+      // prioriza a Razão Social da Receita ou tradeName corporativo quando disponíveis.
+      const accNameIsPersonal = looksLikePersonalNameUsedAsCompany(acc.name, contactName);
+      const companyName =
+        isValidKnownCompanyName(acc.name) && !accNameIsPersonal
+          ? acc.name
+          : isValidKnownCompanyName(receitaRazao) &&
+              !looksLikePersonalNameUsedAsCompany(receitaRazao, contactName)
             ? receitaRazao!
-            : null;
+            : isValidKnownCompanyName(acc.tradeName) &&
+                !looksLikePersonalNameUsedAsCompany(acc.tradeName, contactName)
+              ? acc.tradeName!
+              : isValidKnownCompanyName(acc.name)
+                ? acc.name
+                : isValidKnownCompanyName(acc.tradeName)
+                  ? acc.tradeName!
+                  : isValidKnownCompanyName(receitaRazao)
+                    ? receitaRazao!
+                    : null;
       if (companyName) {
-        const primaryContact =
-          validContacts.find((c) => c.accountId === acc.id) || validContacts[0];
         const cnpjDetails = (primaryContact?.cnpjDetails as Record<string, any>) || null;
         const doc =
           acc.document ||
@@ -129,9 +145,6 @@ export async function lookupKnownClientByPhoneOrContact(
           cnpjDetails?.cnpjFormatted ||
           cnpjDetails?.cnpj ||
           null;
-        const contactName = isValidKnownContactName(primaryContact?.name)
-          ? primaryContact!.name
-          : null;
         return {
           companyName: companyName.trim(),
           document: doc ? String(doc).trim() : null,

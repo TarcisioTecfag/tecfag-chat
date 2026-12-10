@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { createFileRoute } from "@tanstack/react-router";
 import { DB_POOL_MAX } from "../../db";
+import { registerActiveSseCloser } from "../../lib/graceful-shutdown";
 import {
   HEAVY_MCP_TOOLS,
   buildMcpRateLimitedResponse,
@@ -192,9 +193,32 @@ export const Route = createFileRoute("/api/mcp")({
 
           const encoder = new TextEncoder();
           let pingTimer: ReturnType<typeof setInterval> | null = null;
+          let cancelStream = () => {};
 
           const stream = new ReadableStream<Uint8Array>({
             start(controller) {
+              let closed = false;
+              let unregisterShutdownCloser: (() => void) | null = null;
+              const close = () => {
+                if (closed) return;
+                closed = true;
+                unregisterShutdownCloser?.();
+                unregisterShutdownCloser = null;
+                if (pingTimer) {
+                  clearInterval(pingTimer);
+                  pingTimer = null;
+                }
+                request.signal.removeEventListener("abort", close);
+                closeMcpSession(sessionId);
+                try {
+                  controller.close();
+                } catch {
+                  // ignore
+                }
+              };
+              cancelStream = close;
+              unregisterShutdownCloser = registerActiveSseCloser(close);
+
               attachMcpSseController(
                 sessionId,
                 { ...access, sessionId, transport: "SSE Stream" },
@@ -204,26 +228,20 @@ export const Route = createFileRoute("/api/mcp")({
                 encoder.encode(`event: endpoint\ndata: ${endpointUri}\n\n`),
               );
               pingTimer = setInterval(() => {
+                if (closed) return;
                 try {
                   controller.enqueue(encoder.encode(`: keepalive ${Date.now()}\n\n`));
                 } catch {
-                  if (pingTimer) clearInterval(pingTimer);
+                  close();
                 }
               }, 15_000);
+              pingTimer.unref?.();
 
-              request.signal.addEventListener("abort", () => {
-                if (pingTimer) clearInterval(pingTimer);
-                closeMcpSession(sessionId);
-                try {
-                  controller.close();
-                } catch {
-                  // ignore
-                }
-              });
+              request.signal.addEventListener("abort", close);
+              if (request.signal.aborted) close();
             },
             cancel() {
-              if (pingTimer) clearInterval(pingTimer);
-              closeMcpSession(sessionId);
+              cancelStream();
             },
           });
 

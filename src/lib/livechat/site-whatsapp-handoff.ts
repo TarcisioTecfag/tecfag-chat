@@ -295,10 +295,32 @@ export function summarizeSiteTriageNote(
   promotedFromNonSectorOperatorName?: string | null,
   interSectorAlert?: SiteTriageNoteInterSectorAlert | null,
 ): string {
+  const quickTarget = input.route.targetFunnel || input.route.subflow || "outro setor";
+  const quickCompany =
+    (typeof input.data?.["EMPRESA"]?.value === "string" && input.data["EMPRESA"].value.trim()) ||
+    input.companyName?.trim() ||
+    "";
+  const quickDoc =
+    (typeof input.data?.["CNPJ OU CPF"]?.value === "string" && input.data["CNPJ OU CPF"].value.trim()) ||
+    (typeof input.data?.["CNPJ"]?.value === "string" && input.data["CNPJ"].value.trim()) ||
+    "";
+  const quickInterest =
+    (typeof input.data?.["MÁQUINA / PEÇA / INTERESSE"]?.value === "string" &&
+      input.data["MÁQUINA / PEÇA / INTERESSE"].value.trim()) ||
+    (typeof input.data?.["SOLICITAÇÃO"]?.value === "string" && input.data["SOLICITAÇÃO"].value.trim()) ||
+    "";
+  const quickSummaryParts = [
+    `Destino sugerido: ${quickTarget}`,
+    ...(quickCompany ? [`Empresa: ${quickCompany}`] : []),
+    ...(quickDoc ? [`CNPJ/CPF já coletado no Site: ${quickDoc}`] : []),
+    ...(quickInterest ? [`Solicitação: ${quickInterest}`] : []),
+  ];
+
   const lines = [
     ...(interSectorAlert
       ? [
-          `⚠️ ALERTA INTER-SETORIAL (Site → WhatsApp): conversa em atendimento com ${interSectorAlert.activeOperatorName || "operador ativo"}${interSectorAlert.activeOperatorSectors.length ? ` (${interSectorAlert.activeOperatorSectors.join(", ")})` : ""}, mas o cliente abriu nova demanda no Site para "${input.route.targetFunnel || input.route.subflow || "outro setor"}"${interSectorAlert.suggestedOperatorName ? ` (responsável sugerido: ${interSectorAlert.suggestedOperatorName})` : ""}${interSectorAlert.dealId ? ` · Negociação CRM: ${interSectorAlert.dealId}` : ""}. Avalie transferir ou alinhar com o setor destino.`,
+          `⚠️ ALERTA INTER-SETORIAL (Site → WhatsApp): conversa em atendimento com ${interSectorAlert.activeOperatorName || "operador ativo"}${interSectorAlert.activeOperatorSectors.length ? ` (${interSectorAlert.activeOperatorSectors.join(", ")})` : ""}, mas o cliente abriu nova demanda no Site para "${quickTarget}"${interSectorAlert.suggestedOperatorName ? ` (responsável sugerido: ${interSectorAlert.suggestedOperatorName})` : ""}${interSectorAlert.dealId ? ` · Negociação CRM: ${interSectorAlert.dealId}` : ""}. Avalie transferir ou alinhar com o setor destino.`,
+          `📌 Resumo rápido do Site (não pedir dados já informados): ${quickSummaryParts.join(" | ")}`,
           "",
         ]
       : []),

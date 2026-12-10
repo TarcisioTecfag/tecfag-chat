@@ -415,6 +415,7 @@ export const Route = createFileRoute("/api/chats/update-queue")({
                   content: systemMessageText,
                   isInternalNote: true,
                   direction: "outbound",
+                  provider: "system",
                   status: "accepted",
                   sentAt: new Date(),
                   updatedAt: new Date(),

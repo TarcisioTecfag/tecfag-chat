@@ -12,7 +12,11 @@ import { buildAccountUpdatePayloadFromCnpjDetails } from "../crm/cnpj-account-ma
 import { vertexAi, MultimodalPart } from "../vertex-ai";
 import { SessionManager, resolveRealJid } from "../baileys/session-manager";
 import { QueuedMessageItem } from "./sdr-debouncer";
-import { hydrateMediaAttachmentsFromDb } from "./media-hydration";
+import {
+  hydrateMediaAttachmentsFromDb,
+  parseMediaTagFromContent,
+  prepareVertexAttachmentPart,
+} from "./media-hydration";
 import {
   extractCnpjFromPdfBase64,
   extractCnpjFromText,
@@ -90,6 +94,8 @@ import {
   isValidTriageDocument,
   detectInvalidDocumentCandidateInText,
   messagesAskToVerifyInvalidDocument,
+  messagesFalselyConfirmInvalidDocument,
+  botRecentlyAskedDocumentVerification,
   shouldBlockInvalidIndustrialDocumentPersistence,
   buildInvalidDocumentPromptDirective,
   claimsOutOfFlowNominalOperatorPromise,
@@ -1704,12 +1710,19 @@ export class SdrEngine {
       let cnpjDirective = "";
       let detectedCnpjCandidate = extractCnpjFromText(combinedBatchText, tenantOwnCnpjOptions);
       if (!detectedCnpjCandidate && industrialTriage) {
+        const isPdfLikeAttachment = (mime?: string | null, rawText?: string | null, fileName?: string | null) => {
+          const baseMime = String(mime || "").split(";")[0].trim().toLowerCase();
+          const parsedTag = rawText ? parseMediaTagFromContent(rawText) : null;
+          const effName = (fileName || parsedTag?.fileName || "").trim().toLowerCase();
+          if (effName && !effName.endsWith(".pdf")) return false;
+          return baseMime === "application/pdf" || effName.endsWith(".pdf");
+        };
         const pdfCandidates = [
           ...batchItems
-            .filter((i) => i.mediaBase64 && (i.mimeType === "application/pdf" || i.mediaType === "document"))
+            .filter((i) => i.mediaBase64 && isPdfLikeAttachment(i.mimeType, i.text))
             .map((i) => i.mediaBase64!),
           ...hydratedDbAttachments
-            .filter((a) => a.mediaBase64 && (a.mimeType === "application/pdf" || a.mediaType === "document"))
+            .filter((a) => a.mediaBase64 && isPdfLikeAttachment(a.mimeType, null, a.fileName))
             .map((a) => a.mediaBase64),
         ];
         for (const pdfB64 of pdfCandidates) {
@@ -1775,6 +1788,7 @@ export class SdrEngine {
             formatCompanyNameForCustomerSpeech(
               cleanFiscalCompany,
               cnpjInfo.nomeFantasia || cnpjInfo.details?.nomeFantasia,
+              { clientMentionedText: combinedBatchText },
             ) || cleanFiscalCompany;
           cnpjDirective = industrialTriage
             ? `\n🟢 CNPJ VÁLIDO ENCONTRADO NA RECEITA FEDERAL (ENVIADO PELO PRÓPRIO CLIENTE):
@@ -1805,17 +1819,22 @@ INSTRUÇÕES OBRIGATÓRIAS:
         });
       }
 
-      // W11.1 (caso Raimundo Albino — CPF 81206503253):
-      // Quando o cliente envia um CPF (ou CNPJ incompleto/inválido não capturado pela consulta de 14 dígitos)
-      // na 1ª tentativa, injeta alerta pré-LLM explícito proibindo confirmar "Documento registrado".
-      if (industrialTriage && !cnpjDirective.includes("⚠️ ALERTA DE CNPJ INVÁLIDO") && Number(metaState.invalidDocRetryCount || 0) < 1) {
-        const recentBotTextsForPreDocCheck = historyMsgs
-          .filter((m: any) => m.senderType === "bot" && !m.isInternalNote)
-          .map((m: any) => String(m.content || ""));
+      const recentBotTextsForPreDocCheck = historyMsgs
+        .filter((m: any) => m.senderType === "bot" && !m.isInternalNote)
+        .map((m: any) => String(m.content || ""));
+
+      // W11.1 (caso Raimundo Albino — CPF 81206503253) + W12 / C-4:
+      // Quando o cliente envia um CPF (ou CNPJ incompleto/inválido não capturado pela consulta de 14 dígitos),
+      // injeta alerta pré-LLM explícito proibindo confirmar "Documento registrado" / "Anotei seu CPF".
+      if (industrialTriage && !cnpjDirective.includes("⚠️ ALERTA DE CNPJ INVÁLIDO")) {
         const preLlmInvalidDoc = detectInvalidDocumentCandidateInText(combinedBatchText, {
           botAskedDocumentRecently: botAlreadyAskedExplicitDocumentNumber(recentBotTextsForPreDocCheck),
         });
-        if (preLlmInvalidDoc) {
+        const prevInvalidRetries = Number(metaState.invalidDocRetryCount || 0);
+        const prevInvalidDigits = typeof metaState.lastInvalidDocDigits === "string" ? metaState.lastInvalidDocDigits : null;
+        const isDistinctInvalidDoc =
+          Boolean(preLlmInvalidDoc) && Boolean(prevInvalidDigits) && preLlmInvalidDoc!.digits !== prevInvalidDigits;
+        if (preLlmInvalidDoc && (prevInvalidRetries < 1 || (isDistinctInvalidDoc && prevInvalidRetries < 2))) {
           cnpjDirective = `${cnpjDirective}${buildInvalidDocumentPromptDirective(preLlmInvalidDoc)}`;
         }
       }
@@ -1825,11 +1844,18 @@ INSTRUÇÕES OBRIGATÓRIAS:
         batchItems.some(
           (i) => i.mediaType === "image" || i.mediaType === "audio" || i.mediaType === "document",
         );
+      // W12 / C-1 (caso Diego Giacomelli): não classificar como opt-out / número errado quando
+      // o cliente enviou CNPJ válido no lote ou respondeu à solicitação de conferência de dígito.
+      const botAskedDocVerificationRecently =
+        industrialTriage && botRecentlyAskedDocumentVerification(recentBotTextsForPreDocCheck);
       let isOptOutOrWrongContactTurn =
         industrialTriage &&
         !hasMediaInBatch &&
-        (isClientOptOutOrWrongContactWithoutReferral(combinedBatchText) ||
-          isThirdPartyWrongNumberOrDebtCollection(combinedBatchText));
+        !fetchedCnpjInfo?.valid &&
+        (isClientOptOutOrWrongContactWithoutReferral(combinedBatchText, {
+          botAskedDocumentVerificationRecently: botAskedDocVerificationRecently,
+        }) ||
+          (!botAskedDocVerificationRecently && isThirdPartyWrongNumberOrDebtCollection(combinedBatchText)));
       let isSeasonalDeferredTurn =
         industrialTriage &&
         !hasMediaInBatch &&
@@ -2388,33 +2414,44 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
 
       const multimodalParts: MultimodalPart[] = [{ text: promptText }];
 
-      // Anexar buffers de imagem, áudio e PDF recebidos no lote com rótulo explícito para leitura direta (NF, etiquetas, comprovantes)
+      // Anexar buffers de imagem, áudio e PDF recebidos no lote com allowlist estrita de MIME/tamanho
+      // (W12 / C-2 — caso Fastlar SAC Orcamento.js: evita estourar 1M tokens na Vertex AI com scripts/binários).
       let attachmentIndex = 0;
       for (const item of batchItems) {
         if (item.mediaBase64 && item.mimeType) {
           attachmentIndex += 1;
-          multimodalParts.push({
-            text: `[Anexo ${attachmentIndex} enviado pelo cliente — tipo: ${item.mediaType} (${item.mimeType}). Leia/analise diretamente este conteúdo visual/textual/auditivo.]`,
+          const parsedTag = parseMediaTagFromContent(item.text);
+          const prepared = prepareVertexAttachmentPart({
+            mediaType: item.mediaType,
+            mimeType: item.mimeType,
+            fileName: parsedTag?.fileName || null,
+            mediaBase64: item.mediaBase64,
+            attachmentIndex,
           });
-          multimodalParts.push({
-            inlineData: {
-              mimeType: item.mimeType,
-              data: item.mediaBase64,
-            },
-          });
+          if (prepared.blockedForInlineData) {
+            console.warn(
+              `[SdrEngine] 🛡️ Anexo ${attachmentIndex} bloqueado de inlineData na Vertex AI (${conversationId}, mime=${item.mimeType}, file=${parsedTag?.fileName || "n/a"}, reason=${prepared.reason}).`,
+            );
+          }
+          multimodalParts.push(...prepared.parts);
         }
       }
       for (const att of hydratedDbAttachments) {
         attachmentIndex += 1;
-        multimodalParts.push({
-          text: `[Anexo ${attachmentIndex} enviado pelo cliente (carregado do histórico recente) — tipo: ${att.mediaType} (${att.mimeType}). Leia/analise diretamente este conteúdo visual/textual/auditivo e descreva em mediaDescription.]`,
+        const prepared = prepareVertexAttachmentPart({
+          mediaType: att.mediaType,
+          mimeType: att.mimeType,
+          fileName: att.fileName || null,
+          mediaBase64: att.mediaBase64,
+          attachmentIndex,
+          sourceLabel: "carregado do histórico recente",
         });
-        multimodalParts.push({
-          inlineData: {
-            mimeType: att.mimeType,
-            data: att.mediaBase64,
-          },
-        });
+        if (prepared.blockedForInlineData) {
+          console.warn(
+            `[SdrEngine] 🛡️ Anexo hidratado ${attachmentIndex} bloqueado de inlineData na Vertex AI (${conversationId}, mediaId=${att.mediaId}, mime=${att.mimeType}, file=${att.fileName || "n/a"}, reason=${prepared.reason}).`,
+          );
+        }
+        multimodalParts.push(...prepared.parts);
       }
 
       if (signal?.aborted) return false;
@@ -3544,6 +3581,8 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
       // encerrar um lead comercial substancial sem pergunta.
       let detectedThirdPartyReferral: ThirdPartyContactReferral | null = null;
       let nextInvalidDocRetryCount = Number(metaState.invalidDocRetryCount || 0);
+      let nextLastInvalidDocDigits: string | null =
+        typeof metaState.lastInvalidDocDigits === "string" ? metaState.lastInvalidDocDigits : null;
       let invalidDocRetryPromptedThisTurn = false;
       let preserveSubflowOnDocumentTypoEscalation = false;
       if (
@@ -3555,9 +3594,10 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
         !isIndustrialInformativeSubflow(industrialRoute.subflow) &&
         industrialRoute.reason !== "direct_operator_requested"
       ) {
-        // W10.6 (casos Jhonatan CPF 12157730601 e Luiz Carlos CNPJ 1999952300011):
+        // W10.6 + W12 / C-4 (Jhonatan, Luiz Carlos, CLAUDEMIR 886.460.709-53):
         // Se o documento ainda falta porque o cliente digitou CPF/CNPJ com dígito inválido ou faltante,
-        // na 1ª tentativa pede gentilmente conferência dos dígitos preservando o subfluxo original.
+        // solicita conferência na 1ª tentativa (ou numa nova tentativa com dígitos distintos até 2x),
+        // e impede o bot de afirmar falsamente "Anotei seu CPF" quando o documento foi reprovado no mod-11.
         const invalidDocCandidate =
           industrialReadiness &&
           !industrialReadiness.ready &&
@@ -3566,9 +3606,18 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
                 botAskedDocumentRecently: botAlreadyAskedExplicitDocumentNumber(allCycleBotMessages),
               })
             : null;
-        if (invalidDocCandidate && nextInvalidDocRetryCount < 1) {
+        const isDistinctNewInvalidDoc =
+          Boolean(invalidDocCandidate) &&
+          Boolean(nextLastInvalidDocDigits) &&
+          invalidDocCandidate!.digits !== nextLastInvalidDocDigits;
+        const shouldPromptInvalidDocRetry =
+          Boolean(invalidDocCandidate) &&
+          (nextInvalidDocRetryCount < 1 || (isDistinctNewInvalidDoc && nextInvalidDocRetryCount < 2));
+
+        if (invalidDocCandidate && shouldPromptInvalidDocRetry) {
           invalidDocRetryPromptedThisTurn = true;
           nextInvalidDocRetryCount += 1;
+          nextLastInvalidDocDigits = invalidDocCandidate.digits;
           aiResult.isCompleted = false;
           for (const docKey of ["CNPJ OU CPF", "CNPJ"] as const) {
             const currentDocVal = updatedCollectedData[docKey]?.value;
@@ -3591,6 +3640,14 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
           console.log(
             `[SdrEngine] 🔎 Documento inválido detectado (${conversationId}, ${invalidDocCandidate.kind}=${invalidDocCandidate.digits}) — solicitando conferência (tentativa ${nextInvalidDocRetryCount}) preservando subfluxo ${industrialRoute.subflow}.`,
           );
+        } else if (invalidDocCandidate && messagesFalselyConfirmInvalidDocument(aiResult.messagesToSend)) {
+          // Cliente insistiu no mesmo documento inválido após aviso anterior: nunca confirmar falsamente "Anotei seu CPF"
+          aiResult.messagesToSend = [
+            `Conferi novamente o ${invalidDocCandidate.kind.toUpperCase()} (${invalidDocCandidate.digits}) e o dígito verificador ainda consta como inválido no sistema. Vou encaminhar seu atendimento mesmo assim para nossa equipe validar o cadastro com você!`,
+          ];
+          aiResult.messageQuotes = [];
+          aiResult.quoteMessageId = null;
+          preserveSubflowOnDocumentTypoEscalation = true;
         }
 
         const directBatchReferral = extractThirdPartyContactReferral(combinedBatchText);
@@ -4163,6 +4220,7 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
               // mantém fallback seguro em `awaiting_approval` no site SEM criar card no CWR.
               let handledBySiteWhatsappHandoff = false;
               let siteWhatsappHandoffThrew = false;
+              let siteWhatsappFallbackReason: string | null = null;
               if (isSiteConversationId(conversationId)) {
                 try {
                   const { dispatchSiteTriageToWhatsApp } = await import(
@@ -4202,8 +4260,9 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
                     allocatedOp = null;
                     localCrmResult = industrialHandoff.deal;
                   } else {
+                    siteWhatsappFallbackReason = siteWaRes.reason || "erro_desconhecido";
                     console.warn(
-                      `[SdrEngine] Ponte Site→WhatsApp não disparada para ${conversationId} (${siteWaRes.reason || "erro"}); mantendo fallback em awaiting_approval no site sem criar card CWR.`,
+                      `[SdrEngine] Ponte Site→WhatsApp não disparada para ${conversationId} (${siteWhatsappFallbackReason}); mantendo fallback em awaiting_approval no site sem criar card CWR.`,
                     );
                   }
                 } catch (siteBridgeErr: any) {
@@ -4338,6 +4397,7 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
                   contactId: convCheck?.contactId || null,
                   machineDecision,
                   siteContext,
+                  ...(siteWhatsappFallbackReason ? { siteWhatsappFallbackReason } : {}),
                 });
                 if (!approvalPrep.prepared || !approvalPrep.suggestion) return false;
 
@@ -4920,7 +4980,10 @@ Retorne EXCLUSIVAMENTE o JSON no formato:
                 ? false
                 : industrialRoute.needsReview,
             ...(nextInvalidDocRetryCount > 0
-              ? { invalidDocRetryCount: nextInvalidDocRetryCount }
+              ? {
+                  invalidDocRetryCount: nextInvalidDocRetryCount,
+                  ...(nextLastInvalidDocDigits ? { lastInvalidDocDigits: nextLastInvalidDocDigits } : {}),
+                }
               : {}),
             routeReason: isCleanNonLeadDeclineClosure ? nonLeadAutoCloseReason : industrialRoute.reason,
             missingFields: isCleanNonLeadDeclineClosure ? [] : industrialReadiness?.missing || [],

@@ -1,6 +1,7 @@
 import { WebSocketServer } from "ws";
 import type { Server } from "http";
 import {
+  closeWebSocketServerGracefully,
   registerHttpServerForShutdown,
   registerShutdownTask,
 } from "../../src/lib/graceful-shutdown";
@@ -18,19 +19,10 @@ function attachWebSocketServer(server: Server, label: string) {
 
   wss = new WebSocketServer({ noServer: true });
   registerShutdownTask("websocket-servers", "http", async () => {
-    const closeWsServer = (target: WebSocketServer | null) =>
-      new Promise<void>((resolve) => {
-        if (!target) return resolve();
-        for (const ws of target.clients) {
-          try {
-            ws.close(1001, "Server shutting down");
-          } catch {
-            // ignore
-          }
-        }
-        target.close(() => resolve());
-      });
-    await Promise.allSettled([closeWsServer(wss), closeWsServer(lcWss)]);
+    await Promise.allSettled([
+      closeWebSocketServerGracefully(wss),
+      closeWebSocketServerGracefully(lcWss),
+    ]);
   });
 
   server.on("upgrade", async (request, socket, head) => {

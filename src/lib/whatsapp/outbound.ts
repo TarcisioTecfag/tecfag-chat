@@ -73,6 +73,7 @@ export class OutboundQueue {
           senderName: payload.senderName || "Operador",
           content: payload.text || "",
           isInternalNote: true,
+          provider: payload.senderType === "system" ? "system" : "internal",
           direction: "outbound",
           status: "accepted",
           idempotencyKey: idempotencyKey || null,

@@ -14,7 +14,11 @@ import {
 import { getMetaTemplateBindings, getMetaTemplateLocalMetadataMap } from "../meta-templates";
 import { isSupportedMetaTemplate, type TemplateBindings } from "../meta-template-common";
 import { normalizeCanonicalPhone } from "../../utils";
-import { prepareMediaFileStorage, resolveMediaFileBuffer } from "../../object-storage";
+import {
+  isMediaObjectStorageConfigured,
+  prepareMediaFileStorage,
+  resolveMediaFileBuffer,
+} from "../../object-storage";
 import {
   MAX_META_INBOUND_MEDIA_BYTES,
   MAX_META_INBOUND_MEDIA_MB,
@@ -23,6 +27,73 @@ import {
 const META_GRAPH_VERSION = "v21.0";
 const META_BASE_URL = `https://graph.facebook.com/${META_GRAPH_VERSION}`;
 const META_BSUID_BASE_URL = "https://graph.facebook.com/v25.0";
+
+const PRE_TRANSMISSION_ERROR_CODES = new Set([
+  "UND_ERR_CONNECT_TIMEOUT",
+  "ECONNREFUSED",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "EAI_NODATA",
+  "EAI_NONAME",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "EADDRNOTAVAIL",
+]);
+
+const POST_TRANSMISSION_ERROR_CODES = new Set([
+  "ECONNRESET",
+  "EPIPE",
+  "UND_ERR_HEADERS_TIMEOUT",
+  "UND_ERR_BODY_TIMEOUT",
+  "UND_ERR_SOCKET",
+  "ERR_STREAM_PREMATURE_CLOSE",
+]);
+
+/**
+ * Determina conservadoramente se uma exceção de rede ocorreu estritamente ANTES
+ * de qualquer byte HTTP ser transmitido à Meta (DNS ou handshake TCP).
+ * Erros pós-envio (`AbortError`, `TimeoutError`, `ECONNRESET`, timeouts de
+ * headers/body/socket) retornam `false` para preservar `status: "unknown"` e
+ * evitar risco de mensagens duplicadas.
+ */
+export function isPreTransmissionConnectError(err: unknown, depth = 0): boolean {
+  if (!err || typeof err !== "object" || depth > 5) return false;
+  const e = err as {
+    name?: unknown;
+    code?: unknown;
+    syscall?: unknown;
+    message?: unknown;
+    stack?: unknown;
+    cause?: unknown;
+    errors?: unknown;
+  };
+
+  const name = typeof e.name === "string" ? e.name : "";
+  if (name === "AbortError" || name === "TimeoutError") return false;
+
+  const code = typeof e.code === "string" ? e.code : "";
+  if (code && POST_TRANSMISSION_ERROR_CODES.has(code)) return false;
+  if (code && PRE_TRANSMISSION_ERROR_CODES.has(code)) return true;
+
+  if (Array.isArray(e.errors) && e.errors.length > 0) {
+    return e.errors.every((inner) => isPreTransmissionConnectError(inner, depth + 1));
+  }
+
+  if (code === "ETIMEDOUT") {
+    if (e.syscall === "connect") return true;
+    if (typeof e.message === "string" && /\bconnect\s+ETIMEDOUT\b/i.test(e.message)) return true;
+    if (typeof e.stack === "string" && /(?:internalConnectMultiple|TCPConnectWrap)/i.test(e.stack)) {
+      return true;
+    }
+    return false;
+  }
+
+  if (e.cause && e.cause !== err) {
+    return isPreTransmissionConnectError(e.cause, depth + 1);
+  }
+
+  return false;
+}
 
 function parseMetaMessagingTier(rawTier: unknown): {
   tierCode: string | null;
@@ -91,6 +162,11 @@ function parseMetaMessagingTier(rawTier: unknown): {
 
 export class MetaAdapter implements WhatsAppAdapter {
   readonly provider = "meta" as const;
+  private readonly connectRetryDelayMs: number;
+
+  constructor(options?: { connectRetryDelayMs?: number }) {
+    this.connectRetryDelayMs = options?.connectRetryDelayMs ?? 1_000;
+  }
 
   async downloadInboundMedia(
     tenantId: string,
@@ -381,6 +457,21 @@ export class MetaAdapter implements WhatsAppAdapter {
           let mimeType = "application/octet-stream";
           const fileName = message.fileName || `arquivo-${Date.now()}`;
           let resolvedMediaId: string | null = null;
+          const mediaLookupDiag: {
+            mediaId: string | null;
+            hasRecord: boolean;
+            storageProvider: string | null;
+            hasStorageKey: boolean;
+            hasBase64: boolean;
+            fileSize: number | null;
+          } = {
+            mediaId: null,
+            hasRecord: false,
+            storageProvider: null,
+            hasStorageKey: false,
+            hasBase64: false,
+            fileSize: null,
+          };
 
           try {
             const urlMatch = message.mediaUrl.match(/messageId=([^&]+)/);
@@ -391,8 +482,14 @@ export class MetaAdapter implements WhatsAppAdapter {
                 : null;
             if (messageId) {
               resolvedMediaId = messageId;
+              mediaLookupDiag.mediaId = messageId;
               const [record] = await db.select().from(mediaFiles).where(and(eq(mediaFiles.id, messageId), eq(mediaFiles.tenantId, tenantId)));
               if (!record) throw new Error("Mídia não pertence ao tenant da mensagem");
+              mediaLookupDiag.hasRecord = true;
+              mediaLookupDiag.storageProvider = record.storageProvider ?? null;
+              mediaLookupDiag.hasStorageKey = Boolean(record.storageKey);
+              mediaLookupDiag.hasBase64 = Boolean(record.base64Data);
+              mediaLookupDiag.fileSize = typeof record.fileSize === "number" ? record.fileSize : null;
               if (record.mimeType) mimeType = record.mimeType;
               const localPath = path.join(process.cwd(), "media", messageId);
               const mimePath = path.join(process.cwd(), "media", `${messageId}.mime`);
@@ -523,14 +620,21 @@ export class MetaAdapter implements WhatsAppAdapter {
               !fallbackUrl.includes("localhost") &&
               !fallbackUrl.includes("127.0.0.1");
             if (!isValidPublicMediaUri) {
+              const isTransientObjectStorageReadFailure =
+                mediaLookupDiag.hasRecord &&
+                mediaLookupDiag.hasStorageKey &&
+                (mediaLookupDiag.fileSize === null || mediaLookupDiag.fileSize > 0) &&
+                isMediaObjectStorageConfigured();
               console.error(
-                `[MetaAdapter] Mídia indisponível no storage e URL não é pública válida (${sendType}, url=${fallbackUrl}, tenant=${tenantId})`,
+                `[MetaAdapter] Mídia indisponível no storage e URL não é pública válida (${sendType}, url=${fallbackUrl}, tenant=${tenantId}, mediaId=${mediaLookupDiag.mediaId || "none"}, hasRecord=${mediaLookupDiag.hasRecord}, provider=${mediaLookupDiag.storageProvider || "none"}, hasStorageKey=${mediaLookupDiag.hasStorageKey}, hasBase64=${mediaLookupDiag.hasBase64}, fileSize=${mediaLookupDiag.fileSize ?? "null"}, retryable=${isTransientObjectStorageReadFailure})`,
               );
               return {
                 externalId: "",
                 status: "failed",
-                error:
-                  "Não foi possível carregar o arquivo de mídia do storage para envio à Meta. Tente reenviar o arquivo.",
+                retryable: isTransientObjectStorageReadFailure,
+                error: isTransientObjectStorageReadFailure
+                  ? "Falha temporária ao ler o arquivo de mídia no storage para envio à Meta. O sistema tentará novamente automaticamente."
+                  : "Não foi possível carregar o arquivo de mídia do storage para envio à Meta. Tente reenviar o arquivo.",
               };
             }
             mediaPayload = { link: fallbackUrl };
@@ -595,16 +699,36 @@ export class MetaAdapter implements WhatsAppAdapter {
       }
 
       const messagesEndpoint = `${userId ? META_BSUID_BASE_URL : META_BASE_URL}/${phoneNumberId}/messages`;
+      const postMessages = async (payload: Record<string, any>): Promise<Response> => {
+        const doPost = () =>
+          fetch(messagesEndpoint, {
+            method: "POST",
+            signal: AbortSignal.timeout(30000),
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify(payload),
+          });
+
+        try {
+          return await doPost();
+        } catch (firstErr: any) {
+          if (!isPreTransmissionConnectError(firstErr)) throw firstErr;
+          const errCode =
+            firstErr?.cause?.code || firstErr?.code || firstErr?.message || "connect_error";
+          console.warn(
+            `[MetaAdapter] Falha de conexão pré-transmissão com a Meta (${errCode}, tenant=${tenantId}, conv=${message.conversationId}); tentando 1x novamente sem risco de duplicação.`,
+          );
+          if (this.connectRetryDelayMs > 0) {
+            await new Promise((r) => setTimeout(r, this.connectRetryDelayMs));
+          }
+          return await doPost();
+        }
+      };
+
       requestStarted = true;
-      let response = await fetch(messagesEndpoint, {
-        method: "POST",
-        signal: AbortSignal.timeout(30000),
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(bodyPayload),
-      });
+      let response = await postMessages(bodyPayload);
 
       let data = await response.json();
 
@@ -621,15 +745,7 @@ export class MetaAdapter implements WhatsAppAdapter {
           `[MetaAdapter] Meta rejeitou context.message_id=${bodyPayload.context.message_id} para ${userId ? "[BSUID]" : cleanTo} (tenant=${tenantId}, conv=${message.conversationId}, quotedMessageId=${message.quotedMessageId || "n/a"}, code=${data?.error?.code || "n/a"}): ${data?.error?.message || "sem detalhe"} — reenviando sem citação.`,
         );
         const { context: _droppedContext, ...fallbackPayload } = bodyPayload;
-        response = await fetch(messagesEndpoint, {
-          method: "POST",
-          signal: AbortSignal.timeout(30000),
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(fallbackPayload),
-        });
+        response = await postMessages(fallbackPayload);
         data = await response.json();
       }
 
@@ -644,15 +760,7 @@ export class MetaAdapter implements WhatsAppAdapter {
           ...bodyPayload,
           audio: { id: bodyPayload.audio.id },
         };
-        response = await fetch(messagesEndpoint, {
-          method: "POST",
-          signal: AbortSignal.timeout(30000),
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(fallbackPayload),
-        });
+        response = await postMessages(fallbackPayload);
         data = await response.json();
       }
 
@@ -691,19 +799,25 @@ export class MetaAdapter implements WhatsAppAdapter {
       };
     } catch (err: any) {
       console.error(`[MetaAdapter.send] Exceção (tenant ${tenantId}):`, err);
-      const uncertain = requestStarted;
-      const transientBeforeSend = !requestStarted && (err?.name === "TimeoutError" ||
-        err?.name === "AbortError" ||
-        err?.code === "ECONNRESET" ||
-        err?.code === "ETIMEDOUT" ||
-        /fetch failed|network|timeout/i.test(err?.message || ""));
+      const preTransmissionConnectFailure = isPreTransmissionConnectError(err);
+      const uncertain = requestStarted && !preTransmissionConnectFailure;
+      const transientBeforeSend =
+        preTransmissionConnectFailure ||
+        (!requestStarted &&
+          (err?.name === "TimeoutError" ||
+            err?.name === "AbortError" ||
+            err?.code === "ECONNRESET" ||
+            err?.code === "ETIMEDOUT" ||
+            /fetch failed|network|timeout/i.test(err?.message || "")));
       return {
         externalId: "",
         status: uncertain ? "unknown" : "failed",
         retryable: transientBeforeSend,
         error: uncertain
           ? "Confirmação de envio não recebida da Meta. Não reenvie automaticamente; aguarde o webhook ou reconcilie manualmente."
-          : err.message || "Erro inesperado ao despachar para a Meta API",
+          : preTransmissionConnectFailure
+            ? "Falha temporária de conexão com a Meta antes do envio. O sistema tentará novamente automaticamente."
+            : err.message || "Erro inesperado ao despachar para a Meta API",
       };
     }
   }

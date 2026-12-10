@@ -284,27 +284,36 @@ class VertexAiService {
       });
 
       // Fallback transparente caso algum modelo/região não aceite thinkingConfig
+      // (NÃO refaz a requisição quando o 400 é estouro de limite de tokens — evita queimar chamada duplicada)
+      let preReadErrText: string | null = null;
       if (!response.ok && response.status === 400 && genCfg.thinkingConfig) {
-        const fallbackGenCfg = { ...genCfg };
-        delete fallbackGenCfg.thinkingConfig;
-        response = await fetch(url, {
-          method: "POST",
-          headers: {
-            "Authorization": `Bearer ${accessToken}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            ...requestBody,
-            generationConfig: fallbackGenCfg,
-          }),
-          signal,
-        });
+        preReadErrText = await response.text();
+        const isTokenOverflow = /exceeds the maximum number of tokens|input token count/i.test(
+          preReadErrText,
+        );
+        if (!isTokenOverflow) {
+          preReadErrText = null;
+          const fallbackGenCfg = { ...genCfg };
+          delete fallbackGenCfg.thinkingConfig;
+          response = await fetch(url, {
+            method: "POST",
+            headers: {
+              "Authorization": `Bearer ${accessToken}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              ...requestBody,
+              generationConfig: fallbackGenCfg,
+            }),
+            signal,
+          });
+        }
       }
 
       const latencyMs = Date.now() - startTime;
 
       if (!response.ok) {
-        const errText = await response.text();
+        const errText = preReadErrText ?? (await response.text());
         console.error(`[VertexAI] Erro HTTP ${response.status} na API Vertex AI:`, errText);
         logAiUsage({
           tenantId,

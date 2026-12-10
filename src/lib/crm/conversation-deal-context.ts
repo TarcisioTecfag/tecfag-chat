@@ -284,6 +284,7 @@ async function recordContextChange(
       senderName: resolvedActorName,
       isInternalNote: true,
       direction: "outbound",
+      provider: "system",
       status: "accepted",
       content: `Negociação atual selecionada automaticamente: ${deal?.title || toDealId}.`,
       metaDetails: {

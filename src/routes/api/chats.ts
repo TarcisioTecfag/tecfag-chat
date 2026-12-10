@@ -371,6 +371,7 @@ export const Route = createFileRoute("/api/chats")({
               metaDetails: { attendanceActor: { name: session.operator.name, operatorId: session.operator.id } },
               content: msgContent,
               isInternalNote,
+              ...(isInternalNote ? { provider: senderType === "system" ? "system" : "internal" } : {}),
               idempotencyKey: body.clientMessageId || null,
               quotedMessageId: quotedMessageId ?? null,
               quotedMessageSender: quotedMessageSender ?? null,

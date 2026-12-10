@@ -996,6 +996,8 @@ export async function prepareIndustrialApproval(
     partialAbandonment?: {
       whatsappFallbackReason?: string | null;
     } | null;
+    /** W12 / C-5: motivo de falha na ponte Site→WhatsApp (ex.: Meta #100 Invalid parameter) */
+    siteWhatsappFallbackReason?: string | null;
   },
 ): Promise<{ prepared: boolean; suggestion: PendingApprovalSuggestion | null }> {
   const persona = getAiPersona(key.tenantId);
@@ -1112,13 +1114,20 @@ export async function prepareIndustrialApproval(
       classificationConfidence: hitlClassification.confidence,
       classificationMethod: hitlClassification.method,
     };
+    const effectiveWhatsappFallbackReason =
+      input.partialAbandonment?.whatsappFallbackReason || input.siteWhatsappFallbackReason || null;
     const suggestion: PendingApprovalSuggestion = isPartialAbandonment
       ? {
           ...suggestionWithClassification,
           partialAbandonment: true,
-          whatsappFallbackReason: input.partialAbandonment?.whatsappFallbackReason || null,
+          whatsappFallbackReason: effectiveWhatsappFallbackReason,
         }
-      : suggestionWithClassification;
+      : effectiveWhatsappFallbackReason
+        ? {
+            ...suggestionWithClassification,
+            whatsappFallbackReason: effectiveWhatsappFallbackReason,
+          }
+        : suggestionWithClassification;
     const preservedMissingFields =
       isPartialAbandonment && Array.isArray(input.missingFields)
         ? input.missingFields.filter((f): f is string => typeof f === "string" && f.trim().length > 0)
@@ -1179,6 +1188,42 @@ export async function prepareIndustrialApproval(
 
     if (updated) {
       await appendIndustrialJournal(tx, flow, updated, "collection", `approval:${key.cycle}`);
+    }
+
+    // W12 / C-5 (caso Gabriel / Superiore): quando a ponte Site→WhatsApp falhou (ex.: Meta #100),
+    // grava nota interna explícita na conversa do Site para que o operador destino saiba imediatamente
+    // que deve responder pelo widget do Site ou por telefone/WhatsApp alternativo.
+    if (isSiteConversationId(key.conversationId) && effectiveWhatsappFallbackReason) {
+      const fallbackNoteHash = crypto
+        .createHash("sha256")
+        .update(`${key.tenantId}:${key.conversationId}:${key.cycle}:site-wa-fallback`)
+        .digest("hex")
+        .slice(0, 24);
+      const clientPhoneInfo =
+        extractFilledCollectedValue(enrichedData, "TELEFONE") ||
+        extractFilledCollectedValue(enrichedData, "WHATSAPP") ||
+        "";
+      await tx
+        .insert(messages)
+        .values({
+          id: `sys-site-wa-fb-${fallbackNoteHash}`,
+          tenantId: key.tenantId,
+          conversationId: key.conversationId,
+          senderType: "system",
+          senderName: "Sistema",
+          content: `⚠️ Ponte Site → WhatsApp não enviada (${effectiveWhatsappFallbackReason}). O número informado${clientPhoneInfo ? ` (${clientPhoneInfo})` : ""} não foi aceito pela Meta API — responda ao cliente diretamente pelo chat do Site ou ligue/confirme outro número de WhatsApp.`,
+          isInternalNote: true,
+          direction: "outbound",
+          provider: "system",
+          status: "accepted",
+          metaDetails: {
+            attendanceSkip: true,
+            siteWhatsappFallbackReason: effectiveWhatsappFallbackReason,
+          },
+          sentAt: now,
+          updatedAt: now,
+        })
+        .onConflictDoNothing();
     }
 
     return { prepared: true, suggestion };

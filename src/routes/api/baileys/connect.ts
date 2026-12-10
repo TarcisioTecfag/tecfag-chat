@@ -3,6 +3,7 @@ import { SessionManager } from "../../../lib/baileys/session-manager";
 import { requireSession, getAuthSession } from "../../../lib/auth-session";
 import { canManageWhatsappConnection } from "../../../lib/access-control/channel-permissions";
 import { getActiveProvider } from "../../../lib/whatsapp";
+import { registerActiveSseCloser } from "../../../lib/graceful-shutdown";
 
 export const Route = createFileRoute("/api/baileys/connect")({
   server: {
@@ -63,14 +64,18 @@ export const Route = createFileRoute("/api/baileys/connect")({
           start(controller) {
             let closed = false;
             let heartbeat: ReturnType<typeof setInterval>;
+            let unregisterShutdownCloser: (() => void) | null = null;
             const close = () => {
               if (closed) return;
               closed = true;
+              unregisterShutdownCloser?.();
+              unregisterShutdownCloser = null;
               clearInterval(heartbeat);
               request.signal.removeEventListener("abort", close);
               sessionManager.unregisterListener(tenantId, listener);
               try { controller.close(); } catch {}
             };
+            unregisterShutdownCloser = registerActiveSseCloser(close);
             cancelStream = close;
             const authorized = async () => {
               const fresh = await getAuthSession(request);
@@ -111,6 +116,7 @@ export const Route = createFileRoute("/api/baileys/connect")({
             });
 
             heartbeat = setInterval(() => { void authorized().catch(close); }, 15000);
+            heartbeat.unref?.();
             request.signal.addEventListener("abort", close);
             if (request.signal.aborted) close();
           },

@@ -1579,13 +1579,37 @@ export function detectInvalidDocumentCandidateInText(
   const normLower = normalizeTriageText(text);
   const mentionsPhoneContext =
     /\b(?:whats|zap|celular|telefone|fone|ligar|contato|numero\s+de\s+telefone)\b/.test(normLower);
-  const rawDigitTokens = text.match(/(?<!\d)\d{11,15}(?!\d)/g) || [];
-  for (const token of rawDigitTokens) {
+  const rawDigitMatches = Array.from(text.matchAll(/(?<!\d)\d{11,15}(?!\d)/g));
+  for (const match of rawDigitMatches) {
+    const token = match[0];
+    const matchIndex = match.index ?? 0;
     if (isValidTriageDocument(token)) continue;
     // Telefone com DDI Brasil (55 + 2 DDD + 8-9 dígitos = 12-13 dígitos começando com 55)
     if (token.startsWith("55") && (token.length === 12 || token.length === 13) && mentionsPhoneContext) {
       continue;
     }
+
+    // W12 / C-4 (caso Igor Matos Abreu — "pedido: # 1680070522422-01"):
+    // Ignora números de pedido VTEX (13 dígitos + "-01"), protocolo, rastreio, OS ou NF/chave,
+    // exceto quando imediatamente rotulados como CPF/CNPJ.
+    const beforeSlice = text.slice(Math.max(0, matchIndex - 36), matchIndex);
+    const afterSlice = text.slice(matchIndex + token.length, matchIndex + token.length + 12);
+    const normBefore = normalizeTriageText(beforeSlice);
+    const explicitlyLabeledAsDoc = /\b(?:cnpj|cpf)\s*[:#-]?\s*$/.test(normBefore);
+    if (!explicitlyLabeledAsDoc) {
+      const hasVtexOrderSuffix = /^-\d{2}\b/.test(afterSlice);
+      const hasOrderOrProtocolPrefix =
+        /(?:#|\b(?:pedido|n[°ºo.]?\s*(?:do\s+)?pedido|numero\s+do\s+pedido|ordem|os|protocolo|rastreio|rastreamento|codigo\s+de\s+rastreio|nota\s+fiscal|nf-?e?|danfe|boleto|codigo\s+de\s+barras|venda))\b/i.test(
+          beforeSlice,
+        ) ||
+        /\b(?:pedido|ordem|protocolo|rastreio|rastreamento|nota\s+fiscal|danfe|boleto|venda)\b/.test(
+          normBefore,
+        );
+      if (hasOrderOrProtocolPrefix || (hasVtexOrderSuffix && token.length === 13)) {
+        continue;
+      }
+    }
+
     if (token.length === 13 || token.length === 14 || token.length === 15) {
       // Ignora telefone DDI 55 + DDD + 9xxxx-xxxx mesmo sem palavra "whatsapp"
       if (token.length === 13 && /^55[1-9][1-9]9\d{8}$/.test(token)) continue;
@@ -1606,9 +1630,48 @@ export function detectInvalidDocumentCandidateInText(
 }
 
 /**
+ * W12 / C-4 (caso CLAUDEMIR — CPF 886.460.709-53):
+ * Detecta se as mensagens do bot afirmam falsamente que anotaram/registraram/confirmaram
+ * o CPF/CNPJ (tanto na forma "CPF registrado" quanto "Anotei seu CPF").
+ */
+export function messagesFalselyConfirmInvalidDocument(messages: readonly string[]): boolean {
+  const joined = messages
+    .map((m) => String(m || "").trim())
+    .filter(Boolean)
+    .join(" ");
+  if (!joined) return false;
+  const norm = normalizeTriageText(joined);
+  return (
+    /\b(?:documento|cpf|cnpj)\s+(?:registrad[oa]|anotad[oa]|confirmad[oa]|recebid[oa]\s+com\s+sucesso|salvo|validad[oa])\b/.test(
+      norm,
+    ) ||
+    /\b(?:anotei|registrei|salvei|confirmei|recebi)\s+(?:o\s+|a\s+|os\s+|as\s+|seu\s+|sua\s+|teu\s+|tua\s+)?(?:numero\s+d[eo]\s+)?(?:cpf|cnpj|documento)\b/.test(
+      norm,
+    )
+  );
+}
+
+/**
+ * W12 / C-1 (caso Diego Giacomelli — "Tinha 1 número errado mesmo"):
+ * Verifica se o bot acabou de pedir ao cliente para conferir/corrigir um dígito de CNPJ/CPF.
+ */
+export function botRecentlyAskedDocumentVerification(botMessages: readonly string[]): boolean {
+  return (botMessages || []).slice(-3).some((msg) => {
+    const norm = normalizeTriageText(msg || "");
+    if (!norm) return false;
+    const mentionsDoc = /\b(?:cnpj|cpf|documento|digito|digitos)\b/.test(norm);
+    const mentionsErrorOrCheck =
+      /\b(?:faltou|faltando|trocou|incorret[oa]|invalid[oa]|erro|confer(?:ir|e|a)|corrig(?:ir|e|a)|digitacao)\b/.test(
+        norm,
+      );
+    return mentionsDoc && mentionsErrorOrCheck;
+  });
+}
+
+/**
  * W11.1 (caso Raimundo Albino — CPF 81206503253):
  * Verifica se a resposta gerada pelo LLM efetivamente pediu ao cliente para conferir/corrigir
- * o CPF/CNPJ inválido, em vez de dizer falsamente "Documento registrado" e perguntar outro campo.
+ * o CPF/CNPJ inválido, em vez de dizer falsamente "Documento registrado" ou "Anotei seu CPF".
  */
 export function messagesAskToVerifyInvalidDocument(messages: readonly string[]): boolean {
   const joined = messages
@@ -1617,12 +1680,8 @@ export function messagesAskToVerifyInvalidDocument(messages: readonly string[]):
     .join(" ");
   if (!joined) return false;
   const norm = normalizeTriageText(joined);
-  // Se o bot afirmou que registrou/confirmou o documento, não está pedindo correção válida
-  if (
-    /\b(?:documento|cpf|cnpj)\s+(?:registrad[oa]|anotad[oa]|confirmad[oa]|recebid[oa]\s+com\s+sucesso|salvo)\b/.test(
-      norm,
-    )
-  ) {
+  // Se o bot afirmou que registrou/anotou/confirmou o documento, não está pedindo correção válida
+  if (messagesFalselyConfirmInvalidDocument(messages)) {
     return false;
   }
   const mentionsDoc = /\b(?:cpf|cnpj|documento|digitos?)\b/.test(norm);
@@ -2493,10 +2552,23 @@ export function isFutureSeasonalDeferredContact(raw: string): boolean {
  * SEM indicação de novo número de telefone/vCard para contato comercial.
  * Nunca descarta indicações comerciais de terceiros/novo número (ex.: Peter/Sooro, IMECA).
  */
-export function isClientOptOutOrWrongContactWithoutReferral(raw: string): boolean {
+export function isClientOptOutOrWrongContactWithoutReferral(
+  raw: string,
+  options?: { botAskedDocumentVerificationRecently?: boolean },
+): boolean {
   const clean = String(raw || "").trim();
   if (!clean) return false;
   if (extractThirdPartyContactReferral(clean)) return false;
+
+  // W12 / C-1 (caso Diego Giacomelli — "07.986.618/0001-11 Tinha 1 número errado mesmo"):
+  // Se o cliente enviou um CNPJ ou CPF matematicamente válido no mesmo lote, está ativamente
+  // concluindo o cadastro — JAMAIS descartar como número errado / opt-out.
+  const docCandidates =
+    clean.match(
+      /(?:\b\d{2}\.?\d{3}\.?\d{3}[/.]?\d{4}-?\d{2}\b|\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b|(?<!\d)\d{11}(?!\d)|(?<!\d)\d{14}(?!\d))/g,
+    ) || [];
+  if (docCandidates.some((cand) => isValidTriageDocument(cand))) return false;
+
   // Se o contato forneceu um telefone (8-13 dígitos) para continuidade comercial, NÃO descartar!
   if (/(?:\+?55\s*)?(?:\(?\d{2}\)?\s*)?9?\d{4}[-\s]?\d{4}/.test(clean)) return false;
   const text = normalizeTriageText(clean);
@@ -2513,11 +2585,23 @@ export function isClientOptOutOrWrongContactWithoutReferral(raw: string): boolea
     );
 
   const hasLeftCompanyOrWrongPersonCue =
-    /\b(?:sai\s+da\s+empresa|nao\s+faco\s+(?:mais\s+)?parte\s+da\s+empresa|nao\s+trabalho\s+mais\s+(?:la|na\s+empresa|nessa\s+empresa)|me\s+desliguei\s+da\s+empresa|esse\s+chip\s+(?:ta|esta)\s+em\s+nome\s+de|sou\s+(?:so\s+|apenas\s+)?(?:um\s+)?(?:peao|funcionario\s+dele)|contato\s+incorreto|numero\s+errado|numero\s+trocado)\b/.test(
+    /\b(?:sai\s+da\s+empresa|nao\s+faco\s+(?:mais\s+)?parte\s+da\s+empresa|nao\s+trabalho\s+mais\s+(?:la|na\s+empresa|nessa\s+empresa)|me\s+desliguei\s+da\s+empresa|esse\s+chip\s+(?:ta|esta)\s+em\s+nome\s+de|sou\s+(?:so\s+|apenas\s+)?(?:um\s+)?(?:peao|funcionario\s+dele)|contato\s+incorreto)\b/.test(
       text,
     );
 
-  return hasOptOutCue || hasLeftCompanyOrWrongPersonCue;
+  const isDocumentDigitTypoCorrection =
+    options?.botAskedDocumentVerificationRecently === true ||
+    /\b(?:\d+|um|uma|algum|alguns|dois|tres)\s+numer[oa]s?\s+(?:errad[oa]s?|trocad[oa]s?|a\s+mais|a\s+menos|faltando)\b/.test(
+      text,
+    ) ||
+    /\b(?:cnpj|cpf|documento|digito|digitos|digitacao|digitei|escrevi|corrigi|corrigido|corrigindo)\b/.test(
+      text,
+    );
+
+  const hasWrongPhoneNumberCue =
+    !isDocumentDigitTypoCorrection && /\b(?:numero\s+errado|numero\s+trocado)\b/.test(text);
+
+  return hasOptOutCue || hasLeftCompanyOrWrongPersonCue || hasWrongPhoneNumberCue;
 }
 
 /**

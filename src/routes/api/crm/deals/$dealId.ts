@@ -79,15 +79,15 @@ export const Route = createFileRoute("/api/crm/deals/$dealId")({
        * Valida permissões granulares: canMoveStages para etapas, canCloseDeals para ganho/perda, canEditDeals para outros.
        */
       PATCH: async ({ request, params }) => {
+        const { dealId } = params as { dealId: string };
         try {
           const auth = await requireSession(request);
           if ("response" in auth) return auth.response;
           const { session } = auth;
           const tenantId = session.tenantId;
-          const recordDenied = await requireCrmDealAccess(session, (params as { dealId: string }).dealId);
+          const recordDenied = await requireCrmDealAccess(session, dealId);
           if (recordDenied) return recordDenied;
 
-          const { dealId } = params as { dealId: string };
           const body = await request.json();
           const transitionDenied = await requireCrmTransitionAccess(session, body, { dealId });
           if (transitionDenied) return transitionDenied;

@@ -84,6 +84,78 @@ function closeAllActiveSseStreams(): number {
   return closers.length;
 }
 
+export interface ClosableWebSocket {
+  close: (code?: number, reason?: string) => void;
+  terminate?: () => void;
+}
+
+export interface ClosableWebSocketServer {
+  clients: Iterable<ClosableWebSocket>;
+  close: (cb?: (err?: Error) => void) => void;
+}
+
+/**
+ * Encerra um WebSocketServer de forma graciosa (close 1001), forçando
+ * `terminate()` em clientes que não responderem ao close handshake dentro de
+ * `graceMs`, e garantindo resolução até `hardTimeoutMs` para nunca travar `phase:http`.
+ */
+export function closeWebSocketServerGracefully(
+  target: ClosableWebSocketServer | null | undefined,
+  options?: { graceMs?: number; hardTimeoutMs?: number },
+): Promise<void> {
+  if (!target) return Promise.resolve();
+  const graceMs = options?.graceMs ?? 600;
+  const hardTimeoutMs = options?.hardTimeoutMs ?? 1_200;
+
+  return new Promise<void>((resolve) => {
+    let settled = false;
+    let terminateTimer: ReturnType<typeof setTimeout> | null = null;
+    let hardTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      if (terminateTimer) clearTimeout(terminateTimer);
+      if (hardTimer) clearTimeout(hardTimer);
+      resolve();
+    };
+
+    const forceTerminateClients = () => {
+      for (const ws of target.clients) {
+        try {
+          ws.terminate?.();
+        } catch {
+          // ignore
+        }
+      }
+    };
+
+    const clients = Array.from(target.clients);
+    for (const ws of clients) {
+      try {
+        ws.close(1001, "Server shutting down");
+      } catch {
+        // ignore
+      }
+    }
+
+    if (clients.length > 0) {
+      terminateTimer = setTimeout(forceTerminateClients, graceMs);
+    }
+
+    hardTimer = setTimeout(() => {
+      forceTerminateClients();
+      finish();
+    }, hardTimeoutMs);
+
+    try {
+      target.close(() => finish());
+    } catch {
+      finish();
+    }
+  });
+}
+
 function drainHttpServer(server: Server, timeoutMs: number): Promise<void> {
   if (!server.listening) return Promise.resolve();
   return new Promise<void>((resolve) => {
@@ -100,6 +172,9 @@ function drainHttpServer(server: Server, timeoutMs: number): Promise<void> {
       try {
         if ("closeIdleConnections" in server && typeof server.closeIdleConnections === "function") {
           server.closeIdleConnections();
+        }
+        if ("closeAllConnections" in server && typeof server.closeAllConnections === "function") {
+          server.closeAllConnections();
         }
       } catch {
         // ignore
@@ -193,8 +268,10 @@ export async function executeGracefulShutdown(
       );
 
       if (phase === "http" && state.httpServers.size > 0) {
+        const drainTimeoutMs =
+          phaseTimeout > 300 ? phaseTimeout - 250 : Math.max(50, Math.floor(phaseTimeout * 0.7));
         for (const server of state.httpServers) {
-          promises.push(drainHttpServer(server, Math.max(500, phaseTimeout - 250)));
+          promises.push(drainHttpServer(server, drainTimeoutMs));
         }
       }
 

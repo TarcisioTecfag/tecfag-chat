@@ -113,6 +113,7 @@ export const Route = createFileRoute("/api/chats/tag-task")({
               content: `Tarefa criada na negociação “${deal.title}”: ${tagName.trim()}.`,
               isInternalNote: true,
               direction: "outbound",
+              provider: "system",
               status: "accepted",
             });
             return { activityId };

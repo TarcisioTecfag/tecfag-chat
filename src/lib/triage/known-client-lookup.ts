@@ -61,20 +61,71 @@ export function sanitizeKnownCompanyName(value?: string | null): string {
 export function formatCompanyNameForCustomerSpeech(
   razaoSocial?: string | null,
   nomeFantasia?: string | null,
+  options?: { clientMentionedText?: string | null },
 ): string {
+  const cleanRazao = sanitizeKnownCompanyName(razaoSocial);
   const cleanFantasia = sanitizeKnownCompanyName(nomeFantasia);
+  const normalizedRazaoSpeech = cleanRazao
+    ? (() => {
+        const withoutMeiPrefix = cleanRazao
+          .replace(/^(?:\d{2}\.\d{3}\.\d{3}|\d{8})\s*[-–—]?\s+/, "")
+          .trim();
+        return withoutMeiPrefix.length >= 3 && /[a-zA-ZÀ-ÿ]{3,}/.test(withoutMeiPrefix)
+          ? withoutMeiPrefix
+          : cleanRazao;
+      })()
+    : "";
+
+  // W12 / C-6 (caso Patricia Tirotti — "PATRICIA TIROTTI LTDA" vs Fantasia legado "SISTEMAX"):
+  // Se o cliente digitou explicitamente tokens da Razão Social no turno atual e NÃO citou o Nome Fantasia,
+  // prioriza a Razão Social limpa para não causar estranhamento com um Fantasia antigo da Receita.
   if (cleanFantasia && isValidKnownCompanyName(cleanFantasia)) {
+    const clientNorm = normalizeTriageText(options?.clientMentionedText || "");
+    if (clientNorm && normalizedRazaoSpeech) {
+      const stop =
+        /^(?:ltda|eireli|me|epp|s\/a|sa|comercio|industria|servicos|produtos|distribuidora|solucoes|grupo|holding|de|da|do|das|dos|e)$/;
+      const razaoTokens = normalizeTriageText(normalizedRazaoSpeech)
+        .split(" ")
+        .filter((t) => t.length >= 3 && !stop.test(t));
+      const fantasiaTokens = normalizeTriageText(cleanFantasia)
+        .split(" ")
+        .filter((t) => t.length >= 3 && !stop.test(t));
+      const clientMatchesRazao =
+        razaoTokens.length > 0 &&
+        razaoTokens.filter((t) => clientNorm.includes(t)).length >= Math.min(2, razaoTokens.length);
+      const clientMatchesFantasia =
+        fantasiaTokens.length > 0 && fantasiaTokens.some((t) => clientNorm.includes(t));
+      if (clientMatchesRazao && !clientMatchesFantasia) {
+        return normalizedRazaoSpeech;
+      }
+    }
     return cleanFantasia;
   }
-  const cleanRazao = sanitizeKnownCompanyName(razaoSocial);
-  if (!cleanRazao) return "";
-  const withoutMeiPrefix = cleanRazao
-    .replace(/^(?:\d{2}\.\d{3}\.\d{3}|\d{8})\s*[-–—]?\s+/, "")
-    .trim();
-  if (withoutMeiPrefix.length >= 3 && /[a-zA-ZÀ-ÿ]{3,}/.test(withoutMeiPrefix)) {
-    return withoutMeiPrefix;
-  }
-  return cleanRazao;
+
+  return normalizedRazaoSpeech;
+}
+
+const EXPLICIT_COMPANY_SELF_DECLARATION_STOP =
+  /^(?:aqui|la|ai|cidade|regiao|capital|interior|sede|matriz|filial|fabrica|loja|empresa|firma|area|parte|equipe|equipe\s+de|setor|maquina|seladora|envasadora|dosadora|empacotadora|rotuladora|peca|pecas|assistencia|suporte|tecfag|valem|sp|rj|mg|pr|sc|rs|ba|pe|ce|go|df|es|pa|am|ma|mt|ms|pb|rn|al|se|pi|ro|rr|ap|ac|to|sao\s+paulo|rio\s+de\s+janeiro|belo\s+horizonte|curitiba|bauru|brasil)$/i;
+
+/**
+ * W12 / C-6 (caso Teppey — "falo da Frescatto" vs histórico "FRIGORIFICO JAHU LTDA"):
+ * Extrai o nome da empresa quando o cliente se apresenta explicitamente por uma empresa
+ * no turno atual ("falo da Frescatto", "sou da empresa X", "aqui é da X", "represento a X").
+ */
+export function extractExplicitDeclaredCompanyInText(raw?: string | null): string | null {
+  const clean = String(raw || "").trim();
+  if (!clean) return null;
+  const match = clean.match(
+    /\b(?:falo\s+d[ao]|aqui\s+[eé]\s+d[ao]|sou\s+da\s+empresa|falo\s+da\s+empresa|represento\s+a(?:\s+empresa)?|minha\s+empresa\s+[eé](?:\s+a)?)\s+([A-Za-zÀ-ÿ0-9][A-Za-zÀ-ÿ0-9&./' -]{1,48}?)(?=[,.;:!?\n]|\s+(?:e\s+(?:estou|preciso|quero|gostaria|gostaríamos)|preciso|quero|gostaria|estou|estamos|temos|busco|procuro|sobre|para|pra|com|em|no|na)\b|$)/i,
+  );
+  if (!match) return null;
+  const candidate = match[1].trim().replace(/[-–—]+$/, "").trim();
+  const norm = normalizeTriageText(candidate);
+  if (!norm || norm.length < 2) return null;
+  if (EXPLICIT_COMPANY_SELF_DECLARATION_STOP.test(norm)) return null;
+  if (!isValidKnownCompanyName(candidate)) return null;
+  return candidate;
 }
 
 const CORPORATE_NAME_MARKER_PATTERN =
@@ -220,6 +271,13 @@ export function evaluateKnownCompanyConfirmation(params: {
       text,
     );
   if (explicitCompanyRejection) return "rejected";
+
+  // W12 / C-6 (caso Teppey): cliente declarou explicitamente outra empresa no turno atual
+  // ("falo da Frescatto") sem sobreposição com o cadastro histórico ("FRIGORIFICO JAHU LTDA").
+  const declaredCompanyInTurn = extractExplicitDeclaredCompanyInText(params.clientText);
+  if (declaredCompanyInTurn && !doesExtractedCompanyMatchKnownClient(declaredCompanyInTurn, knownClient)) {
+    return "rejected";
+  }
 
   if (botAsked) {
     const startsWithNo =
@@ -402,11 +460,11 @@ export function buildKnownClientPromptDirective(params: {
   // (inclusive quando o documento salvo é apenas CPF de 11 dígitos e não um CNPJ de 14 dígitos).
   const docDigits = String(knownClient.document || "").replace(/\D/g, "");
   const hasCnpjDocument = docDigits.length === 14;
-  if (
-    confirmationStatus === "pending" &&
-    !hasCnpjDocument &&
-    looksLikePersonalNameUsedAsCompany(knownClient.companyName, knownClient.contactName)
-  ) {
+  const personalNameAsCompany = looksLikePersonalNameUsedAsCompany(
+    knownClient.companyName,
+    knownClient.contactName,
+  );
+  if (confirmationStatus === "pending" && !hasCnpjDocument && personalNameAsCompany) {
     return "";
   }
 
@@ -446,6 +504,14 @@ REGRA ABSOLUTA: NÃO pergunte o CNPJ/CPF nem o nome da empresa novamente! Consid
 
   if (!requiresDocument) {
     return `\n\n[SISTEMA - CLIENTE JÁ CADASTRADO NA BASE]: Este número pertence a um cliente recorrente da empresa "${companyName}"${docInfo}.${prevContext} Como o setor atual não exige CNPJ, não peça CNPJ; mantenha a cordialidade e colete apenas nome e solicitação do setor. Ao citar a empresa, use APENAS o nome limpo "${companyName}" (nunca concatene "+ CNPJ").`;
+  }
+
+  if (personalNameAsCompany) {
+    return `\n\n[SISTEMA - CLIENTE JÁ CADASTRADO NA BASE EM NOME PESSOAL (NÃO DIZER "SUA EMPRESA É A ${companyName}")]: Este número de telefone já possui cadastro vinculado ao nome pessoal "${companyName}"${docInfo}.${prevContext}
+REGRA OBRIGATÓRIA:
+1. NUNCA pergunte "Sua empresa é a ${companyName}, certo?" (pois "${companyName}" é o nome pessoal do cliente, não um nome empresarial!).
+2. Em vez disso, confirme o cadastro de forma natural perguntando: "Vi aqui que já temos um cadastro no seu nome (${companyName}), continuamos por esse mesmo cadastro, certo?" — ou, se precisar do CNPJ da empresa atual, peça diretamente o CNPJ.
+3. Assim que o cliente confirmar, prossiga imediatamente com o atendimento.`;
   }
 
   return `\n\n[SISTEMA - CLIENTE JÁ CADASTRADO NA BASE (NÃO PEDIR CNPJ)]: Este número de telefone já existe em nosso banco de dados vinculado à empresa "${companyName}"${docInfo}.${prevContext}

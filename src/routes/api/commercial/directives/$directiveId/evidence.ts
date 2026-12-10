@@ -778,6 +778,7 @@ export const Route = createFileRoute("/api/commercial/directives/$directiveId/ev
                 senderName: session.operator.name || "Sistema",
                 content: internalNoteText,
                 isInternalNote: true, // Renderiza como nota interna oficial amarela
+                provider: "system",
                 sentAt: now,
               });
             }

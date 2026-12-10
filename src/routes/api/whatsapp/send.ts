@@ -78,11 +78,29 @@ export const Route = createFileRoute("/api/whatsapp/send")({
 
             const file = formData.get("file") as File | null;
             if (file) {
+              if (typeof file.size === "number" && file.size <= 0) {
+                return Response.json(
+                  {
+                    error: "O arquivo enviado está vazio (0 bytes). Selecione um arquivo válido.",
+                    code: "EMPTY_MEDIA_FILE",
+                  },
+                  { status: 400 },
+                );
+              }
               const fileId = `media-${randomUUID()}`;
               let mime = file.type || "application/octet-stream";
               fileName = file.name || "arquivo";
               const arrayBuffer = await file.arrayBuffer();
               let buffer: Buffer = Buffer.from(arrayBuffer) as any;
+              if (buffer.length === 0) {
+                return Response.json(
+                  {
+                    error: "O arquivo enviado está vazio (0 bytes). Selecione um arquivo válido.",
+                    code: "EMPTY_MEDIA_FILE",
+                  },
+                  { status: 400 },
+                );
+              }
 
               const ext = fileName.split(".").pop()?.toLowerCase() || "";
               if (mime.startsWith("image/")) mediaType = "image";
@@ -218,12 +236,41 @@ export const Route = createFileRoute("/api/whatsapp/send")({
           const reusedMediaId = !pendingFile && mediaUrl ? mediaUrl.match(/[?&]messageId=([^&]+)/)?.[1] : null;
           if (reusedMediaId) {
             const mediaId = decodeURIComponent(reusedMediaId);
-            const [source] = await db.select({ conversationId: mediaFiles.conversationId }).from(mediaFiles).where(and(eq(mediaFiles.tenantId, session.tenantId), eq(mediaFiles.id, mediaId))).limit(1);
+            const [source] = await db
+              .select({
+                conversationId: mediaFiles.conversationId,
+                fileSize: mediaFiles.fileSize,
+                base64Data: mediaFiles.base64Data,
+                storageKey: mediaFiles.storageKey,
+                storageProvider: mediaFiles.storageProvider,
+              })
+              .from(mediaFiles)
+              .where(and(eq(mediaFiles.tenantId, session.tenantId), eq(mediaFiles.id, mediaId)))
+              .limit(1);
             const [legacy] = source && !source.conversationId ? await db.select({ conversationId: messages.conversationId }).from(messages).where(and(eq(messages.tenantId, session.tenantId), eq(messages.id, mediaId))).limit(1) : [];
             const sourceConversationId = source?.conversationId || legacy?.conversationId;
             if (!sourceConversationId) return Response.json({ error: "Anexo não encontrado." }, { status: 404 });
             const mediaDenied = await requireConversationAccess(session, sourceConversationId);
             if (mediaDenied) return mediaDenied;
+
+            const hasStorageMetadata =
+              Boolean(source) &&
+              ("base64Data" in source || "storageKey" in source || "storageProvider" in source || "fileSize" in source);
+            if (hasStorageMetadata && source) {
+              const safeLocalMediaId = !/[\\/]|\.\./.test(mediaId);
+              const hasDiskCopy = safeLocalMediaId && fs.existsSync(path.join(process.cwd(), "media", mediaId));
+              const hasDurableContent = Boolean(source.base64Data) || Boolean(source.storageKey) || hasDiskCopy;
+              if (source.fileSize === 0 || !hasDurableContent) {
+                return Response.json(
+                  {
+                    error:
+                      "O arquivo de mídia original não está mais disponível no storage. Reenvie o arquivo diretamente.",
+                    code: "MEDIA_UNAVAILABLE",
+                  },
+                  { status: 410 },
+                );
+              }
+            }
           }
           const hasDeal = await db.transaction((tx) => syncConversationDeals(tx, session.tenantId, conv.id, conv.contactId, session.operator.id));
           if (!hasDeal) return Response.json({ error: DEAL_REQUIRED_MESSAGE, code: "DEAL_REQUIRED", conversationId: conv.id }, { status: 409 });
