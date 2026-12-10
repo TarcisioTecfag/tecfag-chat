@@ -8,6 +8,8 @@ import {
 } from "@/lib/commercial/pipeline-data";
 
 import { buildConsultantAvatarResolver, getDeterministicConsultantAvatar } from "@/lib/commercial/avatar-matcher";
+import { AppNavLink } from "@/components/ui/AppNavLink";
+import { buildAppRoutePath, buildDealRoutePath } from "@/lib/app-routes";
 
 interface CommercialDealFilterModalProps {
   stages: PipelineStageDef[];
@@ -135,14 +137,14 @@ export function CommercialDealFilterModal({
                 </span>
 
                 {/* Botão Abrir Perfil */}
-                <button
-                  type="button"
-                  onClick={() => onOpenProfile?.(sellerId)}
+                <AppNavLink
+                  href={buildAppRoutePath("commercialManagement", { tabId: "profiles" })}
+                  onNavigate={() => onOpenProfile?.(sellerId)}
                   className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white transition-colors cursor-pointer font-mono ml-1"
                 >
                   <ExternalLink className="h-3 w-3" />
                   <span>Abrir perfil</span>
-                </button>
+                </AppNavLink>
               </div>
 
               <p className="mt-0.5 text-[11px] text-slate-500 dark:text-zinc-400 font-mono">
@@ -324,14 +326,14 @@ export function CommercialDealFilterModal({
 
                     {/* Card no CRM */}
                     <td className="py-2 px-4 text-right">
-                      <button
-                        type="button"
-                        onClick={() => onOpenDeal?.(deal.id)}
+                      <AppNavLink
+                        href={buildDealRoutePath(deal.id, { from: "crm" })}
+                        onNavigate={() => onOpenDeal?.(deal.id)}
                         className="inline-flex items-center gap-1.5 rounded-[2px] border border-sky-400 dark:border-sky-600/50 px-2.5 py-1 text-[11px] font-semibold text-sky-700 dark:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-600/20 transition-colors cursor-pointer"
                       >
                         <ExternalLink className="h-3 w-3" />
                         <span>Abrir no CRM</span>
-                      </button>
+                      </AppNavLink>
                     </td>
                   </tr>
                 ))

@@ -359,11 +359,13 @@ export function OverviewTab({
   alerts,
   audits,
   onSwitchTab,
+  tabHrefResolver,
 }: {
   overview: OverviewData | null;
   alerts: AlertItem[];
   audits: AuditItem[];
   onSwitchTab: (tab: MonitorTab) => void;
+  tabHrefResolver?: (tab: "alerts" | "audits") => string;
 }) {
   if (!overview) {
     return (
@@ -559,12 +561,13 @@ export function OverviewTab({
               <div className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" />
               <span className="text-sm font-extrabold text-foreground">Alertas Críticos</span>
             </div>
-            <button
-              onClick={() => onSwitchTab("alerts")}
+            <AppNavLink
+              href={tabHrefResolver ? tabHrefResolver("alerts") : buildAppRoutePath("monitor", { tabId: "alerts" })}
+              onNavigate={() => onSwitchTab("alerts")}
               className="flex items-center gap-1 text-xs text-primary font-semibold hover:opacity-75 transition cursor-pointer"
             >
               Ver todos <ChevronRight className="h-3.5 w-3.5" />
-            </button>
+            </AppNavLink>
           </div>
           <div className="flex-1 overflow-y-auto scrollbar-thin">
             {alerts.length === 0 ? (
@@ -633,12 +636,13 @@ export function OverviewTab({
       <div className="bg-card rounded-2xl border border-border shadow-soft shrink-0">
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-line">
           <span className="text-sm font-extrabold text-foreground">Últimas Auditorias IA</span>
-          <button
-            onClick={() => onSwitchTab("audits")}
+          <AppNavLink
+            href={tabHrefResolver ? tabHrefResolver("audits") : buildAppRoutePath("monitor", { tabId: "audits" })}
+            onNavigate={() => onSwitchTab("audits")}
             className="flex items-center gap-1 text-xs text-primary font-semibold hover:opacity-75 transition cursor-pointer"
           >
             Ver todas <ChevronRight className="h-3.5 w-3.5" />
-          </button>
+          </AppNavLink>
         </div>
         {audits.length === 0 ? (
           <div className="flex items-center justify-center py-8 text-muted-foreground gap-3">
@@ -2557,9 +2561,9 @@ function AlertsTab({
                       <SystemTooltip
                         content={`Abrir negociação "${alert.activeDeal.title}" no CRM`}
                       >
-                        <button
-                          type="button"
-                          onClick={() =>
+                        <AppNavLink
+                          href={buildDealRoutePath(alert.activeDeal.id, { from: "crm" })}
+                          onNavigate={() =>
                             navigate({
                               to: "/crm/deals/$dealId",
                               params: { dealId: alert.activeDeal!.id },
@@ -2570,7 +2574,7 @@ function AlertsTab({
                         >
                           <Briefcase className="h-3.5 w-3.5 text-primary" />
                           Ver Negociação no CRM
-                        </button>
+                        </AppNavLink>
                       </SystemTooltip>
                     ) : alert.crmCardUrl ? (
                       <SystemTooltip content="Abrir card vinculado no CRM externo">
@@ -5488,14 +5492,14 @@ function AuditsTab({
                       )}
                     </div>
                     {selected.deal && (
-                      <button
-                        type="button"
-                        onClick={() => setSelectedDealModalId(selected.deal!.id)}
+                      <AppNavLink
+                        href={buildDealRoutePath(selected.deal.id, { from: "crm" })}
+                        onNavigate={() => setSelectedDealModalId(selected.deal!.id)}
                         className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-card hover:bg-muted text-foreground border border-border text-[10px] font-bold transition cursor-pointer"
                       >
                         <ExternalLink className="h-3 w-3 text-primary" />
                         <span>Abrir CRM</span>
-                      </button>
+                      </AppNavLink>
                     )}
                   </div>
 
@@ -7315,7 +7319,8 @@ function LiveTab({
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
 
   // Conversa selecionada (null = exibe o Cockpit Executivo da Diretoria)
-  const [selectedConvId, setSelectedConvId] = useState<string | null>(null);
+  const [selectedConvId, setSelectedConvId] = useState<string | null>(() => readUrlSearchParam("conv") ?? null);
+  useSyncSearchParamWithState("conv", selectedConvId, (next) => setSelectedConvId(next || null));
 
   // Modal de inspeção direta do Negócio CRM sem sair da aba Ao Vivo
   const [inspectDealId, setInspectDealId] = useState<string | null>(null);
@@ -8421,11 +8426,11 @@ function LiveTab({
                 {selectedConv.activeDeal ? (
                   <div className="flex items-center gap-2 flex-wrap min-w-0">
                     <SystemTooltip content="Clique para abrir e inspecionar os detalhes desta negociação no CRM sem sair da aba Ao Vivo">
-                      <motion.button
-                        type="button"
+                      <MotionAppNavLink
+                        href={buildDealRoutePath(selectedConv.activeDeal.id, { from: "crm" })}
                         whileHover={{ scale: 1.02 }}
                         whileTap={{ scale: 0.97 }}
-                        onClick={() => setInspectDealId(selectedConv.activeDeal!.id)}
+                        onNavigate={() => setInspectDealId(selectedConv.activeDeal!.id)}
                         className="inline-flex items-center gap-1.5 font-extrabold text-primary bg-primary/10 hover:bg-primary/15 border border-primary/25 px-2.5 py-0.5 rounded-md transition cursor-pointer"
                       >
                         <Briefcase className="h-3 w-3 shrink-0" />
@@ -8433,7 +8438,7 @@ function LiveTab({
                           {selectedConv.activeDeal.title}
                         </span>
                         <ExternalLink className="h-2.5 w-2.5 opacity-80 shrink-0" />
-                      </motion.button>
+                      </MotionAppNavLink>
                     </SystemTooltip>
                     {selectedConv.activeDeal.value !== null &&
                       selectedConv.activeDeal.value > 0 && (
@@ -9406,11 +9411,13 @@ function LiveConvCard({
   );
 
   return (
-    <motion.button
-      type="button"
+    <MotionAppNavLink
+      href={buildUrlWithSearchParams(buildAppRoutePath("monitor", { tabId: "live" }), {
+        conv: conv.id,
+      })}
       whileHover={{ x: 2 }}
       whileTap={{ scale: 0.985 }}
-      onClick={onClick}
+      onNavigate={onClick}
       className={`w-full text-left p-2.5 rounded-xl transition-colors duration-150 flex flex-col gap-1 cursor-pointer border relative ${
         isSelected
           ? "bg-primary text-primary-foreground border-primary shadow-xs"
@@ -9546,7 +9553,7 @@ function LiveConvCard({
             )}
         </div>
       )}
-    </motion.button>
+    </MotionAppNavLink>
   );
 }
 
@@ -10008,9 +10015,9 @@ function GlobalTaskCard360({
         </div>
 
         {task.deal ? (
-          <button
-            type="button"
-            onClick={() => onNavigateDeal(task.deal!.id)}
+          <AppNavLink
+            href={buildDealRoutePath(task.deal.id, { from: "crm" })}
+            onNavigate={() => onNavigateDeal(task.deal!.id)}
             className="rounded-xl bg-primary/5 hover:bg-primary/10 border border-primary/20 px-3 py-2 flex items-center justify-between gap-2 text-left transition cursor-pointer min-w-0"
           >
             <div className="min-w-0 flex-1">
@@ -10035,7 +10042,7 @@ function GlobalTaskCard360({
                 {dealStatus === "won" ? "Ganha" : dealStatus === "lost" ? "Perdida" : "Em Aberto"}
               </span>
             </div>
-          </button>
+          </AppNavLink>
         ) : (
           <div className="rounded-xl border border-dashed border-border/70 px-3 py-2 flex items-center gap-2 text-[10px] text-muted-foreground">
             <Briefcase className="h-3 w-3 text-muted-foreground/60 shrink-0" />
@@ -10138,11 +10145,11 @@ function GlobalTaskCard360({
           )}
 
           {(task.chatConversationId || task.chatContactId) && (
-            <button
-              type="button"
+            <AppNavLink
+              href={buildChatRoutePath(task.chatConversationId || `contact:${task.chatContactId}`)}
               disabled={startingChatTaskId === task.id}
-              onClick={() => onOpenOrStartChat(task)}
-              className="inline-flex items-center gap-1 rounded-xl bg-primary text-primary-foreground px-3 py-1.5 text-[10px] font-extrabold shadow-xs hover:opacity-90 transition cursor-pointer disabled:opacity-50"
+              onNavigate={() => onOpenOrStartChat(task)}
+              className="inline-flex items-center gap-1 rounded-xl bg-primary text-primary-foreground px-3 py-1.5 text-[10px] font-extrabold shadow-xs hover:opacity-90 transition cursor-pointer aria-disabled:opacity-50"
             >
               {startingChatTaskId === task.id ? (
                 <Loader2 className="h-3 w-3 animate-spin" />
@@ -10150,7 +10157,7 @@ function GlobalTaskCard360({
                 <MessageSquare className="h-3 w-3" />
               )}
               {task.chatConversationId ? "Abrir Atendimento" : "Iniciar Atendimento"}
-            </button>
+            </AppNavLink>
           )}
         </div>
       </div>
@@ -10339,13 +10346,37 @@ function GlobalTasksTab({
     demoMode ? MOCK_GLOBAL_TASKS_RESPONSE.tasks : [],
   );
 
-  // Modos de Visão & Filtros Globais (preservados entre trocas de aba/módulo)
+  // Modos de Visão & Filtros Globais (URL tem precedência sobre estado de sessão)
+  const GLOBAL_TASK_VIEW_MODES: readonly GlobalTaskViewMode[] = ["queue", "month", "week", "day"];
+  const GLOBAL_TASK_QUEUE_SUBTABS: readonly GlobalTaskQueueSubTab[] = [
+    "overdue",
+    "today",
+    "upcoming7d",
+    "open_deals",
+    "completed",
+    "all",
+  ];
   const [viewMode, setViewMode] = useState<GlobalTaskViewMode>(
-    () => savedState?.viewMode ?? "queue",
+    () =>
+      readUrlSearchParam<GlobalTaskViewMode>("view", { allowed: GLOBAL_TASK_VIEW_MODES }) ??
+      savedState?.viewMode ??
+      "queue",
   );
   const [queueSubTab, setQueueSubTab] = useState<GlobalTaskQueueSubTab>(
-    () => savedState?.queueSubTab ?? "overdue",
+    () =>
+      readUrlSearchParam<GlobalTaskQueueSubTab>("subtab", { allowed: GLOBAL_TASK_QUEUE_SUBTABS }) ??
+      savedState?.queueSubTab ??
+      "overdue",
   );
+  useSyncSearchParamWithState<GlobalTaskViewMode>("view", viewMode, setViewMode, {
+    defaultValue: "queue",
+    allowed: GLOBAL_TASK_VIEW_MODES,
+  });
+  useSyncSearchParamWithState<GlobalTaskQueueSubTab>("subtab", queueSubTab, setQueueSubTab, {
+    defaultValue: "overdue",
+    allowed: GLOBAL_TASK_QUEUE_SUBTABS,
+    enabled: viewMode === "queue",
+  });
   const [sortBy, setSortBy] = useState<GlobalTaskSortBy>(() => savedState?.sortBy ?? "value_desc");
   const [searchQuery, setSearchQuery] = useState("");
   const [operatorFilter, setOperatorFilter] = useState(() => savedState?.operatorFilter ?? "all");
@@ -11270,10 +11301,12 @@ function GlobalTasksTab({
             const Icon = mode.icon;
             const active = viewMode === mode.id;
             return (
-              <button
+              <AppNavLink
                 key={mode.id}
-                type="button"
-                onClick={() => setViewMode(mode.id)}
+                href={buildUrlWithSearchParams(buildAppRoutePath("monitor", { tabId: "tasks" }), {
+                  view: mode.id === "queue" ? null : mode.id,
+                })}
+                onNavigate={() => setViewMode(mode.id)}
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer whitespace-nowrap ${
                   active
                     ? "bg-primary text-primary-foreground shadow-xs"
@@ -11282,7 +11315,7 @@ function GlobalTasksTab({
               >
                 <Icon className="h-3.5 w-3.5" />
                 {mode.label}
-              </button>
+              </AppNavLink>
             );
           })}
         </div>
@@ -11412,10 +11445,12 @@ function GlobalTasksTab({
               ]).map((sub) => {
                 const active = queueSubTab === sub.id;
                 return (
-                  <button
+                  <AppNavLink
                     key={sub.id}
-                    type="button"
-                    onClick={() => setQueueSubTab(sub.id)}
+                    href={buildUrlWithSearchParams(buildAppRoutePath("monitor", { tabId: "tasks" }), {
+                      subtab: sub.id === "overdue" ? null : sub.id,
+                    })}
+                    onNavigate={() => setQueueSubTab(sub.id)}
                     className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
                       active
                         ? "bg-primary text-primary-foreground shadow-xs"
@@ -11423,7 +11458,7 @@ function GlobalTasksTab({
                     }`}
                   >
                     {sub.label}
-                  </button>
+                  </AppNavLink>
                 );
               })}
             </div>
@@ -12601,14 +12636,16 @@ export function CostsTab({
             </Select>
 
             <SystemTooltip content="Voltar para Custos de I.A. (Vertex AI)" side="bottom">
-              <button
-                type="button"
-                onClick={() => handleSetCostMode("ai")}
+              <AppNavLink
+                href={buildUrlWithSearchParams(buildAppRoutePath("analytics", { tabId: "costs" }), {
+                  cost: null,
+                })}
+                onNavigate={() => handleSetCostMode("ai")}
                 className="flex items-center gap-1 px-2.5 py-1.5 bg-card border border-line rounded-xl text-[11px] font-bold text-muted-foreground hover:text-primary hover:border-primary/30 transition cursor-pointer"
               >
                 <Cpu className="h-3.5 w-3.5" />
                 <span className="hidden md:inline">Ver I.A.</span>
-              </button>
+              </AppNavLink>
             </SystemTooltip>
 
             <SystemTooltip content="Atualizar custos Meta API" side="bottom">
@@ -13561,7 +13598,16 @@ export function CostsTab({
   );
 }
 
-import { buildAppRoutePath, getInitialTabFromUrl, useSyncModuleTabWithUrl } from "@/lib/app-routes";
+import {
+  buildAppRoutePath,
+  buildChatRoutePath,
+  buildDealRoutePath,
+  buildUrlWithSearchParams,
+  getInitialTabFromUrl,
+  readUrlSearchParam,
+  useSyncModuleTabWithUrl,
+  useSyncSearchParamWithState,
+} from "@/lib/app-routes";
 import { AppNavLink, MotionAppNavLink } from "@/components/ui/AppNavLink";
 
 // ── Componente Principal ─────────────────────────────────────────────────────

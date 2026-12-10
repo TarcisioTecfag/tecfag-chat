@@ -83,6 +83,14 @@ import {
   writeGestaoClientCache,
 } from "@/lib/gestao-client-cache";
 import { cn } from "@/lib/utils";
+import { AppNavLink } from "@/components/ui/AppNavLink";
+import {
+  buildAppRoutePath,
+  buildChatRoutePath,
+  buildUrlWithSearchParams,
+  readUrlSearchParam,
+  useSyncSearchParamWithState,
+} from "@/lib/app-routes";
 
 type QualitySubTab = "nps" | "recurrences" | "missing_parts";
 type NpsBandKey = "promoter" | "passive" | "detractor";
@@ -560,7 +568,18 @@ export function QualityAndRecurrencesTab({
   const { openConversationInChat } = useChat();
   const persona = getAiPersona(tenant);
 
-  const [subTab, setSubTab] = useState<QualitySubTab>("nps");
+  const QUALITY_SUB_TABS: readonly QualitySubTab[] = ["nps", "recurrences", "missing_parts"];
+  const [subTab, setSubTab] = useState<QualitySubTab>(
+    () =>
+      readUrlSearchParam<QualitySubTab>("subtab", {
+        allowed: QUALITY_SUB_TABS,
+        fallback: "nps",
+      }) || "nps",
+  );
+  useSyncSearchParamWithState<QualitySubTab>("subtab", subTab, setSubTab, {
+    defaultValue: "nps",
+    allowed: QUALITY_SUB_TABS,
+  });
   const [qualityData, setQualityData] = useState<QualityAnalyticsPayload | null>(null);
   const [missingData, setMissingData] = useState<MissingPartsPayload | null>(null);
   const [loadingQuality, setLoadingQuality] = useState(false);
@@ -1180,10 +1199,13 @@ export function QualityAndRecurrencesTab({
             const Icon = item.icon;
             const active = subTab === item.id;
             return (
-              <button
+              <AppNavLink
                 key={item.id}
-                type="button"
-                onClick={() => setSubTab(item.id)}
+                href={buildUrlWithSearchParams(
+                  buildAppRoutePath("analytics", { tabId: "quality" }),
+                  { subtab: item.id === "nps" ? null : item.id },
+                )}
+                onNavigate={() => setSubTab(item.id)}
                 className={cn(
                   "inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition cursor-pointer border",
                   active
@@ -1207,7 +1229,7 @@ export function QualityAndRecurrencesTab({
                     {item.badge}
                   </span>
                 )}
-              </button>
+              </AppNavLink>
             );
           })}
         </div>
@@ -2074,14 +2096,14 @@ export function QualityAndRecurrencesTab({
                                   </SystemTooltip>
                                 )}
                                 <SystemTooltip content="Abrir esta conversa diretamente no módulo de Chat">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleOpenConversation(item.conversationId)}
+                                  <AppNavLink
+                                    href={buildChatRoutePath(item.conversationId)}
+                                    onNavigate={() => handleOpenConversation(item.conversationId)}
                                     className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background hover:border-primary/40 hover:text-primary px-3 py-1.5 text-[11px] font-bold transition cursor-pointer"
                                   >
                                     <span>Abrir conversa</span>
                                     <ExternalLink className="h-3 w-3" />
-                                  </button>
+                                  </AppNavLink>
                                 </SystemTooltip>
                               </div>
                             </div>
@@ -2432,14 +2454,14 @@ export function QualityAndRecurrencesTab({
                         </p>
                       )}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => handleOpenConversation(c.conversationId)}
+                    <AppNavLink
+                      href={buildChatRoutePath(c.conversationId)}
+                      onNavigate={() => handleOpenConversation(c.conversationId)}
                       className="inline-flex items-center gap-1 rounded-xl border border-border bg-background hover:border-primary/40 hover:text-primary px-3 py-1.5 text-[11px] font-bold transition cursor-pointer shrink-0"
                     >
                       <span>Abrir chat</span>
                       <ExternalLink className="h-3 w-3" />
-                    </button>
+                    </AppNavLink>
                   </div>
                 ))
               )}
@@ -2751,13 +2773,13 @@ export function QualityAndRecurrencesTab({
                           </div>
 
                           <SystemTooltip content="Abrir conversa original no Chat">
-                            <button
-                              type="button"
-                              onClick={() => handleOpenConversation(sig.conversationId)}
+                            <AppNavLink
+                              href={buildChatRoutePath(sig.conversationId)}
+                              onNavigate={() => handleOpenConversation(sig.conversationId)}
                               className="inline-flex items-center gap-1 rounded-xl border border-border bg-background hover:border-primary/40 hover:text-primary px-2.5 py-1.5 text-[11px] font-bold transition cursor-pointer"
                             >
                               <ExternalLink className="h-3.5 w-3.5" />
-                            </button>
+                            </AppNavLink>
                           </SystemTooltip>
                         </div>
                       </div>
@@ -3079,9 +3101,9 @@ export function QualityAndRecurrencesTab({
                                 ))}
 
                               <SystemTooltip content="Abrir esta conversa diretamente no módulo de Chat">
-                                <button
-                                  type="button"
-                                  onClick={() => {
+                                <AppNavLink
+                                  href={buildChatRoutePath(item.conversationId)}
+                                  onNavigate={() => {
                                     setNpsModalBand(null);
                                     handleOpenConversation(item.conversationId);
                                   }}
@@ -3089,7 +3111,7 @@ export function QualityAndRecurrencesTab({
                                 >
                                   <span>Abrir conversa</span>
                                   <ExternalLink className="h-3 w-3" />
-                                </button>
+                                </AppNavLink>
                               </SystemTooltip>
                             </div>
                           </div>

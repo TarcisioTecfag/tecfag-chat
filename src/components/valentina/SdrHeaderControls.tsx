@@ -14,6 +14,8 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { SystemTooltip } from "@/components/ui/tooltip";
+import { AppNavLink } from "@/components/ui/AppNavLink";
+import { buildAppRoutePath, buildUrlWithSearchParams } from "@/lib/app-routes";
 import {
   SdrFilterState,
   DEFAULT_SDR_FILTER_STATE,
@@ -156,9 +158,12 @@ export const SdrHeaderControls = React.memo(function SdrHeaderControls({
         {/* ── ALTERNADOR DE VISÃO: KANBAN | AO VIVO (com pill deslizante suave) ── */}
         <div className="inline-flex items-center rounded-lg border border-border bg-muted/40 p-0.5 shadow-2xs shrink-0">
           <SystemTooltip content="Visualizar quadro Kanban de funis em tela cheia">
-            <button
-              type="button"
-              onClick={() => onViewModeChange("kanban")}
+            <AppNavLink
+              href={buildUrlWithSearchParams(
+                buildAppRoutePath("valentina", { tabId: channelScope === "site" ? "site" : "sdr" }),
+                { view: null },
+              )}
+              onNavigate={() => onViewModeChange("kanban")}
               className={`relative px-2.5 py-1.5 sm:py-1 rounded-md text-[11px] font-bold transition-colors duration-200 flex items-center gap-1.5 cursor-pointer active:scale-[0.97] ${
                 viewMode === "kanban"
                   ? "text-primary-foreground"
@@ -174,12 +179,15 @@ export const SdrHeaderControls = React.memo(function SdrHeaderControls({
               )}
               <Kanban className="relative z-10 h-3.5 w-3.5" />
               <span className="relative z-10">Kanban</span>
-            </button>
+            </AppNavLink>
           </SystemTooltip>
           <SystemTooltip content="Visualizar Triagens Ao Vivo e chat compilado em tela cheia">
-            <button
-              type="button"
-              onClick={() => onViewModeChange("live")}
+            <AppNavLink
+              href={buildUrlWithSearchParams(
+                buildAppRoutePath("valentina", { tabId: channelScope === "site" ? "site" : "sdr" }),
+                { view: "live" },
+              )}
+              onNavigate={() => onViewModeChange("live")}
               className={`relative px-2.5 py-1.5 sm:py-1 rounded-md text-[11px] font-bold transition-colors duration-200 flex items-center gap-1.5 cursor-pointer active:scale-[0.97] ${
                 viewMode === "live"
                   ? "text-primary-foreground"
@@ -195,7 +203,7 @@ export const SdrHeaderControls = React.memo(function SdrHeaderControls({
               )}
               <MessageSquare className="relative z-10 h-3.5 w-3.5" />
               <span className="relative z-10">Ao Vivo</span>
-            </button>
+            </AppNavLink>
           </SystemTooltip>
         </div>
 

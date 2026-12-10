@@ -6,6 +6,8 @@
 // ══════════════════════════════════════════════════════════════════════════════
 
 import React, { useState, useEffect, useCallback, useMemo } from "react";
+import { AppNavLink } from "@/components/ui/AppNavLink";
+import { buildChatRoutePath } from "@/lib/app-routes";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Bell,
@@ -1267,14 +1269,14 @@ export function SupervisorTab() {
                             {/* Botão "Abrir Conversa" */}
                             {notif.conversationId && (
                               <SystemTooltip content="Abrir esta conversa diretamente no módulo de Chat">
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenConversation(notif.conversationId!)}
+                                <AppNavLink
+                                  href={buildChatRoutePath(notif.conversationId!)}
+                                  onNavigate={() => handleOpenConversation(notif.conversationId!)}
                                   className="shrink-0 flex items-center gap-1 px-2 py-0.5 rounded-lg bg-card hover:bg-primary hover:text-primary-foreground text-primary border border-primary/30 text-[9px] font-extrabold transition cursor-pointer shadow-2xs"
                                 >
                                   <ExternalLink className="h-2.5 w-2.5" />
                                   Abrir Chat
-                                </button>
+                                </AppNavLink>
                               </SystemTooltip>
                             )}
                           </div>

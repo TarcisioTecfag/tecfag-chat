@@ -40,6 +40,7 @@ import {
   handleMiddleClickMouseDown,
   handleModifiedNewTabClick,
 } from "@/components/ui/AppNavLink";
+import { buildChatRoutePath } from "@/lib/app-routes";
 
 export {
   formatTaskScheduleTooltip,
@@ -434,8 +435,11 @@ export const DealCard = React.memo(function DealCard({
     if (isOverlay || isDragging || isEditingValue) return;
     if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey) return; // apenas clique esquerdo sem modificador de nova guia
     const target = e.target as HTMLElement;
-    // Não iniciar drag se clicou em botões, links ou menus internos
-    if (target.closest('button, a, input, select, textarea, [role="button"], [data-no-drag]')) {
+    // Não iniciar drag se clicou em botões, links ou menus internos (exceto o título do card que permite drag)
+    const interactiveTarget = target.closest(
+      'button, a, input, select, textarea, [role="button"], [data-no-drag]',
+    );
+    if (interactiveTarget && !interactiveTarget.hasAttribute("data-card-title-link")) {
       return;
     }
     seedDealPreview(deal);
@@ -604,9 +608,19 @@ export const DealCard = React.memo(function DealCard({
       {/* ── 1. TOPO: Título (altura fixa 36px) + Chip de Esfriamento + Menu ── */}
       <div className="flex items-start justify-between gap-1.5 min-h-[36px] max-h-[36px]">
         <CardTooltip content={deal.title} disabled={isOverlay}>
-          <h4 className="min-w-0 flex-1 break-words text-xs font-bold text-foreground leading-snug line-clamp-2 group-hover:text-primary transition-colors cursor-pointer">
+          <AppNavLink
+            href={dealHref}
+            data-card-title-link="true"
+            onNavigate={() => {
+              if (!onStartDrag && onClick) {
+                seedDealPreview(deal);
+                onClick(deal);
+              }
+            }}
+            className="min-w-0 flex-1 break-words text-xs font-bold text-foreground leading-snug line-clamp-2 group-hover:text-primary transition-colors cursor-pointer"
+          >
             {deal.title}
-          </h4>
+          </AppNavLink>
         </CardTooltip>
 
         <div className="flex items-center gap-1 shrink-0">
@@ -979,14 +993,15 @@ export const DealCard = React.memo(function DealCard({
 
             {/* Abrir conversa no Chat */}
             <CardTooltip content="Abrir conversa no Chat" disabled={isOverlay}>
-              <button
-                type="button"
+              <AppNavLink
+                href={buildChatRoutePath(deal.primaryConversationId || `deal-${deal.id}`)}
+                stopPropagation
                 aria-label="Abrir conversa no Chat"
-                onClick={handleOpenFullChat}
+                onNavigate={handleOpenFullChat}
                 className="flex h-5 w-5 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-primary transition-colors cursor-pointer"
               >
                 <MessageSquare className="h-3.5 w-3.5" />
-              </button>
+              </AppNavLink>
             </CardTooltip>
           </div>
         </div>

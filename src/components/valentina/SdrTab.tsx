@@ -82,6 +82,19 @@ import {
   formatAudioPlaybackRate,
   applyAudioPlaybackRate,
 } from "@/lib/audio-playback-rate";
+import {
+  AppNavLink,
+  MotionAppNavLink,
+  handleMiddleClickAuxOpen,
+  handleMiddleClickMouseDown,
+  handleModifiedNewTabClick,
+} from "@/components/ui/AppNavLink";
+import {
+  buildAppRoutePath,
+  buildChatRoutePath,
+  buildDealRoutePath,
+  buildUrlWithSearchParams,
+} from "@/lib/app-routes";
 
 export interface SdrTriageMessage {
   id?: string;
@@ -887,6 +900,7 @@ function getNetworkHints(): { effectiveType: string | null; saveData: boolean } 
 
 interface SdrLiveSessionItemProps {
   session: SdrTriageSession;
+  sessionHref: string;
   isSelected: boolean;
   isCompactViewport: boolean;
   isIndustrial: boolean;
@@ -897,6 +911,7 @@ interface SdrLiveSessionItemProps {
 
 const SdrLiveSessionItem = React.memo(function SdrLiveSessionItem({
   session,
+  sessionHref,
   isSelected,
   isCompactViewport,
   isIndustrial,
@@ -936,7 +951,19 @@ const SdrLiveSessionItem = React.memo(function SdrLiveSessionItem({
     <div
       role="button"
       tabIndex={0}
-      onClick={() => onSelect(session)}
+      onClick={(e) => {
+        if ((e.target as HTMLElement | null)?.closest("button, a")) return;
+        if (handleModifiedNewTabClick(e, sessionHref)) return;
+        onSelect(session);
+      }}
+      onMouseDown={(e) => {
+        if ((e.target as HTMLElement | null)?.closest("button, a")) return;
+        handleMiddleClickMouseDown(e, sessionHref);
+      }}
+      onAuxClick={(e) => {
+        if ((e.target as HTMLElement | null)?.closest("button, a")) return;
+        handleMiddleClickAuxOpen(e, sessionHref);
+      }}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
@@ -2531,6 +2558,13 @@ export function SdrTab({
     [BACKEND_URL, hidingConversationId, handleApprovalActionCompleted],
   );
 
+  const sdrBasePath = useMemo(
+    () =>
+      buildAppRoutePath("valentina", {
+        tabId: channelScope === "site" ? "site" : "sdr",
+      }),
+    [channelScope],
+  );
   const showListPanel = !isCompactViewport || mobileStage === "list";
   const showChatPanel = !isCompactViewport || (mobileStage === "detail" && mobileDetailTab === "chat");
   const showRightPanel = isCompactViewport
@@ -2583,13 +2617,16 @@ export function SdrTab({
                 Filtrar pendentes
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => handleSelectSessionFromKanban(awaitingApprovalSessions[0])}
+            <AppNavLink
+              href={buildUrlWithSearchParams(sdrBasePath, {
+                view: "live",
+                conversationId: awaitingApprovalSessions[0].conversationId,
+              })}
+              onNavigate={() => handleSelectSessionFromKanban(awaitingApprovalSessions[0])}
               className="px-3 py-1.5 sm:px-2.5 sm:py-1 rounded-lg text-[10px] font-extrabold bg-amber-600 hover:bg-amber-700 text-white transition active:scale-[0.97] cursor-pointer shadow-2xs"
             >
               Revisar agora
-            </button>
+            </AppNavLink>
           </div>
         </motion.div>
       )}
@@ -2610,6 +2647,7 @@ export function SdrTab({
           ) : (
             <SdrKanbanBoard
               tenant={tenant}
+              channelScope={channelScope}
               sessions={sessions}
               selectedSessionId={selectedSession?.id}
               onSelectSession={handleSelectSessionFromKanban}
@@ -2815,6 +2853,10 @@ export function SdrTab({
                   <SdrLiveSessionItem
                     key={session.id}
                     session={session}
+                    sessionHref={buildUrlWithSearchParams(sdrBasePath, {
+                      view: "live",
+                      conversationId: session.conversationId,
+                    })}
                     isSelected={selectedSession?.id === session.id}
                     isCompactViewport={isCompactViewport}
                     isIndustrial={isIndustrial}
@@ -3174,11 +3216,11 @@ export function SdrTab({
                                       </div>
 
                                       <div className="space-y-1">
-                                        <motion.button
-                                          type="button"
+                                        <MotionAppNavLink
+                                          href={buildChatRoutePath(selectedSession.conversationId)}
                                           whileHover={{ x: 2 }}
                                           whileTap={{ scale: 0.98 }}
-                                          onClick={() => handleOpenChatFromPopup(selectedSession)}
+                                          onNavigate={() => handleOpenChatFromPopup(selectedSession)}
                                           className="w-full flex items-start gap-2.5 p-2 rounded-xl text-left hover:bg-primary-soft/60 border border-transparent hover:border-primary/20 transition cursor-pointer group"
                                         >
                                           <div className="h-7 w-7 rounded-lg bg-primary/10 border border-primary/20 text-primary grid place-items-center shrink-0 group-hover:bg-primary group-hover:text-primary-foreground transition">
@@ -3195,14 +3237,17 @@ export function SdrTab({
                                               Ir para a conversa deste atendimento no módulo de Chat
                                             </p>
                                           </div>
-                                        </motion.button>
+                                        </MotionAppNavLink>
 
                                         {hasLinkedDeal ? (
-                                          <motion.button
-                                            type="button"
+                                          <MotionAppNavLink
+                                            href={buildDealRoutePath(
+                                              selectedSession.linkedDeal!.dealId,
+                                              { from: "valentina" },
+                                            )}
                                             whileHover={{ x: 2 }}
                                             whileTap={{ scale: 0.98 }}
-                                            onClick={() =>
+                                            onNavigate={() =>
                                               handleOpenLinkedCardFromPopup(selectedSession)
                                             }
                                             className="w-full flex items-start gap-2.5 p-2 rounded-xl text-left hover:bg-primary-soft/60 border border-transparent hover:border-primary/20 transition cursor-pointer group"
@@ -3221,7 +3266,7 @@ export function SdrTab({
                                                 Card: {selectedSession.linkedDeal!.dealTitle}
                                               </p>
                                             </div>
-                                          </motion.button>
+                                          </MotionAppNavLink>
                                         ) : (
                                           <div className="w-full flex items-start gap-2.5 p-2 rounded-xl text-left bg-muted/30 border border-border/50 opacity-60 cursor-not-allowed">
                                             <div className="h-7 w-7 rounded-lg bg-muted border border-border text-muted-foreground grid place-items-center shrink-0">
@@ -3387,10 +3432,12 @@ export function SdrTab({
 
                           <div className="pt-2 border-t border-line space-y-2">
                             {selectedSession.linkedDeal && (
-                              <button
-                                type="button"
-                                onClick={() => handleOpenLinkedCardFromPopup(selectedSession)}
-                                className="w-full text-left rounded-xl border border-emerald-500/25 bg-emerald-500/10 hover:bg-emerald-500/15 hover:border-emerald-500/40 p-2.5 transition cursor-pointer group"
+                              <AppNavLink
+                                href={buildDealRoutePath(selectedSession.linkedDeal.dealId, {
+                                  from: "valentina",
+                                })}
+                                onNavigate={() => handleOpenLinkedCardFromPopup(selectedSession)}
+                                className="block w-full text-left rounded-xl border border-emerald-500/25 bg-emerald-500/10 hover:bg-emerald-500/15 hover:border-emerald-500/40 p-2.5 transition cursor-pointer group"
                               >
                                 <div className="flex items-center justify-between mb-0.5">
                                   <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-wide flex items-center gap-1">
@@ -3411,7 +3458,7 @@ export function SdrTab({
                                   </p>
                                   <ExternalLink className="h-3 w-3 text-muted-foreground group-hover:text-primary transition shrink-0" />
                                 </div>
-                              </button>
+                              </AppNavLink>
                             )}
 
                             <div className="rounded-xl border border-primary/20 bg-primary-soft/30 p-2.5">

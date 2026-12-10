@@ -33,9 +33,16 @@ import {
 import { getAiPersona } from "@/lib/ai-persona";
 import { computeIndustrialTriageProgress } from "@/lib/triage/industrial-policy";
 import { SystemTooltip } from "@/components/ui/tooltip";
+import { buildAppRoutePath, buildUrlWithSearchParams } from "@/lib/app-routes";
+import {
+  handleMiddleClickAuxOpen,
+  handleMiddleClickMouseDown,
+  handleModifiedNewTabClick,
+} from "@/components/ui/AppNavLink";
 
 export interface SdrKanbanBoardProps {
   tenant?: string | null;
+  channelScope?: "whatsapp" | "site";
   sessions: SdrTriageSession[];
   selectedSessionId?: string | null;
   onSelectSession: (session: SdrTriageSession) => void;
@@ -78,6 +85,7 @@ function isSameIndicator(
 
 interface SdrKanbanCardProps {
   session: SdrTriageSession;
+  sessionHref: string;
   columnKey: KanbanColumnKey;
   isSelected: boolean;
   sdrEnabled: boolean;
@@ -89,6 +97,7 @@ interface SdrKanbanCardProps {
 
 const SdrKanbanCard = React.memo(function SdrKanbanCard({
   session,
+  sessionHref,
   columnKey,
   isSelected,
   sdrEnabled,
@@ -144,7 +153,19 @@ const SdrKanbanCard = React.memo(function SdrKanbanCard({
 
   return (
     <div
-      onClick={() => onSelectSession(session)}
+      onClick={(e) => {
+        if ((e.target as HTMLElement | null)?.closest("button, a")) return;
+        if (handleModifiedNewTabClick(e, sessionHref)) return;
+        onSelectSession(session);
+      }}
+      onMouseDown={(e) => {
+        if ((e.target as HTMLElement | null)?.closest("button, a")) return;
+        handleMiddleClickMouseDown(e, sessionHref);
+      }}
+      onAuxClick={(e) => {
+        if ((e.target as HTMLElement | null)?.closest("button, a")) return;
+        handleMiddleClickAuxOpen(e, sessionHref);
+      }}
       className={`sdr-card-enter group relative p-2.5 rounded-xl border bg-card text-left transition-[transform,box-shadow,border-color,background-color] duration-200 ease-out cursor-pointer shadow-xs hover:-translate-y-0.5 hover:shadow-md hover:border-primary/50 active:scale-[0.99] [contain:layout_style] ${
         isSelected
           ? "border-primary ring-2 ring-primary/20 bg-primary-soft/10"
@@ -350,6 +371,7 @@ const SdrKanbanCard = React.memo(function SdrKanbanCard({
 
 export const SdrKanbanBoard = React.memo(function SdrKanbanBoard({
   tenant,
+  channelScope,
   sessions,
   selectedSessionId,
   onSelectSession,
@@ -359,6 +381,13 @@ export const SdrKanbanBoard = React.memo(function SdrKanbanBoard({
   sdrEnabled = true,
 }: SdrKanbanBoardProps) {
   const persona = useMemo(() => getAiPersona(tenant || ""), [tenant]);
+  const sdrBasePath = useMemo(
+    () =>
+      buildAppRoutePath("valentina", {
+        tabId: channelScope === "site" ? "site" : "sdr",
+      }),
+    [channelScope],
+  );
 
   const boardContainerRef = useRef<HTMLDivElement>(null);
   const columnRefs = useRef<Partial<Record<KanbanColumnKey, HTMLDivElement | null>>>({});
@@ -373,7 +402,7 @@ export const SdrKanbanBoard = React.memo(function SdrKanbanBoard({
   } | null>(null);
 
   const handleBoardPointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.pointerType !== "mouse" || e.button !== 0) return;
+    if (e.pointerType !== "mouse" || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey) return;
     const target = e.target as HTMLElement;
 
     if (target.closest('button, a, input, select, textarea, [role="button"], [data-no-pan]')) {
@@ -793,6 +822,10 @@ export const SdrKanbanBoard = React.memo(function SdrKanbanBoard({
                       <SdrKanbanCard
                         key={session.id}
                         session={session}
+                        sessionHref={buildUrlWithSearchParams(sdrBasePath, {
+                          view: "live",
+                          conversationId: session.conversationId,
+                        })}
                         columnKey={column.key}
                         isSelected={selectedSessionId === session.id}
                         sdrEnabled={sdrEnabled}

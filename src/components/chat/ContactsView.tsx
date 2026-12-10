@@ -215,8 +215,20 @@ function ContactAvatar({ avatar, name, initials, initialsBg, size = "h-9 w-9" }:
   );
 }
 
-import { buildAppRoutePath, getInitialTabFromUrl, useSyncModuleTabWithUrl } from "@/lib/app-routes";
-import { AppNavLink, MotionAppNavLink } from "@/components/ui/AppNavLink";
+import {
+  buildAppRoutePath,
+  buildChatRoutePath,
+  buildDealRoutePath,
+  getInitialTabFromUrl,
+  useSyncModuleTabWithUrl,
+} from "@/lib/app-routes";
+import {
+  AppNavLink,
+  MotionAppNavLink,
+  handleMiddleClickAuxOpen,
+  handleMiddleClickMouseDown,
+  handleModifiedNewTabClick,
+} from "@/components/ui/AppNavLink";
 
 const CONTACT_CHANNEL_TABS = ["all", "whatsapp", "instagram", "messenger", "livechat", "companies"] as const;
 type ContactsViewTab = (typeof CONTACT_CHANNEL_TABS)[number];
@@ -1694,6 +1706,8 @@ export function ContactsView() {
                             <ContactPhoneChatLauncher
                               phones={c.phones}
                               fallbackPhone={c.phone}
+                              contactId={c.id}
+                              conversationId={c.latestConversationId}
                               triggerLabel="Conversar"
                               onSelectPhone={(target) => handleStartChat(c.id, undefined, target)}
                             />
@@ -1929,6 +1943,8 @@ export function ContactsView() {
                   <ContactPhoneChatLauncher
                     phones={c.phones}
                     fallbackPhone={c.phone}
+                    contactId={c.id}
+                    conversationId={c.latestConversationId}
                     triggerLabel="Iniciar Chat"
                     className="flex-1 py-2 px-3 rounded-xl justify-center"
                     onSelectPhone={(target) => handleStartChat(c.id, undefined, target)}
@@ -2090,13 +2106,14 @@ export function ContactsView() {
                               </div>
                             </div>
                           </div>
-                          <button
-                            onClick={() => handleOpenFromSearch(conv.id)}
+                          <AppNavLink
+                            href={buildChatRoutePath(conv.id)}
+                            onNavigate={() => handleOpenFromSearch(conv.id)}
                             className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl bg-primary px-3.5 text-xs font-bold text-primary-foreground hover:opacity-90 transition cursor-pointer shadow-soft"
                           >
                             Abrir Atendimento
                             <ArrowRight className="h-3.5 w-3.5" />
-                          </button>
+                          </AppNavLink>
                         </div>
                         {/* Mensagens encontradas */}
                         <div className="divide-y divide-border/40">
@@ -3360,13 +3377,27 @@ export function ContactsView() {
                         )}
 
                         <div
-                          onClick={() => {
+                          onClick={(e) => {
+                            if ((e.target as HTMLElement | null)?.closest("a, button")) return;
+                            const dealHref = buildDealRoutePath(deal.id, { from: "crm" });
+                            if (handleModifiedNewTabClick(e, dealHref)) return;
                             setDealsDrawerContact(null);
                             navigate({
                               to: "/crm/deals/$dealId",
                               params: { dealId: deal.id },
                               search: { from: "crm" },
                             });
+                          }}
+                          onMouseDown={(e) => {
+                            if ((e.target as HTMLElement | null)?.closest("a, button")) return;
+                            handleMiddleClickMouseDown(
+                              e,
+                              buildDealRoutePath(deal.id, { from: "crm" }),
+                            );
+                          }}
+                          onAuxClick={(e) => {
+                            if ((e.target as HTMLElement | null)?.closest("a, button")) return;
+                            handleMiddleClickAuxOpen(e, buildDealRoutePath(deal.id, { from: "crm" }));
                           }}
                           className={`group rounded-2xl border bg-card p-3.5 shadow-xs transition cursor-pointer ${
                             isOpenDeal
@@ -3397,10 +3428,10 @@ export function ContactsView() {
                             </div>
 
                             <SystemTooltip content="Abrir ficha completa da negociação no CRM">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
+                              <AppNavLink
+                                href={buildDealRoutePath(deal.id, { from: "crm" })}
+                                stopPropagation
+                                onNavigate={() => {
                                   setDealsDrawerContact(null);
                                   navigate({
                                     to: "/crm/deals/$dealId",
@@ -3412,7 +3443,7 @@ export function ContactsView() {
                               >
                                 <span>Abrir CRM</span>
                                 <ExternalLink className="h-3 w-3" />
-                              </button>
+                              </AppNavLink>
                             </SystemTooltip>
                           </div>
 

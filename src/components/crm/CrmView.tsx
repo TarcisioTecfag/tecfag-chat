@@ -27,7 +27,13 @@ import {
   seedDealPreview,
   seedPipelinesCache,
 } from "@/lib/crm/deal-prefetch";
-import { getInitialTabFromUrl, useSyncModuleTabWithUrl } from "@/lib/app-routes";
+import {
+  getInitialTabFromUrl,
+  parseAppRoute,
+  readUrlSearchParam,
+  useSyncModuleTabWithUrl,
+  useSyncSearchParamWithState,
+} from "@/lib/app-routes";
 import {
   normalizePipelineMode,
   normalizeServiceConfig,
@@ -167,6 +173,8 @@ export function CrmView() {
   const [error, setError] = useState<string | null>(null);
   const [pipelines, setPipelines] = useState<any[]>(initialSnapshot.current?.pipelines || []);
   const [selectedPipelineId, setSelectedPipelineId] = useState<string>(() => {
+    const urlPipeline = readUrlSearchParam("pipeline");
+    if (urlPipeline) return urlPipeline;
     return initialSnapshot.current?.pipelineId || getSavedCrmPipelineId(tenant, currentOperatorId) || "";
   });
   const [deals, setDeals] = useState<DealCardData[]>(initialSnapshot.current?.deals || []);
@@ -181,8 +189,14 @@ export function CrmView() {
   // Painel de filtros
   const [isAdvancedFiltersOpen, setIsAdvancedFiltersOpen] = useState(false);
 
-  // Filtros Globais Compartilhados entre Kanban e Lista (persistidos em localStorage)
+  // Filtros Globais Compartilhados entre Kanban e Lista (URL explícita tem precedência sobre localStorage)
   const [viewMode, setViewMode] = useState<"kanban" | "list">(() => {
+    if (typeof window !== "undefined") {
+      const parsed = parseAppRoute(window.location.pathname);
+      if (parsed.viewId === "crm" && (parsed.tabId === "kanban" || parsed.tabId === "list")) {
+        return parsed.tabId;
+      }
+    }
     const savedMode = initialPrefs.current.viewMode;
     if (savedMode === "kanban" || savedMode === "list") {
       return savedMode;
@@ -204,7 +218,7 @@ export function CrmView() {
     allowedTabs: ["kanban", "list"] as const,
   });
 
-  // Troca de funil unificada com persistência imediata no localStorage
+  // Troca de funil unificada com persistência imediata no localStorage e URL (?pipeline=)
   const handlePipelineChange = useCallback(
     (newPipelineId: string) => {
       setSelectedPipelineId(newPipelineId);
@@ -213,6 +227,10 @@ export function CrmView() {
     },
     [tenant, currentOperatorId],
   );
+
+  useSyncSearchParamWithState("pipeline", selectedPipelineId || null, handlePipelineChange, {
+    clearWhenDefault: false,
+  });
 
   // Alternância ágil por setas (Left / Right): entre funis (quando houver múltiplos) ou entre Quadro / Lista
   const crmTabs: readonly string[] = useMemo(() => {

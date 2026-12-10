@@ -280,8 +280,14 @@ function StatCard({
   );
 }
 
-import { buildAppRoutePath, getInitialTabFromUrl, useSyncModuleTabWithUrl } from "@/lib/app-routes";
-import { MotionAppNavLink } from "@/components/ui/AppNavLink";
+import {
+  buildAppRoutePath,
+  buildChatRoutePath,
+  buildDealRoutePath,
+  getInitialTabFromUrl,
+  useSyncModuleTabWithUrl,
+} from "@/lib/app-routes";
+import { AppNavLink, MotionAppNavLink } from "@/components/ui/AppNavLink";
 
 const HOME_FILTER_TABS: readonly Filter[] = ["Todas", "Atrasadas", "Alta", "Hoje", "Concluídas"];
 
@@ -422,6 +428,16 @@ export function CommercialHomeView({
 
   const openDeal = (dealId: string) =>
     navigate({ to: "/crm/deals/$dealId", params: { dealId }, search: { from: "crm" } });
+
+  const buildItemChatHref = (item: {
+    dealId: string;
+    conversationId?: string | null;
+    contactId?: string | null;
+  }) => {
+    if (item.conversationId) return buildChatRoutePath(item.conversationId);
+    if (item.contactId) return buildChatRoutePath(`contact:${item.contactId}`);
+    return buildDealRoutePath(item.dealId, { from: "crm" });
+  };
 
   const openCrm = () => {
     setActiveView("crm");
@@ -1087,9 +1103,9 @@ export function CommercialHomeView({
 
                             <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
                               <div className="flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => {
+                                <AppNavLink
+                                  href={buildDealRoutePath(notif.dealId, { from: "crm" })}
+                                  onNavigate={() => {
                                     if (!isRead) void markNotificationsRead([notif.id], false);
                                     setIsNotificationsOpen(false);
                                     openDeal(notif.dealId);
@@ -1098,15 +1114,17 @@ export function CommercialHomeView({
                                 >
                                   <ExternalLink size={11} />
                                   Abrir CRM
-                                </button>
-                                <button
-                                  type="button"
+                                </AppNavLink>
+                                <AppNavLink
+                                  href={buildItemChatHref(notif)}
                                   disabled={startingChatKey === notif.id}
-                                  onClick={() => {
+                                  onNavigate={() => {
                                     if (!isRead) void markNotificationsRead([notif.id], false);
                                     void handleOpenChatForItem(notif);
                                   }}
-                                  className="inline-flex items-center gap-1 rounded-[4px] border border-border bg-card px-2 py-1 text-[10px] font-bold text-foreground hover:border-primary/40 hover:text-primary transition-colors cursor-pointer disabled:opacity-50"
+                                  className={`inline-flex items-center gap-1 rounded-[4px] border border-border bg-card px-2 py-1 text-[10px] font-bold text-foreground hover:border-primary/40 hover:text-primary transition-colors cursor-pointer ${
+                                    startingChatKey === notif.id ? "opacity-50 pointer-events-none" : ""
+                                  }`}
                                 >
                                   {startingChatKey === notif.id ? (
                                     <Loader2 size={11} className="animate-spin" />
@@ -1114,7 +1132,7 @@ export function CommercialHomeView({
                                     <MessageSquare size={11} />
                                   )}
                                   Chat
-                                </button>
+                                </AppNavLink>
                                 {!isDone && (
                                   <button
                                     type="button"
@@ -1232,7 +1250,8 @@ export function CommercialHomeView({
               )}
 
               {/* Botão Vermelho Oficial "Abrir CRM" */}
-              <motion.button
+              <MotionAppNavLink
+                href={buildAppRoutePath("crm", { tabId: "kanban" })}
                 data-tour="home.open-crm"
                 whileHover={{
                   scale: 1.04,
@@ -1241,12 +1260,12 @@ export function CommercialHomeView({
                 }}
                 whileTap={{ scale: 0.96 }}
                 transition={{ duration: 0.15 }}
-                onClick={openCrm}
+                onNavigate={openCrm}
                 className="flex items-center gap-1.5 sm:gap-2 bg-primary px-2.5 sm:px-3.5 py-2 text-xs font-bold text-primary-foreground hover:opacity-95 cursor-pointer rounded-[4px] shadow-sm transition-all whitespace-nowrap"
               >
                 <ExternalLink size={13} strokeWidth={2.4} />
                 Abrir CRM
-              </motion.button>
+              </MotionAppNavLink>
             </div>
           </div>
 
@@ -1745,15 +1764,16 @@ export function CommercialHomeView({
                                         </>
                                       )}
                                     </span>
-                                    <motion.button
+                                    <MotionAppNavLink
+                                      href={buildDealRoutePath(item.dealId, { from: "crm" })}
                                       whileHover={{ scale: 1.04, y: -1 }}
                                       whileTap={{ scale: 0.96 }}
-                                      onClick={() => openDeal(item.dealId)}
+                                      onNavigate={() => openDeal(item.dealId)}
                                       className="flex items-center gap-1.5 border border-border bg-card hover:border-primary/40 px-3 py-2 text-xs font-bold text-foreground cursor-pointer rounded-[4px] shadow-sm transition-all dark:border-zinc-700/80 dark:bg-zinc-900/60 dark:text-zinc-200"
                                     >
                                       <ExternalLink size={13} strokeWidth={2} />
                                       Abrir CRM
-                                    </motion.button>
+                                    </MotionAppNavLink>
                                   </>
                                 ) : (
                                   <>
@@ -1768,42 +1788,47 @@ export function CommercialHomeView({
                                       <Check size={14} strokeWidth={2.8} />
                                       Concluir
                                     </motion.button>
-                                    <motion.button
+                                    <MotionAppNavLink
+                                      href={buildDealRoutePath(item.dealId, { from: "crm" })}
                                       whileHover={{ scale: 1.04, y: -1 }}
                                       whileTap={{ scale: 0.96 }}
                                       transition={{ duration: 0.15 }}
-                                      onClick={() => openDeal(item.dealId)}
+                                      onNavigate={() => openDeal(item.dealId)}
                                       className="flex items-center gap-1.5 border border-border bg-card hover:border-primary/40 px-3 py-2 text-xs font-bold text-foreground cursor-pointer rounded-[4px] transition-all shadow-sm dark:border-zinc-700/80 dark:bg-zinc-900/60 dark:text-zinc-100"
                                     >
                                       <ExternalLink size={13} strokeWidth={2} />
                                       Abrir CRM
-                                    </motion.button>
+                                    </MotionAppNavLink>
                                     <SystemTooltip content="Abrir Chat">
-                                      <motion.button
+                                      <MotionAppNavLink
+                                        href={buildItemChatHref(item)}
                                         whileHover={{ scale: 1.04, y: -1 }}
                                         whileTap={{ scale: 0.96 }}
                                         transition={{ duration: 0.15 }}
                                         disabled={startingChatKey === item.id}
-                                        onClick={() => void handleOpenChatForItem(item)}
-                                        className="flex items-center gap-1.5 border border-border bg-card hover:border-primary/40 px-2.5 py-2 text-xs font-bold text-foreground cursor-pointer rounded-[4px] transition-all shadow-sm dark:border-zinc-700/80 dark:bg-zinc-900/60 dark:text-zinc-100 disabled:opacity-50"
+                                        onNavigate={() => void handleOpenChatForItem(item)}
+                                        className={`flex items-center gap-1.5 border border-border bg-card hover:border-primary/40 px-2.5 py-2 text-xs font-bold text-foreground cursor-pointer rounded-[4px] transition-all shadow-sm dark:border-zinc-700/80 dark:bg-zinc-900/60 dark:text-zinc-100 ${
+                                          startingChatKey === item.id ? "opacity-50 pointer-events-none" : ""
+                                        }`}
                                       >
                                         {startingChatKey === item.id ? (
                                           <Loader2 size={13} className="animate-spin" />
                                         ) : (
                                           <MessageSquare size={13} />
                                         )}
-                                      </motion.button>
+                                      </MotionAppNavLink>
                                     </SystemTooltip>
                                     <SystemTooltip content="Abrir Empresa">
-                                      <motion.button
+                                      <MotionAppNavLink
+                                        href={buildAppRoutePath("contacts", { tabId: "companies" })}
                                         whileHover={{ scale: 1.04, y: -1 }}
                                         whileTap={{ scale: 0.96 }}
                                         transition={{ duration: 0.15 }}
-                                        onClick={() => handleOpenCompany(item.accountId)}
+                                        onNavigate={() => handleOpenCompany(item.accountId)}
                                         className="flex items-center gap-1.5 border border-border bg-card hover:border-primary/40 px-2.5 py-2 text-xs font-bold text-foreground cursor-pointer rounded-[4px] transition-all shadow-sm dark:border-zinc-700/80 dark:bg-zinc-900/60 dark:text-zinc-100"
                                       >
                                         <Building2 size={13} />
-                                      </motion.button>
+                                      </MotionAppNavLink>
                                     </SystemTooltip>
                                   </>
                                 )}
@@ -1828,15 +1853,16 @@ export function CommercialHomeView({
                           ? "Assim que você concluir responsabilidades comerciais com evidência, elas aparecerão aqui."
                           : "A Gestão Comercial ainda não encaminhou diretrizes táticas para sua carteira hoje. Suas oportunidades em andamento continuam sincronizadas no CRM."}
                       </p>
-                      <motion.button
+                      <MotionAppNavLink
+                        href={buildAppRoutePath("crm", { tabId: "kanban" })}
                         whileHover={{ scale: 1.04, y: -1 }}
                         whileTap={{ scale: 0.96 }}
-                        onClick={openCrm}
+                        onNavigate={openCrm}
                         className="mt-4 flex items-center gap-2 bg-primary px-3.5 py-2 text-xs font-bold text-primary-foreground hover:opacity-90 cursor-pointer rounded-[4px] shadow-sm"
                       >
                         <ExternalLink size={13} />
                         Acessar Minhas Oportunidades no CRM
-                      </motion.button>
+                      </MotionAppNavLink>
                     </div>
                   )}
                 </div>
@@ -2050,14 +2076,15 @@ export function CommercialHomeView({
                                   })
                                 : ""}
                             </span>
-                            <motion.button
+                            <MotionAppNavLink
+                              href={buildDealRoutePath(deal.id, { from: "crm" })}
                               whileHover={{ x: 2 }}
                               whileTap={{ scale: 0.95 }}
-                              onClick={() => openDeal(deal.id)}
+                              onNavigate={() => openDeal(deal.id)}
                               className="inline-flex items-center gap-1 text-[10px] font-bold text-primary hover:underline cursor-pointer"
                             >
                               Abrir no CRM <ExternalLink size={10} />
-                            </motion.button>
+                            </MotionAppNavLink>
                           </div>
                         </motion.div>
                       ))}
@@ -2453,10 +2480,11 @@ export function CommercialHomeView({
                               </motion.button>
                             )}
 
-                            <motion.button
+                            <MotionAppNavLink
+                              href={buildDealRoutePath(item.dealId, { from: "crm" })}
                               whileHover={{ scale: 1.03 }}
                               whileTap={{ scale: 0.96 }}
-                              onClick={() => {
+                              onNavigate={() => {
                                 setIsAgendaModalOpen(false);
                                 openDeal(item.dealId);
                               }}
@@ -2464,14 +2492,17 @@ export function CommercialHomeView({
                             >
                               <ExternalLink size={13} />
                               Abrir CRM
-                            </motion.button>
+                            </MotionAppNavLink>
 
-                            <motion.button
+                            <MotionAppNavLink
+                              href={buildItemChatHref(item)}
                               whileHover={{ scale: 1.03 }}
                               whileTap={{ scale: 0.96 }}
                               disabled={startingChatKey === item.id}
-                              onClick={() => void handleOpenChatForItem(item)}
-                              className="inline-flex items-center gap-1.5 rounded-[4px] border border-border bg-card px-3 py-1.5 text-xs font-bold text-foreground hover:border-primary/50 hover:text-primary transition-all cursor-pointer dark:border-zinc-700 dark:bg-zinc-900 disabled:opacity-50"
+                              onNavigate={() => void handleOpenChatForItem(item)}
+                              className={`inline-flex items-center gap-1.5 rounded-[4px] border border-border bg-card px-3 py-1.5 text-xs font-bold text-foreground hover:border-primary/50 hover:text-primary transition-all cursor-pointer dark:border-zinc-700 dark:bg-zinc-900 ${
+                                startingChatKey === item.id ? "opacity-50 pointer-events-none" : ""
+                              }`}
                             >
                               {startingChatKey === item.id ? (
                                 <Loader2 size={13} className="animate-spin" />
@@ -2479,12 +2510,13 @@ export function CommercialHomeView({
                                 <MessageSquare size={13} />
                               )}
                               Abrir Chat
-                            </motion.button>
+                            </MotionAppNavLink>
 
-                            <motion.button
+                            <MotionAppNavLink
+                              href={buildAppRoutePath("contacts", { tabId: "companies" })}
                               whileHover={{ scale: 1.03 }}
                               whileTap={{ scale: 0.96 }}
-                              onClick={() => {
+                              onNavigate={() => {
                                 setIsAgendaModalOpen(false);
                                 handleOpenCompany(item.accountId);
                               }}
@@ -2492,7 +2524,7 @@ export function CommercialHomeView({
                             >
                               <Building2 size={13} />
                               Abrir Empresa
-                            </motion.button>
+                            </MotionAppNavLink>
                           </div>
                         </div>
                       </motion.div>

@@ -2,6 +2,8 @@ import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useChat } from "@/hooks/useChatState";
 import { SystemTooltip } from "@/components/ui/tooltip";
+import { AppNavLink } from "@/components/ui/AppNavLink";
+import { buildChatRoutePath, buildDealRoutePath } from "@/lib/app-routes";
 import {
   Select,
   SelectContent,
@@ -1668,26 +1670,26 @@ export function ContactsAnalyticsTab({
                         <div className="inline-flex items-center justify-end gap-1.5">
                           {client.conversationId && (
                             <SystemTooltip content="Abrir conversa no módulo de Chat">
-                              <button
-                                type="button"
-                                onClick={() => handleOpenChat(client.conversationId)}
+                              <AppNavLink
+                                href={buildChatRoutePath(client.conversationId)}
+                                onNavigate={() => handleOpenChat(client.conversationId)}
                                 className="h-7 px-2.5 rounded-lg border border-border bg-card hover:border-primary/40 hover:text-primary text-[10px] font-bold text-foreground inline-flex items-center gap-1 transition cursor-pointer"
                               >
                                 <MessageSquare className="h-3 w-3" />
                                 Chat
-                              </button>
+                              </AppNavLink>
                             </SystemTooltip>
                           )}
                           {client.primaryDealId && (
                             <SystemTooltip content="Abrir ficha da negociação no CRM">
-                              <button
-                                type="button"
-                                onClick={() => handleOpenDeal(client.primaryDealId)}
+                              <AppNavLink
+                                href={buildDealRoutePath(client.primaryDealId, { from: "crm" })}
+                                onNavigate={() => handleOpenDeal(client.primaryDealId)}
                                 className="h-7 px-2.5 rounded-lg border border-border bg-card hover:border-primary/40 hover:text-primary text-[10px] font-bold text-foreground inline-flex items-center gap-1 transition cursor-pointer"
                               >
                                 <Briefcase className="h-3 w-3" />
                                 CRM
-                              </button>
+                              </AppNavLink>
                             </SystemTooltip>
                           )}
                         </div>

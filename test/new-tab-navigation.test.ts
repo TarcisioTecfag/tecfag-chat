@@ -2,11 +2,15 @@ import { describe, expect, test } from "bun:test";
 import {
   buildAppRoutePath,
   buildChatQueuePath,
+  buildChatRoutePath,
+  buildDealRoutePath,
+  buildUrlWithSearchParams,
   CHAT_QUEUE_SLUGS,
   isOpenInNewTabModifier,
   MODULE_ROUTE_SPECS,
   parseAppRoute,
   parseChatQueueFromSearch,
+  readUrlSearchParam,
 } from "../src/lib/app-routes";
 import { tryAcquireCrossTabSoundSlot } from "../src/lib/sound-notifications";
 import type { ViewId } from "../src/lib/rbac";
@@ -88,5 +92,77 @@ describe("New-tab navigation helpers (Ctrl+Click & Middle-Click)", () => {
     expect(tryAcquireCrossTabSoundSlot(11_199, fakeStorage)).toBe(false);
     // Após 1200ms a nova notificação pode tocar normalmente
     expect(tryAcquireCrossTabSoundSlot(11_201, fakeStorage)).toBe(true);
+  });
+
+  test("buildChatRoutePath and buildDealRoutePath build canonical deep links", () => {
+    expect(buildChatRoutePath("conv_123")).toBe("/chat/conv_123");
+    expect(buildChatRoutePath("contact:ct_42")).toBe("/chat/contact%3Act_42");
+    expect(buildChatRoutePath("5511999998888")).toBe("/chat/5511999998888");
+    expect(buildChatRoutePath("  ")).toBe("/chat");
+    expect(buildChatRoutePath(null)).toBe("/chat");
+
+    expect(buildDealRoutePath("deal_99")).toBe("/crm/deals/deal_99");
+    expect(buildDealRoutePath("deal_99", { from: "chat" })).toBe("/crm/deals/deal_99?from=chat");
+    expect(buildDealRoutePath("deal_99", { from: "crm", tab: "conversations" })).toBe(
+      "/crm/deals/deal_99?from=crm&tab=conversations",
+    );
+    expect(buildDealRoutePath("deal_99", { from: "tasks" })).toBe("/crm/deals/deal_99?from=tasks");
+    expect(buildDealRoutePath("deal_99", { from: "contacts" })).toBe(
+      "/crm/deals/deal_99?from=contacts",
+    );
+    expect(buildDealRoutePath("deal_99", { tab: "files" })).toBe("/crm/deals/deal_99?tab=files");
+    expect(buildDealRoutePath("")).toBe("/negociacoes/quadro");
+  });
+
+  test("buildUrlWithSearchParams and readUrlSearchParam preserve and validate query params", () => {
+    const pipelineUrl = buildUrlWithSearchParams(
+      buildAppRoutePath("crm", { tabId: "kanban" }),
+      { pipeline: "pipe_maquinas" },
+    );
+    expect(pipelineUrl).toBe("/negociacoes/quadro?pipeline=pipe_maquinas");
+    expect(parseAppRoute(pipelineUrl).viewId).toBe("crm");
+    expect(parseAppRoute(pipelineUrl).tabId).toBe("kanban");
+    expect(readUrlSearchParam("pipeline", { search: "?pipeline=pipe_maquinas" })).toBe(
+      "pipe_maquinas",
+    );
+
+    // Preserva parâmetros existentes e remove apenas os marcados com null
+    const updated = buildUrlWithSearchParams(
+      "/monitorar/auditoria-mkt",
+      { subtab: "settings", section: "depara", job: null },
+      "?subtab=overview&job=old_job&keep=1",
+    );
+    expect(updated).toBe("/monitorar/auditoria-mkt?subtab=settings&keep=1&section=depara");
+
+    // Validação com allowed + fallback para sub-abas
+    const allowedSubtabs = ["sla", "maturity", "tv", "taxonomy"] as const;
+    expect(
+      readUrlSearchParam("subtab", {
+        allowed: allowedSubtabs,
+        fallback: "sla",
+        search: "?subtab=tv",
+      }),
+    ).toBe("tv");
+    expect(
+      readUrlSearchParam("subtab", {
+        allowed: allowedSubtabs,
+        fallback: "sla",
+        search: "?subtab=invalid",
+      }),
+    ).toBe("sla");
+
+    // Deep-link SDR/Site com view=live e conversationId
+    const sdrLiveUrl = buildUrlWithSearchParams(buildAppRoutePath("valentina", { tabId: "sdr" }), {
+      view: "live",
+      conversationId: "conv_abc",
+    });
+    expect(sdrLiveUrl).toBe("/ia/sdr?view=live&conversationId=conv_abc");
+    expect(parseAppRoute(sdrLiveUrl)).toEqual({
+      isAppShell: true,
+      isRoot: false,
+      viewId: "valentina",
+      tabId: "sdr",
+      extraParam: undefined,
+    });
   });
 });

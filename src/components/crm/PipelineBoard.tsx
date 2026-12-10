@@ -663,9 +663,9 @@ export const PipelineBoard = React.memo(function PipelineBoard({
     if (e.button !== 0 && !isMiddleClick) return;
     const target = e.target as HTMLElement;
 
-    // Com clique esquerdo, ignora se clicou em um card ou elemento interativo (botão do meio permite pan em qualquer lugar)
+    // Ignora pan ao clicar em cards ou elementos interativos — inclusive com o botão do meio (scroll)
+    // para que clique do meio em cards e links abra nativamente em nova guia sem conflitar com o pan horizontal.
     if (
-      !isMiddleClick &&
       target.closest(
         '[data-deal-card], button, a, input, select, textarea, [role="button"], [data-no-pan]'
       )

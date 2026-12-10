@@ -19,6 +19,8 @@ import {
 } from "@/components/ui/dialog";
 import { DealStatusBadge } from "./deal-status-config";
 import { getVigosPhoneLink } from "@/lib/utils";
+import { AppNavLink } from "@/components/ui/AppNavLink";
+import { buildDealRoutePath } from "@/lib/app-routes";
 
 type DealResult = {
   id: string;
@@ -339,17 +341,42 @@ export function CrmSearchModal({
                                 ]
                                   .filter(Boolean)
                                   .join(" · ");
+                        if (key === "deals") {
+                          return (
+                            <AppNavLink
+                              key={item.id}
+                              href={buildDealRoutePath(item.id, { from: "crm" })}
+                              className="flex w-full items-start gap-2 rounded-lg px-2 py-2 text-left hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer"
+                              onNavigate={() => onOpenDeal(item.id)}
+                            >
+                              <Icon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+                              <span className="min-w-0 flex-1">
+                                <span className="block text-sm font-semibold text-foreground">
+                                  <Highlight text={name} query={trimmedQuery} />
+                                </span>
+                                {subtitle && (
+                                  <span className="block truncate text-xs text-muted-foreground">
+                                    {subtitle}
+                                  </span>
+                                )}
+                              </span>
+                              <DealStatusBadge
+                                status={(item as DealResult).status}
+                                size="sm"
+                                className="shrink-0"
+                              />
+                            </AppNavLink>
+                          );
+                        }
                         return (
                           <button
                             key={item.id}
                             type="button"
-                            className="flex w-full items-start gap-2 rounded-lg px-2 py-2 text-left hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                            className="flex w-full items-start gap-2 rounded-lg px-2 py-2 text-left hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer"
                             onClick={() =>
-                              key === "deals"
-                                ? onOpenDeal(item.id)
-                                : key === "companies"
-                                  ? onOpenCompany(item.id)
-                                  : setSelectedContact(item as ContactResult)
+                              key === "companies"
+                                ? onOpenCompany(item.id)
+                                : setSelectedContact(item as ContactResult)
                             }
                           >
                             <Icon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
@@ -363,13 +390,6 @@ export function CrmSearchModal({
                                 </span>
                               )}
                             </span>
-                            {key === "deals" && (
-                              <DealStatusBadge
-                                status={(item as DealResult).status}
-                                size="sm"
-                                className="shrink-0"
-                              />
-                            )}
                           </button>
                         );
                       })}

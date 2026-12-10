@@ -16,6 +16,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { SystemTooltip } from "@/components/ui/tooltip";
+import { AppNavLink } from "@/components/ui/AppNavLink";
+import { buildAppRoutePath, buildUrlWithSearchParams } from "@/lib/app-routes";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
   Select,
@@ -227,14 +229,17 @@ export function AttributionAndDeparaSubtab({
         </div>
 
         <SystemTooltip content="Ir para a aba Configurações para editar janelas de tempo, auto-merge, simulador e tabela De-Para">
-          <button
-            type="button"
-            onClick={onOpenSettings}
+          <AppNavLink
+            href={buildUrlWithSearchParams(
+              buildAppRoutePath("monitor", { tabId: "marketing_audit" }),
+              { subtab: "settings", section: "attribution_depara" },
+            )}
+            onNavigate={onOpenSettings}
             className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl border border-border bg-muted/30 hover:bg-muted text-xs font-bold text-foreground transition cursor-pointer shrink-0"
           >
             <Settings2 className="h-3.5 w-3.5 text-primary" />
             <span>Configurar Regras &amp; De-Para</span>
-          </button>
+          </AppNavLink>
         </SystemTooltip>
       </div>
 

@@ -33,6 +33,8 @@ import {
   Megaphone,
 } from "lucide-react";
 import { SystemTooltip } from "@/components/ui/tooltip";
+import { AppNavLink } from "@/components/ui/AppNavLink";
+import { buildChatRoutePath, buildDealRoutePath } from "@/lib/app-routes";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { AiAvatar } from "@/components/ui/AiAvatar";
 import { stripNotificationEmojis } from "@/lib/format-notification-text";
@@ -1618,9 +1620,9 @@ function ChatMessageBubbleComponent({
 
                     <div className="flex items-center gap-1.5 flex-wrap">
                       {onOpenWarningChat && m.warningMetadata?.clientId && (
-                        <button
-                          type="button"
-                          onClick={() =>
+                        <AppNavLink
+                          href={buildChatRoutePath(m.warningMetadata.clientId)}
+                          onNavigate={() =>
                             onOpenWarningChat(
                               m.warningMetadata!.clientId,
                               m.warningMetadata!.clientName || undefined,
@@ -1630,12 +1632,12 @@ function ChatMessageBubbleComponent({
                         >
                           <span>Abrir Conversa</span>
                           <ArrowRight className="h-3 w-3" />
-                        </button>
+                        </AppNavLink>
                       )}
                       {m.warningMetadata?.dealId && (
-                        <button
-                          type="button"
-                          onClick={() =>
+                        <AppNavLink
+                          href={buildDealRoutePath(m.warningMetadata.dealId, { from: "crm" })}
+                          onNavigate={() =>
                             navigate({
                               to: "/crm/deals/$dealId",
                               params: { dealId: m.warningMetadata!.dealId! },
@@ -1646,7 +1648,7 @@ function ChatMessageBubbleComponent({
                         >
                           <Briefcase className="h-3 w-3 text-primary" />
                           <span>Ver Negociação</span>
-                        </button>
+                        </AppNavLink>
                       )}
                       {m.warningMetadata?.acknowledgedAt ? (
                         <span className="inline-flex items-center gap-1 py-1.5 px-2.5 rounded-lg bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 text-[10px] font-bold">
@@ -1765,9 +1767,9 @@ function ChatMessageBubbleComponent({
                     <div className="mt-1 flex items-center gap-1.5">
                       {onOpenWarningChat &&
                         (m.warningMetadata.clientId || m.warningMetadata.clientName) && (
-                          <button
-                            type="button"
-                            onClick={() =>
+                          <AppNavLink
+                            href={buildChatRoutePath(m.warningMetadata.clientId)}
+                            onNavigate={() =>
                               onOpenWarningChat(
                                 m.warningMetadata!.clientId,
                                 m.warningMetadata!.clientName,
@@ -1777,12 +1779,12 @@ function ChatMessageBubbleComponent({
                           >
                             <span>Abrir Atendimento</span>
                             <ArrowRight className="h-3 w-3" />
-                          </button>
+                          </AppNavLink>
                         )}
                       {m.warningMetadata.dealId && (
-                        <button
-                          type="button"
-                          onClick={() =>
+                        <AppNavLink
+                          href={buildDealRoutePath(m.warningMetadata.dealId, { from: "crm" })}
+                          onNavigate={() =>
                             navigate({
                               to: "/crm/deals/$dealId",
                               params: { dealId: m.warningMetadata!.dealId! },
@@ -1793,7 +1795,7 @@ function ChatMessageBubbleComponent({
                         >
                           <Briefcase className="h-3 w-3 text-primary" />
                           <span>Ver Negociação</span>
-                        </button>
+                        </AppNavLink>
                       )}
                     </div>
                   </div>
@@ -2052,9 +2054,9 @@ function ChatMessageBubbleComponent({
                                     )}
                                     {deal.conversationId && onOpenWarningChat && (
                                       <SystemTooltip content="Abrir conversa no WhatsApp">
-                                        <button
-                                          type="button"
-                                          onClick={() =>
+                                        <AppNavLink
+                                          href={buildChatRoutePath(deal.conversationId)}
+                                          onNavigate={() =>
                                             onOpenWarningChat(
                                               deal.conversationId!,
                                               deal.contactName || deal.accountName || deal.title
@@ -2063,12 +2065,12 @@ function ChatMessageBubbleComponent({
                                           className="grid h-7 w-7 place-items-center rounded-lg bg-primary/12 hover:bg-primary text-primary hover:text-primary-foreground border border-primary/25 transition cursor-pointer"
                                         >
                                           <MessageSquare className="h-3.5 w-3.5" />
-                                        </button>
+                                        </AppNavLink>
                                       </SystemTooltip>
                                     )}
-                                    <button
-                                      type="button"
-                                      onClick={() =>
+                                    <AppNavLink
+                                      href={buildDealRoutePath(deal.dealId, { from: "crm" })}
+                                      onNavigate={() =>
                                         navigate({
                                           to: "/crm/deals/$dealId",
                                           params: { dealId: deal.dealId },
@@ -2079,7 +2081,7 @@ function ChatMessageBubbleComponent({
                                     >
                                       <span>Abrir CRM</span>
                                       <ArrowRight className="h-3 w-3" />
-                                    </button>
+                                    </AppNavLink>
                                   </div>
                                 </div>
                               );
@@ -2144,14 +2146,14 @@ function ChatMessageBubbleComponent({
                                   )}
                                 </div>
                                 {onOpenWarningChat && conv.clientId && (
-                                  <button
-                                    type="button"
-                                    onClick={() => onOpenWarningChat(conv.clientId)}
+                                  <AppNavLink
+                                    href={buildChatRoutePath(conv.clientId)}
+                                    onNavigate={() => onOpenWarningChat(conv.clientId)}
                                     className="shrink-0 flex items-center gap-1 py-1.5 px-2.5 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-[10px] font-bold shadow-soft transition cursor-pointer border-none"
                                   >
                                     <span>Abrir</span>
                                     <ArrowRight className="h-3 w-3" />
-                                  </button>
+                                  </AppNavLink>
                                 )}
                               </div>
                             ))}

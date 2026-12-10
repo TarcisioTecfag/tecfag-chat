@@ -38,7 +38,14 @@ import {
 } from "@/hooks/useGestaoScope";
 import { GestaoScopeBar } from "@/components/chat/GestaoScopeBar";
 import { readGestaoClientCache, writeGestaoClientCache } from "@/lib/gestao-client-cache";
-import { buildAppRoutePath, getInitialTabFromUrl, useSyncModuleTabWithUrl } from "@/lib/app-routes";
+import {
+  buildAppRoutePath,
+  buildUrlWithSearchParams,
+  getInitialTabFromUrl,
+  readUrlSearchParam,
+  useSyncModuleTabWithUrl,
+  useSyncSearchParamWithState,
+} from "@/lib/app-routes";
 import { AppNavLink } from "@/components/ui/AppNavLink";
 import { useEnhancedAvatarSrc } from "@/lib/avatar-image";
 import { getAiPersona } from "@/lib/ai-persona";
@@ -3626,7 +3633,19 @@ export function AnalyticsView() {
     allowedTabs: allowedTabIds,
   });
 
-  const [costViewMode, setCostViewMode] = useState<"ai" | "meta">("ai");
+  const COST_VIEW_MODES: readonly ("ai" | "meta")[] = ["ai", "meta"];
+  const [costViewMode, setCostViewMode] = useState<"ai" | "meta">(
+    () =>
+      readUrlSearchParam<"ai" | "meta">("cost", {
+        allowed: COST_VIEW_MODES,
+        fallback: "ai",
+      }) || "ai",
+  );
+  useSyncSearchParamWithState<"ai" | "meta">("cost", costViewMode, setCostViewMode, {
+    defaultValue: "ai",
+    allowed: COST_VIEW_MODES,
+    enabled: activeTab === "costs",
+  });
 
   useEffect(() => {
     if (!allowedTabs.some((t) => t.id === activeTab)) {
@@ -3952,9 +3971,11 @@ export function AnalyticsView() {
               }
               side="bottom"
             >
-              <button
-                type="button"
-                onClick={() => setCostViewMode((prev) => (prev === "ai" ? "meta" : "ai"))}
+              <AppNavLink
+                href={buildUrlWithSearchParams(buildAppRoutePath("analytics", { tabId: "costs" }), {
+                  cost: costViewMode === "ai" ? "meta" : null,
+                })}
+                onNavigate={() => setCostViewMode((prev) => (prev === "ai" ? "meta" : "ai"))}
                 aria-label={
                   costViewMode === "meta"
                     ? "Alternar para Custos de I.A. (Vertex AI)"
@@ -3970,7 +3991,7 @@ export function AnalyticsView() {
                 <span className="hidden sm:inline text-[11px]">
                   {costViewMode === "meta" ? "Meta Oficial API" : "Custos Meta API"}
                 </span>
-              </button>
+              </AppNavLink>
             </SystemTooltip>
           )}
           <SystemTooltip content="Atualizar agora" side="bottom">
@@ -4045,6 +4066,11 @@ export function AnalyticsView() {
                 overview={scopedOverviewForAnalytics}
                 alerts={alerts}
                 audits={audits}
+                tabHrefResolver={(tab) =>
+                  buildAppRoutePath("analytics", {
+                    tabId: tab === "audits" ? "reports" : "sla",
+                  })
+                }
                 onSwitchTab={(tab) => {
                   if (tab === "audits") setActiveTab("reports");
                   else if (tab === "alerts") setActiveTab("sla");

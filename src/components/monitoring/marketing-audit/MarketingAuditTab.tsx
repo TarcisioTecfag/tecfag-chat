@@ -19,6 +19,13 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { getAiPersona } from "@/lib/ai-persona";
 import { SystemTooltip } from "@/components/ui/tooltip";
 import { Switch } from "@/components/ui/switch";
+import { AppNavLink } from "@/components/ui/AppNavLink";
+import {
+  buildAppRoutePath,
+  buildUrlWithSearchParams,
+  readUrlSearchParam,
+  useSyncSearchParamWithState,
+} from "@/lib/app-routes";
 import { OverviewAndQueueSubtab } from "./OverviewAndQueueSubtab";
 import { AttributionAndDeparaSubtab } from "./AttributionAndDeparaSubtab";
 import { CwrClassificationSubtab } from "./CwrClassificationSubtab";
@@ -40,11 +47,60 @@ export function MarketingAuditTab() {
   const persona = useMemo(() => (tenant ? getAiPersona(tenant) : null), [tenant]);
   const aiPersonaName = persona?.name || "Assistente IA";
 
-  const [activeSubtab, setActiveSubtab] = useState<MarketingAuditSubtabId>("overview");
-  const [settingsSection, setSettingsSection] =
-    useState<MarketingAuditSettingsSectionId>("general");
-  const [backfillPreferredType, setBackfillPreferredType] =
-    useState<BackfillJobType>("cwr_classification");
+  const MARKETING_AUDIT_SUBTABS: readonly MarketingAuditSubtabId[] = [
+    "overview",
+    "attribution",
+    "classification",
+    "backfill",
+    "settings",
+  ];
+  const MARKETING_AUDIT_SETTINGS_SECTIONS: readonly MarketingAuditSettingsSectionId[] = [
+    "general",
+    "attribution_depara",
+    "cwr_triggers",
+    "integrations",
+  ];
+  const MARKETING_AUDIT_BACKFILL_TYPES: readonly BackfillJobType[] = [
+    "cwr_classification",
+    "rd_wa_attribution",
+  ];
+
+  const [activeSubtab, setActiveSubtab] = useState<MarketingAuditSubtabId>(
+    () =>
+      readUrlSearchParam<MarketingAuditSubtabId>("subtab", {
+        allowed: MARKETING_AUDIT_SUBTABS,
+        fallback: "overview",
+      }) || "overview",
+  );
+  const [settingsSection, setSettingsSection] = useState<MarketingAuditSettingsSectionId>(
+    () =>
+      readUrlSearchParam<MarketingAuditSettingsSectionId>("section", {
+        allowed: MARKETING_AUDIT_SETTINGS_SECTIONS,
+        fallback: "general",
+      }) || "general",
+  );
+  const [backfillPreferredType, setBackfillPreferredType] = useState<BackfillJobType>(
+    () =>
+      readUrlSearchParam<BackfillJobType>("job", {
+        allowed: MARKETING_AUDIT_BACKFILL_TYPES,
+        fallback: "cwr_classification",
+      }) || "cwr_classification",
+  );
+
+  useSyncSearchParamWithState<MarketingAuditSubtabId>("subtab", activeSubtab, setActiveSubtab, {
+    defaultValue: "overview",
+    allowed: MARKETING_AUDIT_SUBTABS,
+  });
+  useSyncSearchParamWithState<MarketingAuditSettingsSectionId>(
+    "section",
+    activeSubtab === "settings" ? settingsSection : null,
+    setSettingsSection,
+    {
+      defaultValue: "general",
+      allowed: MARKETING_AUDIT_SETTINGS_SECTIONS,
+      enabled: activeSubtab === "settings",
+    },
+  );
 
   const [overview, setOverview] = useState<MarketingAuditOverviewResponse | null>(null);
   const [settingsBundle, setSettingsBundle] = useState<MarketingAuditSettingsResponse | null>(null);
@@ -426,9 +482,12 @@ export function MarketingAuditTab() {
           const active = activeSubtab === tab.id;
           return (
             <SystemTooltip key={tab.id} content={tab.tooltip}>
-              <button
-                type="button"
-                onClick={() => setActiveSubtab(tab.id)}
+              <AppNavLink
+                href={buildUrlWithSearchParams(
+                  buildAppRoutePath("monitor", { tabId: "marketing_audit" }),
+                  { subtab: tab.id === "overview" ? null : tab.id },
+                )}
+                onNavigate={() => setActiveSubtab(tab.id)}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition shrink-0 whitespace-nowrap cursor-pointer ${
                   active
                     ? "bg-primary text-primary-foreground shadow-soft font-bold"
@@ -450,7 +509,7 @@ export function MarketingAuditTab() {
                     {tab.badge}
                   </span>
                 )}
-              </button>
+              </AppNavLink>
             </SystemTooltip>
           );
         })}

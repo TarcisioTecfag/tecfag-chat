@@ -12,6 +12,8 @@ import {
   Tag,
 } from "lucide-react";
 import { SystemTooltip } from "@/components/ui/tooltip";
+import { AppNavLink } from "@/components/ui/AppNavLink";
+import { buildAppRoutePath, buildUrlWithSearchParams } from "@/lib/app-routes";
 import {
   formatBrlFromUsd,
   formatUsd,
@@ -89,11 +91,13 @@ export function OverviewAndQueueSubtab({
     },
   ];
 
+  const mktBase = buildAppRoutePath("monitor", { tabId: "marketing_audit" });
   const guideSteps: Array<{
     title: string;
     owner: string;
     description: string;
     icon: React.ElementType;
+    href: string;
     onClick: () => void;
     tooltip: string;
   }> = [
@@ -103,6 +107,7 @@ export function OverviewAndQueueSubtab({
       description:
         "Confere origem e campanha dos leads, acompanha unificações de contatos duplicados e revisa casos ambíguos.",
       icon: GitMerge,
+      href: buildUrlWithSearchParams(mktBase, { subtab: "attribution" }),
       onClick: () => onNavigateSubtab("attribution"),
       tooltip: "Abrir a visão dedicada de Campanhas & Duplicidades",
     },
@@ -111,6 +116,7 @@ export function OverviewAndQueueSubtab({
       owner: "Classificação Funil CWR",
       description: `Acompanha a linha comercial e a máquina de interesse definidas pelo ${aiPersonaName} e pelos 4 gatilhos.`,
       icon: Sparkles,
+      href: buildUrlWithSearchParams(mktBase, { subtab: "classification" }),
       onClick: () => onNavigateSubtab("classification"),
       tooltip: "Abrir a visão dedicada de Semi × Personnalité",
     },
@@ -120,6 +126,7 @@ export function OverviewAndQueueSubtab({
       description:
         "Roda simulação sem alterar nada e preenche retroativamente cards antigos sem campanha ou sem classificação.",
       icon: History,
+      href: buildUrlWithSearchParams(mktBase, { subtab: "backfill", job: "cwr_classification" }),
       onClick: () => onNavigateBackfill("cwr_classification"),
       tooltip: "Abrir o preenchimento retroativo de cards antigos",
     },
@@ -129,6 +136,7 @@ export function OverviewAndQueueSubtab({
       description:
         "Centraliza janelas de tempo, tabela De-Para de frases, os 4 gatilhos automáticos e integrações (API/Webhook/MCP).",
       icon: Settings2,
+      href: buildUrlWithSearchParams(mktBase, { subtab: "settings" }),
       onClick: () => onNavigateSettings("general"),
       tooltip: "Abrir a aba dedicada de Configurações",
     },
@@ -158,9 +166,9 @@ export function OverviewAndQueueSubtab({
             const Icon = step.icon;
             return (
               <SystemTooltip key={step.title} content={step.tooltip}>
-                <button
-                  type="button"
-                  onClick={step.onClick}
+                <AppNavLink
+                  href={step.href}
+                  onNavigate={step.onClick}
                   className="text-left rounded-xl border border-border bg-muted/20 hover:bg-muted/45 hover:border-primary/35 p-3 transition cursor-pointer flex flex-col justify-between gap-2 group"
                 >
                   <div className="space-y-1">
@@ -178,7 +186,7 @@ export function OverviewAndQueueSubtab({
                   <p className="text-[11px] text-muted-foreground leading-relaxed">
                     {step.description}
                   </p>
-                </button>
+                </AppNavLink>
               </SystemTooltip>
             );
           })}
@@ -210,14 +218,14 @@ export function OverviewAndQueueSubtab({
 
             {pendingAttr > 0 ? (
               <SystemTooltip content="Há correspondências ambíguas aguardando sua decisão na aba Campanhas & Duplicidades">
-                <button
-                  type="button"
-                  onClick={() => onNavigateSubtab("attribution")}
+                <AppNavLink
+                  href={buildUrlWithSearchParams(mktBase, { subtab: "attribution" })}
+                  onNavigate={() => onNavigateSubtab("attribution")}
                   className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-warning/15 text-warning border border-warning/35 text-[10px] font-extrabold cursor-pointer hover:bg-warning/20 transition"
                 >
                   <ShieldAlert className="h-3 w-3" />
                   <span>{pendingAttr} pendente(s)</span>
-                </button>
+                </AppNavLink>
               </SystemTooltip>
             ) : (
               <SystemTooltip content="Nenhuma pendência de revisão nesta frente">
@@ -297,25 +305,25 @@ export function OverviewAndQueueSubtab({
 
           <div className="px-4 py-3 border-t border-line bg-muted/15 flex flex-wrap items-center justify-between gap-2">
             <SystemTooltip content="Ajustar janelas de tempo, auto-merge, simulador e tabela De-Para">
-              <button
-                type="button"
-                onClick={() => onNavigateSettings("attribution_depara")}
+              <AppNavLink
+                href={buildUrlWithSearchParams(mktBase, { subtab: "settings", section: "attribution_depara" })}
+                onNavigate={() => onNavigateSettings("attribution_depara")}
                 className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl border border-border bg-card hover:bg-muted text-xs font-bold text-foreground transition cursor-pointer"
               >
                 <Settings2 className="h-3.5 w-3.5 text-muted-foreground" />
                 <span>Regras &amp; De-Para</span>
-              </button>
+              </AppNavLink>
             </SystemTooltip>
 
             <SystemTooltip content="Abrir fila de revisão e histórico completo de Campanhas & Duplicidades">
-              <button
-                type="button"
-                onClick={() => onNavigateSubtab("attribution")}
+              <AppNavLink
+                href={buildUrlWithSearchParams(mktBase, { subtab: "attribution" })}
+                onNavigate={() => onNavigateSubtab("attribution")}
                 className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold transition cursor-pointer"
               >
                 <span>Abrir Campanhas &amp; Duplicidades</span>
                 <ArrowRight className="h-3.5 w-3.5" />
-              </button>
+              </AppNavLink>
             </SystemTooltip>
           </div>
         </div>
@@ -342,14 +350,14 @@ export function OverviewAndQueueSubtab({
 
             {pendingCwr > 0 ? (
               <SystemTooltip content="Há classificações com confiança abaixo do mínimo aguardando validação">
-                <button
-                  type="button"
-                  onClick={() => onNavigateSubtab("classification")}
+                <AppNavLink
+                  href={buildUrlWithSearchParams(mktBase, { subtab: "classification" })}
+                  onNavigate={() => onNavigateSubtab("classification")}
                   className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-warning/15 text-warning border border-warning/35 text-[10px] font-extrabold cursor-pointer hover:bg-warning/20 transition"
                 >
                   <ShieldAlert className="h-3 w-3" />
                   <span>{pendingCwr} pendente(s)</span>
-                </button>
+                </AppNavLink>
               </SystemTooltip>
             ) : (
               <SystemTooltip content="Nenhuma revisão de classificação pendente">
@@ -457,25 +465,25 @@ export function OverviewAndQueueSubtab({
 
           <div className="px-4 py-3 border-t border-line bg-muted/15 flex flex-wrap items-center justify-between gap-2">
             <SystemTooltip content="Ajustar confiança mínima e ligar/desligar os 4 gatilhos pós-transferência">
-              <button
-                type="button"
-                onClick={() => onNavigateSettings("cwr_triggers")}
+              <AppNavLink
+                href={buildUrlWithSearchParams(mktBase, { subtab: "settings", section: "cwr_triggers" })}
+                onNavigate={() => onNavigateSettings("cwr_triggers")}
                 className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl border border-border bg-card hover:bg-muted text-xs font-bold text-foreground transition cursor-pointer"
               >
                 <Settings2 className="h-3.5 w-3.5 text-muted-foreground" />
                 <span>Gatilhos &amp; Confiança</span>
-              </button>
+              </AppNavLink>
             </SystemTooltip>
 
             <SystemTooltip content="Abrir fila de revisão, distribuição e histórico completo do Funil CWR">
-              <button
-                type="button"
-                onClick={() => onNavigateSubtab("classification")}
+              <AppNavLink
+                href={buildUrlWithSearchParams(mktBase, { subtab: "classification" })}
+                onNavigate={() => onNavigateSubtab("classification")}
                 className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold transition cursor-pointer"
               >
                 <span>Abrir Semi × Personnalité</span>
                 <ArrowRight className="h-3.5 w-3.5" />
-              </button>
+              </AppNavLink>
             </SystemTooltip>
           </div>
         </div>
@@ -509,25 +517,25 @@ export function OverviewAndQueueSubtab({
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <SystemTooltip content="Simular preenchimento retroativo de Semi × Personnalité nos cards antigos">
-            <button
-              type="button"
-              onClick={() => onNavigateBackfill("cwr_classification")}
+            <AppNavLink
+              href={buildUrlWithSearchParams(mktBase, { subtab: "backfill", job: "cwr_classification" })}
+              onNavigate={() => onNavigateBackfill("cwr_classification")}
               className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl border border-border bg-card hover:bg-muted text-xs font-bold text-foreground transition cursor-pointer"
             >
               <Sparkles className="h-3.5 w-3.5 text-primary" />
               <span>Simular CWR (Passado)</span>
-            </button>
+            </AppNavLink>
           </SystemTooltip>
 
           <SystemTooltip content="Simular preenchimento retroativo de campanhas De-Para nos cards antigos">
-            <button
-              type="button"
-              onClick={() => onNavigateBackfill("rd_wa_attribution")}
+            <AppNavLink
+              href={buildUrlWithSearchParams(mktBase, { subtab: "backfill", job: "rd_wa_attribution" })}
+              onNavigate={() => onNavigateBackfill("rd_wa_attribution")}
               className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl border border-border bg-card hover:bg-muted text-xs font-bold text-foreground transition cursor-pointer"
             >
               <GitMerge className="h-3.5 w-3.5 text-primary" />
               <span>Simular Campanhas (Passado)</span>
-            </button>
+            </AppNavLink>
           </SystemTooltip>
         </div>
       </div>

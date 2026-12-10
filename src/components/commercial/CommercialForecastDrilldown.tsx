@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { buildConsultantAvatarResolver, getDeterministicConsultantAvatar } from "@/lib/commercial/avatar-matcher";
+import { AppNavLink } from "@/components/ui/AppNavLink";
+import { buildDealRoutePath } from "@/lib/app-routes";
 
 type ForecastCell = { tier: number; days: number; count: number; value: number };
 type ForecastRow = {
@@ -343,9 +345,13 @@ export function CommercialForecastDrilldown({
                     )
                   }
                 />
-                <button className="font-semibold underline" onClick={() => onOpenDeal(deal.id)}>
+                <AppNavLink
+                  href={buildDealRoutePath(deal.id, { from: "crm" })}
+                  className="font-semibold underline"
+                  onNavigate={() => onOpenDeal(deal.id)}
+                >
                   {deal.title}
-                </button>
+                </AppNavLink>
                 <span>{money.format(deal.value)}</span>
                 <span className="text-zinc-400">
                   {deal.accountName || deal.contactName || "Cliente sem nome"} · {deal.stageName} ·{" "}

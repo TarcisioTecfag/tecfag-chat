@@ -42,6 +42,8 @@ import {
   useCheckDuplicateDocument,
 } from "../../lib/crm/use-check-duplicate-document";
 import { AlertCircle } from "lucide-react";
+import { AppNavLink } from "@/components/ui/AppNavLink";
+import { buildChatRoutePath, buildDealRoutePath } from "@/lib/app-routes";
 
 interface AccountDetailModalProps {
   accountId: string | null;
@@ -1083,9 +1085,10 @@ export function AccountDetailModal({
                   {accountData?.deals && accountData.deals.length > 0 ? (
                     <div className="divide-y divide-border border border-slate-200/90 dark:border-slate-800 rounded-[10px] overflow-hidden bg-card shadow-2xs">
                       {accountData.deals.map((d) => (
-                        <div
+                        <AppNavLink
                           key={d.id}
-                          onClick={() => onOpenDeal?.(d.id)}
+                          href={buildDealRoutePath(d.id, { from: "contacts" })}
+                          onNavigate={() => onOpenDeal?.(d.id)}
                           className="p-3.5 flex items-center justify-between bg-card hover:bg-muted/30 cursor-pointer transition-colors group"
                         >
                           <div className="min-w-0 pr-3">
@@ -1106,7 +1109,7 @@ export function AccountDetailModal({
                             <DealStatusBadge status={d.status} size="sm" className="rounded-full" />
                             <ExternalLink className="w-3.5 h-3.5 text-muted-foreground group-hover:text-primary transition-colors" />
                           </div>
-                        </div>
+                        </AppNavLink>
                       ))}
                     </div>
                   ) : (
@@ -1159,9 +1162,9 @@ export function AccountDetailModal({
                             </div>
                           </div>
                           {onOpenChat && (
-                            <button
-                              type="button"
-                              onClick={() => {
+                            <AppNavLink
+                              href={buildChatRoutePath(cv.conversationId)}
+                              onNavigate={() => {
                                 onOpenChat(cv.conversationId);
                                 onClose();
                               }}
@@ -1169,7 +1172,7 @@ export function AccountDetailModal({
                             >
                               <span>Ver no Chat</span>
                               <ExternalLink className="w-3.5 h-3.5" />
-                            </button>
+                            </AppNavLink>
                           )}
                         </div>
                       ))}

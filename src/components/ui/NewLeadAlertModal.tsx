@@ -16,7 +16,8 @@ import {
 } from "lucide-react";
 import { useChat } from "@/hooks/useChatState";
 import { getAiPersona } from "@/lib/ai-persona";
-import { isAppShellPath } from "@/lib/app-routes";
+import { buildChatRoutePath, isAppShellPath } from "@/lib/app-routes";
+import { AppNavLink } from "@/components/ui/AppNavLink";
 import { playNewLeadAlertSound } from "@/lib/sound-notifications";
 import { SystemTooltip } from "@/components/ui/tooltip";
 
@@ -301,18 +302,20 @@ export function NewLeadAlertModal() {
 
           {/* Ação Principal Gigante */}
           <div className="space-y-3 pt-1">
-            <button
-              type="button"
-              onClick={handleOpenConversation}
+            <AppNavLink
+              href={buildChatRoutePath(activeAlert.conversationId)}
+              onNavigate={() => void handleOpenConversation()}
               disabled={isOpening}
-              className="w-full min-h-[62px] sm:min-h-[68px] px-6 py-4 rounded-2xl bg-primary hover:bg-primary/90 active:scale-[0.99] disabled:opacity-60 text-primary-foreground text-base sm:text-lg font-black tracking-tight shadow-xl shadow-primary/30 transition flex items-center justify-center gap-3 cursor-pointer"
+              className={`w-full min-h-[62px] sm:min-h-[68px] px-6 py-4 rounded-2xl bg-primary hover:bg-primary/90 active:scale-[0.99] text-primary-foreground text-base sm:text-lg font-black tracking-tight shadow-xl shadow-primary/30 transition flex items-center justify-center gap-3 cursor-pointer ${
+                isOpening ? "opacity-60 pointer-events-none" : ""
+              }`}
             >
               <MessageSquare className="h-6 w-6 shrink-0" />
               <span>
                 {isOpening ? "Abrindo conversa..." : "Clique aqui para falar com ele"}
               </span>
               <ArrowRight className="h-6 w-6 shrink-0" />
-            </button>
+            </AppNavLink>
 
             <div className="flex items-center justify-center">
               <button

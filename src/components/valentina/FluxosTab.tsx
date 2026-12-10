@@ -5,6 +5,8 @@
 
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { useChat } from "@/hooks/useChatState";
+import { AppNavLink } from "@/components/ui/AppNavLink";
+import { buildChatRoutePath } from "@/lib/app-routes";
 import { IndustrialTriageSettings } from "./IndustrialTriageSettings";
 import {
   Workflow,
@@ -1668,12 +1670,13 @@ export function FluxosTab() {
                 <div className="flex items-center gap-2 shrink-0">
                   <span className="text-[9px] text-muted-foreground font-mono">{item.receivedAt}</span>
                   <SystemTooltip content="Abrir conversa no chat principal">
-                    <button
-                      onClick={() => handleOpenLeadChat(item.chatId)}
-                      className="p-1.5 rounded-lg text-primary hover:bg-primary/10 transition cursor-pointer"
+                    <AppNavLink
+                      href={buildChatRoutePath(item.chatId)}
+                      onNavigate={() => handleOpenLeadChat(item.chatId)}
+                      className="p-1.5 rounded-lg text-primary hover:bg-primary/10 transition cursor-pointer inline-flex items-center justify-center"
                     >
                       <ExternalLink className="h-3.5 w-3.5" />
-                    </button>
+                    </AppNavLink>
                   </SystemTooltip>
                 </div>
               </div>

@@ -8,6 +8,8 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "@tanstack/react-router";
+import { AppNavLink } from "@/components/ui/AppNavLink";
+import { buildDealRoutePath } from "@/lib/app-routes";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Users,
@@ -1003,13 +1005,14 @@ function CrmDealsModal({
                     {deal.operator_name || "—"}
                   </div>
                   <div className="text-[10px] text-muted-foreground shrink-0">{date}</div>
-                  <button
-                    onClick={() => onOpenDeal(deal)}
+                  <AppNavLink
+                    href={buildDealRoutePath(deal.rd_deal_id || deal.id, { from: "valentina" })}
+                    onNavigate={() => onOpenDeal(deal)}
                     className="flex items-center gap-1 text-[10px] font-bold px-2.5 py-1 rounded-lg bg-primary-soft text-primary hover:bg-primary hover:text-white transition-all shrink-0 cursor-pointer"
                   >
                     <ExternalLink size={10} />
                     Abrir no CRM
-                  </button>
+                  </AppNavLink>
                 </div>
               );
             })

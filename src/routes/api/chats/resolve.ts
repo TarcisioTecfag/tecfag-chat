@@ -122,6 +122,32 @@ export const Route = createFileRoute("/api/chats/resolve")({
           }
         }
 
+        const contactKey = key.startsWith("contact:") ? key.slice("contact:".length).trim() : key;
+        if (contactKey) {
+          const [byContact] = await db
+            .select({ id: conversations.id })
+            .from(conversations)
+            .where(
+              and(
+                eq(conversations.tenantId, session.tenantId),
+                eq(conversations.contactId, contactKey),
+                conversationReadCondition(session, { includeReadOnlyLookup: true }),
+              ),
+            )
+            .orderBy(
+              sql`CASE WHEN ${conversations.id} NOT LIKE 'conv-lc-%' THEN 0 ELSE 1 END`,
+              desc(conversations.lastMessageTime),
+            )
+            .limit(1);
+
+          if (byContact) {
+            return Response.json(
+              { conversationId: byContact.id },
+              { headers: { "Cache-Control": "no-store" } },
+            );
+          }
+        }
+
         return Response.json({ error: "Atendimento não encontrado." }, { status: 404 });
       },
     },

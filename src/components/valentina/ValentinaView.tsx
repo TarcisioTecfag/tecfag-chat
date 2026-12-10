@@ -41,7 +41,13 @@ import { useChat } from "@/hooks/useChatState";
 import { getAiPersona } from "@/lib/ai-persona";
 import { ValentinaFeed } from "@/components/mobile/ValentinaFeed";
 import { toast } from "sonner";
-import { buildAppRoutePath, getInitialTabFromUrl, useSyncModuleTabWithUrl } from "@/lib/app-routes";
+import {
+  buildAppRoutePath,
+  getInitialTabFromUrl,
+  readUrlSearchParam,
+  useSyncModuleTabWithUrl,
+  useSyncSearchParamWithState,
+} from "@/lib/app-routes";
 import { AppNavLink } from "@/components/ui/AppNavLink";
 import { parseSdrTargetFromSearch, type SdrTargetLookup } from "@/lib/rodizio-external-links";
 import { isSiteConversationId } from "@/lib/livechat/site-channel-policy";
@@ -108,9 +114,16 @@ export function ValentinaView() {
   const [isSavingSdrConfig, setIsSavingSdrConfig] = useState(false);
   const [showDisableSdrConfirm, setShowDisableSdrConfirm] = useState(false);
   const [sdrFilterState, setSdrFilterState] = useState<SdrFilterState>(DEFAULT_SDR_FILTER_STATE);
-  const [sdrViewMode, setSdrViewMode] = useState<SdrViewMode>(() =>
-    initialSearchTarget && !initialTargetIsSite ? "live" : "kanban",
-  );
+  const SDR_VIEW_MODES: readonly SdrViewMode[] = ["kanban", "live"];
+  const [sdrViewMode, setSdrViewMode] = useState<SdrViewMode>(() => {
+    if (initialSearchTarget && !initialTargetIsSite) return "live";
+    return (
+      readUrlSearchParam<SdrViewMode>("view", {
+        allowed: SDR_VIEW_MODES,
+        fallback: "kanban",
+      }) || "kanban"
+    );
+  });
   const [sdrRefreshKey, setSdrRefreshKey] = useState(0);
   const [isSdrLoading, setIsSdrLoading] = useState(false);
   const [sdrSelectedInfo, setSdrSelectedInfo] = useState<{
@@ -127,8 +140,24 @@ export function ValentinaView() {
   const [isSavingSiteChannel, setIsSavingSiteChannel] = useState(false);
   const [showDisableSiteConfirm, setShowDisableSiteConfirm] = useState(false);
   const [siteFilterState, setSiteFilterState] = useState<SdrFilterState>(DEFAULT_SDR_FILTER_STATE);
-  const [siteViewMode, setSiteViewMode] = useState<SdrViewMode>(() =>
-    initialTargetIsSite ? "live" : "kanban",
+  const [siteViewMode, setSiteViewMode] = useState<SdrViewMode>(() => {
+    if (initialTargetIsSite) return "live";
+    return (
+      readUrlSearchParam<SdrViewMode>("view", {
+        allowed: SDR_VIEW_MODES,
+        fallback: "kanban",
+      }) || "kanban"
+    );
+  });
+  useSyncSearchParamWithState<SdrViewMode>(
+    "view",
+    activeTab === "site" ? siteViewMode : sdrViewMode,
+    activeTab === "site" ? setSiteViewMode : setSdrViewMode,
+    {
+      defaultValue: "kanban",
+      allowed: SDR_VIEW_MODES,
+      enabled: activeTab === "sdr" || activeTab === "site",
+    },
   );
   const [siteRefreshKey, setSiteRefreshKey] = useState(0);
   const [isSiteLoading, setIsSiteLoading] = useState(false);

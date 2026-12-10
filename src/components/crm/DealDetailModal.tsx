@@ -77,6 +77,13 @@ import { DealLinkAccountDrawer } from "./DealLinkAccountDrawer";
 import { SupervisorWhisperModal } from "../chat/SupervisorWhisperModal";
 import { DealStatusBadge } from "./deal-status-config";
 import { AudioWithSpeed } from "@/components/ui/audio-with-speed";
+import { AppNavLink } from "@/components/ui/AppNavLink";
+import {
+  buildChatRoutePath,
+  buildDealRoutePath,
+  readUrlSearchParam,
+  useSyncSearchParamWithState,
+} from "@/lib/app-routes";
 import { useChat } from "@/hooks/useChatState";
 import { AccountDetailModal } from "./AccountDetailModal";
 import { CreateTaskModal, type EditingTaskData } from "./CreateTaskModal";
@@ -820,6 +827,18 @@ interface DealDetailModalProps {
   operatorsMap?: Map<string, string> | Record<string, string>;
   operators?: Array<{ id: string; name: string; avatar?: string | null }>;
   backLabel?: string;
+  backHref?: string;
+  initialTab?:
+    | "history"
+    | "tasks"
+    | "conversations"
+    | "evidence"
+    | "deals"
+    | "freight"
+    | "products"
+    | "files"
+    | "questionnaires"
+    | "emails";
   preferredContactId?: string;
 }
 
@@ -860,6 +879,8 @@ export function DealDetailModal({
   operatorsMap: propOperatorsMap,
   operators: propOperators,
   backLabel,
+  backHref,
+  initialTab,
   preferredContactId,
 }: DealDetailModalProps) {
   let chatContext: any = null;
@@ -991,9 +1012,60 @@ export function DealDetailModal({
     }
   }, [deal?.id, deal?.customFields]);
 
-  const [activeTab, setActiveTab] = useState<
-    "history" | "tasks" | "conversations" | "evidence" | "deals" | "freight" | "products" | "files" | "questionnaires" | "emails"
-  >("history");
+  type DealDetailTabId =
+    | "history"
+    | "tasks"
+    | "conversations"
+    | "evidence"
+    | "deals"
+    | "freight"
+    | "products"
+    | "files"
+    | "questionnaires"
+    | "emails";
+  const DEAL_DETAIL_TABS: readonly DealDetailTabId[] = [
+    "history",
+    "tasks",
+    "conversations",
+    "evidence",
+    "deals",
+    "freight",
+    "products",
+    "files",
+    "questionnaires",
+    "emails",
+  ];
+  const isStandaloneDealRoute =
+    typeof window !== "undefined" && window.location.pathname.startsWith("/crm/deals/");
+  const [activeTab, setActiveTab] = useState<DealDetailTabId>(() => {
+    if (initialTab && DEAL_DETAIL_TABS.includes(initialTab)) return initialTab;
+    if (isStandaloneDealRoute) {
+      return (
+        readUrlSearchParam<DealDetailTabId>("tab", {
+          allowed: DEAL_DETAIL_TABS,
+          fallback: "history",
+        }) || "history"
+      );
+    }
+    return "history";
+  });
+
+  useSyncSearchParamWithState<DealDetailTabId>("tab", activeTab, setActiveTab, {
+    defaultValue: "history",
+    allowed: DEAL_DETAIL_TABS,
+    enabled: isOpen && isStandaloneDealRoute,
+  });
+
+  const buildTabHref = (tab: DealDetailTabId) =>
+    buildDealRoutePath(deal?.id || dealId, {
+      from:
+        typeof window !== "undefined"
+          ? ((readUrlSearchParam("from", {
+              allowed: ["crm", "chat", "valentina"] as const,
+            }) as "crm" | "chat" | "valentina" | undefined) ?? undefined)
+          : undefined,
+      tab,
+    });
   const [freightQuotesCount, setFreightQuotesCount] = useState(0);
   const isTecfagTenant = (chatContext?.tenant || deal?.tenantId) === "tecfag";
   const [devFeatureModal, setDevFeatureModal] = useState<string | null>(null);
@@ -3991,14 +4063,25 @@ export function DealDetailModal({
             {/* Esquerda: Voltar ao CRM + Nome da Negociação + Metas (Funil, Empresa, Status, IA Avaliar) */}
             <div className="flex items-center gap-3 min-w-0 flex-wrap">
               <SystemTooltip content={backLabel || "Voltar ao CRM"}>
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="inline-flex items-center gap-1.5 text-xs font-bold text-muted-foreground hover:text-foreground hover:bg-muted py-1.5 px-2.5 rounded-lg transition-colors cursor-pointer shrink-0"
-                >
-                  <ArrowLeft className="h-4 w-4" />
-                  <span className="hidden sm:inline">{backLabel || "Voltar ao CRM"}</span>
-                </button>
+                {backHref ? (
+                  <AppNavLink
+                    href={backHref}
+                    onNavigate={onClose}
+                    className="inline-flex items-center gap-1.5 text-xs font-bold text-muted-foreground hover:text-foreground hover:bg-muted py-1.5 px-2.5 rounded-lg transition-colors cursor-pointer shrink-0"
+                  >
+                    <ArrowLeft className="h-4 w-4" />
+                    <span className="hidden sm:inline">{backLabel || "Voltar ao CRM"}</span>
+                  </AppNavLink>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="inline-flex items-center gap-1.5 text-xs font-bold text-muted-foreground hover:text-foreground hover:bg-muted py-1.5 px-2.5 rounded-lg transition-colors cursor-pointer shrink-0"
+                  >
+                    <ArrowLeft className="h-4 w-4" />
+                    <span className="hidden sm:inline">{backLabel || "Voltar ao CRM"}</span>
+                  </button>
+                )}
               </SystemTooltip>
 
               <div className="h-4 w-px bg-border/80 shrink-0 hidden sm:block" />
@@ -4635,14 +4718,14 @@ export function DealDetailModal({
                         <Headset className="h-3 w-3 text-primary" />
                         Originado do Pós-Venda
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => handleOpenRelatedDeal(deal.originDeal.id)}
+                      <AppNavLink
+                        href={buildDealRoutePath(deal.originDeal.id, { from: "crm" })}
+                        onNavigate={() => handleOpenRelatedDeal(deal.originDeal.id)}
                         className="block w-full truncate text-left text-[11px] font-semibold text-primary hover:underline cursor-pointer"
                       >
                         {deal.originDeal.protocolNumber ? `#${deal.originDeal.protocolNumber} · ` : ""}
                         {deal.originDeal.title}
-                      </button>
+                      </AppNavLink>
                     </div>
                   )}
 
@@ -4807,15 +4890,15 @@ export function DealDetailModal({
                           </span>
                           <div className="space-y-1">
                             {deal.generatedDeals.map((gen: any) => (
-                              <button
+                              <AppNavLink
                                 key={gen.id}
-                                type="button"
-                                onClick={() => handleOpenRelatedDeal(gen.id)}
+                                href={buildDealRoutePath(gen.id, { from: "crm" })}
+                                onNavigate={() => handleOpenRelatedDeal(gen.id)}
                                 className="flex w-full items-center justify-between gap-1.5 rounded-md border border-border/60 bg-muted/30 px-2 py-1 text-left text-[11px] font-semibold text-foreground hover:border-primary/40 hover:text-primary transition-colors cursor-pointer"
                               >
                                 <span className="truncate">{gen.title}</span>
                                 <DealStatusBadge status={gen.status} size="xs" />
-                              </button>
+                              </AppNavLink>
                             ))}
                           </div>
                         </div>
@@ -5116,23 +5199,25 @@ export function DealDetailModal({
 
                                 {/* Abrir Chat Principal */}
                                 <SystemTooltip content="Abrir conversa no Chat">
-                                  <button
-                                    type="button"
-                                    onClick={() =>
+                                  <AppNavLink
+                                    href={buildChatRoutePath(
+                                      (singlePhone.phone || "").replace(/\D/g, "") || `contact:${c.contactId}`,
+                                    )}
+                                    onNavigate={() =>
                                       handleOpenChatForContact(c.contactId, {
                                         contactPhoneId: singlePhone.id,
                                         phone: singlePhone.phone,
                                       })
                                     }
                                     disabled={Boolean(openingChatContactId?.startsWith(c.contactId))}
-                                    className="rounded-sm p-1 text-muted-foreground hover:bg-muted hover:text-primary transition-colors cursor-pointer disabled:opacity-50"
+                                    className="rounded-sm p-1 text-muted-foreground hover:bg-muted hover:text-primary transition-colors cursor-pointer aria-disabled:opacity-50"
                                   >
                                     {openingChatContactId?.startsWith(c.contactId) ? (
                                       <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
                                     ) : (
                                       <MessageSquare className="h-3.5 w-3.5" />
                                     )}
-                                  </button>
+                                  </AppNavLink>
                                 </SystemTooltip>
 
                                 {/* Abrir Mini Chat */}
@@ -5654,9 +5739,10 @@ export function DealDetailModal({
 
               {/* Barra de Abas Compactas */}
               <div data-tour="deal.task-tabs" className="crm-deal-tabs flex overflow-x-auto scrollbar-none border-b border-border bg-card px-4 shrink-0 gap-1">
-                <button
-                  type="button"
-                  data-tour="deal.history" onClick={() => setActiveTab("history")}
+                <AppNavLink
+                  href={buildTabHref("history")}
+                  data-tour="deal.history"
+                  onNavigate={() => setActiveTab("history")}
                   className={`px-3 py-2 text-xs transition-colors cursor-pointer whitespace-nowrap border-b-2 ${
                     activeTab === "history"
                       ? "border-primary text-primary font-bold"
@@ -5664,7 +5750,7 @@ export function DealDetailModal({
                   }`}
                 >
                   Histórico
-                </button>
+                </AppNavLink>
                 <SystemTooltip content="Em desenvolvimento">
                   <button
                     type="button"
@@ -5674,9 +5760,9 @@ export function DealDetailModal({
                     E-mail
                   </button>
                 </SystemTooltip>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab("tasks")}
+                <AppNavLink
+                  href={buildTabHref("tasks")}
+                  onNavigate={() => setActiveTab("tasks")}
                   className={`px-3 py-2 text-xs transition-colors cursor-pointer whitespace-nowrap border-b-2 ${
                     activeTab === "tasks"
                       ? "border-primary text-primary font-bold"
@@ -5684,7 +5770,7 @@ export function DealDetailModal({
                   }`}
                 >
                   Tarefas & Notas
-                </button>
+                </AppNavLink>
                 <SystemTooltip content="Em desenvolvimento">
                   <button
                     type="button"
@@ -5694,9 +5780,10 @@ export function DealDetailModal({
                     Questionários
                   </button>
                 </SystemTooltip>
-                <button
-                  type="button"
-                  data-tour="deal.products-items" onClick={() => setActiveTab("products")}
+                <AppNavLink
+                  href={buildTabHref("products")}
+                  data-tour="deal.products-items"
+                  onNavigate={() => setActiveTab("products")}
                   className={`px-3 py-2 text-xs transition-colors cursor-pointer whitespace-nowrap border-b-2 ${
                     activeTab === "products"
                       ? "border-primary text-primary font-bold"
@@ -5704,10 +5791,11 @@ export function DealDetailModal({
                   }`}
                 >
                   {isServiceMode ? "Equipamento / Peças" : "Produtos"}
-                </button>
-                <button
-                  type="button"
-                  data-tour="deal.files" onClick={() => setActiveTab("files")}
+                </AppNavLink>
+                <AppNavLink
+                  href={buildTabHref("files")}
+                  data-tour="deal.files"
+                  onNavigate={() => setActiveTab("files")}
                   className={`px-3 py-2 text-xs transition-colors cursor-pointer whitespace-nowrap border-b-2 ${
                     activeTab === "files"
                       ? "border-primary text-primary font-bold"
@@ -5715,10 +5803,11 @@ export function DealDetailModal({
                   }`}
                 >
                   Arquivos
-                </button>
-                <button
-                  type="button"
-                  data-tour="deal.conversations" onClick={() => setActiveTab("conversations")}
+                </AppNavLink>
+                <AppNavLink
+                  href={buildTabHref("conversations")}
+                  data-tour="deal.conversations"
+                  onNavigate={() => setActiveTab("conversations")}
                   className={`px-3 py-2 text-xs transition-colors cursor-pointer whitespace-nowrap border-b-2 ${
                     activeTab === "conversations"
                       ? "border-primary text-primary font-bold"
@@ -5726,10 +5815,11 @@ export function DealDetailModal({
                   }`}
                 >
                   Conversas
-                </button>
-                <button
-                  type="button"
-                  data-tour="deal.evidence" onClick={() => setActiveTab("evidence")}
+                </AppNavLink>
+                <AppNavLink
+                  href={buildTabHref("evidence")}
+                  data-tour="deal.evidence"
+                  onNavigate={() => setActiveTab("evidence")}
                   className={`px-3 py-2 text-xs transition-colors cursor-pointer whitespace-nowrap border-b-2 ${
                     activeTab === "evidence"
                       ? "border-primary text-primary font-bold"
@@ -5737,10 +5827,10 @@ export function DealDetailModal({
                   }`}
                 >
                   Evidências
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab("deals")}
+                </AppNavLink>
+                <AppNavLink
+                  href={buildTabHref("deals")}
+                  onNavigate={() => setActiveTab("deals")}
                   className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs transition-colors cursor-pointer whitespace-nowrap border-b-2 ${
                     activeTab === "deals"
                       ? "border-primary text-primary font-bold"
@@ -5753,7 +5843,7 @@ export function DealDetailModal({
                       {deal.contactDeals.length}
                     </span>
                   )}
-                </button>
+                </AppNavLink>
                 {isTecfagTenant && (
                   <SystemTooltip
                     content={
@@ -5762,9 +5852,9 @@ export function DealDetailModal({
                         : "Cotar frete na Intelipost informando os dados da máquina e o endereço de entrega"
                     }
                   >
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab("freight")}
+                    <AppNavLink
+                      href={buildTabHref("freight")}
+                      onNavigate={() => setActiveTab("freight")}
                       className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs transition-colors cursor-pointer whitespace-nowrap border-b-2 ${
                         activeTab === "freight"
                           ? "border-primary text-primary font-bold"
@@ -5777,7 +5867,7 @@ export function DealDetailModal({
                           {freightQuotesCount}
                         </span>
                       )}
-                    </button>
+                    </AppNavLink>
                   </SystemTooltip>
                 )}
               </div>
@@ -6525,14 +6615,14 @@ export function DealDetailModal({
 
                               {/* Botão Abrir Chat */}
                               <SystemTooltip content="Abrir conversa no chat principal">
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenConversation(c.conversationId || c.id)}
+                                <AppNavLink
+                                  href={buildChatRoutePath(c.conversationId || c.id)}
+                                  onNavigate={() => handleOpenConversation(c.conversationId || c.id)}
                                   className="flex items-center gap-1.5 rounded-xl bg-primary/10 px-3 py-1.5 text-xs font-bold text-primary hover:bg-primary hover:text-primary-foreground transition-colors cursor-pointer"
                                 >
                                   <span>Abrir Chat</span>
                                   <ExternalLink className="h-3.5 w-3.5" />
-                                </button>
+                                </AppNavLink>
                               </SystemTooltip>
 
                               {/* Botão Desvincular */}
@@ -6594,14 +6684,14 @@ export function DealDetailModal({
                             <div className="flex items-center gap-2">
                               {evi.message?.conversationId && (
                                 <SystemTooltip content="Abrir no Chat">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleOpenConversation(evi.message.conversationId)}
+                                  <AppNavLink
+                                    href={buildChatRoutePath(evi.message.conversationId)}
+                                    onNavigate={() => handleOpenConversation(evi.message.conversationId)}
                                     className="flex items-center gap-1 rounded-lg bg-primary/10 px-2 py-1 text-[11px] font-bold text-primary hover:bg-primary hover:text-primary-foreground transition-colors cursor-pointer"
                                   >
                                     <MessageCircle className="h-3 w-3" />
                                     <span>Ver no Chat</span>
-                                  </button>
+                                  </AppNavLink>
                                 </SystemTooltip>
                               )}
                               <SystemTooltip content="Desmarcar evidência">
@@ -8893,14 +8983,14 @@ export function DealDetailModal({
                                           </span>
                                         )}
                                       </div>
-                                      <button
-                                        type="button"
-                                        onClick={() => setActiveTab("conversations")}
+                                      <AppNavLink
+                                        href={buildTabHref("conversations")}
+                                        onNavigate={() => setActiveTab("conversations")}
                                         className="inline-flex items-center gap-1 text-[11px] font-bold text-primary hover:underline cursor-pointer"
                                       >
                                         <span>Abrir na aba Conversas</span>
                                         <ExternalLink className="h-3 w-3" />
-                                      </button>
+                                      </AppNavLink>
                                     </div>
                                     {item.conversationWindow24h.lastMessagePreview && (
                                       <p className="text-xs text-muted-foreground leading-relaxed break-words">

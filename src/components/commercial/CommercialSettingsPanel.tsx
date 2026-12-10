@@ -19,8 +19,16 @@ import { DEFAULT_MATURITY_RULES, type MaturityRule } from "@/lib/commercial/metr
 import { DEFAULT_LOSS_REASON_CATEGORIES } from "@/lib/commercial/perdas-data";
 import { useChat } from "@/hooks/useChatState";
 import { SystemTooltip } from "@/components/ui/tooltip";
+import { AppNavLink } from "@/components/ui/AppNavLink";
+import {
+  buildAppRoutePath,
+  buildUrlWithSearchParams,
+  readUrlSearchParam,
+  useSyncSearchParamWithState,
+} from "@/lib/app-routes";
 
 export type SettingsSubTab = "sla" | "maturity" | "tv" | "taxonomy";
+const COMMERCIAL_SETTINGS_SUBTABS = ["sla", "maturity", "tv", "taxonomy"] as const;
 
 type Stage = { id: string; name: string; pipelineId: string };
 
@@ -163,7 +171,18 @@ function formatMoney(value: number | null | undefined): string {
 
 export function CommercialSettingsPanel() {
   const { setActiveView } = useChat();
-  const [subTab, setSubTab] = useState<SettingsSubTab>("sla");
+  const [subTab, setSubTab] = useState<SettingsSubTab>(
+    () =>
+      readUrlSearchParam("subtab", {
+        allowed: COMMERCIAL_SETTINGS_SUBTABS,
+        fallback: "sla",
+      }) || "sla",
+  );
+  useSyncSearchParamWithState("subtab", subTab, setSubTab, {
+    allowed: COMMERCIAL_SETTINGS_SUBTABS,
+    defaultValue: "sla",
+  });
+  const settingsBasePath = buildAppRoutePath("commercialManagement", { tabId: "settings" });
   const [settings, setSettings] = useState<FullSettings | null>(null);
   const [stages, setStages] = useState<Stage[]>([]);
   const [loading, setLoading] = useState(true);
@@ -304,9 +323,9 @@ export function CommercialSettingsPanel() {
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/80 pb-3">
         <div className="flex flex-wrap items-center gap-1.5 rounded-[4px] bg-muted/20 dark:bg-zinc-900/60 p-1 border border-border/80 dark:border-zinc-800">
           <SystemTooltip content="Configuração dos limites de tempo e faixas de TMA para o semáforo da TV">
-            <button
-              type="button"
-              onClick={() => {
+            <AppNavLink
+              href={buildUrlWithSearchParams(settingsBasePath, { subtab: null })}
+              onNavigate={() => {
                 setSubTab("sla");
                 setError(null);
               }}
@@ -318,13 +337,13 @@ export function CommercialSettingsPanel() {
             >
               <Clock className="h-3.5 w-3.5" />
               <span>Parâmetros de SLA</span>
-            </button>
+            </AppNavLink>
           </SystemTooltip>
 
           <SystemTooltip content="Régua dos 5 grupos de maturação (dias e limites em R$) para o BI TV">
-            <button
-              type="button"
-              onClick={() => {
+            <AppNavLink
+              href={buildUrlWithSearchParams(settingsBasePath, { subtab: "maturity" })}
+              onNavigate={() => {
                 setSubTab("maturity");
                 setError(null);
               }}
@@ -336,13 +355,13 @@ export function CommercialSettingsPanel() {
             >
               <BarChart3 className="h-3.5 w-3.5" />
               <span>Régua De-Para</span>
-            </button>
+            </AppNavLink>
           </SystemTooltip>
 
           <SystemTooltip content="Controle de rotação, módulos ativos, painel lateral e avisos ao vivo do BI TV">
-            <button
-              type="button"
-              onClick={() => {
+            <AppNavLink
+              href={buildUrlWithSearchParams(settingsBasePath, { subtab: "tv" })}
+              onNavigate={() => {
                 setSubTab("tv");
                 setError(null);
               }}
@@ -354,13 +373,13 @@ export function CommercialSettingsPanel() {
             >
               <Tv className="h-3.5 w-3.5" />
               <span>Controle da TV</span>
-            </button>
+            </AppNavLink>
           </SystemTooltip>
 
           <SystemTooltip content="Etapas fora do pipeline e taxonomia de motivos de perda do CRM">
-            <button
-              type="button"
-              onClick={() => {
+            <AppNavLink
+              href={buildUrlWithSearchParams(settingsBasePath, { subtab: "taxonomy" })}
+              onNavigate={() => {
                 setSubTab("taxonomy");
                 setError(null);
               }}
@@ -372,7 +391,7 @@ export function CommercialSettingsPanel() {
             >
               <Sliders className="h-3.5 w-3.5" />
               <span>Categorias & Etapas</span>
-            </button>
+            </AppNavLink>
           </SystemTooltip>
         </div>
 
@@ -929,14 +948,14 @@ export function CommercialSettingsPanel() {
             </div>
             <div className="flex items-center gap-2">
               <SystemTooltip content="Abrir o cockpit e semáforo da TV em visualização dedicada">
-                <button
-                  type="button"
-                  onClick={() => setActiveView("commercialBi")}
+                <AppNavLink
+                  href={buildAppRoutePath("commercialBi")}
+                  onNavigate={() => setActiveView("commercialBi")}
                   className="flex items-center gap-1.5 rounded-[2px] font-mono border border-border/80 bg-card px-3.5 py-2 text-xs font-bold text-foreground hover:bg-muted transition cursor-pointer dark:border-zinc-800 dark:bg-zinc-900"
                 >
                   <ExternalLink className="h-3.5 w-3.5 text-muted-foreground" />
                   <span>Abrir BI TV</span>
-                </button>
+                </AppNavLink>
               </SystemTooltip>
 
               <SystemTooltip content="Salvar e aplicar imediatamente as configurações na TV">

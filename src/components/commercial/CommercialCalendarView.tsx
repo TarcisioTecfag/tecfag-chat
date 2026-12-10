@@ -38,6 +38,8 @@ import {
 import { useNavigate } from "@tanstack/react-router";
 import { useChat } from "@/hooks/useChatState";
 import { SystemTooltip } from "@/components/ui/tooltip";
+import { AppNavLink } from "@/components/ui/AppNavLink";
+import { buildDealRoutePath } from "@/lib/app-routes";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   Dialog,
@@ -1310,24 +1312,32 @@ export function CommercialCalendarView({
                         <span className="text-xs font-bold text-emerald-500 dark:text-emerald-400">
                           {formatCurrency(deal.value, true)}
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (deal.rdDealUrl) {
-                              window.open(deal.rdDealUrl, "_blank", "noopener,noreferrer");
-                            } else {
+                        {deal.rdDealUrl ? (
+                          <a
+                            href={deal.rdDealUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="mt-1 flex items-center gap-1 rounded-[2px] border border-border/80 dark:border-zinc-800 bg-card dark:bg-zinc-900 px-2 py-0.5 text-[10px] font-mono font-bold text-foreground hover:bg-muted dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                          >
+                            <ExternalLink className="h-2.5 w-2.5 text-primary" />
+                            <span>Card no CRM</span>
+                          </a>
+                        ) : (
+                          <AppNavLink
+                            href={buildDealRoutePath(deal.id, { from: "crm" })}
+                            onNavigate={() => {
                               void navigate({
                                 to: "/crm/deals/$dealId",
                                 params: { dealId: deal.id },
                                 search: { from: "crm" },
                               });
-                            }
-                          }}
-                          className="mt-1 flex items-center gap-1 rounded-[2px] border border-border/80 dark:border-zinc-800 bg-card dark:bg-zinc-900 px-2 py-0.5 text-[10px] font-mono font-bold text-foreground hover:bg-muted dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-                        >
-                          <ExternalLink className="h-2.5 w-2.5 text-primary" />
-                          <span>Card no CRM</span>
-                        </button>
+                            }}
+                            className="mt-1 flex items-center gap-1 rounded-[2px] border border-border/80 dark:border-zinc-800 bg-card dark:bg-zinc-900 px-2 py-0.5 text-[10px] font-mono font-bold text-foreground hover:bg-muted dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                          >
+                            <ExternalLink className="h-2.5 w-2.5 text-primary" />
+                            <span>Card no CRM</span>
+                          </AppNavLink>
+                        )}
                       </div>
                     </div>
                   ))

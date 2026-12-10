@@ -11,21 +11,50 @@ const DealDetailModal = lazyWithRetry(
   "DealDetailModal",
 );
 
+const DEAL_ROUTE_TABS = new Set([
+  "history",
+  "tasks",
+  "conversations",
+  "evidence",
+  "deals",
+  "freight",
+  "products",
+  "files",
+  "questionnaires",
+  "emails",
+]);
+
+export type DealRouteFrom = "chat" | "crm" | "valentina" | "tasks" | "contacts";
+
+export interface DealRouteSearch {
+  from?: DealRouteFrom;
+  tab?: string;
+}
+
 export const Route = createFileRoute("/crm/deals/$dealId")({
-  validateSearch: (search: Record<string, unknown>) => ({
-    from:
+  validateSearch: (search: Record<string, unknown>): DealRouteSearch => {
+    const from: DealRouteFrom =
       search.from === "chat"
-        ? ("chat" as const)
+        ? "chat"
         : search.from === "valentina"
-        ? ("valentina" as const)
-        : ("crm" as const),
-  }),
+          ? "valentina"
+          : search.from === "tasks"
+            ? "tasks"
+            : search.from === "contacts"
+              ? "contacts"
+              : "crm";
+    const tab =
+      typeof search.tab === "string" && DEAL_ROUTE_TABS.has(search.tab)
+        ? search.tab
+        : undefined;
+    return tab ? { from, tab } : { from };
+  },
   component: DealPage,
 });
 
 function DealPage() {
   const { dealId } = Route.useParams();
-  const { from } = Route.useSearch();
+  const { from, tab } = Route.useSearch();
   const navigate = useNavigate();
   const {
     tenant,
@@ -102,16 +131,30 @@ function DealPage() {
       : { "--primary": "#2dc4a0", "--primary-soft": "rgba(45, 196, 160, 0.15)" }
   ) as CSSProperties;
 
-  const goBack = () => {
-    const targetView = from === "chat" ? "chat" : from === "valentina" ? "valentina" : "crm";
-    setActiveView(targetView);
-    const targetPath =
-      targetView === "chat"
-        ? "/chat"
-        : targetView === "valentina"
+  const backPath =
+    from === "chat"
+      ? "/chat"
+      : from === "valentina"
         ? "/ia/rodizio"
-        : "/negociacoes/quadro";
-    navigate({ to: targetPath as any });
+        : from === "tasks"
+          ? "/tarefas/mes"
+          : from === "contacts"
+            ? "/clientes/empresas"
+            : "/negociacoes/quadro";
+
+  const goBack = () => {
+    const targetView =
+      from === "chat"
+        ? "chat"
+        : from === "valentina"
+          ? "valentina"
+          : from === "tasks"
+            ? "tasks"
+            : from === "contacts"
+              ? "contacts"
+              : "crm";
+    setActiveView(targetView);
+    navigate({ to: backPath as any });
   };
 
   const openConversation = async (conversationId: string) => {
@@ -150,11 +193,13 @@ function DealPage() {
         <DealDetailModal
           isOpen
           dealId={dealId}
+          initialTab={tab as any}
+          backHref={backPath}
           preferredContactId={from === "chat" ? activeChat?.contactId : undefined}
           onClose={goBack}
           onDealUpdated={() => {}}
           onOpenConversation={openConversation}
-          onOpenDeal={(targetDealId) => {
+          onOpenDeal={(targetDealId: string) => {
             if (!targetDealId || targetDealId === dealId) return;
             navigate({
               to: "/crm/deals/$dealId",
@@ -165,7 +210,15 @@ function DealPage() {
           pipelineStages={stages}
           operatorsMap={operatorsMap}
           operators={operators}
-          backLabel={from === "chat" ? "Voltar ao atendimento" : "Voltar ao CRM"}
+          backLabel={
+            from === "chat"
+              ? "Voltar ao atendimento"
+              : from === "tasks"
+                ? "Voltar às tarefas"
+                : from === "contacts"
+                  ? "Voltar a Clientes"
+                  : "Voltar ao CRM"
+          }
         />
       </Suspense>
     </main>

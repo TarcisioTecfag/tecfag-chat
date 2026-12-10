@@ -31,6 +31,8 @@ import {
 } from "lucide-react";
 import { SystemTooltip } from "@/components/ui/tooltip";
 import { useTrainingSurface } from "@/hooks/useTrainingSurface";
+import { AppNavLink } from "@/components/ui/AppNavLink";
+import { buildChatRoutePath } from "@/lib/app-routes";
 
 export interface CustomerJourneyModalProps {
   open: boolean;
@@ -519,9 +521,9 @@ export const CustomerJourneyModal: React.FC<CustomerJourneyModalProps> = ({
             <div className="flex items-center gap-1.5 shrink-0">
               {onOpenChat && targetChatId && (
                 <SystemTooltip content="Abrir atendimento deste visitante no Chat">
-                  <button
-                    type="button"
-                    onClick={() => {
+                  <AppNavLink
+                    href={buildChatRoutePath(targetChatId)}
+                    onNavigate={() => {
                       onOpenChat(targetChatId);
                       onClose();
                     }}
@@ -533,7 +535,7 @@ export const CustomerJourneyModal: React.FC<CustomerJourneyModalProps> = ({
                   >
                     <MessageSquare className="w-3 h-3" />
                     Abrir Chat
-                  </button>
+                  </AppNavLink>
                 </SystemTooltip>
               )}
 
@@ -1144,9 +1146,9 @@ export const CustomerJourneyModal: React.FC<CustomerJourneyModalProps> = ({
                             : "Em triagem automática ou aguardando captura"}
                         </p>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => {
+                      <AppNavLink
+                        href={buildChatRoutePath(targetChatId)}
+                        onNavigate={() => {
                           onOpenChat(targetChatId);
                           onClose();
                         }}
@@ -1154,7 +1156,7 @@ export const CustomerJourneyModal: React.FC<CustomerJourneyModalProps> = ({
                       >
                         <MessageSquare className="w-3.5 h-3.5" />
                         Ir para Conversa
-                      </button>
+                      </AppNavLink>
                     </div>
                   )}
 

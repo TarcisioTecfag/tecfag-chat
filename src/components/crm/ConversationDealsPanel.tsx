@@ -28,6 +28,8 @@ import type { ContactDealInput } from "@/lib/crm/contact-deal-input";
 import { useChat } from "@/hooks/useChatState";
 import { useTrainingSurface } from "@/hooks/useTrainingSurface";
 import { useNavigate } from "@tanstack/react-router";
+import { AppNavLink } from "@/components/ui/AppNavLink";
+import { buildDealRoutePath } from "@/lib/app-routes";
 import { SystemTooltip } from "@/components/ui/tooltip";
 import { SystemDateTimePicker } from "@/components/ui/system-date-time-picker";
 import {
@@ -1304,9 +1306,9 @@ export function ConversationDealsPanel({
                         )}
 
                         <SystemTooltip content="Abrir negociação no CRM">
-                          <button
-                            type="button"
-                            onClick={() =>
+                          <AppNavLink
+                            href={buildDealRoutePath(deal.id, { from: "chat" })}
+                            onNavigate={() =>
                               navigate({
                                 to: "/crm/deals/$dealId",
                                 params: { dealId: deal.id },
@@ -1314,10 +1316,10 @@ export function ConversationDealsPanel({
                               })
                             }
                             aria-label="Abrir negociação no CRM"
-                            className="p-1 rounded-lg text-muted-foreground hover:bg-muted hover:text-primary transition cursor-pointer"
+                            className="p-1 rounded-lg text-muted-foreground hover:bg-muted hover:text-primary transition cursor-pointer inline-flex items-center justify-center"
                           >
                             <ExternalLink className="h-3 w-3" />
-                          </button>
+                          </AppNavLink>
                         </SystemTooltip>
 
                         {!readOnly && deal.isLinked !== false && <SystemTooltip content="Desvincular negociação deste atendimento">
@@ -1335,18 +1337,19 @@ export function ConversationDealsPanel({
 
                     {/* Título da Oportunidade */}
                     <div>
-                      <h5
-                        onClick={() =>
+                      <AppNavLink
+                        href={buildDealRoutePath(deal.id, { from: "chat" })}
+                        onNavigate={() =>
                           navigate({
                             to: "/crm/deals/$dealId",
                             params: { dealId: deal.id },
                             search: { from: "chat" },
                           })
                         }
-                        className="text-xs font-bold text-foreground leading-snug hover:text-primary transition-colors cursor-pointer"
+                        className="block text-xs font-bold text-foreground leading-snug hover:text-primary transition-colors cursor-pointer"
                       >
                         {deal.title}
-                      </h5>
+                      </AppNavLink>
                     </div>
 
                     {/* Grade de Detalhes Básicos (Empresa, Valor, Funil/Etapa, Responsável) */}

@@ -1,4 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { AppNavLink } from "@/components/ui/AppNavLink";
+import {
+  buildAppRoutePath,
+  buildUrlWithSearchParams,
+  readUrlSearchParam,
+  useSyncSearchParamWithState,
+} from "@/lib/app-routes";
 import {
   Package,
   Compass,
@@ -418,9 +425,33 @@ export function IndustrialTriageSettings() {
   const [message, setMessage] = useState("");
   const [messageType, setMessageType] = useState<"info" | "success" | "error">("info");
 
-  // Layout & Navegação — sempre inicia minimizado por padrão
-  const [isExpanded, setIsExpanded] = useState(false);
-  const [activeTab, setActiveTab] = useState<ActiveSectionTab>("catalog");
+  // Layout & Navegação — abre automaticamente se ?subtab= estiver presente na URL
+  const TRIAGE_SETTINGS_TABS: readonly ActiveSectionTab[] = [
+    "catalog",
+    "destinations",
+    "blocked",
+    "schedule",
+  ];
+  const initialSubtabParam = readUrlSearchParam<ActiveSectionTab>("subtab", {
+    allowed: TRIAGE_SETTINGS_TABS,
+  });
+  const [isExpanded, setIsExpanded] = useState(() => Boolean(initialSubtabParam));
+  const [activeTab, setActiveTab] = useState<ActiveSectionTab>(
+    () => initialSubtabParam || "catalog",
+  );
+  useSyncSearchParamWithState<ActiveSectionTab>(
+    "subtab",
+    isExpanded ? activeTab : null,
+    (next) => {
+      setActiveTab(next);
+      setIsExpanded(true);
+    },
+    {
+      allowed: TRIAGE_SETTINGS_TABS,
+      clearWhenDefault: false,
+      enabled: isExpanded,
+    },
+  );
   const [referenceDateTime, setReferenceDateTime] = useState<Date>(() => new Date());
 
   // Filtros do Catálogo
@@ -1073,9 +1104,12 @@ export function IndustrialTriageSettings() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-line pb-3">
             <div className="flex items-center gap-1.5 flex-wrap">
               <SystemTooltip content="Visualizar, filtrar, adicionar, editar ou remover equipamentos das linhas Semi-Industrial e Personnalité">
-                <button
-                  type="button"
-                  onClick={() => setActiveTab("catalog")}
+                <AppNavLink
+                  href={buildUrlWithSearchParams(
+                    buildAppRoutePath("valentina", { tabId: "fluxos" }),
+                    { subtab: "catalog" },
+                  )}
+                  onNavigate={() => setActiveTab("catalog")}
                   className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition flex items-center gap-2 cursor-pointer border ${
                     activeTab === "catalog"
                       ? "bg-primary text-primary-foreground border-primary shadow-soft"
@@ -1093,13 +1127,16 @@ export function IndustrialTriageSettings() {
                   >
                     {catalogStats.total}
                   </span>
-                </button>
+                </AppNavLink>
               </SystemTooltip>
 
               <SystemTooltip content="Definir em qual Funil e Etapa Inicial do CRM o card será aberto (a conversa já segue automaticamente a ordem do Rodízio das Pastas de Fluxos)">
-                <button
-                  type="button"
-                  onClick={() => setActiveTab("destinations")}
+                <AppNavLink
+                  href={buildUrlWithSearchParams(
+                    buildAppRoutePath("valentina", { tabId: "fluxos" }),
+                    { subtab: "destinations" },
+                  )}
+                  onNavigate={() => setActiveTab("destinations")}
                   className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition flex items-center gap-2 cursor-pointer border ${
                     activeTab === "destinations"
                       ? "bg-primary text-primary-foreground border-primary shadow-soft"
@@ -1117,13 +1154,16 @@ export function IndustrialTriageSettings() {
                   >
                     {configuredDestinationsCount}/{DESTINATION_KEYS.length}
                   </span>
-                </button>
+                </AppNavLink>
               </SystemTooltip>
 
               <SystemTooltip content="Cadastrar famílias de máquinas que a Tecfag não comercializa para encaminhamento imediato ao especialista">
-                <button
-                  type="button"
-                  onClick={() => setActiveTab("blocked")}
+                <AppNavLink
+                  href={buildUrlWithSearchParams(
+                    buildAppRoutePath("valentina", { tabId: "fluxos" }),
+                    { subtab: "blocked" },
+                  )}
+                  onNavigate={() => setActiveTab("blocked")}
                   className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition flex items-center gap-2 cursor-pointer border ${
                     activeTab === "blocked"
                       ? "bg-primary text-primary-foreground border-primary shadow-soft"
@@ -1141,13 +1181,16 @@ export function IndustrialTriageSettings() {
                   >
                     {settings.blockedFamilies.length}
                   </span>
-                </button>
+                </AppNavLink>
               </SystemTooltip>
 
               <SystemTooltip content="Configurar horário comercial da empresa, janela de transição, integração com feriados e prévia ao vivo do aviso do Fagner">
-                <button
-                  type="button"
-                  onClick={() => setActiveTab("schedule")}
+                <AppNavLink
+                  href={buildUrlWithSearchParams(
+                    buildAppRoutePath("valentina", { tabId: "fluxos" }),
+                    { subtab: "schedule" },
+                  )}
+                  onNavigate={() => setActiveTab("schedule")}
                   className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition flex items-center gap-2 cursor-pointer border ${
                     activeTab === "schedule"
                       ? "bg-primary text-primary-foreground border-primary shadow-soft"
@@ -1167,7 +1210,7 @@ export function IndustrialTriageSettings() {
                       ? `${effectiveSchedule.startTime}–${effectiveSchedule.endTime}`
                       : "Off"}
                   </span>
-                </button>
+                </AppNavLink>
               </SystemTooltip>
             </div>
 

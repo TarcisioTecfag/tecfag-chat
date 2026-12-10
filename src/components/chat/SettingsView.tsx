@@ -26,7 +26,15 @@ import { getAiPersona } from "@/lib/ai-persona";
 import { RdMarketingSettings } from "./RdMarketingSettings";
 import { SystemTooltip } from "@/components/ui/tooltip";
 import { motion } from "framer-motion";
-import { buildAppRoutePath, getInitialTabFromUrl, parseAppRoute, useSyncModuleTabWithUrl } from "@/lib/app-routes";
+import {
+  buildAppRoutePath,
+  buildUrlWithSearchParams,
+  getInitialTabFromUrl,
+  parseAppRoute,
+  readUrlSearchParam,
+  useSyncModuleTabWithUrl,
+  useSyncSearchParamWithState,
+} from "@/lib/app-routes";
 import { AppNavLink } from "@/components/ui/AppNavLink";
 
 type SettingsTab = "whatsapp" | "voz" | "rd" | "crm" | "email" | "livechat" | "mcp" | "api" | "intelipost" | "webhook";
@@ -48,20 +56,87 @@ export function SettingsView() {
   const [activeTab, setActiveTab] = useState<SettingsTab>(() =>
     getInitialTabFromUrl("settings", "whatsapp", SETTINGS_TABS),
   );
-  const [customFieldsOpen, setCustomFieldsOpen] = useState(false);
+  type SettingsCrmModalKey =
+    | "pipelines"
+    | "custom-fields"
+    | "products"
+    | "segments"
+    | "sources"
+    | "loss-reasons"
+    | "reports"
+    | "action-history";
+  const SETTINGS_CRM_MODALS: readonly SettingsCrmModalKey[] = [
+    "pipelines",
+    "custom-fields",
+    "products",
+    "segments",
+    "sources",
+    "loss-reasons",
+    "reports",
+    "action-history",
+  ];
+  const initialCrmModal = readUrlSearchParam<SettingsCrmModalKey>("modal", {
+    allowed: SETTINGS_CRM_MODALS,
+  });
+
+  const [customFieldsOpen, setCustomFieldsOpen] = useState(
+    () => initialCrmModal === "custom-fields",
+  );
   const [customFieldsInitialEntity, setCustomFieldsInitialEntity] = useState<CustomFieldEntity | undefined>(undefined);
-  const [productsSettingsOpen, setProductsSettingsOpen] = useState(false);
+  const [productsSettingsOpen, setProductsSettingsOpen] = useState(
+    () => initialCrmModal === "products",
+  );
   const [pipelineSettingsOpen, setPipelineSettingsOpen] = useState(() => {
+    if (initialCrmModal === "pipelines") return true;
     if (typeof window === "undefined") return false;
     const parsed = parseAppRoute(window.location.pathname);
     return parsed.viewId === "settings" && parsed.tabId === "crm" && parsed.extraParam === "funis";
   });
-  const [sourcesCampaignsOpen, setSourcesCampaignsOpen] = useState(false);
-  const [lossReasonsOpen, setLossReasonsOpen] = useState(false);
-  const [segmentsOpen, setSegmentsOpen] = useState(false);
+  const [sourcesCampaignsOpen, setSourcesCampaignsOpen] = useState(
+    () => initialCrmModal === "sources",
+  );
+  const [lossReasonsOpen, setLossReasonsOpen] = useState(
+    () => initialCrmModal === "loss-reasons",
+  );
+  const [segmentsOpen, setSegmentsOpen] = useState(() => initialCrmModal === "segments");
   const [catalogKind, setCatalogKind] = useState<CatalogKind | null>(null);
-  const [actionHistoryOpen, setActionHistoryOpen] = useState(false);
-  const [reportsOpen, setReportsOpen] = useState(false);
+  const [actionHistoryOpen, setActionHistoryOpen] = useState(
+    () => initialCrmModal === "action-history",
+  );
+  const [reportsOpen, setReportsOpen] = useState(() => initialCrmModal === "reports");
+
+  const activeCrmModal: SettingsCrmModalKey | null = pipelineSettingsOpen
+    ? "pipelines"
+    : customFieldsOpen
+      ? "custom-fields"
+      : productsSettingsOpen
+        ? "products"
+        : segmentsOpen
+          ? "segments"
+          : sourcesCampaignsOpen
+            ? "sources"
+            : lossReasonsOpen
+              ? "loss-reasons"
+              : reportsOpen
+                ? "reports"
+                : actionHistoryOpen
+                  ? "action-history"
+                  : null;
+
+  useSyncSearchParamWithState<SettingsCrmModalKey>(
+    "modal",
+    activeTab === "crm" ? activeCrmModal : null,
+    undefined,
+    {
+      allowed: SETTINGS_CRM_MODALS,
+      enabled: activeTab === "crm",
+    },
+  );
+
+  const buildCrmModalHref = (modal: SettingsCrmModalKey) =>
+    modal === "pipelines"
+      ? "/ajustes/crm/funis"
+      : buildUrlWithSearchParams(buildAppRoutePath("settings", { tabId: "crm" }), { modal });
 
   useEffect(() => {
     const checkRouteOpenPipeline = () => {
@@ -1351,55 +1426,55 @@ export function SettingsView() {
                 <h3 className="text-base font-bold text-foreground">Funis e etapas</h3>
                 <p className="mt-2 text-xs text-muted-foreground">Organize os funis comerciais, suas etapas e regras de movimentação das negociações.</p>
               </div>
-              <button
-                type="button"
-                onClick={() => setPipelineSettingsOpen(true)}
-                className="mt-5 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground transition hover:opacity-90 cursor-pointer self-start shadow-soft"
+              <AppNavLink
+                href={buildCrmModalHref("pipelines")}
+                onNavigate={() => setPipelineSettingsOpen(true)}
+                className="mt-5 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground transition hover:opacity-90 cursor-pointer self-start shadow-soft inline-flex items-center"
               >
                 Gerenciar funis e etapas
-              </button>
+              </AppNavLink>
             </div>
             <div className="rounded-2xl border border-border bg-card p-6 shadow-soft flex flex-col justify-between">
               <div>
                 <h3 className="text-base font-bold text-foreground">Campos de cadastro do CRM</h3>
                 <p className="mt-2 text-xs text-muted-foreground">Organize os campos de negociações, empresas, contatos e produtos. Administradores podem criar, editar, inativar e reativar campos.</p>
               </div>
-              <button
-                type="button"
-                onClick={() => {
+              <AppNavLink
+                href={buildCrmModalHref("custom-fields")}
+                onNavigate={() => {
                   setCustomFieldsInitialEntity(undefined);
                   setCustomFieldsOpen(true);
                 }}
-                className="mt-5 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground transition hover:opacity-90 cursor-pointer self-start shadow-soft"
+                className="mt-5 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground transition hover:opacity-90 cursor-pointer self-start shadow-soft inline-flex items-center"
               >
                 Configurar campos de cadastro
-              </button>
+              </AppNavLink>
             </div>
             <div className="rounded-2xl border border-border bg-card p-6 shadow-soft flex flex-col justify-between">
               <div>
                 <h3 className="text-base font-bold text-foreground">Produtos e serviços</h3>
                 <p className="mt-2 text-xs text-muted-foreground">Cadastre e gerencie o catálogo de produtos e serviços para vinculá-los às negociações e propostas comerciais.</p>
               </div>
-              <button
-                type="button"
-                onClick={() => setProductsSettingsOpen(true)}
-                className="mt-5 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground transition hover:opacity-90 cursor-pointer self-start shadow-soft"
+              <AppNavLink
+                href={buildCrmModalHref("products")}
+                onNavigate={() => setProductsSettingsOpen(true)}
+                className="mt-5 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground transition hover:opacity-90 cursor-pointer self-start shadow-soft inline-flex items-center"
               >
                 Configurar produtos e serviços
-              </button>
+              </AppNavLink>
             </div>
             <div className="rounded-2xl border border-border bg-card p-6 shadow-soft flex flex-col justify-between">
               <div>
                 <h3 className="text-base font-bold text-foreground">Segmentos</h3>
                 <p className="mt-2 text-xs text-muted-foreground">Organize os segmentos das empresas para filtrar e organizar sua carteira de clientes.</p>
               </div>
-              <button
-                type="button"
-                onClick={() => setSegmentsOpen(true)}
-                className="mt-5 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground transition hover:opacity-90 cursor-pointer self-start shadow-soft"
+              <AppNavLink
+                href={buildCrmModalHref("segments")}
+                onNavigate={() => setSegmentsOpen(true)}
+                className="mt-5 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground transition hover:opacity-90 cursor-pointer self-start shadow-soft inline-flex items-center"
               >
                 Configurar segmentos
-              </button>
+              </AppNavLink>
             </div>
 
             <div className="rounded-2xl border border-border bg-card p-6 shadow-soft flex flex-col justify-between">
@@ -1407,13 +1482,13 @@ export function SettingsView() {
                 <h3 className="text-base font-bold text-foreground">Fontes e campanhas</h3>
                 <p className="mt-2 text-xs text-muted-foreground">Padronize a origem e as campanhas de marketing das negociações.</p>
               </div>
-              <button
-                type="button"
-                onClick={() => setSourcesCampaignsOpen(true)}
-                className="mt-5 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground transition hover:opacity-90 cursor-pointer self-start shadow-soft"
+              <AppNavLink
+                href={buildCrmModalHref("sources")}
+                onNavigate={() => setSourcesCampaignsOpen(true)}
+                className="mt-5 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground transition hover:opacity-90 cursor-pointer self-start shadow-soft inline-flex items-center"
               >
                 Configurar fontes e campanhas
-              </button>
+              </AppNavLink>
             </div>
 
             <div className="rounded-2xl border border-border bg-card p-6 shadow-soft flex flex-col justify-between">
@@ -1421,13 +1496,13 @@ export function SettingsView() {
                 <h3 className="text-base font-bold text-foreground">Motivos de perda</h3>
                 <p className="mt-2 text-xs text-muted-foreground">Configure e padronize os motivos usados no encerramento de negociações perdidas.</p>
               </div>
-              <button
-                type="button"
-                onClick={() => setLossReasonsOpen(true)}
-                className="mt-5 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground transition hover:opacity-90 cursor-pointer self-start shadow-soft"
+              <AppNavLink
+                href={buildCrmModalHref("loss-reasons")}
+                onNavigate={() => setLossReasonsOpen(true)}
+                className="mt-5 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground transition hover:opacity-90 cursor-pointer self-start shadow-soft inline-flex items-center"
               >
                 Configurar motivos de perda
-              </button>
+              </AppNavLink>
             </div>
             {canAccessCrmReports && (
               <div className="rounded-2xl border border-border bg-card p-6 shadow-soft flex flex-col justify-between">
@@ -1437,13 +1512,13 @@ export function SettingsView() {
                     Baixe 8 relatórios executivos em Excel formatado, CSV ou JSON direto do banco (também disponíveis via REST API v1 e MCP): Conversas, Negociações do CRM, Rodízio & SDR, SLA Pós-Transferência (h=0), Funil Triagem IA & HITL, Marketing & ROI, Qualidade/NPS & Recorrências e Carteira Parada & Follow-up.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setReportsOpen(true)}
-                  className="mt-5 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground transition hover:opacity-90 cursor-pointer self-start shadow-soft"
+                <AppNavLink
+                  href={buildCrmModalHref("reports")}
+                  onNavigate={() => setReportsOpen(true)}
+                  className="mt-5 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground transition hover:opacity-90 cursor-pointer self-start shadow-soft inline-flex items-center"
                 >
                   Acessar relatórios
-                </button>
+                </AppNavLink>
               </div>
             )}
             {sessionRole === "admin" && (
@@ -1452,9 +1527,13 @@ export function SettingsView() {
                   <h3 className="text-base font-bold text-foreground">Histórico de ações</h3>
                   <p className="mt-2 text-xs text-muted-foreground">Consulte quem excluiu registros, realizou ações em massa ou exportou relatórios.</p>
                 </div>
-                <button type="button" onClick={() => setActionHistoryOpen(true)} className="mt-5 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground transition hover:opacity-90 cursor-pointer self-start shadow-soft">
+                <AppNavLink
+                  href={buildCrmModalHref("action-history")}
+                  onNavigate={() => setActionHistoryOpen(true)}
+                  className="mt-5 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground transition hover:opacity-90 cursor-pointer self-start shadow-soft inline-flex items-center"
+                >
                   Ver histórico
-                </button>
+                </AppNavLink>
               </div>
             )}
           </div>

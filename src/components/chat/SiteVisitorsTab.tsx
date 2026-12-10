@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { AppNavLink } from "@/components/ui/AppNavLink";
+import { buildChatRoutePath } from "@/lib/app-routes";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   Globe,
@@ -1326,17 +1328,15 @@ export function SiteVisitorsTab({ tenantId }: SiteVisitorsTabProps) {
                         <div className="flex items-center gap-1.5 shrink-0">
                           {v.conversationId && (
                             <SystemTooltip content="Ir diretamente para a conversa deste visitante no Chat">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleOpenConversation(v.conversationId!);
-                                }}
+                              <AppNavLink
+                                href={buildChatRoutePath(v.conversationId)}
+                                stopPropagation
+                                onNavigate={() => handleOpenConversation(v.conversationId!)}
                                 className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500 hover:text-white px-2.5 py-1.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400 transition cursor-pointer"
                               >
                                 <MessageSquare className="h-3 w-3" />
                                 Abrir Conversa
-                              </button>
+                              </AppNavLink>
                             </SystemTooltip>
                           )}
 

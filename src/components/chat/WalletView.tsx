@@ -43,8 +43,13 @@ import { toast } from "sonner";
 import { getAiPersona } from "@/lib/ai-persona";
 import { AiAvatar } from "@/components/ui/AiAvatar";
 
-import { buildAppRoutePath, getInitialTabFromUrl, useSyncModuleTabWithUrl } from "@/lib/app-routes";
-import { MotionAppNavLink } from "@/components/ui/AppNavLink";
+import {
+  buildAppRoutePath,
+  buildChatRoutePath,
+  getInitialTabFromUrl,
+  useSyncModuleTabWithUrl,
+} from "@/lib/app-routes";
+import { AppNavLink, MotionAppNavLink } from "@/components/ui/AppNavLink";
 
 const WALLET_TABS = ["wallet", "templates"] as const;
 
@@ -607,13 +612,14 @@ export function WalletView() {
                                         Remover
                                       </button>
                                     )}
-                                    <button
-                                      onClick={() => handleGoToChat(c)}
+                                    <AppNavLink
+                                      href={buildChatRoutePath(c.id)}
+                                      onNavigate={() => handleGoToChat(c)}
                                       className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground transition hover:opacity-90 shadow-soft cursor-pointer"
                                     >
                                       <MessageSquare className="h-3.5 w-3.5" />
                                       Atendimento
-                                    </button>
+                                    </AppNavLink>
                                   </div>
                                 </td>
                               </tr>
@@ -694,13 +700,14 @@ export function WalletView() {
                                   <span>Remover</span>
                                 </button>
                               )}
-                              <button
-                                onClick={() => handleGoToChat(c)}
+                              <AppNavLink
+                                href={buildChatRoutePath(c.id)}
+                                onNavigate={() => handleGoToChat(c)}
                                 className="flex-1 py-2 px-3 rounded-xl bg-primary text-primary-foreground text-xs font-bold flex items-center justify-center gap-1.5 shadow-soft hover:opacity-90 transition cursor-pointer"
                               >
                                 <MessageSquare className="h-3.5 w-3.5" />
                                 <span>Ir para Atendimento</span>
-                              </button>
+                              </AppNavLink>
                             </div>
                           </div>
                         );

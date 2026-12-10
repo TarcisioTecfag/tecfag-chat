@@ -9,6 +9,16 @@ import {
   TmaWaitingChatItem,
 } from "@/lib/commercial/tma-whatsapp-data";
 import { getDeterministicConsultantAvatar } from "@/lib/commercial/avatar-matcher";
+import { AppNavLink, MotionAppNavLink } from "@/components/ui/AppNavLink";
+import {
+  buildAppRoutePath,
+  buildChatRoutePath,
+  buildUrlWithSearchParams,
+  readUrlSearchParam,
+  useSyncSearchParamWithState,
+} from "@/lib/app-routes";
+
+const TMA_SUBTABS = ["contato", "aguardando"] as const;
 
 interface CommercialTmaTableViewProps {
   kpis: TmaKpis;
@@ -29,7 +39,18 @@ export const CommercialTmaTableView = memo(function CommercialTmaTableView({
   onConsultantClick,
   onOpenChat,
 }: CommercialTmaTableViewProps) {
-  const [activeTab, setActiveTab] = useState<"contato" | "aguardando">("contato");
+  const [activeTab, setActiveTab] = useState<"contato" | "aguardando">(
+    () =>
+      readUrlSearchParam("subtab", {
+        allowed: TMA_SUBTABS,
+        fallback: "contato",
+      }) || "contato",
+  );
+  useSyncSearchParamWithState("subtab", activeTab, setActiveTab, {
+    allowed: TMA_SUBTABS,
+    defaultValue: "contato",
+  });
+  const tmaBasePath = buildAppRoutePath("commercialBi", { tabId: "7" });
 
   const aiName = getAiPersona(tenantId || "").name;
 
@@ -232,11 +253,11 @@ export const CommercialTmaTableView = memo(function CommercialTmaTableView({
 
       {/* ─── 2. ABAS SUPERIORES (FOTO 1 E FOTO 2) ─── */}
       <div className="flex items-center gap-2">
-        <motion.button
-          type="button"
+        <MotionAppNavLink
+          href={buildUrlWithSearchParams(tmaBasePath, { subtab: null })}
           whileHover={{ scale: 1.01 }}
           whileTap={{ scale: 0.98 }}
-          onClick={() => setActiveTab("contato")}
+          onNavigate={() => setActiveTab("contato")}
           className={`flex flex-1 items-center justify-center gap-2 rounded-[3px] py-2 sm:py-2.5 font-mono text-xs sm:text-[13px] font-bold uppercase tracking-wide transition-colors cursor-pointer ${
             activeTab === "contato"
               ? "border border-[#c53030] bg-red-50 text-red-700 dark:bg-zinc-950/90 dark:text-white shadow-sm"
@@ -245,13 +266,13 @@ export const CommercialTmaTableView = memo(function CommercialTmaTableView({
         >
           <Clock className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
           <span>TEMPO DE PRIMEIRO CONTATO ({kpis.firstContactCount})</span>
-        </motion.button>
+        </MotionAppNavLink>
 
-        <motion.button
-          type="button"
+        <MotionAppNavLink
+          href={buildUrlWithSearchParams(tmaBasePath, { subtab: "aguardando" })}
           whileHover={{ scale: 1.01 }}
           whileTap={{ scale: 0.98 }}
-          onClick={() => setActiveTab("aguardando")}
+          onNavigate={() => setActiveTab("aguardando")}
           className={`flex flex-1 items-center justify-center gap-2 rounded-[3px] py-2 sm:py-2.5 font-mono text-xs sm:text-[13px] font-bold uppercase tracking-wide transition-colors cursor-pointer ${
             activeTab === "aguardando"
               ? "border border-[#c53030] bg-red-50 text-red-700 dark:bg-zinc-950/90 dark:text-white shadow-sm"
@@ -260,7 +281,7 @@ export const CommercialTmaTableView = memo(function CommercialTmaTableView({
         >
           <span className="h-2 w-2 rounded-full bg-red-500" />
           <span>AGUARDANDO RESPOSTA ({kpis.waitingResponseCount})</span>
-        </motion.button>
+        </MotionAppNavLink>
       </div>
 
       {/* ─── 3. CORPO CONFORME ABA SELECIONADA ─── */}
@@ -363,9 +384,10 @@ export const CommercialTmaTableView = memo(function CommercialTmaTableView({
           ) : (
             <div className="mt-3 space-y-2 overflow-y-auto">
               {waitingChats.map((chat) => (
-                <div
+                <AppNavLink
                   key={chat.id}
-                  onClick={() => onOpenChat?.(chat.conversationId)}
+                  href={buildChatRoutePath(chat.conversationId)}
+                  onNavigate={() => onOpenChat?.(chat.conversationId)}
                   className="flex items-center justify-between rounded-[3px] border border-slate-200 bg-white hover:border-slate-300 dark:border-zinc-800 dark:bg-zinc-950/60 p-3 dark:hover:border-zinc-700 cursor-pointer transition-colors shadow-sm"
                 >
                   <div className="flex items-center gap-3">
@@ -382,7 +404,7 @@ export const CommercialTmaTableView = memo(function CommercialTmaTableView({
                   <span className="font-mono text-xs font-bold text-amber-700 dark:text-amber-400">
                     Aguardando há {chat.waitingFormatted}
                   </span>
-                </div>
+                </AppNavLink>
               ))}
             </div>
           )}

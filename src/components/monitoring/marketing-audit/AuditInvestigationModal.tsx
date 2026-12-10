@@ -26,6 +26,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { SystemTooltip } from "@/components/ui/tooltip";
+import { AppNavLink } from "@/components/ui/AppNavLink";
+import { buildDealRoutePath } from "@/lib/app-routes";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -152,14 +154,14 @@ function DealSummaryCard({
         </div>
 
         <SystemTooltip content="Abrir a ficha completa deste card do CRM sem sair da Auditoria MKT">
-          <button
-            type="button"
-            onClick={() => onOpenDeal(deal.id)}
+          <AppNavLink
+            href={buildDealRoutePath(deal.id, { from: "crm" })}
+            onNavigate={() => onOpenDeal(deal.id)}
             className="inline-flex items-center gap-1 h-7 px-2.5 rounded-lg border border-border bg-muted/30 hover:bg-muted text-[11px] font-bold text-foreground transition cursor-pointer shrink-0"
           >
             <span>Abrir Card</span>
             <ExternalLink className="h-3 w-3 text-primary" />
-          </button>
+          </AppNavLink>
         </SystemTooltip>
       </div>
 

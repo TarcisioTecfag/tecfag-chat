@@ -18,8 +18,13 @@ import {
 import { useNavigate } from "@tanstack/react-router";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useChat } from "@/hooks/useChatState";
-import { buildAppRoutePath } from "@/lib/app-routes";
-import { AppNavLink } from "@/components/ui/AppNavLink";
+import { buildAppRoutePath, buildUrlWithSearchParams } from "@/lib/app-routes";
+import {
+  AppNavLink,
+  handleMiddleClickAuxOpen,
+  handleMiddleClickMouseDown,
+  handleModifiedNewTabClick,
+} from "@/components/ui/AppNavLink";
 import { OperatorFilterPopover } from "./OperatorFilterPopover";
 import {
   AdvancedFiltersState,
@@ -443,24 +448,43 @@ export function CrmToolbar({
                 Nenhum funil
               </SelectItem>
             ) : (
-              pipelines.map((pipeline) => (
-                <SelectItem key={pipeline.id} value={pipeline.id}>
-                  <span className="inline-flex items-center gap-2">
-                    <span>{pipeline.name}</span>
-                    {pipeline.mode === "service" && (
-                      <span className="rounded border border-primary/25 bg-primary/10 px-1.5 py-0.5 text-[9px] font-bold uppercase text-primary">
-                        Pós-Venda
-                      </span>
-                    )}
-                  </span>
-                </SelectItem>
-              ))
+              pipelines.map((pipeline) => {
+                const pipelineHref = buildUrlWithSearchParams(
+                  buildAppRoutePath("crm", { tabId: viewMode }),
+                  { pipeline: pipeline.id },
+                );
+                return (
+                  <SelectItem
+                    key={pipeline.id}
+                    value={pipeline.id}
+                    onMouseDown={(e) => handleMiddleClickMouseDown(e, pipelineHref)}
+                    onAuxClick={(e) => handleMiddleClickAuxOpen(e, pipelineHref)}
+                    onClick={(e) => {
+                      handleModifiedNewTabClick(e, pipelineHref);
+                    }}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <span>{pipeline.name}</span>
+                      {pipeline.mode === "service" && (
+                        <span className="rounded border border-primary/25 bg-primary/10 px-1.5 py-0.5 text-[9px] font-bold uppercase text-primary">
+                          Pós-Venda
+                        </span>
+                      )}
+                    </span>
+                  </SelectItem>
+                );
+              })
             )}
             {canConfigurePipeline && (
               <>
                 <div className="my-1 border-t border-border/60" />
                 <SelectItem
                   value="__configure_pipeline__"
+                  onMouseDown={(e) => handleMiddleClickMouseDown(e, "/ajustes/crm/funis")}
+                  onAuxClick={(e) => handleMiddleClickAuxOpen(e, "/ajustes/crm/funis")}
+                  onClick={(e) => {
+                    handleModifiedNewTabClick(e, "/ajustes/crm/funis");
+                  }}
                   className="font-semibold text-primary focus:text-primary cursor-pointer"
                 >
                   <span className="inline-flex items-center gap-2">
@@ -487,7 +511,10 @@ export function CrmToolbar({
                   content={mode === "kanban" ? "Visualização em Quadro Kanban" : "Visualização em Lista"}
                 >
                   <AppNavLink
-                    href={buildAppRoutePath("crm", { tabId: mode })}
+                    href={buildUrlWithSearchParams(
+                      buildAppRoutePath("crm", { tabId: mode }),
+                      { pipeline: selectedPipelineId || null },
+                    )}
                     data-tour={mode === "kanban" ? "crm.view-board" : "crm.view-list"}
                     aria-current={viewMode === mode ? "page" : undefined}
                     onNavigate={() => onViewModeChange(mode)}

@@ -12,6 +12,8 @@ import {
 } from "lucide-react";
 import { PacingDealItem, formatPacingCurrency } from "@/lib/commercial/pacing-data";
 import { getDeterministicConsultantAvatar } from "@/lib/commercial/avatar-matcher";
+import { AppNavLink } from "@/components/ui/AppNavLink";
+import { buildAppRoutePath, buildDealRoutePath } from "@/lib/app-routes";
 
 interface CommercialPacingFilterModalProps {
   isOpen: boolean;
@@ -150,14 +152,14 @@ export function CommercialPacingFilterModal({
                   Meta: {formatPacingCurrency(metaValue)}
                 </span>
                 {onOpenProfile && (
-                  <button
-                    type="button"
-                    onClick={() => onOpenProfile(sellerId)}
+                  <AppNavLink
+                    href={buildAppRoutePath("commercialManagement", { tabId: "profiles" })}
+                    onNavigate={() => onOpenProfile(sellerId)}
                     className="flex items-center gap-1 font-mono text-[10px] text-red-600 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300 underline underline-offset-2 transition-colors cursor-pointer"
                   >
                     <ExternalLink className="h-3 w-3" />
                     <span>Abrir perfil</span>
-                  </button>
+                  </AppNavLink>
                 )}
               </div>
               <p className="font-sans text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 truncate">
@@ -402,14 +404,14 @@ export function CommercialPacingFilterModal({
 
                     {/* Card no CRM */}
                     <td className="py-2.5 px-2 text-center align-middle">
-                      <button
-                        type="button"
-                        onClick={() => onOpenDeal?.(deal.id)}
+                      <AppNavLink
+                        href={buildDealRoutePath(deal.id, { from: "crm" })}
+                        onNavigate={() => onOpenDeal?.(deal.id)}
                         className="inline-flex items-center gap-1 rounded-[2px] border border-blue-300 bg-blue-50 hover:bg-blue-100 text-blue-700 dark:border-blue-500/40 dark:bg-blue-950/30 dark:hover:bg-blue-950/60 px-2 py-1 font-mono text-[10px] font-bold dark:text-blue-300 transition-colors cursor-pointer"
                       >
                         <ExternalLink className="h-3 w-3" />
                         <span>Abrir no CRM</span>
-                      </button>
+                      </AppNavLink>
                     </td>
                   </tr>
                 );

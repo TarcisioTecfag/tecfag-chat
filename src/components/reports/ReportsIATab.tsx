@@ -38,6 +38,13 @@ import { SectionFeedback } from "@/components/reports/SectionFeedback";
 import type { FeedbackValue } from "@/components/reports/SectionFeedback";
 import { signalStyles } from "@/components/reports/signal";
 import { SystemTooltip } from "@/components/ui/tooltip";
+import { AppNavLink } from "@/components/ui/AppNavLink";
+import {
+  buildAppRoutePath,
+  buildUrlWithSearchParams,
+  readUrlSearchParam,
+  useSyncSearchParamWithState,
+} from "@/lib/app-routes";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { getAiPersona } from "@/lib/ai-persona";
 import { cn } from "@/lib/utils";
@@ -102,8 +109,20 @@ export function ReportsIATab({
   const [isSynthing, setIsSynthing] = useState(false);
 
   // Estado local (idêntico ao index.tsx do insight-navigator)
+  const REPORT_MODES = ["panorama", "relatorio", "comparar"] as const;
+  type ReportMode = (typeof REPORT_MODES)[number];
   const [activeId, setActiveId] = useState("");
-  const [mode, setMode] = useState<"panorama" | "relatorio" | "comparar">("panorama");
+  const [mode, setMode] = useState<ReportMode>(
+    () =>
+      readUrlSearchParam<ReportMode>("mode", {
+        allowed: REPORT_MODES,
+        fallback: "panorama",
+      }) || "panorama",
+  );
+  useSyncSearchParamWithState<ReportMode>("mode", mode, setMode, {
+    defaultValue: "panorama",
+    allowed: REPORT_MODES,
+  });
   const [stages, setStages] = useState<Record<string, ApprovalStage>>({});
   const [versionByReport, setVersionByReport] = useState<Record<string, string>>({});
   const [feedback, setFeedback] = useState<Record<string, FeedbackValue>>({});
@@ -693,18 +712,22 @@ export function ReportsIATab({
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex flex-1 min-w-[240px] gap-1 rounded-xl border border-border bg-card/60 p-1">
                 {(["panorama", "relatorio", "comparar"] as const).map((m) => (
-                  <button
+                  <AppNavLink
                     key={m}
-                    onClick={() => setMode(m)}
+                    href={buildUrlWithSearchParams(
+                      buildAppRoutePath("analytics", { tabId: "reports" }),
+                      { mode: m === "panorama" ? null : m },
+                    )}
+                    onNavigate={() => setMode(m)}
                     className={cn(
-                      "flex-1 rounded-lg px-3 py-2 text-sm font-medium capitalize transition-colors",
+                      "flex-1 rounded-lg px-3 py-2 text-center text-sm font-medium capitalize transition-colors",
                       mode === m
                         ? "bg-primary/12 text-primary"
                         : "text-muted-foreground hover:text-foreground",
                     )}
                   >
                     {m === "relatorio" ? "Relatório" : m === "comparar" ? "Comparar" : "Panorama"}
-                  </button>
+                  </AppNavLink>
                 ))}
               </div>
               {onOpenOneOnOneDeck && (

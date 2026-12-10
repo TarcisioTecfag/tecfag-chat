@@ -1,6 +1,8 @@
 import React from "react";
 import { BookOpen, Key, Shield } from "lucide-react";
 import { SystemTooltip } from "@/components/ui/tooltip";
+import { AppNavLink } from "@/components/ui/AppNavLink";
+import { buildAppRoutePath } from "@/lib/app-routes";
 import { McpSettingsTab } from "./McpSettingsTab";
 import { ApiLibrarySettingsTab } from "./ApiLibrarySettingsTab";
 
@@ -35,9 +37,9 @@ export function ApiAndMcpHubTab({
 
         <div className="inline-flex items-center gap-1.5 rounded-xl bg-muted/40 border border-border p-1 shrink-0">
           <SystemTooltip content="Gerenciar Link Principal, Links Individuais, permissões de Leitura/Escrita e Histórico de Auditoria">
-            <button
-              type="button"
-              onClick={() => onChangeSection("keys")}
+            <AppNavLink
+              href={buildAppRoutePath("settings", { tabId: "mcp" })}
+              onNavigate={() => onChangeSection("keys")}
               className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap ${
                 activeSection === "keys"
                   ? "bg-primary text-primary-foreground shadow-soft"
@@ -46,13 +48,13 @@ export function ApiAndMcpHubTab({
             >
               <Key className="h-3.5 w-3.5 shrink-0" />
               Chaves, Permissões &amp; Auditoria
-            </button>
+            </AppNavLink>
           </SystemTooltip>
 
           <SystemTooltip content="Explorar catálogo REST, 68 ferramentas MCP, Webhooks, snippets prontos, Playground ao vivo e exportar PDF">
-            <button
-              type="button"
-              onClick={() => onChangeSection("library")}
+            <AppNavLink
+              href={buildAppRoutePath("settings", { tabId: "api" })}
+              onNavigate={() => onChangeSection("library")}
               className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap ${
                 activeSection === "library"
                   ? "bg-primary text-primary-foreground shadow-soft"
@@ -61,7 +63,7 @@ export function ApiAndMcpHubTab({
             >
               <BookOpen className="h-3.5 w-3.5 shrink-0" />
               Biblioteca de API &amp; Playground
-            </button>
+            </AppNavLink>
           </SystemTooltip>
         </div>
       </div>

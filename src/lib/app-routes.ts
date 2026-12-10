@@ -407,6 +407,160 @@ export function parseChatQueueFromSearch(search: string | undefined | null): Cha
 }
 
 /**
+ * Monta a URL canônica para uma conversa do Chat (`/chat/<chatKey>`).
+ */
+export function buildChatRoutePath(chatKey: string | null | undefined): string {
+  const clean = chatKey?.trim();
+  if (!clean) return "/chat";
+  return `/chat/${encodeURIComponent(clean)}`;
+}
+
+/**
+ * Monta a URL canônica para uma negociação no CRM (`/crm/deals/<dealId>`),
+ * aceitando opcionalmente `from` e `tab` para abrir direto em uma aba específica em nova guia.
+ */
+export function buildDealRoutePath(
+  dealId: string | null | undefined,
+  options?: {
+    from?: "crm" | "chat" | "valentina" | "tasks" | "contacts" | null;
+    tab?: string | null;
+  },
+): string {
+  const clean = dealId?.trim();
+  if (!clean) return "/negociacoes/quadro";
+  const params = new URLSearchParams();
+  if (options?.from) params.set("from", options.from);
+  if (options?.tab && options.tab !== "history") params.set("tab", options.tab);
+  const qs = params.toString();
+  return `/crm/deals/${encodeURIComponent(clean)}${qs ? `?${qs}` : ""}`;
+}
+
+/**
+ * Monta uma URL combinando `basePath` com parâmetros de query (sub-abas, funil, modal, etc.).
+ * Valores `null`, `undefined` ou `""` removem a chave da query string.
+ */
+export function buildUrlWithSearchParams(
+  basePath: string,
+  params: Record<string, string | null | undefined>,
+  baseSearch?: string | null,
+): string {
+  const [rawPathname, inlineSearch] = basePath.split("?");
+  const initialSearch =
+    baseSearch !== undefined && baseSearch !== null
+      ? baseSearch.startsWith("?")
+        ? baseSearch.slice(1)
+        : baseSearch
+      : inlineSearch || "";
+  const searchParams = new URLSearchParams(initialSearch);
+  for (const [key, value] of Object.entries(params)) {
+    if (value === null || value === undefined || value === "") {
+      searchParams.delete(key);
+    } else {
+      searchParams.set(key, value);
+    }
+  }
+  const qs = searchParams.toString();
+  return qs ? `${rawPathname}?${qs}` : rawPathname;
+}
+
+/**
+ * Lê um parâmetro específico da query string atual (`window.location.search` ou `search` explícito)
+ * de forma SSR-safe, validando contra uma lista opcional de valores permitidos.
+ */
+export function readUrlSearchParam<T extends string = string>(
+  key: string,
+  options?: {
+    allowed?: readonly T[];
+    fallback?: T;
+    search?: string | null;
+  },
+): T | undefined {
+  const rawSearch =
+    options?.search !== undefined
+      ? options.search
+      : typeof window !== "undefined"
+        ? window.location.search
+        : null;
+  if (!rawSearch) return options?.fallback;
+  try {
+    const cleaned = rawSearch.startsWith("?") ? rawSearch.slice(1) : rawSearch;
+    const val = new URLSearchParams(cleaned).get(key)?.trim();
+    if (!val) return options?.fallback;
+    if (options?.allowed && options.allowed.length > 0) {
+      return options.allowed.includes(val as T) ? (val as T) : options?.fallback;
+    }
+    return val as T;
+  } catch {
+    return options?.fallback;
+  }
+}
+
+/**
+ * Sincroniza um estado local (sub-aba, modo de visualização, funil ou modal) com um query param
+ * da URL usando `history.replaceState` em 0ms (sem remontar o shell nem disparar navegação completa).
+ */
+export function useSyncSearchParamWithState<T extends string>(
+  key: string,
+  value: T | null | undefined,
+  setValue?: (next: T) => void,
+  options?: {
+    defaultValue?: T;
+    allowed?: readonly T[];
+    enabled?: boolean;
+    clearWhenDefault?: boolean;
+  },
+) {
+  const enabled = options?.enabled !== false;
+  const defaultValue = options?.defaultValue;
+  const clearWhenDefault = options?.clearWhenDefault !== false;
+  const allowed = options?.allowed;
+
+  useEffect(() => {
+    if (!enabled || typeof window === "undefined") return;
+    try {
+      const url = new URL(window.location.href);
+      const shouldClear =
+        !value || (clearWhenDefault && defaultValue !== undefined && value === defaultValue);
+      const currentVal = url.searchParams.get(key);
+      if (shouldClear) {
+        if (currentVal !== null) {
+          url.searchParams.delete(key);
+          window.history.replaceState(
+            window.history.state,
+            "",
+            `${url.pathname}${url.search}${url.hash}`,
+          );
+        }
+      } else if (currentVal !== value) {
+        url.searchParams.set(key, value);
+        window.history.replaceState(
+          window.history.state,
+          "",
+          `${url.pathname}${url.search}${url.hash}`,
+        );
+      }
+    } catch {
+      // ignore invalid URLs
+    }
+  }, [clearWhenDefault, defaultValue, enabled, key, value]);
+
+  useEffect(() => {
+    if (!enabled || !setValue || typeof window === "undefined") return;
+    const handlePopState = () => {
+      const next = readUrlSearchParam<T>(key, {
+        allowed,
+        fallback: defaultValue,
+      });
+      if (next !== undefined) {
+        setValue(next);
+      }
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, [allowed, defaultValue, enabled, key, setValue]);
+}
+
+/**
  * Monta a URL canônica para uma fila do módulo Chat (ex.: /chat?queue=fila).
  */
 export function buildChatQueuePath(queue: string): string {
@@ -725,7 +879,9 @@ export function useSyncModuleTabWithUrl<T extends string | number>({
     if (isInitialMountRef.current && location.pathname !== expectedPath) {
       isInitialMountRef.current = false;
       prevPathRef.current = expectedPath;
-      navigate({ to: expectedPath as any, replace: true });
+      const currentSearch =
+        typeof window !== "undefined" && window.location.search ? window.location.search : "";
+      navigate({ to: `${expectedPath}${currentSearch}` as never, replace: true });
       return;
     }
 
@@ -749,7 +905,7 @@ export function useSyncModuleTabWithUrl<T extends string | number>({
 
     if (location.pathname !== targetPath) {
       prevPathRef.current = targetPath;
-      navigate({ to: targetPath as any, replace: replaceOnChange });
+      navigate({ to: targetPath as never, replace: replaceOnChange });
     }
   }, [activeTab, enabled, extraParam, location.pathname, navigate, replaceOnChange, viewId]);
 }

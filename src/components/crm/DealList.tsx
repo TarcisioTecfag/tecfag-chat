@@ -432,7 +432,14 @@ export function DealList({
                                     #{deal.protocolNumber}
                                   </span>
                                 )}
-                                <p className="font-bold text-xs text-foreground truncate">{deal.title}</p>
+                                <AppNavLink
+                                  href={dealHref}
+                                  stopPropagation
+                                  onNavigate={() => onDealClick(deal)}
+                                  className="font-bold text-xs text-foreground hover:text-primary truncate block"
+                                >
+                                  {deal.title}
+                                </AppNavLink>
                               </div>
                               {deal.account ? (
                                 <div className="flex items-center gap-1 text-[11px] text-muted-foreground truncate mt-0.5">
@@ -717,9 +724,14 @@ export function DealList({
                               #{deal.protocolNumber}
                             </span>
                           )}
-                          <div className="font-bold text-foreground truncate group-hover:text-primary transition-colors">
+                          <AppNavLink
+                            href={dealHref}
+                            stopPropagation
+                            onNavigate={() => onDealClick(deal)}
+                            className="font-bold text-foreground truncate group-hover:text-primary transition-colors block"
+                          >
                             {deal.title}
-                          </div>
+                          </AppNavLink>
                         </div>
                         {deal.account ? (
                           <div className="flex items-center gap-1 text-[11px] text-muted-foreground truncate">

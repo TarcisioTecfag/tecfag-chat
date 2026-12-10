@@ -7,6 +7,15 @@ import {
   DiretrizesTeamGroup,
 } from "@/lib/commercial/diretrizes-crm-data";
 import { getDeterministicConsultantAvatar } from "@/lib/commercial/avatar-matcher";
+import { MotionAppNavLink } from "@/components/ui/AppNavLink";
+import {
+  buildAppRoutePath,
+  buildUrlWithSearchParams,
+  readUrlSearchParam,
+  useSyncSearchParamWithState,
+} from "@/lib/app-routes";
+
+const DIRETRIZES_SUBTABS = ["geral", "atrasados"] as const;
 
 interface CommercialDiretrizesTableViewProps {
   kpis: DiretrizesKpis;
@@ -23,7 +32,18 @@ export const CommercialDiretrizesTableView = memo(function CommercialDiretrizesT
   onConsultantClick,
   onBreakdownClick,
 }: CommercialDiretrizesTableViewProps) {
-  const [activeTab, setActiveTab] = useState<"geral" | "atrasados">("geral");
+  const [activeTab, setActiveTab] = useState<"geral" | "atrasados">(
+    () =>
+      readUrlSearchParam("subtab", {
+        allowed: DIRETRIZES_SUBTABS,
+        fallback: "geral",
+      }) || "geral",
+  );
+  useSyncSearchParamWithState("subtab", activeTab, setActiveTab, {
+    allowed: DIRETRIZES_SUBTABS,
+    defaultValue: "geral",
+  });
+  const diretrizesBasePath = buildAppRoutePath("commercialBi", { tabId: "6" });
 
   const totalConsultants =
     personnaliteData.consultants.length + semiMaquinasData.consultants.length;
@@ -248,11 +268,11 @@ export const CommercialDiretrizesTableView = memo(function CommercialDiretrizesT
 
       {/* ─── 2. ABAS SUPERIORES (FOTO 1 E FOTO 4) ─── */}
       <div className="flex items-center gap-2">
-        <motion.button
-          type="button"
+        <MotionAppNavLink
+          href={buildUrlWithSearchParams(diretrizesBasePath, { subtab: null })}
           whileHover={{ scale: 1.01 }}
           whileTap={{ scale: 0.98 }}
-          onClick={() => setActiveTab("geral")}
+          onNavigate={() => setActiveTab("geral")}
           className={`flex flex-1 items-center justify-center gap-2 rounded-[3px] py-2 sm:py-2.5 font-mono text-xs sm:text-[13px] font-bold uppercase tracking-wide transition-colors cursor-pointer ${
             activeTab === "geral"
               ? "border border-[#c53030] bg-red-50 text-red-700 dark:bg-zinc-950/90 dark:text-white shadow-sm"
@@ -261,13 +281,13 @@ export const CommercialDiretrizesTableView = memo(function CommercialDiretrizesT
         >
           <Users className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
           <span>GERAL DE TODOS ({totalConsultants})</span>
-        </motion.button>
+        </MotionAppNavLink>
 
-        <motion.button
-          type="button"
+        <MotionAppNavLink
+          href={buildUrlWithSearchParams(diretrizesBasePath, { subtab: "atrasados" })}
           whileHover={{ scale: 1.01 }}
           whileTap={{ scale: 0.98 }}
-          onClick={() => setActiveTab("atrasados")}
+          onNavigate={() => setActiveTab("atrasados")}
           className={`flex flex-1 items-center justify-center gap-2 rounded-[3px] py-2 sm:py-2.5 font-mono text-xs sm:text-[13px] font-bold uppercase tracking-wide transition-colors cursor-pointer ${
             activeTab === "atrasados"
               ? "border border-[#c53030] bg-red-50 text-red-700 dark:bg-zinc-950/90 dark:text-white shadow-sm"
@@ -276,7 +296,7 @@ export const CommercialDiretrizesTableView = memo(function CommercialDiretrizesT
         >
           <span className="h-2 w-2 rounded-full bg-red-500" />
           <span>MAIS ATRASADOS ({kpis.atrasoCount})</span>
-        </motion.button>
+        </MotionAppNavLink>
       </div>
 
       {/* ─── 3. CORPO DA SESSÃO CONFORME ABA SELECIONADA ─── */}

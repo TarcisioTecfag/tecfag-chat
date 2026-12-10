@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState, type Keyboard
 import { useTrainingSurface } from "@/hooks/useTrainingSurface";
 import { isSiteConversationId } from "@/lib/livechat/site-channel-policy";
 import { useLocation, useNavigate } from "@tanstack/react-router";
+import { AppNavLink } from "@/components/ui/AppNavLink";
+import { buildChatRoutePath, buildDealRoutePath } from "@/lib/app-routes";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertCircle,
@@ -2659,6 +2661,13 @@ export function CrmChatWidget() {
 
   if (!visible) return null;
 
+  const fullChatHref =
+    view === "thread" && selectedChatId
+      ? selectedChatId === "valentina"
+        ? "/chat/assistente"
+        : buildChatRoutePath(selectedChatId)
+      : "/chat";
+
   const openFullChat = () => {
     setOpen(false);
     setActiveView("chat");
@@ -3118,14 +3127,14 @@ export function CrmChatWidget() {
                           </>
                         )}
                         <SystemTooltip content="Abrir no Chat completo">
-                          <button
-                            type="button"
-                            onClick={openFullChat}
+                          <AppNavLink
+                            href={fullChatHref}
+                            onNavigate={openFullChat}
                             aria-label="Abrir no Chat"
-                            className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+                            className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer inline-flex items-center justify-center"
                           >
                             <Maximize2 className="h-4 w-4" />
-                          </button>
+                          </AppNavLink>
                         </SystemTooltip>
 
                         <SystemTooltip content="Minimizar">
@@ -3860,9 +3869,9 @@ export function CrmChatWidget() {
                                         <div className="mt-0.5 flex items-center gap-1.5">
                                           {(message.warningMetadata.clientId ||
                                             message.warningMetadata.clientName) && (
-                                            <button
-                                              type="button"
-                                              onClick={() =>
+                                            <AppNavLink
+                                              href={buildChatRoutePath(message.warningMetadata.clientId)}
+                                              onNavigate={() =>
                                                 handleOpenWarningChat(
                                                   message.warningMetadata!.clientId,
                                                   message.warningMetadata!.clientName,
@@ -3872,19 +3881,19 @@ export function CrmChatWidget() {
                                             >
                                               <span>Abrir Atendimento</span>
                                               <ArrowRight className="h-3 w-3" />
-                                            </button>
+                                            </AppNavLink>
                                           )}
                                           {message.warningMetadata.dealId && (
-                                            <button
-                                              type="button"
-                                              onClick={() =>
+                                            <AppNavLink
+                                              href={buildDealRoutePath(message.warningMetadata.dealId, { from: "crm" })}
+                                              onNavigate={() =>
                                                 handleOpenCrmDeal(message.warningMetadata!.dealId!)
                                               }
                                               className="flex items-center justify-center gap-1 py-1.5 px-2.5 rounded-lg bg-muted hover:bg-muted/80 text-foreground text-[10px] font-bold border border-border/80 transition cursor-pointer"
                                             >
                                               <Briefcase className="h-3 w-3 text-primary" />
                                               <span>Ver Negociação</span>
-                                            </button>
+                                            </AppNavLink>
                                           )}
                                         </div>
                                       </div>
@@ -3904,9 +3913,9 @@ export function CrmChatWidget() {
                                       )}
                                       <div className="flex items-center gap-1.5 flex-wrap">
                                         {message.warningMetadata?.clientId && (
-                                          <button
-                                            type="button"
-                                            onClick={() => {
+                                          <AppNavLink
+                                            href={buildChatRoutePath(message.warningMetadata.clientId)}
+                                            onNavigate={() => {
                                               setSelectedChatId(message.warningMetadata!.clientId);
                                               markAsRead(message.warningMetadata!.clientId);
                                             }}
@@ -3914,12 +3923,12 @@ export function CrmChatWidget() {
                                           >
                                             <span>Abrir Conversa</span>
                                             <ArrowRight className="h-3 w-3" />
-                                          </button>
+                                          </AppNavLink>
                                         )}
                                         {message.warningMetadata?.dealId && (
-                                          <button
-                                            type="button"
-                                            onClick={() =>
+                                          <AppNavLink
+                                            href={buildDealRoutePath(message.warningMetadata.dealId, { from: "crm" })}
+                                            onNavigate={() =>
                                               navigate({
                                                 to: "/crm/deals/$dealId",
                                                 params: { dealId: message.warningMetadata!.dealId! },
@@ -3930,7 +3939,7 @@ export function CrmChatWidget() {
                                           >
                                             <Briefcase className="h-3 w-3 text-primary" />
                                             <span>Ver Lead</span>
-                                          </button>
+                                          </AppNavLink>
                                         )}
                                         {message.warningMetadata?.acknowledgedAt ? (
                                           <span className="inline-flex items-center gap-1 py-1 px-2 rounded-lg bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 text-[10px] font-bold">
@@ -4252,9 +4261,9 @@ export function CrmChatWidget() {
                                                       )}
                                                       {deal.conversationId && (
                                                         <SystemTooltip content="Abrir conversa no WhatsApp">
-                                                          <button
-                                                            type="button"
-                                                            onClick={() =>
+                                                          <AppNavLink
+                                                            href={buildChatRoutePath(deal.conversationId)}
+                                                            onNavigate={() =>
                                                               handleOpenWarningChat(
                                                                 deal.conversationId!,
                                                                 deal.contactName ||
@@ -4265,19 +4274,19 @@ export function CrmChatWidget() {
                                                             className="grid h-7 w-7 place-items-center rounded-lg bg-primary/12 hover:bg-primary text-primary hover:text-primary-foreground border border-primary/25 transition cursor-pointer"
                                                           >
                                                             <MessageSquare className="h-3.5 w-3.5" />
-                                                          </button>
+                                                          </AppNavLink>
                                                         </SystemTooltip>
                                                       )}
-                                                      <button
-                                                        type="button"
-                                                        onClick={() =>
+                                                      <AppNavLink
+                                                        href={buildDealRoutePath(deal.dealId, { from: "crm" })}
+                                                        onNavigate={() =>
                                                           handleOpenCrmDeal(deal.dealId)
                                                         }
                                                         className="shrink-0 flex items-center gap-1 py-1.5 px-2.5 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-[10px] font-bold shadow-soft transition cursor-pointer border-none"
                                                       >
                                                         <span>Abrir CRM</span>
                                                         <ArrowRight className="h-3 w-3" />
-                                                      </button>
+                                                      </AppNavLink>
                                                     </div>
                                                   </div>
                                                 );
@@ -4350,9 +4359,9 @@ export function CrmChatWidget() {
                                                     )}
                                                   </div>
                                                   {(conv.clientId || conv.clientName) && (
-                                                    <button
-                                                      type="button"
-                                                      onClick={() =>
+                                                    <AppNavLink
+                                                      href={buildChatRoutePath(conv.clientId)}
+                                                      onNavigate={() =>
                                                         handleOpenWarningChat(
                                                           conv.clientId,
                                                           conv.clientName
@@ -4362,7 +4371,7 @@ export function CrmChatWidget() {
                                                     >
                                                       <span>Abrir</span>
                                                       <ArrowRight className="h-3 w-3" />
-                                                    </button>
+                                                    </AppNavLink>
                                                   )}
                                                 </div>
                                               ))}
@@ -4809,14 +4818,14 @@ export function CrmChatWidget() {
 
                       <div className="flex items-center gap-1">
                         <SystemTooltip content="Abrir no Chat completo">
-                          <button
-                            type="button"
-                            onClick={openFullChat}
+                          <AppNavLink
+                            href={fullChatHref}
+                            onNavigate={openFullChat}
                             aria-label="Abrir no Chat"
-                            className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+                            className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer inline-flex items-center justify-center"
                           >
                             <Maximize2 className="h-4 w-4" />
-                          </button>
+                          </AppNavLink>
                         </SystemTooltip>
 
                         <SystemTooltip content="Minimizar">
@@ -4956,14 +4965,14 @@ export function CrmChatWidget() {
                               ? `Nenhum resultado corresponde à busca "${search}".`
                               : "Você não possui nenhuma conversa atribuída na sua fila 'Meus' no momento."}
                           </p>
-                          <button
-                            type="button"
-                            onClick={openFullChat}
+                          <AppNavLink
+                            href="/chat"
+                            onNavigate={openFullChat}
                             className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-primary/10 hover:bg-primary/20 px-3 py-1.5 text-xs font-semibold text-primary transition-all cursor-pointer"
                           >
                             <ExternalLink className="h-3.5 w-3.5" />
                             Abrir Chat completo
-                          </button>
+                          </AppNavLink>
                         </div>
                       ) : (
                         filtered.map((conversation) => {
@@ -5088,14 +5097,14 @@ export function CrmChatWidget() {
                       <span className="text-[10px] text-muted-foreground font-medium">
                         {assigned.length} {assigned.length === 1 ? "conversa" : "conversas"}
                       </span>
-                      <button
-                        type="button"
-                        onClick={openFullChat}
+                      <AppNavLink
+                        href="/chat"
+                        onNavigate={openFullChat}
                         className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline cursor-pointer"
                       >
                         Abrir Chat completo
                         <ExternalLink className="h-3 w-3" />
-                      </button>
+                      </AppNavLink>
                     </footer>
                   </motion.div>
                 )}

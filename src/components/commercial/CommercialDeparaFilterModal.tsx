@@ -8,6 +8,8 @@ import {
   formatDeparaMeta,
 } from "@/lib/commercial/depara-data";
 import { getDeterministicConsultantAvatar } from "@/lib/commercial/avatar-matcher";
+import { AppNavLink } from "@/components/ui/AppNavLink";
+import { buildAppRoutePath, buildDealRoutePath } from "@/lib/app-routes";
 
 interface CommercialDeparaFilterModalProps {
   isOpen: boolean;
@@ -134,14 +136,14 @@ export function CommercialDeparaFilterModal({
                 </span>
 
                 {/* Botão Abrir Perfil */}
-                <button
-                  type="button"
-                  onClick={() => onOpenProfile?.(sellerId)}
+                <AppNavLink
+                  href={buildAppRoutePath("commercialManagement", { tabId: "profiles" })}
+                  onNavigate={() => onOpenProfile?.(sellerId)}
                   className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white transition-colors cursor-pointer font-mono ml-1"
                 >
                   <span>Abrir perfil</span>
                   <ExternalLink className="h-3 w-3" />
-                </button>
+                </AppNavLink>
               </div>
 
               {/* Subtítulo Descritivo */}
@@ -369,14 +371,14 @@ export function CommercialDeparaFilterModal({
 
                       {/* Card no CRM */}
                       <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => onOpenDeal?.(deal.id)}
+                        <AppNavLink
+                          href={buildDealRoutePath(deal.id, { from: "crm" })}
+                          onNavigate={() => onOpenDeal?.(deal.id)}
                           className="inline-flex items-center gap-1.5 rounded-[2px] border border-slate-200 dark:border-zinc-800 bg-slate-100 dark:bg-zinc-900 px-2.5 py-1 text-xs text-slate-700 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-zinc-800 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
                         >
                           <ExternalLink className="h-3 w-3 text-slate-500 dark:text-zinc-400" />
                           <span>Abrir no CRM</span>
-                        </button>
+                        </AppNavLink>
                       </td>
                     </tr>
                   );

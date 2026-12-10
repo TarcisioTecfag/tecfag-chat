@@ -26,6 +26,12 @@ import {
 } from "@/components/ui/dialog";
 import { SystemTooltip } from "@/components/ui/tooltip";
 import { CrmDatePicker } from "@/components/crm/CrmDatePicker";
+import { AppNavLink } from "@/components/ui/AppNavLink";
+import {
+  buildAppRoutePath,
+  buildChatRoutePath,
+  buildUrlWithSearchParams,
+} from "@/lib/app-routes";
 import type {
   SdrSweepItem,
   SdrSweepPeriod,
@@ -616,24 +622,29 @@ export function SdrSweepModal({
 
                     <div className="flex items-center gap-1.5 shrink-0 self-center">
                       <SystemTooltip content="Focar atendimento na tela SDR (Ao Vivo)">
-                        <button
-                          type="button"
-                          onClick={() => handleOpenInSdr(item.conversationId)}
+                        <AppNavLink
+                          href={buildUrlWithSearchParams(
+                            buildAppRoutePath("valentina", {
+                              tabId: channelScope === "site" ? "site" : "sdr",
+                            }),
+                            { view: "live", conversationId: item.conversationId },
+                          )}
+                          onNavigate={() => handleOpenInSdr(item.conversationId)}
                           className="inline-flex items-center gap-1 rounded-xl border border-border bg-muted/40 hover:bg-muted px-2.5 py-1.5 text-[10px] font-extrabold text-foreground transition cursor-pointer"
                         >
                           <Eye className="h-3 w-3 text-primary" />
                           <span>Ver no SDR</span>
-                        </button>
+                        </AppNavLink>
                       </SystemTooltip>
                       <SystemTooltip content="Abrir conversa completa no módulo Chat">
-                        <button
-                          type="button"
-                          onClick={() => handleOpenInChat(item.conversationId)}
+                        <AppNavLink
+                          href={buildChatRoutePath(item.conversationId)}
+                          onNavigate={() => handleOpenInChat(item.conversationId)}
                           className="inline-flex items-center gap-1 rounded-xl bg-primary/12 hover:bg-primary/20 border border-primary/25 px-2.5 py-1.5 text-[10px] font-extrabold text-primary transition cursor-pointer"
                         >
                           <ExternalLink className="h-3 w-3" />
                           <span>Abrir Chat</span>
-                        </button>
+                        </AppNavLink>
                       </SystemTooltip>
                     </div>
                   </div>

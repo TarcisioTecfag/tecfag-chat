@@ -31,6 +31,8 @@ import { useOnboardingAdapter } from "@/hooks/useOnboardingAdapter";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { toast } from "sonner";
+import { AppNavLink } from "@/components/ui/AppNavLink";
+import { buildAppRoutePath } from "@/lib/app-routes";
 import type { TrainingFrameElement } from "@/lib/onboarding/frame-types";
 
 export interface SystemAvatarPreset {
@@ -540,16 +542,16 @@ export function ProfileModalForm({ onClose }: ProfileModalFormProps) {
                   </div>
                 </div>
                 {!onboarding?.isRunnerActive && canAccessView("groups") && (
-                  <button
-                    type="button"
-                    onClick={() => {
+                  <AppNavLink
+                    href={buildAppRoutePath("groups")}
+                    onNavigate={() => {
                       onClose();
                       setActiveView("groups");
                     }}
                     className="text-[11px] font-medium text-primary hover:underline cursor-pointer shrink-0"
                   >
                     Gerenciar →
-                  </button>
+                  </AppNavLink>
                 )}
               </div>
 

@@ -13,6 +13,8 @@ import {
 } from "lucide-react";
 import { TVUnclassifiedDeal } from "@/lib/commercial/safras-cohorts-data";
 import { buildConsultantAvatarResolver, getDeterministicConsultantAvatar } from "@/lib/commercial/avatar-matcher";
+import { AppNavLink } from "@/components/ui/AppNavLink";
+import { buildDealRoutePath } from "@/lib/app-routes";
 
 interface CommercialSafrasDrilldownModalProps {
   isOpen: boolean;
@@ -291,13 +293,13 @@ export function CommercialSafrasDrilldownModal({
                         <td className="py-3 px-3 text-right">
                           <div className="inline-flex items-center gap-2">
                             {onOpenDeal && (
-                              <button
-                                type="button"
-                                onClick={() => onOpenDeal(deal.id)}
+                              <AppNavLink
+                                href={buildDealRoutePath(deal.id, { from: "crm" })}
+                                onNavigate={() => onOpenDeal(deal.id)}
                                 className="rounded-[2px] border border-slate-200 dark:border-zinc-700 bg-slate-100 dark:bg-zinc-800 px-2.5 py-1 text-[11px] font-mono font-bold text-slate-700 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-zinc-700 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
                               >
                                 Abrir Detalhe
-                              </button>
+                              </AppNavLink>
                             )}
                             <a
                               href={`https://crm.rdstation.com/app/deals/${deal.id}?view=pipeline`}

@@ -4,6 +4,8 @@ import { ExternalLink, Bot, Clock } from "lucide-react";
 import { SystemTooltip } from "@/components/ui/tooltip";
 import { getDeterministicConsultantAvatar } from "@/lib/commercial/avatar-matcher";
 import { DealStatusBadge } from "@/components/crm/deal-status-config";
+import { AppNavLink } from "@/components/ui/AppNavLink";
+import { buildDealRoutePath } from "@/lib/app-routes";
 
 const money = new Intl.NumberFormat("pt-BR", {
   style: "currency",
@@ -245,12 +247,13 @@ export function CommercialResponsibilitiesPanel({
                 key={action.id}
                 className="flex flex-wrap items-center gap-3 rounded-[4px] border border-border/80 bg-background/40 dark:border-zinc-800 dark:bg-zinc-900/40 p-3 text-xs font-mono"
               >
-                <button
+                <AppNavLink
+                  href={buildDealRoutePath(action.dealId, { from: "crm" })}
                   className="font-bold text-foreground hover:text-primary underline cursor-pointer"
-                  onClick={() => onOpenDeal(action.dealId)}
+                  onNavigate={() => onOpenDeal(action.dealId)}
                 >
                   {action.dealTitle}
-                </button>
+                </AppNavLink>
                 <span className="font-semibold text-foreground">{money.format(action.dealValue)}</span>
                 <span className="text-muted-foreground">{action.operatorName}</span>
                 <span className="rounded-[2px] border border-border/80 bg-muted/40 dark:border-zinc-800 dark:bg-zinc-900 px-2 py-0.5 text-[10px] text-muted-foreground">
@@ -417,9 +420,13 @@ export function CommercialCohortsPanel({
           <div className="mt-3 space-y-2">
             {details?.deals.map((deal) => (
               <div key={deal.id} className="flex flex-wrap items-center gap-3 border-b border-border/60 dark:border-zinc-800/60 py-2">
-                <button className="underline text-primary font-bold cursor-pointer" onClick={() => onOpenDeal(deal.id)}>
+                <AppNavLink
+                  href={buildDealRoutePath(deal.id, { from: "crm" })}
+                  className="underline text-primary font-bold cursor-pointer"
+                  onNavigate={() => onOpenDeal(deal.id)}
+                >
                   {deal.title}
-                </button>
+                </AppNavLink>
                 <span className="text-muted-foreground">{deal.accountName || "Cliente sem nome"}</span>
                 <DealStatusBadge status={deal.status} size="sm" />
                 <span className="font-semibold text-foreground ml-auto">{money.format(deal.value)}</span>
@@ -633,17 +640,18 @@ export function CommercialOperationalPanel({
                     {/* 4. Card / Negociação & Ícone discreto para abrir */}
                     <div className="col-span-3 min-w-0 flex items-center justify-between gap-2 w-full">
                       <div className="min-w-0 flex-1">
-                        <button
-                          type="button"
-                          onClick={() => handleOpenDeal(event.dealId)}
-                          className="font-bold text-foreground hover:text-primary transition-colors text-xs truncate block text-left underline-offset-2 hover:underline cursor-pointer"
-                          title={cardTitle}
-                        >
-                          {cardTitle}
-                        </button>
+                        <SystemTooltip content={cardTitle}>
+                          <AppNavLink
+                            href={buildDealRoutePath(event.dealId, { from: "crm" })}
+                            onNavigate={() => handleOpenDeal(event.dealId)}
+                            className="font-bold text-foreground hover:text-primary transition-colors text-xs truncate block text-left underline-offset-2 hover:underline cursor-pointer"
+                          >
+                            {cardTitle}
+                          </AppNavLink>
+                        </SystemTooltip>
                         <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground truncate">
                           {event.accountName && (
-                            <span className="truncate" title={event.accountName}>
+                            <span className="truncate">
                               {event.accountName}
                             </span>
                           )}
@@ -661,14 +669,14 @@ export function CommercialOperationalPanel({
 
                       {/* Ícone bem discreto para abrir o card */}
                       <SystemTooltip content={`Abrir negociação no CRM: ${cardTitle}`}>
-                        <button
-                          type="button"
-                          onClick={() => handleOpenDeal(event.dealId)}
+                        <AppNavLink
+                          href={buildDealRoutePath(event.dealId, { from: "crm" })}
+                          onNavigate={() => handleOpenDeal(event.dealId)}
                           className="inline-flex items-center justify-center h-6 w-6 rounded-[2px] border border-border/40 dark:border-zinc-800 text-muted-foreground/60 hover:text-primary hover:border-primary/50 hover:bg-primary/10 transition-colors cursor-pointer shrink-0 ml-1.5"
                           aria-label={`Abrir negociação ${cardTitle}`}
                         >
                           <ExternalLink className="h-3 w-3" />
-                        </button>
+                        </AppNavLink>
                       </SystemTooltip>
                     </div>
                   </div>

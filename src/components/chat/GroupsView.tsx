@@ -27,7 +27,14 @@ import { isManualTransferReasonRequired } from "@/lib/crm/manual-transfer-reason
 import { DealOwnerTransferDialog } from "@/components/crm/DealOwnerTransferDialog";
 import { compressAvatarFile } from "@/lib/avatar-image";
 import { usePermissions } from "@/hooks/usePermissions";
-import { buildAppRoutePath, getInitialTabFromUrl, useSyncModuleTabWithUrl } from "@/lib/app-routes";
+import {
+  buildAppRoutePath,
+  buildChatRoutePath,
+  buildUrlWithSearchParams,
+  getInitialTabFromUrl,
+  readUrlSearchParam,
+  useSyncModuleTabWithUrl,
+} from "@/lib/app-routes";
 import { AppNavLink } from "@/components/ui/AppNavLink";
 import {
   getDefaultSectorCopilotConfig,
@@ -160,11 +167,16 @@ function OperatorWalletCard({ op }: OperatorWalletCardProps) {
             </span>
             {opClients.length > 0 ? (
               opClients.map((client) => {
-                const hasActive = conversations.some(
+                const activeConv = conversations.find(
                   (c) =>
                     (c.contactId === client.contactId || c.id === client.id) &&
                     c.queue !== "finalizados"
                 );
+                const hasActive = Boolean(activeConv);
+                const chatTargetKey =
+                  activeConv?.id ||
+                  (client.contactId ? `contact:${client.contactId}` : null) ||
+                  (client.phone ? String(client.phone).replace(/\D/g, "") : null);
                 return (
                   <div
                     key={client.id}
@@ -188,12 +200,13 @@ function OperatorWalletCard({ op }: OperatorWalletCardProps) {
                       {/* 1. Abrir Conversa */}
                       <Tooltip>
                         <TooltipTrigger asChild>
-                          <button
-                            onClick={() => handleOpenChat(client)}
+                          <AppNavLink
+                            href={buildChatRoutePath(chatTargetKey)}
+                            onNavigate={() => handleOpenChat(client)}
                             className="grid h-7 w-7 place-items-center rounded-lg hover:bg-primary/10 text-muted-foreground hover:text-primary transition cursor-pointer border-0"
                           >
                             <MessageSquare className="h-3.5 w-3.5" />
-                          </button>
+                          </AppNavLink>
                         </TooltipTrigger>
                         <TooltipContent side="top">Abrir conversa</TooltipContent>
                       </Tooltip>
@@ -837,7 +850,9 @@ export function GroupsView() {
   // Sector Form States
   const [showSectorForm, setShowSectorForm] = useState(false);
   const [sectorFormName, setSectorFormName] = useState("");
-  const [selectedSectorId, setSelectedSectorId] = useState<string>("");
+  const [selectedSectorId, setSelectedSectorId] = useState<string>(
+    () => readUrlSearchParam("sector") || "",
+  );
   const [sectorPipelinesOpen, setSectorPipelinesOpen] = useState(false);
   const [tenantCrmPipelines, setTenantCrmPipelines] = useState<
     Array<{ id: string; name: string; color?: string | null }>
@@ -2457,16 +2472,19 @@ export function GroupsView() {
                           </button>
 
                           <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => {
+                            <AppNavLink
+                              href={buildUrlWithSearchParams(
+                                buildAppRoutePath("groups", { tabId: "sectors" }),
+                                { sector: sec.id },
+                              )}
+                              onNavigate={() => {
                                 setSelectedSectorId(sec.id);
                                 setActiveTab("sectors");
                               }}
                               className="text-[10px] font-bold text-primary hover:underline cursor-pointer px-2 py-1"
                             >
                               Gerenciar membros
-                            </button>
+                            </AppNavLink>
                             <ChevronDown
                               onClick={() =>
                                 setCollapsedFolders((prev) => ({
@@ -2490,16 +2508,19 @@ export function GroupsView() {
                             ) : (
                               <div className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
                                 Nenhum operador vinculado a esta pasta ainda.{" "}
-                                <button
-                                  type="button"
-                                  onClick={() => {
+                                <AppNavLink
+                                  href={buildUrlWithSearchParams(
+                                    buildAppRoutePath("groups", { tabId: "sectors" }),
+                                    { sector: sec.id },
+                                  )}
+                                  onNavigate={() => {
                                     setSelectedSectorId(sec.id);
                                     setActiveTab("sectors");
                                   }}
                                   className="font-bold text-primary hover:underline cursor-pointer ml-1"
                                 >
                                   Adicionar membros
-                                </button>
+                                </AppNavLink>
                               </div>
                             )}
                           </div>

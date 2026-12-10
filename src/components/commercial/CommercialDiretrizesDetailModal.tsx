@@ -5,6 +5,8 @@ import {
   DiretrizDealDetail,
 } from "@/lib/commercial/diretrizes-crm-data";
 import { getDeterministicConsultantAvatar } from "@/lib/commercial/avatar-matcher";
+import { AppNavLink } from "@/components/ui/AppNavLink";
+import { buildAppRoutePath, buildDealRoutePath } from "@/lib/app-routes";
 
 interface CommercialDiretrizesDetailModalProps {
   isOpen: boolean;
@@ -94,14 +96,14 @@ export function CommercialDiretrizesDetailModal({
                   Gestão de Diretrizes e Responsabilidades Comerciais
                 </p>
                 {onOpenProfile && (
-                  <button
-                    type="button"
-                    onClick={onOpenProfile}
+                  <AppNavLink
+                    href={buildAppRoutePath("commercialManagement", { tabId: "profiles" })}
+                    onNavigate={onOpenProfile}
                     className="inline-flex items-center gap-1 rounded-[2px] border border-red-300 bg-red-50 text-red-700 hover:bg-red-100 dark:border-[#8b1d1d]/60 dark:bg-[#8b1d1d]/20 dark:text-red-300 dark:hover:bg-[#8b1d1d]/40 px-2 py-0.5 text-[10px] font-mono font-semibold transition-colors cursor-pointer"
                   >
                     <ExternalLink className="h-2.5 w-2.5" />
                     Abrir perfil
-                  </button>
+                  </AppNavLink>
                 )}
               </div>
             </div>
@@ -272,14 +274,14 @@ export function CommercialDiretrizesDetailModal({
                     <span className="font-mono text-sm font-bold text-emerald-700 dark:text-emerald-400">
                       {deal.formattedValue}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => onOpenDeal?.(deal.dealId)}
+                    <AppNavLink
+                      href={buildDealRoutePath(deal.dealId, { from: "crm" })}
+                      onNavigate={() => onOpenDeal?.(deal.dealId)}
                       className="inline-flex items-center gap-1 rounded-[2px] border border-red-300 bg-red-50 text-red-700 hover:bg-red-100 dark:border-red-900/60 dark:bg-red-950/30 px-2 py-1 font-mono text-[10px] font-bold dark:text-red-300 dark:hover:bg-red-900/40 transition-colors cursor-pointer"
                     >
                       CRM
                       <ExternalLink className="h-2.5 w-2.5" />
-                    </button>
+                    </AppNavLink>
                   </div>
                 </div>
 

@@ -18,6 +18,8 @@ import type { QuickResponse, OperatorTemplate } from "@/lib/mockData";
 import { useTrainingSurface } from "@/hooks/useTrainingSurface";
 import { formatQuickShortcut, matchesQuickResponseSearch } from "@/lib/utils";
 import { SystemTooltip } from "@/components/ui/tooltip";
+import { AppNavLink } from "@/components/ui/AppNavLink";
+import { buildAppRoutePath } from "@/lib/app-routes";
 
 interface QuickResponsesPopoverProps {
   isOpen: boolean;
@@ -648,9 +650,11 @@ export function QuickResponsesPopover({
               Dica: digite <strong className="font-mono text-foreground">/</strong> no campo de mensagem para abrir rapidamente
             </span>
             {onOpenFullManager && (
-              <button
-                type="button"
-                onClick={() => {
+              <AppNavLink
+                href={buildAppRoutePath(canManageGlobalTemplates ? "groups" : "wallet", {
+                  tabId: "templates",
+                })}
+                onNavigate={() => {
                   onClose();
                   onOpenFullManager();
                 }}
@@ -658,7 +662,7 @@ export function QuickResponsesPopover({
               >
                 <span>Gerenciar todos</span>
                 <ExternalLink className="h-3 w-3" />
-              </button>
+              </AppNavLink>
             )}
           </div>
         </>

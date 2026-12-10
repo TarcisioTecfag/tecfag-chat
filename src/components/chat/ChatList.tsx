@@ -1284,9 +1284,9 @@ export function ChatList({ embedded = false }: { embedded?: boolean }) {
                 </button>
               )}
               {searchQuery.trim() !== "" && (
-                <button
-                  type="button"
-                  onClick={() => {
+                <AppNavLink
+                  href="/clientes/todos"
+                  onNavigate={() => {
                     const queryToSearch = searchQuery.trim();
                     try {
                       sessionStorage.setItem("open_global_conversation_search", queryToSearch);
@@ -1302,7 +1302,7 @@ export function ChatList({ embedded = false }: { embedded?: boolean }) {
                 >
                   <Search className="h-3 w-3 shrink-0" />
                   Gostaria de procurar por conversas?
-                </button>
+                </AppNavLink>
               )}
             </motion.div>
           )}

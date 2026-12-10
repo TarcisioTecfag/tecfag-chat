@@ -53,8 +53,14 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Skeleton } from "@/components/ui/skeleton";
 import { usePermissions } from "@/hooks/usePermissions";
 import { toast } from "sonner";
-import { buildAppRoutePath, getInitialTabFromUrl, useSyncModuleTabWithUrl } from "@/lib/app-routes";
-import { AppNavLink } from "@/components/ui/AppNavLink";
+import {
+  buildAppRoutePath,
+  buildChatRoutePath,
+  buildDealRoutePath,
+  getInitialTabFromUrl,
+  useSyncModuleTabWithUrl,
+} from "@/lib/app-routes";
+import { AppNavLink, MotionAppNavLink } from "@/components/ui/AppNavLink";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -1382,14 +1388,15 @@ export function TasksView() {
                 </span>
               )}
               {task.deal?.name && (
-                <button
-                  type="button"
-                  onClick={(e) => handleNavigateToDeal(task.deal!.id, e)}
+                <AppNavLink
+                  href={buildDealRoutePath(task.deal.id, { from: "tasks" })}
+                  stopPropagation
+                  onNavigate={() => handleNavigateToDeal(task.deal!.id)}
                   className="inline-flex items-center gap-1 text-primary hover:underline font-medium text-[11px] truncate max-w-[200px] cursor-pointer"
                 >
                   <ExternalLink className="h-3 w-3 shrink-0" />
                   <span className="truncate">{task.deal.name}</span>
-                </button>
+                </AppNavLink>
               )}
             </div>
           )}
@@ -1398,26 +1405,26 @@ export function TasksView() {
         {/* Rodapé / Ação de Chat */}
         <div className="mt-3 pt-2">
           {task.chatConversationId ? (
-            <button
-              type="button"
+            <AppNavLink
+              href={buildChatRoutePath(task.chatConversationId)}
               data-tour="tasks.chat"
-              onClick={() => openChat(task)}
+              onNavigate={() => openChat(task)}
               className="flex w-full items-center justify-center gap-1.5 rounded-xl py-1.5 text-xs font-semibold text-white transition-all cursor-pointer shadow-2xs"
               style={{ background: "var(--primary)" }}
             >
               <MessageSquare className="h-3.5 w-3.5" />
               Abrir Atendimento
-            </button>
+            </AppNavLink>
           ) : task.chatContactId ? (
-            <button
-              type="button"
+            <AppNavLink
+              href={buildChatRoutePath(`contact:${task.chatContactId}`)}
               data-tour="tasks.chat"
-              onClick={() => handleStartChatWithContact(task.chatContactId!)}
+              onNavigate={() => void handleStartChatWithContact(task.chatContactId!)}
               className="flex w-full items-center justify-center gap-1.5 rounded-xl py-1.5 text-xs font-semibold text-primary bg-primary/10 border border-primary/20 hover:bg-primary/20 transition-all cursor-pointer"
             >
               <MessageSquare className="h-3.5 w-3.5" />
               Iniciar Atendimento
-            </button>
+            </AppNavLink>
           ) : null}
         </div>
       </div>
@@ -2236,9 +2243,10 @@ export function TasksView() {
                       {/* Informações da Negociação */}
                       {task.deal?.name && (
                         <SystemTooltip content="Abrir negociação no Kanban">
-                          <button
-                            type="button"
-                            onClick={(e) => handleNavigateToDeal(task.deal!.id, e)}
+                          <AppNavLink
+                            href={buildDealRoutePath(task.deal.id, { from: "tasks" })}
+                            stopPropagation
+                            onNavigate={() => handleNavigateToDeal(task.deal!.id)}
                             className="mt-2.5 flex items-center gap-1.5 text-[11px] text-primary hover:underline font-semibold cursor-pointer text-left max-w-full"
                           >
                             <ExternalLink className="h-3 w-3 shrink-0" />
@@ -2248,7 +2256,7 @@ export function TasksView() {
                                 {task.deal.stageName}
                               </span>
                             )}
-                          </button>
+                          </AppNavLink>
                         </SystemTooltip>
                       )}
 
@@ -2261,30 +2269,30 @@ export function TasksView() {
 
                       {/* Botão de Atendimento */}
                       {task.chatConversationId ? (
-                        <motion.button
-                          type="button"
+                        <MotionAppNavLink
+                          href={buildChatRoutePath(task.chatConversationId)}
                           data-tour="tasks.chat"
                           whileHover={{ scale: 1.02 }}
                           whileTap={{ scale: 0.98 }}
-                          onClick={() => openChat(task)}
+                          onNavigate={() => openChat(task)}
                           className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl py-2 text-xs font-semibold text-white transition-all cursor-pointer shadow-xs"
                           style={{ background: "var(--primary)" }}
                         >
                           <MessageSquare className="h-3.5 w-3.5" />
                           Abrir Atendimento
-                        </motion.button>
+                        </MotionAppNavLink>
                       ) : task.chatContactId ? (
-                        <motion.button
-                          type="button"
+                        <MotionAppNavLink
+                          href={buildChatRoutePath(`contact:${task.chatContactId}`)}
                           data-tour="tasks.chat"
                           whileHover={{ scale: 1.02 }}
                           whileTap={{ scale: 0.98 }}
-                          onClick={() => handleStartChatWithContact(task.chatContactId!)}
+                          onNavigate={() => void handleStartChatWithContact(task.chatContactId!)}
                           className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl py-2 text-xs font-semibold text-primary bg-primary/10 border border-primary/20 hover:bg-primary/20 transition-all cursor-pointer"
                         >
                           <MessageSquare className="h-3.5 w-3.5" />
                           Iniciar Atendimento
-                        </motion.button>
+                        </MotionAppNavLink>
                       ) : null}
                     </motion.div>
                       );
@@ -2452,42 +2460,39 @@ export function TasksView() {
                                 </p>
                               )}
                               {t.deal?.name && (
-                                <button
-                                  type="button"
-                                  onClick={(e) => handleNavigateToDeal(t.deal!.id, e)}
+                                <AppNavLink
+                                  href={buildDealRoutePath(t.deal.id, { from: "tasks" })}
+                                  stopPropagation
+                                  onNavigate={() => handleNavigateToDeal(t.deal!.id)}
                                   className="text-[9px] text-primary truncate hover:underline flex items-center gap-1 mt-0.5 font-medium cursor-pointer max-w-full"
                                 >
                                   <ExternalLink className="h-2.5 w-2.5 shrink-0" />
                                   <span className="truncate">{t.deal.name}</span>
-                                </button>
+                                </AppNavLink>
                               )}
                             </div>
                           </div>
 
                           {t.chatConversationId ? (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                openChat(t);
-                              }}
+                            <AppNavLink
+                              href={buildChatRoutePath(t.chatConversationId)}
+                              stopPropagation
+                              onNavigate={() => openChat(t)}
                               className="mt-2 w-full py-1 text-[10px] font-bold rounded-lg bg-primary text-white hover:opacity-95 transition flex items-center justify-center gap-1 cursor-pointer"
                             >
                               <MessageSquare className="h-3 w-3" />
                               Abrir Atendimento
-                            </button>
+                            </AppNavLink>
                           ) : t.chatContactId ? (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleStartChatWithContact(t.chatContactId!);
-                              }}
+                            <AppNavLink
+                              href={buildChatRoutePath(`contact:${t.chatContactId}`)}
+                              stopPropagation
+                              onNavigate={() => void handleStartChatWithContact(t.chatContactId!)}
                               className="mt-2 w-full py-1 text-[10px] font-bold rounded-lg bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20 transition flex items-center justify-center gap-1 cursor-pointer"
                             >
                               <MessageSquare className="h-3 w-3" />
                               Iniciar Atendimento
-                            </button>
+                            </AppNavLink>
                           ) : null}
                         </div>
                       );
@@ -2943,17 +2948,18 @@ export function TasksView() {
 
                                 {task.deal?.name && (
                                   <SystemTooltip content="Abrir negociação no Kanban">
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
+                                    <AppNavLink
+                                      href={buildDealRoutePath(task.deal.id, { from: "tasks" })}
+                                      stopPropagation
+                                      onNavigate={() => {
                                         setIsAllTasksModalOpen(false);
-                                        handleNavigateToDeal(task.deal!.id, e);
+                                        handleNavigateToDeal(task.deal!.id);
                                       }}
                                       className="mt-1.5 flex items-center gap-1 text-[11px] text-primary hover:underline font-medium cursor-pointer"
                                     >
                                       <ExternalLink className="h-3 w-3 shrink-0" />
                                       <span className="truncate">{task.deal.name}</span>
-                                    </button>
+                                    </AppNavLink>
                                   </SystemTooltip>
                                 )}
 
@@ -2982,11 +2988,11 @@ export function TasksView() {
                               {renderTaskQuickActions(task)}
 
                               {task.chatConversationId ? (
-                                <motion.button
-                                  type="button"
+                                <MotionAppNavLink
+                                  href={buildChatRoutePath(task.chatConversationId)}
                                   whileHover={{ scale: 1.03 }}
                                   whileTap={{ scale: 0.97 }}
-                                  onClick={() => {
+                                  onNavigate={() => {
                                     openChat(task);
                                     setIsAllTasksModalOpen(false);
                                   }}
@@ -2995,21 +3001,21 @@ export function TasksView() {
                                 >
                                   <MessageSquare className="h-3.5 w-3.5" />
                                   Atendimento
-                                </motion.button>
+                                </MotionAppNavLink>
                               ) : task.chatContactId ? (
-                                <motion.button
-                                  type="button"
+                                <MotionAppNavLink
+                                  href={buildChatRoutePath(`contact:${task.chatContactId}`)}
                                   whileHover={{ scale: 1.03 }}
                                   whileTap={{ scale: 0.97 }}
-                                  onClick={() => {
-                                    handleStartChatWithContact(task.chatContactId!);
+                                  onNavigate={() => {
+                                    void handleStartChatWithContact(task.chatContactId!);
                                     setIsAllTasksModalOpen(false);
                                   }}
                                   className="flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-primary bg-primary/10 border border-primary/20 hover:bg-primary/20 transition-all cursor-pointer shadow-sm"
                                 >
                                   <MessageSquare className="h-3.5 w-3.5" />
                                   Iniciar Atendimento
-                                </motion.button>
+                                </MotionAppNavLink>
                               ) : (
                                 <div className="flex items-center gap-1.5 rounded-xl border border-dashed border-border px-4 py-2 text-xs text-muted-foreground select-none">
                                   <MessageSquare className="h-3.5 w-3.5" />

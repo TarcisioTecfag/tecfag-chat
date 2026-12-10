@@ -7,6 +7,8 @@ export interface AppNavLinkProps
   href: string;
   onNavigate?: (event: React.MouseEvent<HTMLAnchorElement>) => void;
   disabled?: boolean;
+  /** Impede propagação para containers pai clicáveis (ex.: botão dentro de um card clicável). */
+  stopPropagation?: boolean;
 }
 
 /**
@@ -17,10 +19,23 @@ export interface AppNavLinkProps
  */
 export const AppNavLink = React.forwardRef<HTMLAnchorElement, AppNavLinkProps>(
   function AppNavLink(
-    { href, onNavigate, onClick, disabled = false, draggable = false, ...rest },
+    {
+      href,
+      onNavigate,
+      onClick,
+      onAuxClick,
+      onMouseDown,
+      disabled = false,
+      draggable = false,
+      stopPropagation = false,
+      ...rest
+    },
     ref,
   ) {
     const handleClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
+      if (stopPropagation) {
+        event.stopPropagation();
+      }
       if (disabled) {
         event.preventDefault();
         return;
@@ -36,6 +51,20 @@ export const AppNavLink = React.forwardRef<HTMLAnchorElement, AppNavLinkProps>(
       }
     };
 
+    const handleAuxClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
+      if (stopPropagation) {
+        event.stopPropagation();
+      }
+      onAuxClick?.(event);
+    };
+
+    const handleMouseDown = (event: React.MouseEvent<HTMLAnchorElement>) => {
+      if (stopPropagation && event.button === 1) {
+        event.stopPropagation();
+      }
+      onMouseDown?.(event);
+    };
+
     return (
       <a
         ref={ref}
@@ -44,6 +73,8 @@ export const AppNavLink = React.forwardRef<HTMLAnchorElement, AppNavLinkProps>(
         aria-disabled={disabled || undefined}
         tabIndex={disabled ? -1 : rest.tabIndex}
         onClick={handleClick}
+        onAuxClick={handleAuxClick}
+        onMouseDown={handleMouseDown}
         {...rest}
       />
     );
@@ -55,6 +86,7 @@ export interface MotionAppNavLinkProps
   href: string;
   onNavigate?: (event: React.MouseEvent<HTMLAnchorElement>) => void;
   disabled?: boolean;
+  stopPropagation?: boolean;
 }
 
 /**
@@ -62,10 +94,23 @@ export interface MotionAppNavLinkProps
  */
 export const MotionAppNavLink = React.forwardRef<HTMLAnchorElement, MotionAppNavLinkProps>(
   function MotionAppNavLink(
-    { href, onNavigate, onClick, disabled = false, draggable = false, ...rest },
+    {
+      href,
+      onNavigate,
+      onClick,
+      onAuxClick,
+      onMouseDown,
+      disabled = false,
+      draggable = false,
+      stopPropagation = false,
+      ...rest
+    },
     ref,
   ) {
     const handleClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
+      if (stopPropagation) {
+        event.stopPropagation();
+      }
       if (disabled) {
         event.preventDefault();
         return;
@@ -78,6 +123,20 @@ export const MotionAppNavLink = React.forwardRef<HTMLAnchorElement, MotionAppNav
       onNavigate?.(event);
     };
 
+    const handleAuxClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
+      if (stopPropagation) {
+        event.stopPropagation();
+      }
+      onAuxClick?.(event);
+    };
+
+    const handleMouseDown = (event: React.MouseEvent<HTMLAnchorElement>) => {
+      if (stopPropagation && event.button === 1) {
+        event.stopPropagation();
+      }
+      onMouseDown?.(event);
+    };
+
     return (
       <motion.a
         ref={ref}
@@ -86,6 +145,8 @@ export const MotionAppNavLink = React.forwardRef<HTMLAnchorElement, MotionAppNav
         aria-disabled={disabled || undefined}
         tabIndex={disabled ? -1 : rest.tabIndex}
         onClick={handleClick}
+        onAuxClick={handleAuxClick}
+        onMouseDown={handleMouseDown}
         {...rest}
       />
     );

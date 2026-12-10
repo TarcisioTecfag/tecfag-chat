@@ -23,6 +23,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { SystemTooltip } from "@/components/ui/tooltip";
+import { AppNavLink } from "@/components/ui/AppNavLink";
+import { buildAppRoutePath, buildUrlWithSearchParams } from "@/lib/app-routes";
 import { Switch } from "@/components/ui/switch";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -552,10 +554,13 @@ export function SettingsSubtab({
             const Icon = sec.icon;
             const active = activeSection === sec.id;
             return (
-              <button
+              <AppNavLink
                 key={sec.id}
-                type="button"
-                onClick={() => onSectionChange(sec.id)}
+                href={buildUrlWithSearchParams(
+                  buildAppRoutePath("monitor", { tabId: "marketing_audit" }),
+                  { subtab: "settings", section: sec.id === "general" ? null : sec.id },
+                )}
+                onNavigate={() => onSectionChange(sec.id)}
                 className={`text-left rounded-xl border px-3 py-2.5 transition cursor-pointer flex items-center gap-2.5 ${
                   active
                     ? "border-primary bg-primary/10 text-foreground"
@@ -575,7 +580,7 @@ export function SettingsSubtab({
                   <p className="text-xs font-bold truncate text-foreground">{sec.label}</p>
                   <p className="text-[10px] text-muted-foreground truncate">{sec.subtitle}</p>
                 </div>
-              </button>
+              </AppNavLink>
             );
           })}
         </div>

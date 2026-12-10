@@ -26,6 +26,8 @@ import {
 } from "@/components/ui/select";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { SystemTooltip } from "@/components/ui/tooltip";
+import { AppNavLink } from "@/components/ui/AppNavLink";
+import { buildChatRoutePath } from "@/lib/app-routes";
 import {
   CONTACT_PHONE_TYPES,
   type ContactPhoneInput,
@@ -358,6 +360,8 @@ export function ContactPhonesEditor({
 export function ContactPhoneChatLauncher({
   phones,
   fallbackPhone,
+  contactId,
+  conversationId,
   activePhoneId,
   activePhone,
   onSelectPhone,
@@ -367,6 +371,8 @@ export function ContactPhoneChatLauncher({
 }: {
   phones?: ContactPhoneItem[] | null;
   fallbackPhone?: string | null;
+  contactId?: string | null;
+  conversationId?: string | null;
   activePhoneId?: string | null;
   activePhone?: string | null;
   onSelectPhone: (target: { contactPhoneId?: string | null; phone: string }) => void;
@@ -375,6 +381,19 @@ export function ContactPhoneChatLauncher({
   className?: string;
 }) {
   const [open, setOpen] = React.useState(false);
+
+  const resolvePhoneChatHref = React.useCallback(
+    (phone: string, allowConversationFallback: boolean) => {
+      if (allowConversationFallback && conversationId) {
+        return buildChatRoutePath(conversationId);
+      }
+      const digits = phone.replace(/\D/g, "");
+      if (digits) return buildChatRoutePath(digits);
+      if (contactId) return buildChatRoutePath(`contact:${contactId}`);
+      return buildChatRoutePath(null);
+    },
+    [conversationId, contactId],
+  );
 
   const normalizedList: ContactPhoneItem[] = React.useMemo(() => {
     if (Array.isArray(phones) && phones.length > 0) return phones;
@@ -403,10 +422,10 @@ export function ContactPhoneChatLauncher({
       <SystemTooltip
         content={`Abrir atendimento de ${formatPhoneNumber(single.phone)} (${getContactPhoneTypeLabel(single.type, single.label)})`}
       >
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
+        <AppNavLink
+          href={resolvePhoneChatHref(single.phone, true)}
+          stopPropagation
+          onNavigate={() => {
             onSelectPhone({ contactPhoneId: single.id || null, phone: single.phone });
           }}
           className={cn(
@@ -419,7 +438,7 @@ export function ContactPhoneChatLauncher({
         >
           <MessageCircle className="h-3.5 w-3.5 shrink-0" />
           <span>{triggerLabel}</span>
-        </button>
+        </AppNavLink>
       </SystemTooltip>
     );
   }
@@ -471,10 +490,11 @@ export function ContactPhoneChatLauncher({
               (activePhone &&
                 p.phone.replace(/\D/g, "") === activePhone.replace(/\D/g, ""));
             return (
-              <button
+              <AppNavLink
                 key={p.id || p.phone}
-                type="button"
-                onClick={() => {
+                href={resolvePhoneChatHref(p.phone, false)}
+                stopPropagation
+                onNavigate={() => {
                   setOpen(false);
                   onSelectPhone({ contactPhoneId: p.id || null, phone: p.phone });
                 }}
@@ -523,7 +543,7 @@ export function ContactPhoneChatLauncher({
                     </>
                   )}
                 </div>
-              </button>
+              </AppNavLink>
             );
           })}
         </div>
