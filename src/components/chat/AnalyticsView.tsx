@@ -14,6 +14,8 @@ import {
 import { OverviewTab, CostsTab } from "@/components/chat/MonitorView";
 import { WhatsappLogo } from "@/components/chat/ChatList";
 import { SystemTooltip } from "@/components/ui/tooltip";
+import { AnalyticsDashboardSkeleton } from "@/components/ui/SystemSkeletons";
+import { AnimatedKpi } from "@/components/ui/AnimatedKpi";
 import {
   Select,
   SelectContent,
@@ -3632,11 +3634,7 @@ function ReportsTab({ reports, loading }: { reports: AiReportData[]; loading: bo
   }, [reports, selectedReportId]);
 
   if (loading) {
-    return (
-      <div className="flex flex-1 items-center justify-center">
-        <RefreshCw className="h-6 w-6 animate-spin text-muted-foreground/40" />
-      </div>
-    );
+    return <AnalyticsDashboardSkeleton kpiCount={3} />;
   }
 
   const selectedReport = reports.find((r) => r.id === selectedReportId) || reports[0];
@@ -4202,19 +4200,21 @@ export function AnalyticsView() {
 
       {/* Tab Content */}
       {activeTab === "reports" ? (
-        <ReportsIATab
-          tenant={tenant}
-          refreshTrigger={lastRefresh.getTime()}
-          scopeQueryString={gestaoScope.queryString}
-          scopeKey={gestaoScope.scopeKey}
-          scopeLabel={gestaoScope.scopeLabel}
-          scopeInitialized={gestaoScope.initialized}
-          reportProfile={gestaoScope.activeReportProfile}
-          linkedPipelineNames={gestaoScope.activeLinkedPipelineNames}
-          onOpenOneOnOneDeck={openOneOnOneDeckModal}
-        />
+        <div key="analytics-reports" className="flex-1 min-h-0 flex flex-col ui-tab-enter">
+          <ReportsIATab
+            tenant={tenant}
+            refreshTrigger={lastRefresh.getTime()}
+            scopeQueryString={gestaoScope.queryString}
+            scopeKey={gestaoScope.scopeKey}
+            scopeLabel={gestaoScope.scopeLabel}
+            scopeInitialized={gestaoScope.initialized}
+            reportProfile={gestaoScope.activeReportProfile}
+            linkedPipelineNames={gestaoScope.activeLinkedPipelineNames}
+            onOpenOneOnOneDeck={openOneOnOneDeckModal}
+          />
+        </div>
       ) : (
-        <div className="flex-1 min-w-0 max-w-full overflow-y-auto overflow-x-hidden scrollbar-thin px-3 md:px-5 py-4 flex flex-col">
+        <div key={activeTab} className="flex-1 min-w-0 max-w-full overflow-y-auto overflow-x-hidden scrollbar-thin px-3 md:px-5 py-4 flex flex-col ui-tab-enter">
           {activeTab === "overview" && (
             <>
               <OverviewTab
@@ -4257,7 +4257,7 @@ export function AnalyticsView() {
                           <Icon className="h-3.5 w-3.5 text-primary" />
                           <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">{label}</span>
                         </div>
-                        <p className="text-2xl font-extrabold text-foreground">{value}</p>
+                        <p className="text-2xl font-extrabold text-foreground"><AnimatedKpi value={value} /></p>
                       </div>
                     ))}
                   </div>
@@ -4271,6 +4271,8 @@ export function AnalyticsView() {
               <div role="alert" className="rounded-xl border border-border bg-muted/40 p-4 text-sm text-foreground">
                 {performanceError}
               </div>
+            ) : (loading || perfLoading) && !performanceData ? (
+              <AnalyticsDashboardSkeleton kpiCount={4} />
             ) : (
               <PerformanceTab
                 tenant={String(tenant || "tecfag")}
@@ -4307,6 +4309,9 @@ export function AnalyticsView() {
             />
           )}
           {activeTab === "sla" && (
+            loading && !overview ? (
+              <AnalyticsDashboardSkeleton kpiCount={4} />
+            ) : (
             <SlaTab
               overallSlaPct={slaData.overallSlaPct}
               overdueCount={slaData.overdueCount}
@@ -4315,6 +4320,7 @@ export function AnalyticsView() {
               overallAvgResponseSeconds={slaData.overallAvgResponseSeconds}
               operators={scopedSlaOperators}
             />
+            )
           )}
           {activeTab === "contacts" && (
             <ContactsAnalyticsTab

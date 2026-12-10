@@ -346,7 +346,7 @@ export function CommercialEvidenceDialog({
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/85 backdrop-blur-xs p-3 sm:p-4"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/85 backdrop-blur-xs p-3 sm:p-4 ui-modal-backdrop"
       role="dialog"
       aria-modal="true"
       aria-label="Concluir tratativa comercial"

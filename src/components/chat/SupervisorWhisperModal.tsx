@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useEscapeToClose } from "@/lib/ui-motion";
 import {
   Briefcase,
   Check,
@@ -291,9 +292,14 @@ export function SupervisorWhisperModal({
     }
   };
 
+  useEscapeToClose(open && !submitting, onClose);
+
   return createPortal(
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/55 backdrop-blur-xs p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Sussurrar ou orientar consultor"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/55 backdrop-blur-xs p-4 ui-modal-backdrop"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget && !submitting) onClose();
       }}

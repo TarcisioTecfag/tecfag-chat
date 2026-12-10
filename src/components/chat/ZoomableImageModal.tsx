@@ -1,5 +1,6 @@
 import React, { useState, useRef, useCallback } from 'react';
 import { X, Download } from 'lucide-react';
+import { useEscapeToClose } from '@/lib/ui-motion';
 
 interface ZoomableImageModalProps {
   url: string;
@@ -29,9 +30,11 @@ export function ZoomableImageModal({ url, onClose }: ZoomableImageModalProps) {
     }
   }, [scale]);
 
+  useEscapeToClose(true, onClose);
+
   return (
     <div 
-      className="fixed inset-0 z-[200] flex items-center justify-center bg-black/90 backdrop-blur-sm cursor-zoom-out"
+      className="fixed inset-0 z-[200] flex items-center justify-center bg-black/90 backdrop-blur-sm cursor-zoom-out ui-modal-backdrop"
       onClick={onClose}
     >
       <button 

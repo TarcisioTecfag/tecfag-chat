@@ -20,6 +20,7 @@ import {
 import { motion } from "framer-motion";
 import { toast } from "sonner";
 import { SystemTooltip } from "@/components/ui/tooltip";
+import { SettingsPanelSkeleton } from "@/components/ui/SystemSkeletons";
 import {
   Select,
   SelectContent,
@@ -220,14 +221,7 @@ export function IntelipostSettingsTab() {
   };
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center py-16">
-        <div className="flex items-center gap-2.5 text-xs font-bold text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin text-primary" />
-          <span>Carregando parâmetros da integração Intelipost...</span>
-        </div>
-      </div>
-    );
+    return <SettingsPanelSkeleton blocks={2} />;
   }
 
   return (

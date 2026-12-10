@@ -1887,7 +1887,7 @@ export function McpSettingsTab() {
                   </div>
 
                   {isExpanded && (
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5 pt-1">
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5 pt-1 ui-collapse-enter">
                       <div className="rounded-lg bg-card border border-border p-3 space-y-1.5">
                         <span className="text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground block">
                           Parâmetros / Filtros Brutos Recebidos:

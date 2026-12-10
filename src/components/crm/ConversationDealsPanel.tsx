@@ -31,6 +31,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { AppNavLink } from "@/components/ui/AppNavLink";
 import { buildDealRoutePath } from "@/lib/app-routes";
 import { SystemTooltip } from "@/components/ui/tooltip";
+import { CompactDealCardsSkeleton } from "@/components/ui/SystemSkeletons";
 import { SystemDateTimePicker } from "@/components/ui/system-date-time-picker";
 import {
   Select,
@@ -836,9 +837,7 @@ export function ConversationDealsPanel({
 
       {/* Lista de Cards Vinculados */}
       {loading ? (
-        <div className="flex items-center justify-center py-5">
-          <Loader2 className="h-4 w-4 animate-spin text-primary" />
-        </div>
+        <CompactDealCardsSkeleton count={2} />
       ) : deals.length === 0 ? (
         <div className="text-center py-4">
           <p className="text-[11px] text-muted-foreground/60 italic">

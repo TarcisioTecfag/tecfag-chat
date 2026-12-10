@@ -3,6 +3,7 @@
 
 import React, { useState, useEffect, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Target, Plus, Edit2, Trash2, Copy, ToggleLeft, ToggleRight,
   ChevronDown, ChevronUp, ArrowLeft, Save, Sparkles, Zap,
@@ -1060,8 +1061,18 @@ export function ObjetivosTab({ tenantId }: { tenantId?: string }) {
         </div>
 
         {loading ? (
-          <div className="flex items-center justify-center flex-1 text-muted-foreground text-xs py-12">
-            Carregando objetivos {prepDa} {persona.name}...
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 py-2 animate-fade-in" role="status" aria-label="Carregando objetivos">
+            {[1, 2, 3, 4, 5, 6].map((i) => (
+              <div key={i} className="rounded-2xl border border-border bg-card p-5 space-y-3.5">
+                <div className="flex items-center justify-between">
+                  <Skeleton className="h-9 w-9 rounded-xl" />
+                  <Skeleton className="h-5 w-16 rounded-full" />
+                </div>
+                <Skeleton className="h-4 w-3/4 rounded" />
+                <Skeleton className="h-3 w-full rounded" />
+                <Skeleton className="h-3 w-2/3 rounded" />
+              </div>
+            ))}
           </div>
         ) : (
           <div className="space-y-6 pb-6">

@@ -562,12 +562,12 @@ export function AuditInvestigationModal({
   return (
     <>
       <div
-        className="fixed inset-0 z-[80] bg-black/75 backdrop-blur-[2px] flex items-center justify-center p-2 sm:p-5"
+        className="fixed inset-0 z-[80] bg-black/75 backdrop-blur-[2px] flex items-center justify-center p-2 sm:p-5 ui-modal-backdrop"
         onClick={(e) => {
           if (e.target === e.currentTarget && !openDealModalId) onClose();
         }}
       >
-        <div className="w-full max-w-6xl max-h-[92vh] rounded-2xl border border-border bg-card shadow-card flex flex-col overflow-hidden">
+        <div className="w-full max-w-6xl max-h-[92vh] rounded-2xl border border-border bg-card shadow-card flex flex-col overflow-hidden ui-modal-panel">
           {/* Topo do Inspetor */}
           <div className="px-4 sm:px-5 py-3.5 border-b border-line bg-muted/20 flex items-center justify-between gap-3 shrink-0">
             <div className="flex items-center gap-2.5 min-w-0">

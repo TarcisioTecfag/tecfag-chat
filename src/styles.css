@@ -1091,7 +1091,77 @@ html.dark .sdr-skeleton::after {
   .sdr-skeleton::after,
   .sdr-sync-bar::after,
   .sdr-enter,
-  .sdr-card-enter {
+  .sdr-card-enter,
+  .animate-fadeIn,
+  .animate-scaleIn,
+  .ui-tab-enter,
+  .ui-chart-enter,
+  .ui-modal-backdrop,
+  .ui-modal-panel,
+  .ui-collapse-enter {
     animation: none !important;
   }
+}
+
+/* ── 12. Sistema Global de Transições Suaves, Modais, Abas e Gráficos (GPU-only) ── */
+@keyframes ui-modal-zoom-in {
+  from {
+    opacity: 0;
+    transform: scale(0.965) translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes ui-chart-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.994);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ui-collapse-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Compatibilidade com classes camelCase existentes nos modais customizados */
+.animate-fadeIn {
+  animation: cm-fade-in 0.16s ease-out both;
+}
+
+.animate-scaleIn {
+  animation: ui-modal-zoom-in 0.18s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ui-tab-enter {
+  animation: sdr-enter 0.16s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ui-chart-enter {
+  animation: ui-chart-reveal 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ui-modal-backdrop {
+  animation: cm-fade-in 0.15s ease-out both;
+}
+
+.ui-modal-panel {
+  animation: ui-modal-zoom-in 0.18s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ui-collapse-enter {
+  animation: ui-collapse-reveal 0.17s cubic-bezier(0.16, 1, 0.3, 1) both;
 }

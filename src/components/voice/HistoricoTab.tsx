@@ -14,6 +14,8 @@ import {
 import { VoiceAudioPlayer } from './VoiceAudioPlayer'
 import { useChat } from '@/hooks/useChatState'
 import { getAiPersona } from '@/lib/ai-persona'
+import { DataTableSkeleton } from '@/components/ui/SystemSkeletons'
+import { Skeleton } from '@/components/ui/skeleton'
 
 // ─────────────────────────── TIPOS ───────────────────────────
 
@@ -237,10 +239,7 @@ export function HistoricoTab({ tenantId }: { tenantId?: string }) {
 
       {/* ── Estado de carregamento / erro ── */}
       {loading && (
-        <div className="flex items-center justify-center py-16 gap-3 text-muted-foreground text-xs">
-          <RefreshCw className="w-4 h-4 animate-spin" />
-          Carregando histórico de ligações...
-        </div>
+        <DataTableSkeleton rows={6} columns={5} />
       )}
 
       {!loading && loadError && (
@@ -344,9 +343,13 @@ export function HistoricoTab({ tenantId }: { tenantId?: string }) {
                   <div className="border-t border-border bg-muted/20 p-5 flex flex-col gap-5">
 
                     {isLoadingDetail && (
-                      <div className="flex items-center justify-center py-8 gap-2 text-muted-foreground text-xs">
-                        <RefreshCw className="w-4 h-4 animate-spin" />
-                        Carregando transcrição...
+                      <div className="space-y-3 py-2 animate-fade-in">
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                          {[1, 2, 3, 4].map((k) => (
+                            <Skeleton key={k} className="h-14 w-full rounded-xl" />
+                          ))}
+                        </div>
+                        <Skeleton className="h-24 w-full rounded-xl" />
                       </div>
                     )}
 

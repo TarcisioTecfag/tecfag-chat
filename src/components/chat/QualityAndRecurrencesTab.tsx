@@ -61,6 +61,7 @@ import { toast } from "sonner";
 import { useChat } from "@/hooks/useChatState";
 import { useEnhancedAvatarSrc } from "@/lib/avatar-image";
 import { SystemTooltip } from "@/components/ui/tooltip";
+import { AnalyticsDashboardSkeleton } from "@/components/ui/SystemSkeletons";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   Select,
@@ -1333,12 +1334,9 @@ export function QualityAndRecurrencesTab({
       {/* SUB-ABA 1: NPS IMPLÍCITO (IA)                                          */}
       {/* ═══════════════════════════════════════════════════════════════════════ */}
       {subTab === "nps" && (
-        <div className="flex flex-col gap-4">
+        <div key="quality-sub-nps" className="flex flex-col gap-4 ui-tab-enter">
           {loadingQuality && !qualityData ? (
-            <div className="flex items-center justify-center py-16 text-muted-foreground gap-2">
-              <Loader2 className="h-5 w-5 animate-spin text-primary" />
-              <span className="text-sm font-medium">Calculando NPS Implícito IA...</span>
-            </div>
+            <AnalyticsDashboardSkeleton kpiCount={4} />
           ) : (
             <>
               {/* Linha de KPIs principais */}

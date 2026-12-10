@@ -16,6 +16,7 @@ import { saoPauloDay } from "@/lib/commercial/metrics";
 import { useChat } from "@/hooks/useChatState";
 import { useTabNavigation } from "@/hooks/useTabNavigation";
 import { CommercialSettingsPanel } from "./CommercialSettingsPanel";
+import { AnalyticsDashboardSkeleton, DataTableSkeleton } from "@/components/ui/SystemSkeletons";
 import { CommercialOperationalPanel } from "./CommercialAnalysisPanels";
 import { CommercialGoalsView } from "./CommercialGoalsView";
 import { CommercialConsultantsView, type ConsultantRow } from "./CommercialConsultantsView";
@@ -453,16 +454,18 @@ export function CommercialManagementView() {
             </p>
           )}
           {loading ? (
-            <div className="flex min-h-[250px] items-center justify-center text-primary">
-              <Loader2 className="h-7 w-7 animate-spin" />
+            <div className="p-4 sm:p-6">
+              <AnalyticsDashboardSkeleton kpiCount={4} showCharts={false} />
             </div>
           ) : (
-            <CommercialProfilesView
-              consultants={consultants}
-              onRefresh={load}
-              initialOperatorId={activeProfileOperatorId}
-              onSelectConsultantId={setActiveProfileOperatorId}
-            />
+            <div key="commercial-tab-profiles" className="flex-1 min-h-0 flex flex-col ui-tab-enter">
+              <CommercialProfilesView
+                consultants={consultants}
+                onRefresh={load}
+                initialOperatorId={activeProfileOperatorId}
+                onSelectConsultantId={setActiveProfileOperatorId}
+              />
+            </div>
           )}
         </div>
       ) : tab === "consultants" ? (
@@ -483,15 +486,21 @@ export function CommercialManagementView() {
               {notice}
             </p>
           )}
-          <CommercialConsultantsView
-            consultants={consultants}
-            loading={loading}
-            onRefresh={load}
-            onSelectProfile={(opId) => {
-              setActiveProfileOperatorId(opId);
-              setTab("profiles");
-            }}
-          />
+          {loading && consultants.length === 0 ? (
+            <DataTableSkeleton rows={7} columns={5} showKpis />
+          ) : (
+            <div key="commercial-tab-consultants" className="flex-1 min-h-0 flex flex-col ui-tab-enter">
+              <CommercialConsultantsView
+                consultants={consultants}
+                loading={loading}
+                onRefresh={load}
+                onSelectProfile={(opId) => {
+                  setActiveProfileOperatorId(opId);
+                  setTab("profiles");
+                }}
+              />
+            </div>
+          )}
         </div>
       ) : (
         <div className="flex-1 overflow-y-auto scrollbar-thin p-4 sm:p-6">
@@ -513,11 +522,9 @@ export function CommercialManagementView() {
               </p>
             )}
             {loading ? (
-              <div className="flex min-h-[250px] items-center justify-center text-primary">
-                <Loader2 className="h-7 w-7 animate-spin" />
-              </div>
+              <AnalyticsDashboardSkeleton kpiCount={4} showCharts={tab === "calendar"} />
             ) : (
-              <>
+              <div key={`commercial-tab-${tab}`} className="space-y-6 ui-tab-enter">
                 {tab === "goals" && <CommercialGoalsView initialMonth={month} />}
 
               {tab === "calendar" && <CommercialCalendarView initialMonth={month} />}
@@ -874,8 +881,8 @@ export function CommercialManagementView() {
                   }}
                 />
               )}
-            </>
-          )}
+              </div>
+            )}
         </div>
       </div>
       )}

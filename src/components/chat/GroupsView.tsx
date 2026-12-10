@@ -1471,7 +1471,7 @@ export function GroupsView() {
       </div>
 
       {/* Scrollable Content Area */}
-      <div className="flex-1 min-w-0 max-w-full overflow-y-auto overflow-x-hidden scrollbar-thin p-3.5 sm:p-4 md:p-6">
+      <div key={activeTab} className="flex-1 min-w-0 max-w-full overflow-y-auto overflow-x-hidden scrollbar-thin p-3.5 sm:p-4 md:p-6 ui-tab-enter">
 
       {/* Tab Contents */}
       {activeTab === "users" ? (

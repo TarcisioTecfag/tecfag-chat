@@ -1027,7 +1027,7 @@ export function ChatList({ embedded = false }: { embedded?: boolean }) {
             </AppNavLink>
           </motion.div>
 
-          {!chatListReady ? (
+          {(!chatListReady || (loadingMoreQueue && filteredConvs.length === 0)) ? (
             <div className="space-y-2 pt-1 animate-in fade-in duration-150">
               {[1, 2, 3, 4, 5, 6].map((i) => (
                 <div key={i} className="flex items-center gap-2.5 rounded-2xl p-2 bg-muted/20 border border-border/40">
@@ -1043,7 +1043,11 @@ export function ChatList({ embedded = false }: { embedded?: boolean }) {
               ))}
             </div>
           ) : filteredConvs.length > 0 ? (
-            filteredConvs.map((c) => {
+            <div key={activeQueue} className="space-y-1.5 ui-tab-enter">
+              {loadingMoreQueue && (
+                <div className="h-0.5 w-full rounded-full bg-muted overflow-hidden sdr-sync-bar mb-1" aria-hidden="true" />
+              )}
+              {filteredConvs.map((c) => {
                 const isSelected = c.id === selectedChatId;
                 const pendingReason =
                   personalPendingQueueMode && activeQueue === "fila"
@@ -1277,7 +1281,8 @@ export function ChatList({ embedded = false }: { embedded?: boolean }) {
                     </AppNavLink>
                   </motion.div>
                 );
-              })
+              })}
+            </div>
           ) : (
             <motion.div
               initial={{ opacity: 0 }}

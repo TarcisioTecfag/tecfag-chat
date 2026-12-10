@@ -19,6 +19,7 @@ import { DEFAULT_MATURITY_RULES, type MaturityRule } from "@/lib/commercial/metr
 import { DEFAULT_LOSS_REASON_CATEGORIES } from "@/lib/commercial/perdas-data";
 import { useChat } from "@/hooks/useChatState";
 import { SystemTooltip } from "@/components/ui/tooltip";
+import { SettingsPanelSkeleton } from "@/components/ui/SystemSkeletons";
 import { AppNavLink } from "@/components/ui/AppNavLink";
 import {
   buildAppRoutePath,
@@ -283,16 +284,7 @@ export function CommercialSettingsPanel() {
   }, [settings]);
 
   if (loading) {
-    return (
-      <div className="flex min-h-[300px] items-center justify-center p-8 text-primary">
-        <div className="flex flex-col items-center gap-3">
-          <div className="h-7 w-7 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-          <p className="text-xs font-mono font-semibold text-muted-foreground">
-            Carregando parâmetros comerciais...
-          </p>
-        </div>
-      </div>
-    );
+    return <SettingsPanelSkeleton blocks={3} />;
   }
 
   if (!settings) {

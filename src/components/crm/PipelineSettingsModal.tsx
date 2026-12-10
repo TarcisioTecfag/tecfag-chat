@@ -1993,7 +1993,7 @@ export function PipelineSettingsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex flex-col bg-background text-foreground"
+      className="fixed inset-0 z-50 flex flex-col bg-background text-foreground animate-fade-in"
       role="dialog"
       aria-modal="true"
       aria-label="Funis de vendas"

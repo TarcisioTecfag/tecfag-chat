@@ -70,6 +70,7 @@ import {
   Headset,
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
+import { DealDetailPageSkeleton } from "@/components/ui/SystemSkeletons";
 import { toast } from "sonner";
 import { DealAddContactDrawer, formatContactRoleLabel } from "./DealAddContactDrawer";
 import { ContactPhoneTypeBadge } from "./ContactPhonesEditor";
@@ -4796,9 +4797,7 @@ export function DealDetailModal({
 
         {/* Corpo Principal: Lado Esquerdo (Dados Comprador) + Lado Direito (Abas) */}
         {loading ? (
-          <div className="flex flex-1 items-center justify-center p-12">
-            <Loader2 className="h-8 w-8 animate-spin text-primary" />
-          </div>
+          <DealDetailPageSkeleton />
         ) : loadError ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 p-12 text-center">
             <AlertCircle className="h-8 w-8 text-destructive" />
@@ -6194,7 +6193,7 @@ export function DealDetailModal({
               </div>
 
               {/* Conteúdo da Aba */}
-              <div className="crm-deal-tab-content flex-1 min-h-0 p-3.5 sm:p-5 pb-24 lg:pb-6 overflow-y-auto scrollbar-none">
+              <div key={activeTab} className="crm-deal-tab-content flex-1 min-h-0 p-3.5 sm:p-5 pb-24 lg:pb-6 overflow-y-auto scrollbar-none ui-tab-enter">
                 {/* ABA COTAÇÃO DE FRETE INTELIPOST (TECFAG) */}
                 {activeTab === "freight" && isTecfagTenant && (
                   <DealFreightQuoteTab

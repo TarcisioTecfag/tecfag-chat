@@ -13,6 +13,7 @@ import {
   User,
 } from "lucide-react";
 import { useChat } from "@/hooks/useChatState";
+import { DataTableSkeleton } from "@/components/ui/SystemSkeletons";
 
 // Interface retornada por /api/voice-clients
 interface VoiceClient {
@@ -195,9 +196,7 @@ export function ClientesTab({ tenantId }: { tenantId?: string }) {
 
       {/* Loading */}
       {loading && (
-        <div className="flex justify-center items-center py-16 text-muted-foreground text-sm gap-2">
-          <RefreshCw className="w-4 h-4 animate-spin" /> Carregando clientes...
-        </div>
+        <DataTableSkeleton rows={6} columns={4} />
       )}
 
       {/* Sem resultados */}

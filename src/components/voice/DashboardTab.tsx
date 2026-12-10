@@ -4,6 +4,9 @@ import {
   RefreshCw, TrendingUp, AlertCircle, PhoneCall
 } from "lucide-react";
 import { motion } from "framer-motion";
+import { Skeleton } from "@/components/ui/skeleton";
+import { DataTableSkeleton } from "@/components/ui/SystemSkeletons";
+import { AnimatedKpi } from "@/components/ui/AnimatedKpi";
 import { useChat } from "@/hooks/useChatState";
 import { getAiPersona } from "@/lib/ai-persona";
 
@@ -104,7 +107,7 @@ export function DashboardTab({ tenantId }: { tenantId?: string }) {
         <div className="bg-card border border-border rounded-2xl p-5 shadow-soft flex items-center justify-between">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Ligações Hoje</p>
-            <h3 className="text-2xl font-extrabold text-foreground mt-1">{loading ? "—" : today.length}</h3>
+            {loading ? <Skeleton className="h-8 w-16 rounded-lg mt-1" /> : <h3 className="text-2xl font-extrabold text-foreground mt-1"><AnimatedKpi value={today.length} /></h3>}
             {delta !== null ? <span className={`text-[11px] font-semibold ${delta >= 0 ? "text-emerald-600" : "text-rose-500"}`}>{delta >= 0 ? "↑" : "↓"} {Math.abs(delta)}% que ontem</span> : <span className="text-[11px] text-muted-foreground">{yesterday.length} ontem</span>}
           </div>
           <div className="w-11 h-11 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary"><PhoneIncoming className="w-5 h-5" /></div>
@@ -113,7 +116,7 @@ export function DashboardTab({ tenantId }: { tenantId?: string }) {
         <div className="bg-card border border-border rounded-2xl p-5 shadow-soft flex items-center justify-between">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Atendidas por {persona.name}</p>
-            <h3 className="text-2xl font-extrabold text-foreground mt-1">{loading ? "—" : successful.length} <span className="text-xs text-muted-foreground font-normal">({loading ? "—" : `${successPct}%`})</span></h3>
+            {loading ? <Skeleton className="h-8 w-24 rounded-lg mt-1" /> : <h3 className="text-2xl font-extrabold text-foreground mt-1"><AnimatedKpi value={successful.length} /> <span className="text-xs text-muted-foreground font-normal">({`${successPct}%`})</span></h3>}
             <span className="text-[11px] text-muted-foreground">Qualificação automatizada</span>
           </div>
           <div className="w-11 h-11 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-600"><UserCheck className="w-5 h-5" /></div>
@@ -122,7 +125,7 @@ export function DashboardTab({ tenantId }: { tenantId?: string }) {
         <div className="bg-card border border-border rounded-2xl p-5 shadow-soft flex items-center justify-between">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Duração Média</p>
-            <h3 className="text-2xl font-extrabold text-foreground mt-1">{loading ? "—" : formatDuration(avgDuration)}</h3>
+            {loading ? <Skeleton className="h-8 w-20 rounded-lg mt-1" /> : <h3 className="text-2xl font-extrabold text-foreground mt-1">{formatDuration(avgDuration)}</h3>}
             <span className="text-[11px] text-muted-foreground">Tempo de engajamento</span>
           </div>
           <div className="w-11 h-11 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary"><Clock className="w-5 h-5" /></div>
@@ -131,7 +134,7 @@ export function DashboardTab({ tenantId }: { tenantId?: string }) {
         <div className="bg-card border border-border rounded-2xl p-5 shadow-soft flex items-center justify-between">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Sentimento</p>
-            <h3 className="text-2xl font-extrabold text-foreground mt-1">{loading ? "—" : `${positivePct}% Positivo`}</h3>
+            {loading ? <Skeleton className="h-8 w-28 rounded-lg mt-1" /> : <h3 className="text-2xl font-extrabold text-foreground mt-1"><AnimatedKpi value={`${positivePct}% Positivo`} /></h3>}
             <span className={`text-[11px] font-semibold ${positivePct >= 70 ? "text-emerald-600" : positivePct >= 40 ? "text-amber-600" : "text-rose-500"}`}>{positivePct >= 70 ? "Excelente recepção" : positivePct >= 40 ? "Recepção moderada" : "Requer atenção"}</span>
           </div>
           <div className="w-11 h-11 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-600"><Smile className="w-5 h-5" /></div>
@@ -168,7 +171,7 @@ export function DashboardTab({ tenantId }: { tenantId?: string }) {
       <div className="bg-card border border-border rounded-2xl p-5 shadow-soft">
         <h4 className="text-sm font-bold text-foreground mb-4 flex items-center gap-2"><TrendingUp className="w-4 h-4 text-primary" />Últimas Ligações</h4>
         {loading ? (
-          <div className="flex items-center justify-center py-8 text-muted-foreground text-xs gap-2"><RefreshCw className="w-4 h-4 animate-spin" />Carregando...</div>
+          <DataTableSkeleton rows={5} columns={4} />
         ) : recent.length === 0 ? (
           <div className="text-center py-8 text-muted-foreground text-xs">Nenhuma ligação encontrada.</div>
         ) : (

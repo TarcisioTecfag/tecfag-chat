@@ -51,6 +51,8 @@ import { SystemTooltip } from "@/components/ui/tooltip";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
+import { CalendarGridSkeleton } from "@/components/ui/SystemSkeletons";
+import { AnimatedKpi } from "@/components/ui/AnimatedKpi";
 import { usePermissions } from "@/hooks/usePermissions";
 import { toast } from "sonner";
 import {
@@ -1721,11 +1723,19 @@ export function TasksView() {
         </div>
       )}
 
+      {isRefreshingTasks && (
+        <div className="h-0.5 w-full bg-muted overflow-hidden sdr-sync-bar shrink-0" aria-hidden="true" />
+      )}
+
       {/* Conteúdo Dinâmico por Modo de Visualização */}
       {viewMode === "month" && (
-        <div className="flex flex-col lg:flex-row flex-1 overflow-y-auto lg:overflow-hidden">
+        <div key="tasks-view-month" className="flex flex-col lg:flex-row flex-1 overflow-y-auto lg:overflow-hidden ui-tab-enter">
           {/* Calendário Mensal */}
           <div className="flex-1 flex flex-col p-2.5 sm:p-4 md:p-6 overflow-visible lg:overflow-auto border-b lg:border-b-0 lg:border-r border-border">
+            {loading ? (
+              <CalendarGridSkeleton />
+            ) : (
+              <>
             {/* Cabeçalho dos Dias da Semana */}
             <div className="grid grid-cols-7 gap-1 mb-2 md:mb-3 border-b border-border pb-2 md:pb-2.5 bg-muted/40 dark:bg-muted/10 rounded-xl md:rounded-2xl px-1.5 md:px-2 py-1 md:py-1.5 shadow-2xs">
               {WEEKDAYS.map((day) => (
@@ -1961,6 +1971,8 @@ export function TasksView() {
                 );
               })}
             </div>
+              </>
+            )}
           </div>
 
           {/* Painel Lateral com Filtros Rápidos */}
@@ -2328,7 +2340,12 @@ export function TasksView() {
 
       {/* Visão Semana (7 Colunas com Scroll Vertical) */}
       {viewMode === "week" && (
-        <div data-tour="tasks.week-grid" className="flex-1 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-2.5 p-3 pb-20 md:p-4 lg:pb-4 overflow-y-auto lg:overflow-hidden bg-muted/10">
+        loading ? (
+          <div className="flex-1 p-3 md:p-4 overflow-y-auto bg-muted/10">
+            <CalendarGridSkeleton />
+          </div>
+        ) : (
+        <div key="tasks-view-week" data-tour="tasks.week-grid" className="flex-1 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-2.5 p-3 pb-20 md:p-4 lg:pb-4 overflow-y-auto lg:overflow-hidden bg-muted/10 ui-tab-enter">
           {weekDays.map((wDate, idx) => {
             const isColToday = isSameDay(wDate, today);
             const isColSelected = isSameDay(wDate, selectedDate);
@@ -2516,11 +2533,12 @@ export function TasksView() {
             );
           })}
         </div>
+        )
       )}
 
       {/* Visão Dia (Agenda por Blocos de Horário) */}
       {viewMode === "day" && (
-        <div data-tour="tasks.day-agenda" className="flex-1 flex flex-col overflow-y-auto p-3 sm:p-6 pb-20 sm:pb-6 bg-muted/10 space-y-3 sm:space-y-6">
+        <div key="tasks-view-day" data-tour="tasks.day-agenda" className="flex-1 flex flex-col overflow-y-auto p-3 sm:p-6 pb-20 sm:pb-6 bg-muted/10 space-y-3 sm:space-y-6 ui-tab-enter">
           {(() => {
             const dayTasks = getTasksForDate(selectedDate);
             const blocks = groupTasksByTimeBlock(dayTasks);
@@ -2535,17 +2553,17 @@ export function TasksView() {
                 <div data-tour="tasks.day-filters" className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-4">
                   <div className="rounded-2xl border border-border bg-card p-3 sm:p-4 shadow-2xs">
                     <span className="text-[10px] sm:text-xs font-bold text-muted-foreground uppercase tracking-wider">Total do Dia</span>
-                    <p className="text-xl sm:text-2xl font-extrabold text-foreground mt-0.5 sm:mt-1">{dayTotal}</p>
+                    <p className="text-xl sm:text-2xl font-extrabold text-foreground mt-0.5 sm:mt-1"><AnimatedKpi value={dayTotal} /></p>
                   </div>
                   <div className="rounded-2xl border border-border bg-card p-3 sm:p-4 shadow-2xs">
                     <span className="text-[10px] sm:text-xs font-bold text-muted-foreground uppercase tracking-wider">Pendentes</span>
-                    <p className="text-xl sm:text-2xl font-extrabold text-primary mt-0.5 sm:mt-1">{dayPending}</p>
+                    <p className="text-xl sm:text-2xl font-extrabold text-primary mt-0.5 sm:mt-1"><AnimatedKpi value={dayPending} /></p>
                   </div>
                   <div className="rounded-2xl border border-border bg-card p-3 sm:p-4 shadow-2xs flex items-center justify-between gap-2">
                     <div className="min-w-0">
                       <span className="text-[10px] sm:text-xs font-bold text-muted-foreground uppercase tracking-wider">Atrasadas</span>
                       <p className={`text-xl sm:text-2xl font-extrabold mt-0.5 sm:mt-1 ${dayOverdue > 0 ? "text-red-600" : "text-foreground"}`}>
-                        {dayOverdue}
+                        <AnimatedKpi value={dayOverdue} />
                       </p>
                     </div>
                     {dayOverdue > 0 && (
@@ -2567,7 +2585,7 @@ export function TasksView() {
                   <div className="rounded-2xl border border-border bg-card p-3 sm:p-4 shadow-2xs">
                     <span className="text-[10px] sm:text-xs font-bold text-muted-foreground uppercase tracking-wider">Concluídas</span>
                     <p className="text-xl sm:text-2xl font-extrabold text-primary mt-0.5 sm:mt-1">
-                      {dayCompleted}{" "}
+                      <AnimatedKpi value={dayCompleted} />{" "}
                       <span className="text-[11px] sm:text-xs font-normal text-muted-foreground">
                         ({dayTotal > 0 ? Math.round((dayCompleted / dayTotal) * 100) : 0}%)
                       </span>

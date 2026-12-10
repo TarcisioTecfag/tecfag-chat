@@ -25,6 +25,7 @@ import {
   Utensils, MapPin, Columns3, ListTodo, Pencil, Trash2, Ban, CalendarClock, Plus, Target, Megaphone
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
+import { MonitorCockpitSkeleton, AnalyticsDashboardSkeleton } from "@/components/ui/SystemSkeletons";
 import { toast } from "sonner";
 import { getAiPersona } from "@/lib/ai-persona";
 import { buildPhoneQueryPlan, matchesPhoneSearchQuery } from "@/lib/utils";
@@ -369,14 +370,7 @@ export function OverviewTab({
   tabHrefResolver?: (tab: "alerts" | "audits") => string;
 }) {
   if (!overview) {
-    return (
-      <div className="flex flex-1 items-center justify-center">
-        <div className="flex flex-col items-center gap-3 text-muted-foreground">
-          <RefreshCw className="h-7 w-7 animate-spin opacity-40" />
-          <span className="text-sm">Carregando dados da operação...</span>
-        </div>
-      </div>
-    );
+    return <AnalyticsDashboardSkeleton kpiCount={4} />;
   }
 
   // Função utilitária para converter "2h 23min", "2min 45s" ou similar em minutos decimais
@@ -1294,14 +1288,7 @@ function AlertsTab({
   );
 
   if (loading && alerts.length === 0) {
-    return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-3 text-muted-foreground">
-        <RefreshCw className="h-6 w-6 animate-spin text-primary/50" />
-        <span className="text-xs font-semibold">
-          Auditando SLA, fila, conflitos, janela Meta e pipeline em risco...
-        </span>
-      </div>
-    );
+    return <MonitorCockpitSkeleton cards={6} />;
   }
 
   return (
@@ -4865,12 +4852,7 @@ function AuditsTab({
 
       {/* ── BLOCO 4: CONTEÚDO PRINCIPAL (ALTURA TOTAL ALINHADA SEM PAREDE INVISÍVEL) ── */}
       {loading && audits.length === 0 ? (
-        <div className="flex flex-1 flex-col items-center justify-center py-16 gap-3 text-muted-foreground bg-card rounded-2xl border border-border">
-          <RefreshCw className="h-6 w-6 animate-spin text-primary" />
-          <span className="text-xs font-semibold">
-            Carregando auditorias de qualidade e cruzando negociações do CRM...
-          </span>
-        </div>
+        <MonitorCockpitSkeleton cards={6} />
       ) : filteredAudits.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center py-14 px-4 gap-4 text-muted-foreground bg-card rounded-2xl border border-border">
           <div className="h-14 w-14 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center">
@@ -8940,12 +8922,7 @@ function LiveExecutiveOverview({
   });
 
   if (loading && !hasData) {
-    return (
-      <div className="flex-1 flex flex-col items-center justify-center gap-3 text-muted-foreground">
-        <RefreshCw className="h-6 w-6 animate-spin text-primary/50" />
-        <span className="text-xs font-semibold">Carregando Cockpit Executivo da Operação...</span>
-      </div>
-    );
+    return <MonitorCockpitSkeleton cards={6} />;
   }
 
   const operators = dataset.operators;
@@ -13410,12 +13387,7 @@ export function CostsTab({
   // MODO 1 (PADRÃO): PAINEL DE CUSTOS & TELEMETRIA VERTEX AI
   // ═══════════════════════════════════════════════════════════════════════════
   if (loading && !data) {
-    return (
-      <div className="flex flex-col items-center justify-center flex-1 py-20 text-muted-foreground gap-3">
-        <Loader2 className="h-7 w-7 animate-spin text-primary" />
-        <p className="text-xs font-semibold">Carregando telemetria e dados financeiros da Vertex AI...</p>
-      </div>
-    );
+    return <AnalyticsDashboardSkeleton kpiCount={4} />;
   }
 
   const summary = data?.summary || {

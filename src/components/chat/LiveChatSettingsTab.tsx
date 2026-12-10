@@ -7,6 +7,7 @@ import React, { useState, useEffect } from "react";
 import { Globe, CheckCircle2, AlertCircle, Copy, Check, Loader2, ExternalLink, Save, Settings, Code2, HelpCircle } from "lucide-react";
 import { useChat } from "@/hooks/useChatState";
 import { getAiPersona } from "@/lib/ai-persona";
+import { SettingsPanelSkeleton } from "@/components/ui/SystemSkeletons";
 import { toast } from "sonner";
 import { SystemTooltip } from "@/components/ui/tooltip";
 import { SiteChannelCard } from "./SiteChannelCard";
@@ -111,11 +112,7 @@ export function LiveChatSettingsTab() {
   };
 
   if (isLoading) {
-    return (
-      <div className="flex items-center justify-center h-40">
-        <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-      </div>
-    );
+    return <SettingsPanelSkeleton blocks={2} />;
   }
 
   return (

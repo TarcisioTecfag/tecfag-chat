@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { SystemTooltip } from "@/components/ui/tooltip";
+import { SettingsPanelSkeleton } from "@/components/ui/SystemSkeletons";
 import { SimpleSelect } from "@/components/ui/select";
 
 interface ApprovedMetaTemplateOption {
@@ -183,9 +184,7 @@ export function SiteChannelCard({ personaName, backendUrl }: { personaName: stri
           <span>{loadError}</span>
         </div>
       ) : !state ? (
-        <div className="flex items-center gap-2.5 py-6 justify-center text-xs text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin text-primary" /> Carregando parâmetros do canal web...
-        </div>
+        <SettingsPanelSkeleton blocks={1} />
       ) : (
         <div className="space-y-5">
           {!state.sdrEnabled && (

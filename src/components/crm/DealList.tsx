@@ -31,6 +31,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { SystemTooltip } from "@/components/ui/tooltip";
+import { DataTableSkeleton } from "@/components/ui/SystemSkeletons";
 import { BulkActionsSuite } from "./BulkActionsSuite";
 import { prefetchDealDetail } from "@/lib/crm/deal-prefetch";
 import { getDealStatusMeta } from "./deal-status-config";
@@ -298,11 +299,8 @@ export function DealList({
       {/* Conteúdo Principal: Tabela / Carregando / Erro / Vazio */}
       <div className="flex-1 overflow-x-auto overflow-y-auto">
         {loading && deals.length === 0 ? (
-          <div className="flex h-full min-h-[300px] w-full items-center justify-center">
-            <div className="flex flex-col items-center gap-2 text-muted-foreground">
-              <Loader2 className="h-7 w-7 animate-spin text-primary" />
-              <p className="text-xs font-medium">Carregando lista de negociações...</p>
-            </div>
+          <div className="p-3 sm:p-4">
+            <DataTableSkeleton rows={8} columns={5} />
           </div>
         ) : error ? (
           <div className="flex h-full min-h-[300px] w-full items-center justify-center p-6 text-center">

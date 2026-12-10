@@ -47,6 +47,7 @@ import {
   Lock,
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
+import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
 import { getAiPersona } from "@/lib/ai-persona";
 import { SystemTooltip } from "@/components/ui/tooltip";
@@ -1208,7 +1209,13 @@ export function FluxosTab() {
                       transition={{ duration: 0.2 }}
                       className="p-4 flex flex-col gap-3"
                     >
-                      {areaOperators.length === 0 ? (
+                      {isLoading && operators.length === 0 ? (
+                        <div className="space-y-2.5">
+                          {[1, 2].map((k) => (
+                            <Skeleton key={k} className="h-16 w-full rounded-2xl" />
+                          ))}
+                        </div>
+                      ) : areaOperators.length === 0 ? (
                         <div className="p-8 rounded-2xl border border-dashed border-border text-center space-y-2.5">
                           <Users className="h-8 w-8 text-muted-foreground/30 mx-auto" />
                           <div>
@@ -1727,8 +1734,8 @@ export function FluxosTab() {
       {/* MODAL: CONFIRMAR REMOÇÃO DA ESCALA                                    */}
       {/* ════════════════════════════════════════════════════════════════════════ */}
       {operatorToRemove && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fadeIn">
-          <div className="bg-card border border-border rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fadeIn" onClick={() => setOperatorToRemove(null)}>
+          <div className="bg-card border border-border rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-4 ui-modal-panel" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center gap-3 text-red-500">
               <div className="p-2.5 rounded-2xl bg-red-500/10 border border-red-500/20">
                 <AlertTriangle className="h-5 w-5" />
@@ -1771,8 +1778,8 @@ export function FluxosTab() {
       {/* MODAL: AJUSTAR COMPENSAÇÃO                                            */}
       {/* ════════════════════════════════════════════════════════════════════════ */}
       {operatorForCompensation && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fadeIn">
-          <div className="bg-card border border-border rounded-3xl p-6 max-w-sm w-full shadow-2xl space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fadeIn" onClick={() => setOperatorForCompensation(null)}>
+          <div className="bg-card border border-border rounded-3xl p-6 max-w-sm w-full shadow-2xl space-y-4 ui-modal-panel" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-extrabold text-foreground">Saldo de Compensação</h3>
@@ -1967,7 +1974,7 @@ function AddOperatorModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fadeIn">
-      <div className="bg-card border border-border rounded-3xl max-w-2xl w-full max-h-[90vh] overflow-y-auto scrollbar-thin shadow-2xl flex flex-col p-6 gap-5">
+      <div className="bg-card border border-border rounded-3xl max-w-2xl w-full max-h-[90vh] overflow-y-auto scrollbar-thin shadow-2xl flex flex-col p-6 gap-5 ui-modal-panel">
         {/* Topo do Modal */}
         <div className="flex items-center justify-between border-b border-line pb-3">
           <div className="flex items-center gap-2.5">

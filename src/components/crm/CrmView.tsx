@@ -23,6 +23,7 @@ import { toast } from "sonner";
 import { useNavigate } from "@tanstack/react-router";
 import { Loader2, AlertCircle, RefreshCw } from "lucide-react";
 import { CrmKanbanSkeleton } from "./CrmKanbanSkeleton";
+import { DataTableSkeleton } from "@/components/ui/SystemSkeletons";
 import {
   invalidateDealCache,
   preloadDealRouteChunk,
@@ -1122,8 +1123,14 @@ export function CrmView() {
 
       {/* Conteúdo Principal */}
       <div className="min-h-0 flex-1 overflow-hidden relative">
-        {loading && deals.length === 0 && !debouncedSearchQuery ? (
-          <CrmKanbanSkeleton />
+        {loading && deals.length === 0 ? (
+          viewMode === "list" ? (
+            <div className="p-3 sm:p-5">
+              <DataTableSkeleton rows={8} columns={5} />
+            </div>
+          ) : (
+            <CrmKanbanSkeleton />
+          )
         ) : !activePipeline ? (
           <div className="flex h-full w-full items-center justify-center p-8 text-center pr-0 md:pr-5">
             <div className="max-w-md space-y-3">

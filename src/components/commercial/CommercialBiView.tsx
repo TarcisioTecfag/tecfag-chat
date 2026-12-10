@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { motion, AnimatePresence } from "framer-motion";
+import { WarRoomSkeleton } from "@/components/ui/SystemSkeletons";
 import { useChat } from "@/hooks/useChatState";
 import { getVigosPhoneLink } from "@/lib/utils";
 import {
@@ -1004,9 +1005,7 @@ export function CommercialBiView() {
           )}
 
           {loading && !data ? (
-            <div className="flex h-72 items-center justify-center text-red-400">
-              <Loader2 className="h-8 w-8 animate-spin" />
-            </div>
+            <WarRoomSkeleton />
           ) : (
             <AnimatePresence mode="wait">
               <motion.div

@@ -1,4 +1,6 @@
 import React, { useState, useRef } from "react";
+import { motion } from "framer-motion";
+import { useEscapeToClose } from "@/lib/ui-motion";
 import { useChat } from "@/hooks/useChatState";
 import { usePermissions } from "@/hooks/usePermissions";
 import {
@@ -309,7 +311,7 @@ export function ProfileModalForm({ onClose }: ProfileModalFormProps) {
       {/* Form Body */}
       <form onSubmit={handleSave} className="flex-1 flex flex-col justify-between p-3.5 space-y-3">
         {activeTab === "perfil" ? (
-          <div className="space-y-3">
+          <div key="tab-perfil" className="space-y-3 ui-tab-enter">
             {/* Profile Card & Operational Status */}
             <div className="rounded-xl border border-border/60 bg-muted/20 p-3 space-y-2.5">
               <div className="flex items-center gap-3">
@@ -595,7 +597,7 @@ export function ProfileModalForm({ onClose }: ProfileModalFormProps) {
             </div>
           </div>
         ) : (
-          <div className="space-y-3.5 py-1">
+          <div key="tab-aparencia" className="space-y-3.5 py-1 ui-tab-enter">
             {/* Tema / Aparência */}
             <div data-tour="profile.theme-section" className="space-y-1.5">
               <div className="flex items-center justify-between">
@@ -818,24 +820,33 @@ export function ProfilePopover({
  */
 export function ProfileModal() {
   const { isProfileModalOpen, setIsProfileModalOpen } = useChat();
+  useEscapeToClose(isProfileModalOpen, () => setIsProfileModalOpen(false));
 
   if (!isProfileModalOpen) return null;
 
   return (
-    <div
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.15 }}
       className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs select-none"
       onClick={() => setIsProfileModalOpen(false)}
     >
-      <div
+      <motion.div
         role="dialog"
         aria-modal="true"
         aria-label="Perfil e aparência do operador"
+        initial={{ opacity: 0, scale: 0.96, y: 6 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.96, y: 6 }}
+        transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
         className="w-[370px] max-w-[calc(100vw-24px)] max-h-[calc(100dvh-24px)] overflow-y-auto rounded-2xl bg-card/95 backdrop-blur-xl border border-border shadow-2xl flex flex-col text-foreground"
         onClick={(e) => e.stopPropagation()}
       >
         <ProfileModalForm onClose={() => setIsProfileModalOpen(false)} />
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 }
 import { useTrainingSurface } from "@/hooks/useTrainingSurface";

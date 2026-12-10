@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { SystemTooltip } from "@/components/ui/tooltip";
+import { DataTableSkeleton } from "@/components/ui/SystemSkeletons";
 import {
   Select,
   SelectContent,
@@ -868,10 +869,7 @@ export function CrmExecutiveReportPanel({
         )}
 
         {loadingPreview && !preview ? (
-          <div className="flex items-center justify-center gap-2 py-10 text-xs text-muted-foreground">
-            <Loader2 className="h-4 w-4 animate-spin text-primary" />
-            <span>Calculando métricas diretamente do banco de dados...</span>
-          </div>
+          <DataTableSkeleton rows={5} columns={5} showKpis />
         ) : preview ? (
           <div className="space-y-4">
             {/* KPIs */}

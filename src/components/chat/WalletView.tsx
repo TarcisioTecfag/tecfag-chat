@@ -13,6 +13,9 @@ import {
   matchesQuickResponseSearch,
 } from "@/lib/utils";
 import { motion, AnimatePresence } from "framer-motion";
+import { AnimatedKpi } from "@/components/ui/AnimatedKpi";
+import { useEscapeToClose } from "@/lib/ui-motion";
+import { DataTableSkeleton } from "@/components/ui/SystemSkeletons";
 import {
   Search,
   Plus,
@@ -151,6 +154,7 @@ export function WalletView() {
   });
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  useEscapeToClose(showModal, () => setShowModal(false));
 
   const handleInsertTag = (tag: string) => {
     const textarea = textareaRef.current;
@@ -383,7 +387,7 @@ export function WalletView() {
                 <div className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-muted-foreground leading-tight truncate">
                   Clientes em Carteira
                 </div>
-                <div className="text-base sm:text-lg font-bold text-foreground">{realWalletClients.length}</div>
+                <div className="text-base sm:text-lg font-bold text-foreground"><AnimatedKpi value={realWalletClients.length} /></div>
               </div>
             </div>
 
@@ -398,7 +402,7 @@ export function WalletView() {
                 <div className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-muted-foreground leading-tight truncate">
                   Atendimentos Ativos
                 </div>
-                <div className="text-base sm:text-lg font-bold text-foreground">{activeAttendancesCount}</div>
+                <div className="text-base sm:text-lg font-bold text-foreground"><AnimatedKpi value={activeAttendancesCount} /></div>
               </div>
             </div>
 
@@ -413,7 +417,7 @@ export function WalletView() {
                 <div className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-muted-foreground leading-tight truncate">
                   Meus Templates
                 </div>
-                <div className="text-base sm:text-lg font-bold text-foreground">{templates.length}</div>
+                <div className="text-base sm:text-lg font-bold text-foreground"><AnimatedKpi value={templates.length} /></div>
               </div>
             </div>
 
@@ -526,7 +530,9 @@ export function WalletView() {
                 transition={{ duration: 0.2 }}
                 className="h-full"
               >
-                {walletClients.length > 0 ? (
+                {inactivityKpi === null && walletClients.length === 0 ? (
+                  <DataTableSkeleton rows={5} columns={5} />
+                ) : walletClients.length > 0 ? (
                   <>
                     {/* Desktop Table View */}
                     <div className="hidden md:block overflow-x-auto rounded-2xl border border-border bg-card">
@@ -1106,11 +1112,15 @@ export function WalletView() {
 
         {/* Create/Edit Template Modal */}
         {showModal && (
-          <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/50 p-3 sm:p-4 backdrop-blur-xs animate-fadeIn">
+          <div
+            className="fixed inset-0 z-[120] flex items-center justify-center bg-black/50 p-3 sm:p-4 backdrop-blur-xs animate-fadeIn"
+            onClick={() => setShowModal(false)}
+          >
             <div
               role="dialog"
               aria-modal="true"
               aria-labelledby="wallet-template-modal-title"
+              onClick={(e) => e.stopPropagation()}
               className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl border border-border bg-card p-4 sm:p-6 shadow-xl animate-scaleIn"
             >
               <div className="flex items-center justify-between gap-2 border-b border-line pb-3 sm:pb-4 mb-4">

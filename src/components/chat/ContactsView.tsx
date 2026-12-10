@@ -2287,6 +2287,9 @@ export function ContactsView() {
         ) : (
           <>
             <span>{loadingContacts ? "Carregando contatos..." : `${contactRows.length} de ${totalContacts} contatos`}</span>
+            {loadingContacts && contactRows.length > 0 && (
+              <span className="inline-block h-1.5 w-20 rounded-full bg-muted overflow-hidden sdr-sync-bar" aria-hidden="true" />
+            )}
             {contactRows.length < totalContacts && (
               <button type="button" disabled={loadingContacts} onClick={async () => {
                 setLoadingContacts(true);

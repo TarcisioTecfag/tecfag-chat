@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { ExternalLink, Bot, Clock } from "lucide-react";
 import { SystemTooltip } from "@/components/ui/tooltip";
+import { DataTableSkeleton } from "@/components/ui/SystemSkeletons";
 import { getDeterministicConsultantAvatar } from "@/lib/commercial/avatar-matcher";
 import { DealStatusBadge } from "@/components/crm/deal-status-config";
 import { AppNavLink } from "@/components/ui/AppNavLink";
@@ -154,7 +155,11 @@ export function CommercialResponsibilitiesPanel({
           {error}
         </div>
       )}
-      {!data && !error && <p className="mt-3 text-xs font-mono text-muted-foreground">Carregando...</p>}
+      {!data && !error && (
+        <div className="mt-4">
+          <DataTableSkeleton rows={5} columns={4} showKpis />
+        </div>
+      )}
       {data && (
         <>
           <div className="mt-4 grid gap-3 sm:grid-cols-4 text-xs font-mono">
@@ -348,7 +353,11 @@ export function CommercialCohortsPanel({
           {error}
         </div>
       )}
-      {!data && !error && <p className="mt-3 text-xs font-mono text-muted-foreground">Carregando...</p>}
+      {!data && !error && (
+        <div className="mt-4">
+          <DataTableSkeleton rows={5} columns={4} showKpis />
+        </div>
+      )}
       {data && (
         <div className="mt-4 overflow-x-auto rounded-[4px] border border-border/80 dark:border-zinc-800">
           <table className="w-full min-w-[720px] text-left text-xs font-mono">
@@ -513,7 +522,11 @@ export function CommercialOperationalPanel({
           {error}
         </div>
       )}
-      {!data && !error && <p className="mt-3 text-xs font-mono text-muted-foreground">Carregando...</p>}
+      {!data && !error && (
+        <div className="mt-4">
+          <DataTableSkeleton rows={5} columns={4} showKpis />
+        </div>
+      )}
       {data && (
         <>
           <div className="mt-4 grid gap-3 sm:grid-cols-3 text-xs font-mono">

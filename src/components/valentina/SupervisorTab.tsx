@@ -16,6 +16,9 @@ import {
   useSyncSearchParamWithState,
 } from "@/lib/app-routes";
 import { motion, AnimatePresence } from "framer-motion";
+import { Skeleton } from "@/components/ui/skeleton";
+import { DataTableSkeleton } from "@/components/ui/SystemSkeletons";
+import { AnimatedKpi } from "@/components/ui/AnimatedKpi";
 import {
   Bell,
   MessageSquare,
@@ -439,11 +442,11 @@ function KpiCard({
           {label}
         </p>
         {loading ? (
-          <div className="h-6 w-12 bg-muted rounded animate-pulse mt-1" />
+          <Skeleton className="h-6 w-14 rounded-lg mt-1" />
         ) : (
           <div className="flex items-baseline gap-2 mt-0.5">
             <p className={`text-xl font-black tracking-tight ${active ? "text-primary" : "text-foreground"}`}>
-              {value}
+              <AnimatedKpi value={value} />
             </p>
             <span className="text-[10px] text-muted-foreground truncate">{sub}</span>
           </div>
@@ -1201,12 +1204,7 @@ export function SupervisorTab() {
           {/* Lista da Timeline */}
           <div className="flex-1 overflow-y-auto px-4 py-3 scrollbar-thin">
             {loading ? (
-              <div className="flex items-center justify-center py-14">
-                <Loader2 className="h-5 w-5 animate-spin text-primary" />
-                <span className="ml-2 text-xs text-muted-foreground">
-                  Carregando eventos de supervisão...
-                </span>
-              </div>
+              <DataTableSkeleton rows={5} columns={4} />
             ) : notifications.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-14 text-muted-foreground text-center px-4">
                 <div className="h-11 w-11 rounded-2xl bg-muted/60 border border-border grid place-items-center mb-2.5">

@@ -789,7 +789,7 @@ export function SettingsView() {
       </header>
 
       {/* Tab Body */}
-      <div className="flex-1 min-w-0 max-w-full overflow-y-auto overflow-x-hidden p-4 md:p-8 bg-background/50 space-y-6">
+      <div key={activeTab} className="flex-1 min-w-0 max-w-full overflow-y-auto overflow-x-hidden p-4 md:p-8 bg-background/50 space-y-6 ui-tab-enter">
         {activeTab === "webhook" && <WebhookSettingsTab tenant={tenant || "valem"} />}
         {/* ABA 1: WHATSAPP MULTI-TENANT (META OU BAILEYS) */}
         {activeTab === "whatsapp" && (

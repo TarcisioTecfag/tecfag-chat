@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
+import { MonitorCockpitSkeleton } from "@/components/ui/SystemSkeletons";
 import { Clock, Eye, ClipboardCheck, ChevronRight, Camera, Loader2 } from "lucide-react";
 import { enhanceLegacyAvatarSrc, compressAvatarFile } from "@/lib/avatar-image";
 import { SystemTooltip } from "@/components/ui/tooltip";
@@ -513,11 +514,7 @@ export function OperatorsRankingTab({
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
 
   if (!overview || !overview.operators || overview.operators.length === 0) {
-    return (
-      <div className="flex flex-1 items-center justify-center py-20 text-muted-foreground">
-        Carregando lista de vendedores monitorados...
-      </div>
-    );
+    return <MonitorCockpitSkeleton cards={6} />;
   }
 
   // Ordena os operadores dando prioridade a quem tem atendimentos hoje, depois volume 30d e score,

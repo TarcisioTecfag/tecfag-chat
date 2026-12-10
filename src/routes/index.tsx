@@ -35,6 +35,7 @@ const CommercialManagementView = lazyWithRetry(() => import("@/components/commer
 const CommercialBiView = lazyWithRetry(() => import("@/components/commercial/CommercialBiView"), "CommercialBiView");
 
 import { ModuleSkeleton } from "@/components/ui/ModuleSkeleton";
+import { AppShellBootSkeleton } from "@/components/ui/SystemSkeletons";
 
 function ViewFallback({ activeView }: { activeView?: string }) {
   const variant = activeView === "chat" ? "chat" : "dashboard";
@@ -217,7 +218,7 @@ export function Index() {
   }, [tenant]);
 
   if (!isMounted || isRestoringSession) {
-    return <div className="fixed inset-0 flex h-full w-full items-center justify-center bg-background text-primary"><Loader2 className="h-7 w-7 animate-spin" aria-label="Abrindo atendimento" /></div>;
+    return <AppShellBootSkeleton />;
   }
 
   if (!isAuthenticated) {

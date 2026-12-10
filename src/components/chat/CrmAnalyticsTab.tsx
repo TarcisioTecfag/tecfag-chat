@@ -36,6 +36,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { SystemTooltip } from "@/components/ui/tooltip";
+import { AnalyticsDashboardSkeleton } from "@/components/ui/SystemSkeletons";
 import { useHorizontalActiveTabScroll } from "@/components/ui/AppNavLink";
 import {
   Select,
@@ -698,12 +699,7 @@ export function CrmAnalyticsTab({
   }, [data?.radarDeals, radarFilter, radarSearch]);
 
   if (loading && !data) {
-    return (
-      <div className="flex-1 flex flex-col items-center justify-center py-20 gap-3 text-muted-foreground">
-        <RefreshCw className="h-6 w-6 animate-spin text-primary" />
-        <p className="text-xs font-semibold">Consolidando funis, etapas, propostas e carteira do CRM...</p>
-      </div>
-    );
+    return <AnalyticsDashboardSkeleton kpiCount={4} />;
   }
 
   if (error && !data) {

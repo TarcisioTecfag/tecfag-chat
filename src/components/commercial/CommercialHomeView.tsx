@@ -11,6 +11,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { SystemTooltip } from "@/components/ui/tooltip";
 import { CommercialEvidenceDialog } from "./CommercialEvidenceDialog";
 import { CommercialHomeSkeleton } from "./CommercialHomeSkeleton";
+import { AnimatedKpi } from "@/components/ui/AnimatedKpi";
 import { getDeterministicConsultantAvatar } from "@/lib/commercial/avatar-matcher";
 import {
   AlertTriangle,
@@ -253,7 +254,7 @@ function StatCard({
           </motion.span>
         </div>
         <div className="font-mono text-2xl font-semibold tracking-[-.04em] text-foreground dark:text-zinc-100 group-hover:text-primary transition-colors">
-          {value}
+          <AnimatedKpi value={value} />
         </div>
         <p className="mt-1 text-xs text-muted-foreground dark:text-zinc-400">{meta}</p>
       </div>
@@ -419,16 +420,8 @@ export function CommercialHomeView({
   }, [load, tenant, operatorId]);
 
   const handleRefreshPage = useCallback(() => {
-    if (
-      (typeof document !== "undefined" && document.documentElement.dataset.trainingInstalled) ||
-      isManagementPreview
-    ) {
-      void load();
-      return;
-    }
-    setLoading(true);
-    window.location.reload();
-  }, [isManagementPreview, load]);
+    void load();
+  }, [load]);
 
   const openDeal = (dealId: string) =>
     navigate({ to: "/crm/deals/$dealId", params: { dealId }, search: { from: "crm" } });
@@ -1306,6 +1299,10 @@ export function CommercialHomeView({
           </div>
         </motion.header>
 
+        {loading && data && (
+          <div className="mt-2 h-0.5 w-full rounded-full bg-muted overflow-hidden sdr-sync-bar" aria-hidden="true" />
+        )}
+
         {loading && !data ? (
           <CommercialHomeSkeleton />
         ) : error ? (
@@ -1348,7 +1345,7 @@ export function CommercialHomeView({
                         className="shrink-0 border border-primary/40 bg-primary/10 px-2.5 sm:px-3 py-1.5 sm:py-2 text-right rounded-[4px] dark:border-rose-800 dark:bg-rose-950/30 transition-transform"
                       >
                         <div className="font-mono text-lg sm:text-xl font-bold text-primary dark:text-rose-400">
-                          {openActionsCount}
+                          <AnimatedKpi value={openActionsCount} />
                         </div>
                         <div className="text-[9px] font-bold uppercase tracking-[.15em] text-primary/90 dark:text-rose-300">
                           ações abertas
@@ -2192,7 +2189,7 @@ export function CommercialHomeView({
         {isAgendaModalOpen && (
           <div
             data-tour="home.agenda-dialog"
-            className="fixed inset-0 z-[120] flex items-center justify-center bg-black/65 backdrop-blur-sm p-3 sm:p-5"
+            className="fixed inset-0 z-[120] flex items-center justify-center bg-black/65 backdrop-blur-sm p-3 sm:p-5 ui-modal-backdrop"
             onClick={() => setIsAgendaModalOpen(false)}
           >
             <motion.div

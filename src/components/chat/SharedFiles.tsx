@@ -1188,7 +1188,7 @@ export function SharedFiles() {
 
       {activeTab === "details" ? (
         /* TAB 1: DADOS DO CLIENTE */
-        <div className="flex-1 flex flex-col overflow-y-auto overflow-x-hidden pr-1 space-y-5 [&::-webkit-scrollbar]:w-0 [&::-webkit-scrollbar-thumb]:invisible scrollbar-none">
+        <div key="shared-details" className="flex-1 flex flex-col overflow-y-auto overflow-x-hidden pr-1 space-y-5 [&::-webkit-scrollbar]:w-0 [&::-webkit-scrollbar-thumb]:invisible scrollbar-none ui-tab-enter">
 
           {/* Contact Fields */}
           <div data-tour="details.registration" className="space-y-3 bg-muted/40 p-3 rounded-2xl border border-line">
@@ -2161,7 +2161,7 @@ export function SharedFiles() {
         /* TAB 2: ARQUIVOS COMPARTILHADOS (REAL IMPLEMENTATION) */
         selectedCategory ? (
           /* SUB-VISUALIZAÇÃO DE UMA CATEGORIA / LINKS */
-          <div className="flex-1 flex flex-col overflow-hidden">
+          <div key={`shared-cat-${selectedCategory}`} className="flex-1 flex flex-col overflow-hidden ui-tab-enter">
             {/* Header com botão voltar */}
             <div className="flex items-center gap-2 mb-3">
               <button

@@ -11,6 +11,8 @@ import { useNavigate } from "@tanstack/react-router";
 import { AppNavLink } from "@/components/ui/AppNavLink";
 import { buildDealRoutePath } from "@/lib/app-routes";
 import { motion, AnimatePresence } from "framer-motion";
+import { AnimatedKpi } from "@/components/ui/AnimatedKpi";
+import { AnalyticsDashboardSkeleton } from "@/components/ui/SystemSkeletons";
 import {
   Users,
   CheckCircle2,
@@ -199,7 +201,7 @@ function KpiCard({
           )}
         </div>
 
-        <div className="text-2xl font-black text-foreground tracking-tight">{value}</div>
+        <div className="text-2xl font-black text-foreground tracking-tight"><AnimatedKpi value={value} /></div>
         {sub && <div className="text-[11px] text-muted-foreground mt-0.5">{sub}</div>}
       </div>
 
@@ -912,11 +914,11 @@ function CrmDealsModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 ui-modal-backdrop"
       onClick={onClose}
     >
       <div
-        className="bg-card rounded-2xl shadow-2xl border border-border w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden"
+        className="bg-card rounded-2xl shadow-2xl border border-border w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden ui-modal-panel"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between p-5 border-b border-line bg-muted/20">
@@ -1035,11 +1037,11 @@ function InstrutivaModal({
 }) {
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 ui-modal-backdrop"
       onClick={onClose}
     >
       <div
-        className="bg-card rounded-2xl shadow-2xl border border-border w-full max-w-lg p-6 overflow-hidden flex flex-col gap-4"
+        className="bg-card rounded-2xl shadow-2xl border border-border w-full max-w-lg p-6 overflow-hidden flex flex-col gap-4 ui-modal-panel"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-line pb-3">
@@ -1150,11 +1152,11 @@ function OperatorStatusModal({
 }) {
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 ui-modal-backdrop"
       onClick={onClose}
     >
       <div
-        className="bg-card rounded-2xl shadow-2xl border border-border w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden"
+        className="bg-card rounded-2xl shadow-2xl border border-border w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden ui-modal-panel"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between p-5 border-b border-line bg-muted/20">
@@ -2750,6 +2752,10 @@ export function RodizioTab({ onOpenTriage }: RodizioTabProps = {}) {
         </div>
       </div>
 
+      {isLoading && !stats && operators.length === 0 ? (
+        <AnalyticsDashboardSkeleton kpiCount={5} />
+      ) : (
+        <>
       {/* ── 3. GRID DE 5 KPIS SUPERIORES ──────────────────────────────────────── */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
         <KpiCard
@@ -2831,6 +2837,8 @@ export function RodizioTab({ onOpenTriage }: RodizioTabProps = {}) {
           <FunnelDonutChart data={byFunnel} />
         </div>
       </div>
+        </>
+      )}
 
       {/* ── MODAIS DE SUPORTE ─────────────────────────────────────────────────── */}
       {showCrmDeals && (

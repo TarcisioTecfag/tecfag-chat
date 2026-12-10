@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { SystemTooltip } from "@/components/ui/tooltip";
+import { SettingsPanelSkeleton } from "@/components/ui/SystemSkeletons";
 import {
   Select,
   SelectContent,
@@ -571,11 +572,8 @@ export function DealFreightQuoteTab({
 
   if (loadingInitial) {
     return (
-      <div className="flex items-center justify-center py-14">
-        <div className="flex items-center gap-2 text-xs font-bold text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin text-primary" />
-          <span>Carregando módulo de cotação Intelipost...</span>
-        </div>
+      <div className="py-2">
+        <SettingsPanelSkeleton blocks={2} />
       </div>
     );
   }

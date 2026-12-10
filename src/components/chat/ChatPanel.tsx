@@ -41,6 +41,7 @@ import {
 import { analyzeMetaUnsupportedMessage } from "@/lib/whatsapp/meta-message-text";
 import { isManualTransferReasonRequired } from "@/lib/crm/manual-transfer-reason";
 import { motion, AnimatePresence } from "framer-motion";
+import { ChatMessagesSkeleton } from "@/components/ui/SystemSkeletons";
 import {
   Smile,
   Paperclip,
@@ -4138,7 +4139,7 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
                       <div className="fixed inset-0 z-40" onClick={closeTransferDropdown} />
                       <div
                         ref={transferDropdownListRef}
-                        className="absolute right-0 mt-1.5 z-50 w-72 max-w-[calc(100vw-24px)] max-h-96 overflow-y-auto scrollbar-thin rounded-xl bg-card p-1.5 border border-border shadow-card animate-in fade-in duration-100"
+                        className="absolute right-0 mt-1.5 z-50 w-72 max-w-[calc(100vw-24px)] max-h-96 overflow-y-auto scrollbar-thin rounded-xl bg-card p-1.5 border border-border shadow-card animate-in fade-in zoom-in-95 duration-150"
                       >
                         {!selectedTransferSectorId ? (
                           <>
@@ -4618,9 +4619,21 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
             );
           }
 
+          if (
+            activeChat.id !== "valentina" &&
+            loadingHistory &&
+            history?.chatId !== activeChat.id &&
+            displayed.length <= 1
+          ) {
+            return <ChatMessagesSkeleton />;
+          }
+
           if (displayed.length === 0) {
+            if (loadingHistory && activeChat.id !== "valentina") {
+              return <ChatMessagesSkeleton />;
+            }
             return (
-              <div className="flex h-full flex-col items-center justify-center text-muted-foreground py-16">
+              <div className="flex h-full flex-col items-center justify-center text-muted-foreground py-16 animate-fade-in">
                 <Clock className="h-8 w-8 text-muted-foreground/30 mb-2" />
                 <p className="text-xs">Nenhuma mensagem encontrada.</p>
               </div>

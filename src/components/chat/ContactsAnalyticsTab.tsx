@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useChat } from "@/hooks/useChatState";
 import { SystemTooltip } from "@/components/ui/tooltip";
+import { AnalyticsDashboardSkeleton } from "@/components/ui/SystemSkeletons";
 import { AppNavLink, useHorizontalActiveTabScroll } from "@/components/ui/AppNavLink";
 import { buildChatRoutePath, buildDealRoutePath } from "@/lib/app-routes";
 import {
@@ -532,6 +533,10 @@ export function ContactsAnalyticsTab({
     () => Math.max(1, ...activeAcqList.map((item) => item.clientsCount || 0)),
     [activeAcqList]
   );
+
+  if (loading && !data) {
+    return <AnalyticsDashboardSkeleton kpiCount={4} />;
+  }
 
   return (
     <div className="space-y-5 w-full max-w-full min-w-0 overflow-y-auto overflow-x-hidden scrollbar-thin pr-1 pb-4">

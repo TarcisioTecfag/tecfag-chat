@@ -1,6 +1,8 @@
 import React, { useRef, useEffect } from "react";
 import { DealCard, DealCardData, CardTooltip } from "./DealCard";
 import { Plus, ChevronDown, Loader2, ArrowDown, AlertTriangle, CheckCircle2, Flame } from "lucide-react";
+import { Skeleton } from "@/components/ui/skeleton";
+import { AnimatedKpi } from "@/components/ui/AnimatedKpi";
 import {
   computeServiceSlaSnapshot,
   type PipelineMode,
@@ -176,7 +178,7 @@ export const PipelineColumn = React.memo(function PipelineColumn({
             </CardTooltip>
             <CardTooltip content={`${displayCount} ${entityPlural} no total nesta etapa`}>
               <span className="flex h-6 shrink-0 items-center justify-center rounded-md bg-background/90 border border-border/70 px-2 text-xs font-semibold tabular-nums text-foreground/80">
-                {displayCount}
+                <AnimatedKpi value={displayCount} animateOnMount={false} />
               </span>
             </CardTooltip>
           </div>
@@ -317,9 +319,16 @@ export const PipelineColumn = React.memo(function PipelineColumn({
                   className="pt-2 pb-1 text-center space-y-1.5 border-t border-dashed border-border/50"
                 >
                   {loadingMore ? (
-                    <div className="flex items-center justify-center gap-2 text-xs font-medium text-primary py-1.5">
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      <span>Carregando mais {entityPlural}...</span>
+                    <div className="space-y-2 py-1 text-left">
+                      {[1, 2].map((i) => (
+                        <div key={i} className="rounded-xl border border-border/60 bg-card/80 p-2.5 space-y-2">
+                          <div className="flex items-center justify-between">
+                            <Skeleton className="h-3.5 w-28 rounded" />
+                            <Skeleton className="h-4 w-12 rounded-full" />
+                          </div>
+                          <Skeleton className="h-2.5 w-3/4 rounded" />
+                        </div>
+                      ))}
                     </div>
                   ) : (
                     <div className="text-[11px] text-muted-foreground flex flex-col items-center gap-0.5">

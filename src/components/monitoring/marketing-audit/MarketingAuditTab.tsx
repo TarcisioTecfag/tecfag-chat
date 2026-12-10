@@ -18,6 +18,7 @@ import { useChat } from "@/hooks/useChatState";
 import { usePermissions } from "@/hooks/usePermissions";
 import { getAiPersona } from "@/lib/ai-persona";
 import { SystemTooltip } from "@/components/ui/tooltip";
+import { MonitorCockpitSkeleton } from "@/components/ui/SystemSkeletons";
 import { Switch } from "@/components/ui/switch";
 import { AppNavLink, useHorizontalActiveTabScroll } from "@/components/ui/AppNavLink";
 import {
@@ -305,12 +306,7 @@ export function MarketingAuditTab() {
   ];
 
   if (loading && !overview) {
-    return (
-      <div className="flex-1 flex flex-col items-center justify-center gap-3 py-16 text-muted-foreground">
-        <Loader2 className="h-6 w-6 animate-spin text-primary" />
-        <p className="text-xs font-semibold">Carregando painel de Auditoria MKT...</p>
-      </div>
-    );
+    return <MonitorCockpitSkeleton cards={6} />;
   }
 
   if (error && !overview) {
@@ -523,7 +519,7 @@ export function MarketingAuditTab() {
       </div>
 
       {/* Área de Conteúdo (rolagem única limpa, sem scrollbar nativa) */}
-      <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none pr-0.5">
+      <div key={activeSubtab} className="flex-1 min-h-0 overflow-y-auto scrollbar-none pr-0.5 ui-tab-enter">
         {activeSubtab === "overview" && (
           <OverviewAndQueueSubtab
             overview={overview}

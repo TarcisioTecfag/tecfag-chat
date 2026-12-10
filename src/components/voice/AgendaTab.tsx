@@ -1188,7 +1188,7 @@ export function AgendaTab() {
 
       {/* ─── MODAL: NOVA LIGAÇÃO / REAGENDAMENTO ───────────────────────────── */}
       {(isCreateModalOpen || rescheduleItem) && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/80 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/80 backdrop-blur-xs ui-modal-backdrop">
           <motion.div
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
@@ -1321,7 +1321,7 @@ export function AgendaTab() {
 
       {/* ─── MODAL: IMPORTAR LISTA EXCEL ────────────────────────────────────── */}
       {isExcelModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/80 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/80 backdrop-blur-xs ui-modal-backdrop">
           <motion.div
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}

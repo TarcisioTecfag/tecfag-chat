@@ -1,6 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { Suspense, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { ArrowLeft, Loader2 } from "lucide-react";
+import { DealDetailPageSkeleton } from "@/components/ui/SystemSkeletons";
 import { useChat } from "@/hooks/useChatState";
 import { Login } from "@/components/chat/Login";
 import { fetchPipelinesCached, getCachedPipelinesSync } from "@/lib/crm/deal-prefetch";
@@ -166,8 +167,8 @@ function DealPage() {
 
   if (!sessionChecked && !isAuthenticated) {
     return (
-      <div className="fixed inset-0 flex h-full w-full items-center justify-center bg-background">
-        <Loader2 className="h-7 w-7 animate-spin text-primary" />
+      <div className="fixed inset-0 flex h-full w-full flex-col bg-background">
+        <DealDetailPageSkeleton />
       </div>
     );
   }

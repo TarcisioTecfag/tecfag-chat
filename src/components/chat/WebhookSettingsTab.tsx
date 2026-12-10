@@ -2,6 +2,8 @@ import React, { useState, useEffect } from "react";
 import { Plus, Trash2, Globe, Loader2, Copy, Check, X, Power, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { SystemTooltip } from "@/components/ui/tooltip";
+import { SettingsPanelSkeleton } from "@/components/ui/SystemSkeletons";
+import { useEscapeToClose } from "@/lib/ui-motion";
 
 interface WebhookSubscription {
   id: string;
@@ -58,6 +60,8 @@ export function WebhookSettingsTab({ tenant }: { tenant: string }) {
       setLoading(false);
     }
   };
+
+  useEscapeToClose(isModalOpen && !saving, () => setIsModalOpen(false));
 
   const handleCreate = async () => {
     if (!newSub.name.trim() || !newSub.url.trim() || newSub.events.length === 0) {
@@ -167,9 +171,7 @@ export function WebhookSettingsTab({ tenant }: { tenant: string }) {
       </div>
 
       {loading ? (
-        <div className="flex items-center gap-2 text-xs text-muted-foreground py-6">
-          <Loader2 className="h-4 w-4 animate-spin" /> Carregando subscrições...
-        </div>
+        <SettingsPanelSkeleton blocks={2} />
       ) : subscriptions.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-border bg-card/50 p-8 text-center space-y-2">
           <Globe className="h-8 w-8 mx-auto text-muted-foreground/60" />
@@ -267,8 +269,8 @@ export function WebhookSettingsTab({ tenant }: { tenant: string }) {
       )}
 
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-lg rounded-2xl bg-card border border-border p-6 shadow-soft space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 ui-modal-backdrop" onClick={() => setIsModalOpen(false)}>
+          <div role="dialog" aria-modal="true" className="w-full max-w-lg rounded-2xl bg-card border border-border p-6 shadow-soft space-y-4 ui-modal-panel" onClick={(e) => e.stopPropagation()}>
             <div className="flex justify-between items-center">
               <h3 className="text-lg font-extrabold">Nova Assinatura de Webhook</h3>
               <SystemTooltip content="Fechar">
@@ -342,8 +344,8 @@ export function WebhookSettingsTab({ tenant }: { tenant: string }) {
       )}
 
       {createdSecret && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-2xl bg-card border border-border p-6 shadow-soft space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 ui-modal-backdrop">
+          <div role="dialog" aria-modal="true" className="w-full max-w-md rounded-2xl bg-card border border-border p-6 shadow-soft space-y-4 ui-modal-panel">
             <h3 className="font-extrabold text-amber-500">IMPORTANTE: Chave Secreta HMAC</h3>
             <p className="text-xs text-muted-foreground">
               Copie esta chave agora para validar o header <code>X-Webhook-Signature</code>. Ela não será exibida novamente em texto claro.
