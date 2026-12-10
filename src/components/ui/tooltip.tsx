@@ -67,8 +67,7 @@ const SystemTooltip = ({
     if (
       nextOpen &&
       (isTouchOrMobileViewport() ||
-        (typeof document !== "undefined" &&
-          document.body?.dataset?.crmInteracting === "true"))
+        (typeof document !== "undefined" && document.body?.dataset?.crmInteracting === "true"))
     ) {
       setOpen(false);
       return;

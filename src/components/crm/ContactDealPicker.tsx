@@ -636,20 +636,20 @@ export function ContactDealModal({
         role="dialog"
         aria-modal="true"
         aria-label="Vincular negociação ao contato e atendimento"
-        className="flex max-h-[92vh] w-[min(1160px,96vw)] max-w-6xl flex-col overflow-hidden rounded-3xl border border-border bg-card text-foreground shadow-2xl"
+        className="flex max-h-[90dvh] md:max-h-[92vh] w-[min(1160px,calc(100vw-16px))] md:w-[min(1160px,96vw)] max-w-6xl flex-col overflow-hidden rounded-2xl md:rounded-3xl border border-border bg-card text-foreground shadow-2xl"
       >
         {/* ── HEADER DO MODAL ── */}
-        <div className="flex flex-col gap-3 border-b border-border bg-muted/25 px-6 py-4 shrink-0">
-          <div className="flex items-start justify-between gap-4">
+        <div className="flex flex-col gap-2.5 md:gap-3 border-b border-border bg-muted/25 px-4 sm:px-6 py-3.5 md:py-4 shrink-0">
+          <div className="flex items-start justify-between gap-3 md:gap-4">
             <div className="flex items-center gap-3 min-w-0">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-primary/15 text-primary border border-primary/25 shadow-2xs">
                 <Columns3 className="h-5 w-5" />
               </div>
               <div className="min-w-0">
-                <h3 className="text-base font-extrabold text-foreground leading-tight">
+                <h3 className="text-sm sm:text-base font-extrabold text-foreground leading-tight">
                   Vincular Negociação ao Atendimento
                 </h3>
-                <p className="text-xs text-muted-foreground mt-0.5">
+                <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2 sm:line-clamp-none">
                   Confira as negociações já vinculadas ao contato, pesquise um card com visualização detalhada ou crie uma oportunidade.
                 </p>
               </div>
@@ -657,8 +657,9 @@ export function ContactDealModal({
 
             <button
               type="button"
+              aria-label="Fechar"
               onClick={handleClose}
-              className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground transition cursor-pointer"
+              className="grid h-10 w-10 md:h-8 md:w-8 shrink-0 place-items-center rounded-full border border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground transition cursor-pointer"
             >
               <X className="h-4 w-4" />
             </button>
@@ -703,7 +704,7 @@ export function ContactDealModal({
             )}
 
             {/* Segmented Control: Vincular Existente vs Criar Nova */}
-            <div className="inline-flex rounded-xl border border-border bg-card p-1 shadow-2xs">
+            <div className="grid grid-cols-2 sm:inline-flex w-full sm:w-auto rounded-xl border border-border bg-card p-1 shadow-2xs">
               <button
                 type="button"
                 aria-pressed={mode === "existing"}
@@ -720,17 +721,17 @@ export function ContactDealModal({
                     emitChange({});
                   }
                 }}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition cursor-pointer ${
+                className={`inline-flex min-h-10 sm:min-h-0 items-center justify-center gap-1.5 rounded-lg px-2.5 sm:px-3.5 py-1.5 text-xs font-bold transition cursor-pointer ${
                   mode === "existing"
                     ? "bg-primary text-primary-foreground shadow-xs"
                     : "text-muted-foreground hover:text-foreground"
                 }`}
               >
-                <Link2 className="h-3.5 w-3.5" />
-                <span>Vincular existente</span>
+                <Link2 className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">Vincular existente</span>
                 {contactLinkedDeals.length > 0 && (
                   <span
-                    className={`ml-0.5 rounded-full px-1.5 py-0.2 text-[10px] font-extrabold ${
+                    className={`ml-0.5 rounded-full px-1.5 py-0.2 text-[10px] font-extrabold shrink-0 ${
                       mode === "existing"
                         ? "bg-white/20 text-primary-foreground"
                         : "bg-primary/15 text-primary"
@@ -745,14 +746,14 @@ export function ContactDealModal({
                 type="button"
                 aria-pressed={mode === "new"}
                 onClick={handleSwitchToNew}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition cursor-pointer ${
+                className={`inline-flex min-h-10 sm:min-h-0 items-center justify-center gap-1.5 rounded-lg px-2.5 sm:px-3.5 py-1.5 text-xs font-bold transition cursor-pointer ${
                   mode === "new"
                     ? "bg-primary text-primary-foreground shadow-xs"
                     : "text-muted-foreground hover:text-foreground"
                 }`}
               >
-                <Plus className="h-3.5 w-3.5" />
-                <span>Criar nova negociação</span>
+                <Plus className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">Criar nova negociação</span>
               </button>
             </div>
           </div>
@@ -773,7 +774,7 @@ export function ContactDealModal({
         {mode === "existing" ? (
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
             {/* Barra de Pesquisa e Filtros com Selects Estilizados e Espaçosos */}
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 border-b border-border bg-card px-6 py-3.5 shrink-0">
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 sm:gap-3 border-b border-border bg-card px-4 sm:px-6 py-3 sm:py-3.5 shrink-0">
               <div className="relative sm:col-span-12 lg:col-span-5">
                 <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <input
@@ -842,9 +843,9 @@ export function ContactDealModal({
             </div>
 
             {/* Painel Master-Detail (Lista à Esquerda + Preview Detalhado à Direita) */}
-            <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-12 divide-y md:divide-y-0 md:divide-x divide-border overflow-hidden">
+            <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-12 divide-y md:divide-y-0 md:divide-x divide-border overflow-y-auto md:overflow-hidden">
               {/* COLUNA ESQUERDA: Cards Vinculados + Resultados da Busca */}
-              <div className="md:col-span-5 overflow-y-auto p-4 space-y-4 scrollbar-thin bg-muted/10">
+              <div className="md:col-span-5 md:overflow-y-auto p-4 space-y-4 scrollbar-thin bg-muted/10">
                 {/* Alerta orientativo quando o contato não possui nenhum card vinculado */}
                 {!loadingContactDeals && directLinkedDealIds.length === 0 && (
                   <div className="rounded-2xl border border-amber-500/35 bg-amber-500/[0.08] p-3.5 space-y-2">
@@ -1050,7 +1051,7 @@ export function ContactDealModal({
               </div>
 
               {/* COLUNA DIREITA: Preview Detalhada do Card Procurado / Selecionado */}
-              <div className="md:col-span-7 overflow-y-auto p-5 bg-card scrollbar-thin">
+              <div className="md:col-span-7 md:overflow-y-auto p-4 sm:p-5 bg-card scrollbar-thin">
                 {activePreviewDeal ? (
                   (() => {
                     const { pipelineName, stageName, stages, stageIndex } =
@@ -1672,8 +1673,8 @@ export function ContactDealModal({
         )}
 
         {/* ── RODAPÉ DO MODAL ── */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-muted/25 px-6 py-4 shrink-0">
-          <div className="min-w-0 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 border-t border-border bg-muted/25 px-4 sm:px-6 py-3 sm:py-4 shrink-0">
+          <div className="min-w-0 w-full sm:w-auto sm:flex-1 text-xs">
             {mode === "existing" ? (
               effectiveSelectedDealId && activePreviewDeal ? (
                 <div className="flex items-center gap-2 truncate">
@@ -1717,7 +1718,7 @@ export function ContactDealModal({
             )}
           </div>
 
-          <div className="flex items-center gap-2.5 ml-auto">
+          <div className="flex items-center justify-end gap-2 w-full sm:w-auto sm:ml-auto">
             <button
               type="button"
               onClick={handleClose}
@@ -1735,7 +1736,7 @@ export function ContactDealModal({
                   : !draft.title.trim() || !draft.pipelineId || !draft.stageId)
               }
               onClick={handleConfirm}
-              className="inline-flex h-10 items-center gap-2 rounded-xl bg-primary px-5 text-xs font-extrabold text-primary-foreground shadow-soft hover:opacity-90 transition cursor-pointer disabled:opacity-50"
+              className="inline-flex h-10 flex-1 sm:flex-initial items-center justify-center gap-2 rounded-xl bg-primary px-4 sm:px-5 text-xs font-extrabold text-primary-foreground shadow-soft hover:opacity-90 transition cursor-pointer disabled:opacity-50"
             >
               {effectiveSaving ? (
                 <Loader2 className="h-4 w-4 animate-spin" />

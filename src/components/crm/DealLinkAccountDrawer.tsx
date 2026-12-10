@@ -477,7 +477,7 @@ export function DealLinkAccountDrawer({
       <SheetContent
         data-tour="deal.account"
         side="right"
-        className="w-full sm:max-w-[460px] p-0 flex flex-col bg-card border-l border-border text-foreground"
+        className="z-[120] w-full sm:max-w-[460px] p-0 flex flex-col bg-card border-l border-border text-foreground"
       >
         <SheetHeader className="p-4 border-b border-border/70 shrink-0">
           <SheetTitle className="text-sm font-bold text-foreground">
@@ -498,7 +498,7 @@ export function DealLinkAccountDrawer({
               <button
                 type="button"
                 onClick={() => setTab("search")}
-                className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 text-xs font-bold rounded-sm transition-colors cursor-pointer ${
+                className={`flex-1 min-h-10 sm:min-h-0 flex items-center justify-center gap-1.5 py-1.5 text-xs font-bold rounded-sm transition-colors cursor-pointer ${
                   tab === "search"
                     ? "bg-card text-foreground shadow-xs"
                     : "text-muted-foreground hover:text-foreground"
@@ -515,7 +515,7 @@ export function DealLinkAccountDrawer({
                   }
                   setTab("create");
                 }}
-                className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 text-xs font-bold rounded-sm transition-colors cursor-pointer ${
+                className={`flex-1 min-h-10 sm:min-h-0 flex items-center justify-center gap-1.5 py-1.5 text-xs font-bold rounded-sm transition-colors cursor-pointer ${
                   tab === "create"
                     ? "bg-card text-foreground shadow-xs"
                     : "text-muted-foreground hover:text-foreground"
@@ -528,7 +528,7 @@ export function DealLinkAccountDrawer({
           )}
         </SheetHeader>
 
-        <div className="flex-1 overflow-y-auto p-4 space-y-4">
+        <div className="flex-1 overflow-y-auto p-4 pb-20 sm:pb-6 space-y-4">
           {isEditingCurrent && currentAccount ? (
             <form onSubmit={handleSaveEditedAccount} className="space-y-3.5">
               <div className="flex items-center justify-between pb-2 border-b border-border/60">
@@ -699,12 +699,12 @@ export function DealLinkAccountDrawer({
                 />
               </div>
 
-              <div className="flex items-center justify-between gap-2 pt-3 border-t border-border/60">
+              <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2 pt-3 border-t border-border/60">
                 <button
                   type="button"
                   onClick={handleUnlinkAccount}
                   disabled={unlinking || savingEdit}
-                  className="inline-flex items-center gap-1.5 rounded-sm border border-rose-500/30 bg-rose-500/5 px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-500/10 transition-colors cursor-pointer disabled:opacity-50"
+                  className="inline-flex min-h-10 sm:min-h-0 w-full sm:w-auto items-center justify-center gap-1.5 rounded-sm border border-rose-500/30 bg-rose-500/5 px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-500/10 transition-colors cursor-pointer disabled:opacity-50"
                 >
                   {unlinking ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -714,18 +714,18 @@ export function DealLinkAccountDrawer({
                   <span>Desvincular</span>
                 </button>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 w-full sm:w-auto">
                   <button
                     type="button"
                     onClick={() => setIsEditingCurrent(false)}
-                    className="rounded-sm border border-border bg-card px-3 py-2 text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                    className="min-h-10 sm:min-h-0 flex-1 sm:flex-none rounded-sm border border-border bg-card px-3 py-2 text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
                   >
                     Cancelar
                   </button>
                   <button
                     type="submit"
                     disabled={savingEdit || !editName.trim() || Boolean(duplicateEditAccount)}
-                    className="inline-flex items-center gap-1.5 rounded-sm bg-primary px-4 py-2 text-xs font-bold text-primary-foreground hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50"
+                    className="inline-flex min-h-10 sm:min-h-0 flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-sm bg-primary px-4 py-2 text-xs font-bold text-primary-foreground hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50"
                   >
                     {savingEdit ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1178,7 +1178,7 @@ export function DealLinkAccountDrawer({
               <button
                 type="submit"
                 disabled={creating || !createName.trim() || Boolean(duplicateCreateAccount)}
-                className="w-full h-9 rounded-sm bg-primary text-primary-foreground text-xs font-bold hover:opacity-90 transition-opacity flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 mt-4"
+                className="w-full min-h-11 sm:min-h-9 h-11 sm:h-9 rounded-sm bg-primary text-primary-foreground text-xs font-bold hover:opacity-90 transition-opacity flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 mt-4"
               >
                 {creating && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 <span>Criar e Vincular Empresa à Negociação</span>
