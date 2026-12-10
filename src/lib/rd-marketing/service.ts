@@ -14,9 +14,11 @@ import { db } from "../../db";
 import {
   contactPhones,
   contacts,
+  conversationDealContexts,
   conversations,
   crmAccounts,
   crmConversationDeals,
+  crmDealActivities,
   crmDealContacts,
   crmDealEvents,
   crmDeals,
@@ -72,6 +74,20 @@ import {
   updateRdConversionCaptureLink,
   type MatchDelayedRdWebhookResult,
 } from "../marketing/rd-wa-attribution-engine";
+import {
+  buildReturningClientTaskAndNoteContent,
+  isOperatorAvailableForReturningClient,
+  loadTenantRodizioLeaveEntries,
+  RD_RETURNING_CLIENT_ORIGIN,
+  resolvePreservedReturningClientAttribution,
+  resolveReturningClientNewDealDestination,
+  selectReturningClientTargetDeal,
+  type ReturningClientDealCandidate,
+} from "./returning-client-policy";
+import {
+  notifyOperatorReturningClient,
+  type ReturningClientNotificationParams,
+} from "../valentina/operator-notifications";
 import {
   buildFlowWebhookUrl,
   decodeFlowWebhookToken,
@@ -534,6 +550,7 @@ export async function receiveLeads(flow: Flow, payload: unknown) {
   }> = [];
   const attributionWebhookJobs: Array<NonNullable<MatchDelayedRdWebhookResult["postCommitWebhook"]>> =
     [];
+  const returningClientAlerts: ReturningClientNotificationParams[] = [];
   // Card, contato e recibo são confirmados juntos. Reenvios simultâneos aguardam o índice único.
   const outcomes = await db.transaction(async (tx) => {
     const txOutcomes = [];
@@ -830,6 +847,63 @@ export async function receiveLeads(flow: Flow, payload: unknown) {
               .limit(1)
           : [];
 
+      // Verifica se o contato já possui atendimento humano ativo em "Meus" com operador disponível
+      // (ativo e fora de férias/folga/ausente). Se o dono estiver inativo/ausente/de folga, cai no fluxo normal SDR.
+      let returningClientTarget: {
+        conversationId: string;
+        operator: { id: string; name: string; status: string | null };
+      } | null = null;
+      let handledAsReturningClient = false;
+
+      if (!delayedMatchedDeal) {
+        const [activeMeusConv] = await tx
+          .select({
+            id: conversations.id,
+            operatorId: conversations.operatorId,
+          })
+          .from(conversations)
+          .where(
+            and(
+              eq(conversations.tenantId, tenantId),
+              eq(conversations.contactId, contact.id),
+              eq(conversations.queueState, "meus"),
+              sql`${conversations.operatorId} IS NOT NULL`,
+            ),
+          )
+          .orderBy(
+            sql`CASE WHEN ${conversations.whatsappConnectionId} IS NULL AND ${conversations.id} NOT LIKE 'conv-lc-%' THEN 0 ELSE 1 END ASC`,
+            desc(conversations.lastMessageTime),
+            desc(conversations.createdAt),
+          )
+          .limit(1);
+
+        if (activeMeusConv?.operatorId) {
+          const [ownerOp] = await tx
+            .select({
+              id: operators.id,
+              name: operators.name,
+              status: operators.status,
+            })
+            .from(operators)
+            .where(and(eq(operators.tenantId, tenantId), eq(operators.id, activeMeusConv.operatorId)))
+            .limit(1);
+
+          if (ownerOp) {
+            const rodizioLeaveEntries = await loadTenantRodizioLeaveEntries(tx, tenantId);
+            const availability = isOperatorAvailableForReturningClient({
+              operator: ownerOp,
+              rodizioEntries: rodizioLeaveEntries,
+            });
+            if (availability.available) {
+              returningClientTarget = {
+                conversationId: activeMeusConv.id,
+                operator: ownerOp,
+              };
+            }
+          }
+        }
+      }
+
       if (delayedMatchedDeal) {
         let enrichedAccountId = delayedMatchedDeal.accountId || accountId || null;
         if (mapped.company.name && !enrichedAccountId) {
@@ -873,6 +947,479 @@ export async function receiveLeads(flow: Flow, payload: unknown) {
         });
         dealActionMessage =
           "Webhook RD atrasado vinculado ao contato e card ativos do WhatsApp (Auditoria MKT — duplicação evitada).";
+      } else if (returningClientTarget) {
+        handledAsReturningClient = true;
+        skipScheduledTemplate = true;
+        const nowReturn = new Date();
+        const ownerOp = returningClientTarget.operator;
+        const activeConvId = returningClientTarget.conversationId;
+
+        const [dealCtxRow] = await tx
+          .select({ currentDealId: conversationDealContexts.currentDealId })
+          .from(conversationDealContexts)
+          .where(
+            and(
+              eq(conversationDealContexts.tenantId, tenantId),
+              eq(conversationDealContexts.conversationId, activeConvId),
+            ),
+          )
+          .limit(1);
+
+        const activeConvLinks = await tx
+          .select({ dealId: crmConversationDeals.dealId })
+          .from(crmConversationDeals)
+          .where(
+            and(
+              eq(crmConversationDeals.tenantId, tenantId),
+              eq(crmConversationDeals.conversationId, activeConvId),
+              eq(crmConversationDeals.isActive, true),
+            ),
+          );
+        const linkedDealIdSet = new Set(activeConvLinks.map((l) => l.dealId));
+
+        const contactDealLinks = await tx
+          .select({ dealId: crmDealContacts.dealId })
+          .from(crmDealContacts)
+          .where(
+            and(
+              eq(crmDealContacts.tenantId, tenantId),
+              eq(crmDealContacts.contactId, contact.id),
+            ),
+          );
+        const candidateDealIds = Array.from(
+          new Set([
+            ...contactDealLinks.map((r) => r.dealId),
+            ...activeConvLinks.map((r) => r.dealId),
+            ...(dealCtxRow?.currentDealId ? [dealCtxRow.currentDealId] : []),
+          ]),
+        );
+
+        const candidateDealRows: ReturningClientDealCandidate[] =
+          candidateDealIds.length > 0
+            ? (
+                await tx
+                  .select({
+                    id: crmDeals.id,
+                    title: crmDeals.title,
+                    status: crmDeals.status,
+                    pausedReason: crmDeals.pausedReason,
+                    pipelineId: crmDeals.pipelineId,
+                    stageId: crmDeals.stageId,
+                    operatorId: crmDeals.operatorId,
+                    accountId: crmDeals.accountId,
+                    entryChannel: crmDeals.entryChannel,
+                    source: crmDeals.source,
+                    campaign: crmDeals.campaign,
+                    utmSource: crmDeals.utmSource,
+                    utmMedium: crmDeals.utmMedium,
+                    utmCampaign: crmDeals.utmCampaign,
+                    utmContent: crmDeals.utmContent,
+                    utmTerm: crmDeals.utmTerm,
+                    clickId: crmDeals.clickId,
+                    landingPage: crmDeals.landingPage,
+                    value: crmDeals.value,
+                    lastActivityAt: crmDeals.lastActivityAt,
+                    updatedAt: crmDeals.updatedAt,
+                    createdAt: crmDeals.createdAt,
+                  })
+                  .from(crmDeals)
+                  .where(
+                    and(
+                      eq(crmDeals.tenantId, tenantId),
+                      inArray(crmDeals.id, candidateDealIds),
+                    ),
+                  )
+              ).map((row) => ({
+                ...row,
+                isLinkedToConversation: linkedDealIdSet.has(row.id),
+              }))
+            : [];
+
+        const returnDecision = selectReturningClientTargetDeal({
+          ownerOperatorId: ownerOp.id,
+          currentDealId: dealCtxRow?.currentDealId || null,
+          deals: candidateDealRows,
+        });
+
+        let resolvedCompanyName: string | null = mapped.company.name
+          ? String(mapped.company.name)
+          : null;
+        const lookupAccountId =
+          (returnDecision.mode === "existing_open_deal"
+            ? returnDecision.targetDeal.accountId
+            : returnDecision.referenceDeal?.accountId) || accountId;
+        if (!resolvedCompanyName && lookupAccountId) {
+          const [accRow] = await tx
+            .select({ name: crmAccounts.name, tradeName: crmAccounts.tradeName })
+            .from(crmAccounts)
+            .where(and(eq(crmAccounts.tenantId, tenantId), eq(crmAccounts.id, lookupAccountId)))
+            .limit(1);
+          resolvedCompanyName = accRow?.tradeName || accRow?.name || null;
+        }
+
+        if (returnDecision.mode === "existing_open_deal") {
+          const openDeal = returnDecision.targetDeal;
+          let enrichedAccountId = openDeal.accountId || accountId || null;
+          if (mapped.company.name && !enrichedAccountId) {
+            const newAccId = `acc-${Date.now()}-${randomUUID().slice(0, 6)}`;
+            await tx.insert(crmAccounts).values({
+              id: newAccId,
+              tenantId,
+              name: String(mapped.company.name),
+              document: mapped.company.document ? String(mapped.company.document) : null,
+              type: String(mapped.company.document || "").length === 11 ? "person" : "company",
+              email: mapped.company.email ? String(mapped.company.email) : null,
+              phone: mapped.company.phone
+                ? normalizeCanonicalPhone(String(mapped.company.phone))
+                : null,
+              customFields: (mapped.company.customFields as CustomFieldValues) || {},
+              createdAt: nowReturn,
+              updatedAt: nowReturn,
+            });
+            enrichedAccountId = newAccId;
+            if (!resolvedCompanyName) resolvedCompanyName = String(mapped.company.name);
+          }
+
+          // Preserva estritamente Fonte, Campanha, UTMs, Funil e Etapa originais do card em andamento
+          await tx
+            .update(crmDeals)
+            .set({
+              accountId: enrichedAccountId,
+              ...(openDeal.operatorId ? {} : { operatorId: ownerOp.id }),
+              lastActivityAt: nowReturn,
+              updatedAt: nowReturn,
+            })
+            .where(and(eq(crmDeals.tenantId, tenantId), eq(crmDeals.id, openDeal.id)));
+
+          if (!linkedDealIdSet.has(openDeal.id)) {
+            await tx
+              .insert(crmConversationDeals)
+              .values({
+                id: `cd-${Date.now()}-${randomUUID().slice(0, 8)}`,
+                tenantId,
+                conversationId: activeConvId,
+                dealId: openDeal.id,
+                origin: "crm",
+                createdByOperatorId: null,
+                isActive: true,
+                createdAt: nowReturn,
+              })
+              .onConflictDoNothing();
+          }
+
+          const [pipeRow] = await tx
+            .select({ name: crmPipelines.name })
+            .from(crmPipelines)
+            .where(and(eq(crmPipelines.tenantId, tenantId), eq(crmPipelines.id, openDeal.pipelineId)))
+            .limit(1);
+
+          const activityContent = buildReturningClientTaskAndNoteContent({
+            mode: "existing_open_deal",
+            clientName: contact.name,
+            ownerOperatorName: ownerOp.name,
+            flowName: settings.name,
+            conversionLabel: conversionPointLabel,
+            incomingSource: rdCaptureSource,
+            incomingCampaign: rdCaptureCampaign,
+            incomingLandingPage: detailedUtm.landingPage,
+            incomingInitialNote: mapped.deal.initialNote ? String(mapped.deal.initialNote) : null,
+            preservedSource: openDeal.source,
+            preservedCampaign: openDeal.campaign,
+            now: nowReturn,
+          });
+
+          const returnTaskId = `act-rdret-task-${Date.now()}-${randomUUID().slice(0, 6)}`;
+          const returnNoteId = `act-rdret-note-${Date.now()}-${randomUUID().slice(0, 6)}`;
+
+          await tx.insert(crmDealActivities).values([
+            {
+              id: returnTaskId,
+              tenantId,
+              dealId: openDeal.id,
+              conversationId: activeConvId,
+              type: "task",
+              title: activityContent.taskTitle,
+              description: activityContent.taskDescription,
+              status: "pending",
+              dueDate: activityContent.taskDueDate,
+              operatorId: null,
+              assignedToOperatorId: ownerOp.id,
+              assignedToOperatorIds: [ownerOp.id],
+              createdAt: nowReturn,
+              updatedAt: nowReturn,
+            },
+            {
+              id: returnNoteId,
+              tenantId,
+              dealId: openDeal.id,
+              conversationId: activeConvId,
+              type: "note",
+              title: activityContent.noteTitle,
+              description: activityContent.noteDescription,
+              status: "completed",
+              completedAt: nowReturn,
+              isPinned: true,
+              pinnedAt: nowReturn,
+              pinnedByOperatorId: null,
+              operatorId: null,
+              assignedToOperatorId: ownerOp.id,
+              createdAt: nowReturn,
+              updatedAt: nowReturn,
+            },
+          ]);
+
+          await tx.insert(crmDealEvents).values({
+            id: `ev-rd-ret-${Date.now()}-${randomUUID().slice(0, 6)}`,
+            tenantId,
+            dealId: openDeal.id,
+            eventType: "note_added",
+            operatorId: null,
+            metadata: {
+              origin: RD_RETURNING_CLIENT_ORIGIN,
+              excludeFromRodizio: true,
+              flowId: flow.id,
+              conversionLabel: activityContent.conversionLabel,
+              incomingSource: rdCaptureSource,
+              incomingCampaign: rdCaptureCampaign,
+              taskId: returnTaskId,
+              noteId: returnNoteId,
+              text: activityContent.noteDescription,
+            },
+            createdAt: nowReturn,
+          });
+
+          deal = { id: openDeal.id, accountId: enrichedAccountId };
+          webhookDealJobs.push({
+            event: "deal.updated",
+            dealId: openDeal.id,
+            title: openDeal.title,
+            pipelineId: openDeal.pipelineId,
+            stageId: openDeal.stageId,
+            status: openDeal.status,
+            value: openDeal.value || null,
+            operatorId: openDeal.operatorId || ownerOp.id,
+            accountId: enrichedAccountId,
+            contactId: contact.id,
+            source: openDeal.source,
+            campaign: openDeal.campaign,
+            origin: RD_RETURNING_CLIENT_ORIGIN,
+            changedFields: ["lastActivityAt"],
+          });
+          returningClientAlerts.push({
+            tenantId,
+            operatorId: ownerOp.id,
+            operatorName: ownerOp.name,
+            conversationId: activeConvId,
+            clientName: contact.name,
+            company: resolvedCompanyName,
+            targetFunnel: pipeRow?.name || null,
+            dealId: openDeal.id,
+            dealTitle: openDeal.title,
+            taskId: returnTaskId,
+            taskTitle: activityContent.taskTitle,
+            conversionLabel: activityContent.conversionLabel,
+            returnedDealMode: "existing_open_deal",
+            receiptId: receipt.id,
+            incomingSource: rdCaptureSource,
+            incomingCampaign: rdCaptureCampaign,
+            preservedSource: openDeal.source,
+            preservedCampaign: openDeal.campaign,
+          });
+          dealActionMessage = `Cliente retornou via RD com atendimento ativo em Meus (${ownerOp.name}): tarefa, observação fixada e alerta registrados no card em andamento (fonte/campanha preservadas; +0 no rodízio).`;
+        } else {
+          // Card anterior está perdido/ganho/pausado (ou inexistente) -> cria novo card em CWR -> ATENDER para o dono do chat
+          const refDeal = returnDecision.referenceDeal;
+          const destination = await resolveReturningClientNewDealDestination(tx, tenantId, {
+            pipelineId: settings.pipelineId,
+            stageId: settings.stageId,
+          });
+          const preservedAttr = resolvePreservedReturningClientAttribution({
+            referenceDeal: refDeal,
+            contact,
+            incoming: {
+              source: dealSource,
+              campaign: mapped.deal.campaign ? String(mapped.deal.campaign) : null,
+              utmSource: detailedUtm.utmSource,
+              utmMedium: detailedUtm.utmMedium,
+              utmCampaign: detailedUtm.utmCampaign,
+              utmContent: detailedUtm.utmContent,
+              utmTerm: detailedUtm.utmTerm,
+              clickId: detailedUtm.clickId,
+              landingPage: detailedUtm.landingPage,
+            },
+          });
+
+          const targetAccountIdForNew = refDeal?.accountId || accountId || null;
+          const newDealTitle =
+            String(mapped.deal.title || refDeal?.title || contact.name || "Retorno RD").trim();
+
+          const createdReturningDeal = await crmService.createDeal(
+            tenantId,
+            null,
+            {
+              title: newDealTitle,
+              marketingOrigin: true,
+              preserveExplicitAttribution: true,
+              excludeFromRodizio: true,
+              createdOrigin: RD_RETURNING_CLIENT_ORIGIN,
+              originDealId: refDeal?.id || null,
+              pipelineId: destination.pipelineId,
+              stageId: destination.stageId,
+              operatorId: ownerOp.id,
+              contactId: contact.id,
+              conversationId: activeConvId,
+              accountId: targetAccountIdForNew,
+              account:
+                mapped.company.name && !targetAccountIdForNew
+                  ? {
+                      name: String(mapped.company.name),
+                      document: mapped.company.document ? String(mapped.company.document) : null,
+                      type:
+                        String(mapped.company.document || "").length === 11 ? "person" : "company",
+                      email: mapped.company.email ? String(mapped.company.email) : null,
+                      phone: mapped.company.phone ? String(mapped.company.phone) : null,
+                      customFields: mapped.company.customFields as CustomFieldValues,
+                    }
+                  : null,
+              source: preservedAttr.source || undefined,
+              campaign: preservedAttr.campaign || undefined,
+              entryChannel: preservedAttr.entryChannel,
+              utmSource: preservedAttr.utmSource,
+              utmMedium: preservedAttr.utmMedium,
+              utmCampaign: preservedAttr.utmCampaign,
+              utmContent: preservedAttr.utmContent,
+              utmTerm: preservedAttr.utmTerm,
+              clickId: preservedAttr.clickId,
+              landingPage: preservedAttr.landingPage,
+              value: mapped.deal.value ? String(mapped.deal.value) : null,
+              initialNote: null,
+              customFields: mapped.deal.customFields as CustomFieldValues,
+            },
+            tx,
+          );
+
+          await tx
+            .insert(conversationDealContexts)
+            .values({
+              tenantId,
+              conversationId: activeConvId,
+              currentDealId: createdReturningDeal.id,
+              previousDealId: dealCtxRow?.currentDealId || refDeal?.id || null,
+              selectionRequired: false,
+              version: 1,
+              updatedAt: nowReturn,
+            })
+            .onConflictDoUpdate({
+              target: conversationDealContexts.conversationId,
+              set: {
+                currentDealId: createdReturningDeal.id,
+                previousDealId: dealCtxRow?.currentDealId || refDeal?.id || null,
+                selectionRequired: false,
+                version: sql`${conversationDealContexts.version} + 1`,
+                updatedAt: nowReturn,
+              },
+            });
+
+          const destinationLabel =
+            [destination.pipelineName, destination.stageName].filter(Boolean).join(" → ") ||
+            "FUNIL CWR → ATENDER";
+
+          const activityContent = buildReturningClientTaskAndNoteContent({
+            mode: "new_deal_created",
+            clientName: contact.name,
+            ownerOperatorName: ownerOp.name,
+            flowName: settings.name,
+            conversionLabel: conversionPointLabel,
+            incomingSource: rdCaptureSource,
+            incomingCampaign: rdCaptureCampaign,
+            incomingLandingPage: detailedUtm.landingPage,
+            incomingInitialNote: mapped.deal.initialNote ? String(mapped.deal.initialNote) : null,
+            preservedSource: createdReturningDeal.source,
+            preservedCampaign: createdReturningDeal.campaign,
+            previousDeal: refDeal ? { title: refDeal.title, status: refDeal.status } : null,
+            destinationLabel,
+            now: nowReturn,
+          });
+
+          const returnTaskId = `act-rdret-task-${Date.now()}-${randomUUID().slice(0, 6)}`;
+          const returnNoteId = `act-rdret-note-${Date.now()}-${randomUUID().slice(0, 6)}`;
+
+          await tx.insert(crmDealActivities).values([
+            {
+              id: returnTaskId,
+              tenantId,
+              dealId: createdReturningDeal.id,
+              conversationId: activeConvId,
+              type: "task",
+              title: activityContent.taskTitle,
+              description: activityContent.taskDescription,
+              status: "pending",
+              dueDate: activityContent.taskDueDate,
+              operatorId: null,
+              assignedToOperatorId: ownerOp.id,
+              assignedToOperatorIds: [ownerOp.id],
+              createdAt: nowReturn,
+              updatedAt: nowReturn,
+            },
+            {
+              id: returnNoteId,
+              tenantId,
+              dealId: createdReturningDeal.id,
+              conversationId: activeConvId,
+              type: "note",
+              title: activityContent.noteTitle,
+              description: activityContent.noteDescription,
+              status: "completed",
+              completedAt: nowReturn,
+              isPinned: true,
+              pinnedAt: nowReturn,
+              pinnedByOperatorId: null,
+              operatorId: null,
+              assignedToOperatorId: ownerOp.id,
+              createdAt: nowReturn,
+              updatedAt: nowReturn,
+            },
+          ]);
+
+          deal = { id: createdReturningDeal.id, accountId: createdReturningDeal.accountId };
+          webhookDealJobs.push({
+            event: "deal.created",
+            dealId: createdReturningDeal.id,
+            title: createdReturningDeal.title,
+            pipelineId: createdReturningDeal.pipelineId,
+            stageId: createdReturningDeal.stageId,
+            status: createdReturningDeal.status,
+            value: createdReturningDeal.value,
+            operatorId: createdReturningDeal.operatorId,
+            accountId: createdReturningDeal.accountId,
+            contactId: contact.id,
+            source: createdReturningDeal.source,
+            campaign: createdReturningDeal.campaign,
+            origin: RD_RETURNING_CLIENT_ORIGIN,
+          });
+          returningClientAlerts.push({
+            tenantId,
+            operatorId: ownerOp.id,
+            operatorName: ownerOp.name,
+            conversationId: activeConvId,
+            clientName: contact.name,
+            company: resolvedCompanyName,
+            targetFunnel: destinationLabel,
+            dealId: createdReturningDeal.id,
+            dealTitle: createdReturningDeal.title,
+            taskId: returnTaskId,
+            taskTitle: activityContent.taskTitle,
+            conversionLabel: activityContent.conversionLabel,
+            returnedDealMode: "new_deal_created",
+            receiptId: receipt.id,
+            incomingSource: rdCaptureSource,
+            incomingCampaign: rdCaptureCampaign,
+            preservedSource: createdReturningDeal.source,
+            preservedCampaign: createdReturningDeal.campaign,
+            previousDealSummary: refDeal ? `${refDeal.title} (${refDeal.status})` : null,
+          });
+          dealActionMessage = `Cliente retornou via RD com atendimento ativo em Meus (${ownerOp.name}) e sem card em andamento: novo card criado em ${destinationLabel} com fonte/campanha preservadas (+0 no rodízio).`;
+        }
       } else if (existingSdrDealRow?.deal) {
         const existingDeal = existingSdrDealRow.deal;
         let enrichedAccountId = existingDeal.accountId || accountId || null;
@@ -1193,38 +1740,51 @@ export async function receiveLeads(flow: Flow, payload: unknown) {
                 sp,
               );
               if (recorded) {
-                // Reconcilia eventual auditoria WhatsApp pendente/phrase_only (ex.: frase ambígua Personnalité
-                // que chegou segundos antes do webhook RD para este mesmo contato)
-                const reconciled = await reconcileExactContactDelayedRdCapture(
-                  {
-                    tenantId,
-                    contactId: contact.id,
-                    dealId: deal.id,
-                    capture: recorded,
-                    attribution: {
-                      entryChannel: "rd_webhook",
-                      source: rdCaptureSource,
-                      campaign: rdCaptureCampaign,
-                      utmSource: detailedUtm.utmSource,
-                      utmMedium: detailedUtm.utmMedium,
-                      utmCampaign: detailedUtm.utmCampaign,
-                      utmContent: detailedUtm.utmContent,
-                      utmTerm: detailedUtm.utmTerm,
-                      clickId: detailedUtm.clickId,
-                      landingPage: detailedUtm.landingPage,
-                    },
-                    lookbackMinutes: auditSettings.delayedRdLookbackMinutes,
-                  },
-                  sp,
-                );
-                // Se já deduplicou por telefone exato com card SDR ativo e ainda não foi marcado, marca como casado
-                if (!reconciled.reconciledWaCaptureId && existingSdrDealRow?.deal) {
+                if (handledAsReturningClient && returningClientTarget) {
+                  // Cliente já em atendimento ativo: registra captura como já vinculada sem sobrescrever fonte/campanha do card
                   await updateRdConversionCaptureLink(
                     tenantId,
                     recorded.id,
-                    { matchStatus: "auto_merged" },
+                    {
+                      matchStatus: "auto_merged",
+                      matchedConversationId: returningClientTarget.conversationId,
+                    },
                     sp,
                   );
+                } else {
+                  // Reconcilia eventual auditoria WhatsApp pendente/phrase_only (ex.: frase ambígua Personnalité
+                  // que chegou segundos antes do webhook RD para este mesmo contato)
+                  const reconciled = await reconcileExactContactDelayedRdCapture(
+                    {
+                      tenantId,
+                      contactId: contact.id,
+                      dealId: deal.id,
+                      capture: recorded,
+                      attribution: {
+                        entryChannel: "rd_webhook",
+                        source: rdCaptureSource,
+                        campaign: rdCaptureCampaign,
+                        utmSource: detailedUtm.utmSource,
+                        utmMedium: detailedUtm.utmMedium,
+                        utmCampaign: detailedUtm.utmCampaign,
+                        utmContent: detailedUtm.utmContent,
+                        utmTerm: detailedUtm.utmTerm,
+                        clickId: detailedUtm.clickId,
+                        landingPage: detailedUtm.landingPage,
+                      },
+                      lookbackMinutes: auditSettings.delayedRdLookbackMinutes,
+                    },
+                    sp,
+                  );
+                  // Se já deduplicou por telefone exato com card SDR ativo e ainda não foi marcado, marca como casado
+                  if (!reconciled.reconciledWaCaptureId && existingSdrDealRow?.deal) {
+                    await updateRdConversionCaptureLink(
+                      tenantId,
+                      recorded.id,
+                      { matchStatus: "auto_merged" },
+                      sp,
+                    );
+                  }
                 }
               }
             }
@@ -1284,6 +1844,15 @@ export async function receiveLeads(flow: Flow, payload: unknown) {
         }
       })
       .catch(() => {});
+  }
+
+  // Disparo pós-commit dos alertas pop-up `CLIENTE RETORNOU` para operadores em atendimento ativo
+  for (const alertParams of returningClientAlerts) {
+    try {
+      await notifyOperatorReturningClient(alertParams);
+    } catch (err) {
+      console.error("[RD Marketing] Erro ao notificar retorno de cliente pós-commit:", err);
+    }
   }
 
   // Disparo pós-commit do template WhatsApp pelo SDR (imediato ou agendado com atraso condicional)

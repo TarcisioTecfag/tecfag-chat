@@ -1194,6 +1194,8 @@ export class RodizioEngine {
             ct.cnpj_details AS contact_cnpj_details,
             created_ev.operator_id AS created_event_operator_id,
             created_ev.metadata->>'actorType' AS created_actor_type,
+            created_ev.metadata->>'excludeFromRodizio' AS created_exclude_from_rodizio,
+            created_ev.metadata->>'origin' AS created_origin,
             first_tr.from_op AS first_transfer_from_op,
             last_tr.to_op AS last_transfer_to_op,
             EXISTS (
@@ -1783,14 +1785,19 @@ export class RodizioEngine {
         const cf = (row.custom_fields || {}) as Record<string, any>;
         const normSource = String(row.source || "").trim().toLowerCase();
         const normActorType = String(row.created_actor_type || "").trim().toLowerCase();
+        const createdOrigin = String(row.created_origin || "").trim().toLowerCase();
+        const isExcludedFromRodizio =
+          String(row.created_exclude_from_rodizio || "").trim().toLowerCase() === "true" ||
+          createdOrigin === "rd_webhook_returning_client";
 
         const isAutomatedInbound =
-          Boolean(row.has_rd_receipt) ||
-          normSource.startsWith("whatsapp sdr") ||
-          row.conv_deal_origin === "auto_sdr" ||
-          (String(cf.autoCreatedFromLinkedDevice) === "true" &&
-            String(cf.initialDirection || "") === "inbound") ||
-          ["rd_marketing", "system", "ai", "webhook", "rodizio"].includes(normActorType);
+          !isExcludedFromRodizio &&
+          (Boolean(row.has_rd_receipt) ||
+            normSource.startsWith("whatsapp sdr") ||
+            row.conv_deal_origin === "auto_sdr" ||
+            (String(cf.autoCreatedFromLinkedDevice) === "true" &&
+              String(cf.initialDirection || "") === "inbound") ||
+            ["rd_marketing", "system", "ai", "webhook", "rodizio"].includes(normActorType));
 
         const isThirdPartyAssignedAtCreation = Boolean(
           creatorOpId && initialOwnerOpId && creatorOpId !== initialOwnerOpId,
@@ -1815,6 +1822,8 @@ export class RodizioEngine {
           initialOwnerOperatorId: initialOwnerOpId,
           isAutomatedInbound,
           sdrOperatorIds,
+          excludeFromRodizio: isExcludedFromRodizio,
+          createdOrigin,
         });
 
         if (eligibleOnCreation && !isCardRemoved && isWithinOpWindow(createdAtDate)) {
@@ -1850,6 +1859,7 @@ export class RodizioEngine {
 
         // Lista de negociações da Visão Geral (apenas leads reais de triagem/automação/transferência, sem manuais puros ou RD legado)
         if (
+          !isExcludedFromRodizio &&
           (isAutomatedInbound || isThirdPartyAssignedAtCreation || wasTransferredToAnotherOp) &&
           !seenStatsDealIds.has(dealId) &&
           isWithinStatsWindow(createdAtDate)

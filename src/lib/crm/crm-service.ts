@@ -4710,6 +4710,9 @@ export class CrmService {
       conversationId?: string; // Conversa de origem
       initialNote?: string | null;
       marketingOrigin?: boolean; // Imported RD conversions must not echo a new opportunity.
+      preserveExplicitAttribution?: boolean; // Preserva fonte/campanha/UTMs antigas sem renormalizar ou sobrescrever.
+      excludeFromRodizio?: boolean; // Marca a negociação como fora da contabilização de rodízio (+0).
+      createdOrigin?: string | null; // Origem auditável gravada no evento 'created'.
       customFields?: CustomFieldValues;
       servicePriority?: ServicePriority | null;
       slaDueAt?: Date | null;
@@ -5083,21 +5086,10 @@ export class CrmService {
       const dealId = `deal-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
 
       // 6b. Resolução canônica de Atribuição de Marketing e Setor (Origem / Atual)
-      const resolvedAttribution = data.marketingOrigin
+      const resolvedAttribution = data.preserveExplicitAttribution
         ? {
-            entryChannel: data.entryChannel || "rd_webhook",
-            source:
-              normalizeRdDealSource({
-                explicitSource: data.source || null,
-                utmSource: data.utmSource || null,
-                utmMedium: data.utmMedium || null,
-                utmCampaign: data.utmCampaign || null,
-                clickId: data.clickId || null,
-                landingPage: data.landingPage || null,
-                entryChannel: data.entryChannel || "rd_webhook",
-              }) ||
-              data.source ||
-              "Não informada",
+            entryChannel: data.entryChannel ?? (data.marketingOrigin ? "rd_webhook" : null),
+            source: data.source || null,
             campaign: data.campaign || null,
             utmSource: data.utmSource || null,
             utmMedium: data.utmMedium || null,
@@ -5107,20 +5099,44 @@ export class CrmService {
             clickId: data.clickId || null,
             landingPage: data.landingPage || null,
           }
-        : await resolveInheritedMarketingAttribution(tx, tenantId, {
-            contactId: linkedContactId,
-            conversationId: data.conversationId || null,
-            explicitSource: data.source || null,
-            explicitCampaign: data.campaign || null,
-            explicitEntryChannel: data.entryChannel || null,
-            utmSource: data.utmSource || null,
-            utmMedium: data.utmMedium || null,
-            utmCampaign: data.utmCampaign || null,
-            utmContent: data.utmContent || null,
-            utmTerm: data.utmTerm || null,
-            clickId: data.clickId || null,
-            landingPage: data.landingPage || null,
-          });
+        : data.marketingOrigin
+          ? {
+              entryChannel: data.entryChannel || "rd_webhook",
+              source:
+                normalizeRdDealSource({
+                  explicitSource: data.source || null,
+                  utmSource: data.utmSource || null,
+                  utmMedium: data.utmMedium || null,
+                  utmCampaign: data.utmCampaign || null,
+                  clickId: data.clickId || null,
+                  landingPage: data.landingPage || null,
+                  entryChannel: data.entryChannel || "rd_webhook",
+                }) ||
+                data.source ||
+                "Não informada",
+              campaign: data.campaign || null,
+              utmSource: data.utmSource || null,
+              utmMedium: data.utmMedium || null,
+              utmCampaign: data.utmCampaign || null,
+              utmContent: data.utmContent || null,
+              utmTerm: data.utmTerm || null,
+              clickId: data.clickId || null,
+              landingPage: data.landingPage || null,
+            }
+          : await resolveInheritedMarketingAttribution(tx, tenantId, {
+              contactId: linkedContactId,
+              conversationId: data.conversationId || null,
+              explicitSource: data.source || null,
+              explicitCampaign: data.campaign || null,
+              explicitEntryChannel: data.entryChannel || null,
+              utmSource: data.utmSource || null,
+              utmMedium: data.utmMedium || null,
+              utmCampaign: data.utmCampaign || null,
+              utmContent: data.utmContent || null,
+              utmTerm: data.utmTerm || null,
+              clickId: data.clickId || null,
+              landingPage: data.landingPage || null,
+            });
 
       let sectorCtx = {
         pipelineName: null as string | null,
@@ -5265,6 +5281,8 @@ export class CrmService {
           stageId: deal.stageId,
           value: deal.value,
           ...(data.marketingOrigin ? { actorName: "RD Marketing", actorType: "rd_marketing" } : {}),
+          ...(data.excludeFromRodizio ? { excludeFromRodizio: true } : {}),
+          ...(data.createdOrigin ? { origin: data.createdOrigin } : {}),
         },
         tx
       );

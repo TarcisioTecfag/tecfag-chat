@@ -1004,3 +1004,201 @@ export async function notifyOperatorLeadTransferred(
     return false;
   }
 }
+
+export interface ReturningClientNotificationParams {
+  tenantId: string;
+  operatorId: string;
+  operatorName?: string | null;
+  conversationId: string;
+  clientName?: string | null;
+  company?: string | null;
+  machine?: string | null;
+  targetFunnel?: string | null;
+  dealId: string;
+  dealTitle: string;
+  taskId?: string | null;
+  taskTitle: string;
+  conversionLabel: string;
+  returnedDealMode: "existing_open_deal" | "new_deal_created";
+  receiptId?: string | null;
+  incomingSource?: string | null;
+  incomingCampaign?: string | null;
+  preservedSource?: string | null;
+  preservedCampaign?: string | null;
+  previousDealSummary?: string | null;
+}
+
+/**
+ * Notifica o operador titular de uma conversa ativa em `Meus` que o cliente
+ * realizou uma nova conversão no RD Station Marketing, disparando o pop-up
+ * `CLIENTE RETORNOU` via SSE (`operator_ai_notification`) sem criar tarefa
+ * duplicada de transferência e sem contabilizar no rodízio.
+ */
+export async function notifyOperatorReturningClient(
+  params: ReturningClientNotificationParams,
+  deps?: {
+    database?: any;
+    notifyPublic?: (tenantId: string, event: any) => void;
+  },
+): Promise<boolean> {
+  const {
+    tenantId,
+    operatorId,
+    conversationId,
+    dealId,
+    dealTitle,
+    taskId = null,
+    taskTitle,
+    conversionLabel,
+    returnedDealMode,
+    receiptId = null,
+  } = params;
+
+  if (!tenantId || !operatorId || !conversationId || !dealId) return false;
+
+  const database = deps?.database ?? db;
+  const emitPublic =
+    deps?.notifyPublic ??
+    ((tid: string, ev: any) => SessionManager.getInstance().notifyPublic(tid, ev));
+
+  try {
+    const persona = getAiPersona(tenantId);
+    const displayClient = (params.clientName || "").trim() || "Cliente";
+    const company = (params.company || "").trim() || null;
+    const companySuffix =
+      company && !company.toLowerCase().includes("não informada") ? ` (${company})` : "";
+
+    let machine = (params.machine || "").trim() || null;
+    if (!machine) {
+      machine = extractMachineFromDealTitle(dealTitle, displayClient, company) || null;
+    }
+
+    const headerLine =
+      returnedDealMode === "new_deal_created"
+        ? `*Cliente retornou via RD Marketing — novo card criado para você!*\n*${displayClient}*${companySuffix} já estava na sua fila *Meus Atendimentos* e preencheu uma nova conversão (*${conversionLabel}*). Como o card anterior não estava em andamento, criamos um novo card em *${params.targetFunnel || "FUNIL CWR → ATENDER"}*.`
+        : `*Cliente retornou via RD Marketing!*\n*${displayClient}*${companySuffix} já está em atendimento com você (*Meus Atendimentos*) e preencheu uma nova conversão (*${conversionLabel}*).`;
+
+    const detailLines = [
+      `*Resumo do retorno*`,
+      `- *Cliente:* ${displayClient}${companySuffix}`,
+      `- *Conversão / LP:* ${conversionLabel}`,
+      `- *Negociação:* ${dealTitle}`,
+      `- *Tarefa criada:* ${taskTitle} (Responsável: ${params.operatorName || "Você"})`,
+      `- *Observação:* Registrada e fixada na linha do tempo do card.`,
+      `- *Atribuição preservada:* Fonte = ${params.preservedSource || "Original mantida"} | Campanha = ${params.preservedCampaign || "Original mantida"}`,
+    ];
+    if (params.previousDealSummary) {
+      detailLines.push(`- *Card anterior:* ${params.previousDealSummary}`);
+    }
+    if (params.incomingSource || params.incomingCampaign) {
+      detailLines.push(
+        `- *Nova conversão (histórico):* ${[params.incomingSource, params.incomingCampaign].filter(Boolean).join(" • ")}`,
+      );
+    }
+
+    const content = `${headerLine}\n\n${detailLines.join("\n")}`;
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const transferSource = "rd_client_returned" as const;
+
+    const metadata = {
+      type: "lead_transfer",
+      scope: "operator",
+      isWarning: true,
+      warningType: "new_lead" as const,
+      alertVariant: "returning_client" as const,
+      conversationId,
+      clientId: conversationId,
+      clientName: displayClient,
+      contactName: displayClient,
+      machine,
+      company,
+      interest: `Retorno RD: ${conversionLabel} | Negociação: ${dealTitle}`,
+      temperature: "quente" as const,
+      dealId,
+      dealTitle,
+      taskId,
+      taskTitle,
+      targetFunnel: params.targetFunnel || null,
+      transferSource,
+      transferredBy: null,
+      conversionLabel,
+      returnedDealMode,
+      receivedAt: nowIso,
+      hasAttendanceSummary: true,
+    };
+
+    const warningMetadata = {
+      conversationId,
+      clientId: conversationId,
+      clientName: displayClient,
+      machine,
+      company,
+      targetFunnel: params.targetFunnel || null,
+      transferSource,
+      transferredBy: null,
+      conversionLabel,
+      returnedDealMode,
+      receivedAt: nowIso,
+      interest: metadata.interest,
+      temperature: "quente" as const,
+      dealId,
+      dealTitle,
+      taskId: taskId || undefined,
+      taskTitle,
+    };
+
+    const notifId = receiptId
+      ? `notif-rd-return-${crypto.createHash("sha256").update(`${tenantId}:${receiptId}:${operatorId}`).digest("hex").slice(0, 24)}`
+      : `notif-rd-return-${Date.now()}-${crypto.randomUUID().slice(0, 6)}`;
+
+    const inserted = await database
+      .insert(internalMessages)
+      .values({
+        id: notifId,
+        tenantId,
+        operatorId,
+        direction: "from_agent",
+        agentType: "supervisor",
+        content,
+        metadata,
+        read: 0,
+        createdAt: now,
+        repeatCount: 1,
+        lastFiredAt: now,
+      })
+      .onConflictDoNothing()
+      .returning({ id: internalMessages.id });
+
+    if (inserted.length === 0) return true;
+
+    emitPublic(tenantId, {
+      type: "operator_ai_notification" as any,
+      operatorId,
+      message: {
+        id: notifId,
+        direction: "from_agent",
+        author: persona.name,
+        content,
+        createdAt: nowIso,
+        isWarning: true,
+        warningType: "new_lead",
+        warningMetadata,
+        metadata,
+      },
+      notification: {
+        id: notifId,
+        author: persona.name,
+        content,
+        createdAt: nowIso,
+        isWarning: true,
+        warningType: "new_lead",
+        warningMetadata,
+      },
+    });
+    return true;
+  } catch (err: any) {
+    console.error("[notifyOperatorReturningClient] Erro ao notificar retorno RD:", err?.message || err);
+    return false;
+  }
+}

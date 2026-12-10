@@ -169,6 +169,9 @@ export function isEligibleDealTransferForRodizio(params: {
   }
 
   const normOrigin = normalizeRodizioPolicyText(eventOrigin);
+  if (normOrigin === "rd_webhook_returning_client") {
+    return { eligible: false, viaSdrPanelApproval: false };
+  }
   const viaSdrPanelApproval = normOrigin === "sdr_human_approval";
 
   if (!strictSdrOnly) {
@@ -203,6 +206,8 @@ export function isEligibleCreatedDealForRodizio(params: {
   initialOwnerOperatorId: string;
   isAutomatedInbound: boolean;
   sdrOperatorIds: ReadonlySet<string>;
+  excludeFromRodizio?: boolean;
+  createdOrigin?: string | null;
 }): boolean {
   const {
     strictSdrOnly,
@@ -211,7 +216,16 @@ export function isEligibleCreatedDealForRodizio(params: {
     initialOwnerOperatorId,
     isAutomatedInbound,
     sdrOperatorIds,
+    excludeFromRodizio = false,
+    createdOrigin = null,
   } = params;
+
+  if (
+    excludeFromRodizio ||
+    normalizeRodizioPolicyText(createdOrigin) === "rd_webhook_returning_client"
+  ) {
+    return false;
+  }
 
   if (!dealId || dealId.startsWith("deal-rd-") || !initialOwnerOperatorId) {
     return false;

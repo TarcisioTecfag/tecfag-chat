@@ -27,6 +27,10 @@ import { isSdrEnabledForTenant } from "../triage/sdr-disabled-routing";
 import { SdrDebouncer } from "../valentina/sdr-debouncer";
 import { normalizeCanonicalPhone } from "../utils";
 import { outboundQueue } from "../whatsapp/outbound";
+import {
+  isOperatorAvailableForReturningClient,
+  loadTenantRodizioLeaveEntries,
+} from "./returning-client-policy";
 
 export interface RdTemplateDispatchJob {
   tenantId: string;
@@ -438,47 +442,65 @@ export async function dispatchRdSdrTemplatePostCommit(
           })
           .onConflictDoNothing();
 
-        // Respeita atendimento humano ativo recente em "Meus" (últimos 7 dias).
-        // Conversas finalizadas, vazias (só nota interna) ou paradas em "Meus" há > 7 dias
-        // podem receber o disparo automático do SDR preservando a carteira do contato.
+        // Respeita atendimento humano ativo em "Meus" (qualquer janela de tempo) quando
+        // o responsável está ativo e fora de férias/folga/ausente. Se o dono estiver inativo,
+        // ausente ou de folga/férias, permite retorno ao fluxo normal da SDR.
         if (conv.queueState === "meus") {
-          const [latestRealMessage] = await tx
-            .select({ id: messages.id, sentAt: messages.sentAt })
-            .from(messages)
-            .where(
-              and(
-                eq(messages.tenantId, tenantId),
-                eq(messages.conversationId, conv.id),
-                eq(messages.isInternalNote, false),
-              ),
-            )
-            .orderBy(desc(messages.sentAt))
-            .limit(1);
+          const opId = conv.operatorId || null;
+          let ownerOpRow: { id: string; name: string; status: string | null } | null = null;
+          if (opId) {
+            const [opRow] = await tx
+              .select({ id: operators.id, name: operators.name, status: operators.status })
+              .from(operators)
+              .where(and(eq(operators.tenantId, tenantId), eq(operators.id, opId)))
+              .limit(1);
+            ownerOpRow = opRow || null;
+          }
 
-          const lastActivityTime =
-            latestRealMessage?.sentAt instanceof Date
-              ? latestRealMessage.sentAt.getTime()
-              : conv.lastMessageTime instanceof Date
-                ? conv.lastMessageTime.getTime()
-                : 0;
-
-          if (latestRealMessage && lastActivityTime >= activeCutoffMs) {
-            let operatorName: string | null = null;
-            const opId = conv.operatorId || contact.walletOperatorId;
-            if (opId) {
-              const [opRow] = await tx
-                .select({ name: operators.name })
-                .from(operators)
-                .where(and(eq(operators.tenantId, tenantId), eq(operators.id, opId)))
-                .limit(1);
-              operatorName = opRow?.name || null;
+          if (ownerOpRow) {
+            const rodizioLeaveEntries = await loadTenantRodizioLeaveEntries(tx, tenantId);
+            const availability = isOperatorAvailableForReturningClient({
+              operator: ownerOpRow,
+              rodizioEntries: rodizioLeaveEntries,
+            });
+            if (availability.available) {
+              return {
+                blocked: true as const,
+                reason: contact.walletOperatorId ? "wallet_protected" : "active_human_conversation",
+                conversationId: conv.id,
+                operatorName: ownerOpRow.name,
+              };
             }
-            return {
-              blocked: true as const,
-              reason: contact.walletOperatorId ? "wallet_protected" : "active_human_conversation",
-              conversationId: conv.id,
-              operatorName,
-            };
+          } else {
+            // Conversa em "Meus" sem operador válido: preserva apenas se houve mensagem real recente (7 dias)
+            const [latestRealMessage] = await tx
+              .select({ id: messages.id, sentAt: messages.sentAt })
+              .from(messages)
+              .where(
+                and(
+                  eq(messages.tenantId, tenantId),
+                  eq(messages.conversationId, conv.id),
+                  eq(messages.isInternalNote, false),
+                ),
+              )
+              .orderBy(desc(messages.sentAt))
+              .limit(1);
+
+            const lastActivityTime =
+              latestRealMessage?.sentAt instanceof Date
+                ? latestRealMessage.sentAt.getTime()
+                : conv.lastMessageTime instanceof Date
+                  ? conv.lastMessageTime.getTime()
+                  : 0;
+
+            if (latestRealMessage && lastActivityTime >= activeCutoffMs) {
+              return {
+                blocked: true as const,
+                reason: "active_human_conversation",
+                conversationId: conv.id,
+                operatorName: null,
+              };
+            }
           }
         }
 

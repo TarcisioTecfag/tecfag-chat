@@ -92,6 +92,8 @@ export type Message = {
     targetFunnel?: string | null;
     transferSource?: string | null;
     transferredBy?: string | null;
+    conversionLabel?: string | null;
+    returnedDealMode?: string | null;
     receivedAt?: string | null;
     lastMessage?: string;
     lastMessageMedia?: CitedMessageMedia | null;

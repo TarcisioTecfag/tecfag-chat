@@ -118,9 +118,13 @@ export function NewLeadAlertModal() {
   const queueCount = incomingLeadAlerts.length;
   const elapsedLabel = formatElapsedSince(activeAlert.receivedAt, nowMs);
   const isOpening = openingId === activeAlert.id;
+  const isReturningClient = activeAlert.transferSource === "rd_client_returned";
 
-  const originSubtitle =
-    activeAlert.transferSource === "manual_transfer" && activeAlert.transferredBy
+  const originSubtitle = isReturningClient
+    ? activeAlert.returnedDealMode === "new_deal_created"
+      ? `Novo card criado em CWR → Atender${activeAlert.conversionLabel ? ` · ${activeAlert.conversionLabel}` : ""}`
+      : `Cliente em atendimento preencheu nova LP${activeAlert.conversionLabel ? ` · ${activeAlert.conversionLabel}` : ""}`
+    : activeAlert.transferSource === "manual_transfer" && activeAlert.transferredBy
       ? `Transferido por ${activeAlert.transferredBy}`
       : activeAlert.transferSource === "rodizio_reassignment"
         ? "Direcionado para você no Rodízio"
@@ -186,7 +190,12 @@ export function NewLeadAlertModal() {
                   </span>
                   {queueCount > 1 && (
                     <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-extrabold uppercase tracking-wider bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30">
-                      1 de {queueCount} leads novos
+                      1 de {queueCount} {isReturningClient ? "alertas" : "leads novos"}
+                    </span>
+                  )}
+                  {isReturningClient && (
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-extrabold uppercase tracking-wider bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30">
+                      Tarefa e observação registradas no card
                     </span>
                   )}
                 </div>
@@ -195,7 +204,7 @@ export function NewLeadAlertModal() {
                   id="new-lead-alert-title"
                   className="text-3xl sm:text-4xl font-black tracking-tight uppercase text-foreground leading-none"
                 >
-                  LEAD NOVO
+                  {isReturningClient ? "CLIENTE RETORNOU" : "LEAD NOVO"}
                 </h1>
                 <p
                   id="new-lead-alert-subtitle"
@@ -312,7 +321,11 @@ export function NewLeadAlertModal() {
             >
               <MessageSquare className="h-6 w-6 shrink-0" />
               <span>
-                {isOpening ? "Abrindo conversa..." : "Clique aqui para falar com ele"}
+                {isOpening
+                  ? "Abrindo conversa..."
+                  : isReturningClient
+                    ? "Clique aqui para abrir o atendimento"
+                    : "Clique aqui para falar com ele"}
               </span>
               <ArrowRight className="h-6 w-6 shrink-0" />
             </AppNavLink>

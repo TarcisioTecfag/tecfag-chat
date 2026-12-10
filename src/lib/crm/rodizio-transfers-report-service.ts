@@ -1408,6 +1408,8 @@ export async function buildRodizioTransfersReportDataset(
             created_ev.operator_id AS created_event_operator_id,
             created_ev.actor_name AS created_actor_name,
             created_ev.metadata->>'actorType' AS created_actor_type,
+            created_ev.metadata->>'excludeFromRodizio' AS created_exclude_from_rodizio,
+            created_ev.metadata->>'origin' AS created_origin,
             first_tr.from_op AS first_transfer_from_op
           FROM crm_deals d
           INNER JOIN LATERAL (
@@ -1759,11 +1761,16 @@ export async function buildRodizioTransfersReportDataset(
       String(row.created_event_operator_id || row.conv_deal_creator_id || ""),
     );
     const normActorType = String(row.created_actor_type || "").trim().toLowerCase();
+    const createdOrigin = String(row.created_origin || "").trim().toLowerCase();
+    const isExcludedFromRodizio =
+      String(row.created_exclude_from_rodizio || "").trim().toLowerCase() === "true" ||
+      createdOrigin === "rd_webhook_returning_client";
     const normSource = String(row.source || "").trim().toLowerCase();
     const isAutomatedInbound =
-      normSource.startsWith("whatsapp sdr") ||
-      row.conv_deal_origin === "auto_sdr" ||
-      ["rd_marketing", "system", "ai", "webhook", "rodizio"].includes(normActorType);
+      !isExcludedFromRodizio &&
+      (normSource.startsWith("whatsapp sdr") ||
+        row.conv_deal_origin === "auto_sdr" ||
+        ["rd_marketing", "system", "ai", "webhook", "rodizio"].includes(normActorType));
 
     if (
       !isEligibleCreatedDealForRodizio({
@@ -1773,6 +1780,8 @@ export async function buildRodizioTransfersReportDataset(
         initialOwnerOperatorId: initialOwnerOpId,
         isAutomatedInbound,
         sdrOperatorIds,
+        excludeFromRodizio: isExcludedFromRodizio,
+        createdOrigin,
       })
     ) {
       continue;

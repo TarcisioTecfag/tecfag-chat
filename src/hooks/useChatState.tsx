@@ -2685,6 +2685,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
               targetFunnel: meta.targetFunnel || r.warningMetadata?.targetFunnel || null,
               transferSource: meta.transferSource || r.warningMetadata?.transferSource || null,
               transferredBy: meta.transferredBy || r.warningMetadata?.transferredBy || null,
+              conversionLabel: meta.conversionLabel || r.warningMetadata?.conversionLabel || null,
+              returnedDealMode: meta.returnedDealMode || r.warningMetadata?.returnedDealMode || null,
               receivedAt: meta.receivedAt || r.warningMetadata?.receivedAt || r.createdAt || null,
               lastMessage: meta.lastMessage || r.warningMetadata?.lastMessage || undefined,
               ...(normalizedWarningLastMedia
@@ -6670,7 +6672,12 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 const personaForNotif = getAiPersona(activeTenantId || "valem");
                 const machineNotifLabel =
                   personaForNotif.triagePolicy === "industrial" ? "Máquina" : "Produto";
+                const isReturningClient =
+                  incomingLeadAlert.transferSource === "rd_client_returned";
                 const notifLines = [
+                  isReturningClient && incomingLeadAlert.conversionLabel
+                    ? `LP/RD: ${incomingLeadAlert.conversionLabel}`
+                    : null,
                   incomingLeadAlert.machine
                     ? `${machineNotifLabel}: ${incomingLeadAlert.machine}`
                     : null,
@@ -6678,12 +6685,15 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 ]
                   .filter(Boolean)
                   .join(" · ");
-                const n = new Notification(`LEAD NOVO · ${incomingLeadAlert.clientName}`, {
-                  body: notifLines || "Clique para abrir a conversa agora.",
-                  icon: isTecfag ? "/logo_tecfag.png" : "/logo_valem.jpg",
-                  tag: `new-lead-${incomingLeadAlert.conversationId}`,
-                  requireInteraction: true,
-                });
+                const n = new Notification(
+                  `${isReturningClient ? "CLIENTE RETORNOU" : "LEAD NOVO"} · ${incomingLeadAlert.clientName}`,
+                  {
+                    body: notifLines || "Clique para abrir a conversa agora.",
+                    icon: isTecfag ? "/logo_tecfag.png" : "/logo_valem.jpg",
+                    tag: `${isReturningClient ? "returning-client" : "new-lead"}-${incomingLeadAlert.id}`,
+                    requireInteraction: true,
+                  },
+                );
                 n.onclick = () => {
                   window.focus();
                   markLeadAlertDismissed(activeTenantId, activeOperatorId, incomingLeadAlert.id, {

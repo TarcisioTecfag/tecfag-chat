@@ -17,8 +17,16 @@ export interface IncomingLeadAlert {
   targetFunnel?: string | null;
   dealId?: string | null;
   dealTitle?: string | null;
-  transferSource?: "sdr_auto" | "manual_transfer" | "rodizio_reassignment" | string | null;
+  transferSource?:
+    | "sdr_auto"
+    | "manual_transfer"
+    | "rodizio_reassignment"
+    | "rd_client_returned"
+    | string
+    | null;
   transferredBy?: string | null;
+  conversionLabel?: string | null;
+  returnedDealMode?: "existing_open_deal" | "new_deal_created" | string | null;
   receivedAt: string;
 }
 
@@ -170,6 +178,8 @@ export function extractIncomingLeadAlertFromNotification(
     dealTitle,
     transferSource: normalizeText(meta.transferSource || wm.transferSource) || null,
     transferredBy: normalizeText(meta.transferredBy || wm.transferredBy) || null,
+    conversionLabel: normalizeText(meta.conversionLabel || wm.conversionLabel) || null,
+    returnedDealMode: normalizeText(meta.returnedDealMode || wm.returnedDealMode) || null,
     receivedAt,
   };
 }
@@ -199,6 +209,8 @@ export function enqueueIncomingLeadAlert(
       dealId: incoming.dealId || existing.dealId,
       dealTitle: incoming.dealTitle || existing.dealTitle,
       targetFunnel: incoming.targetFunnel || existing.targetFunnel,
+      conversionLabel: incoming.conversionLabel || existing.conversionLabel,
+      returnedDealMode: incoming.returnedDealMode || existing.returnedDealMode,
     };
     return queue.map((item, idx) => (idx === existingIdx ? merged : item));
   }
