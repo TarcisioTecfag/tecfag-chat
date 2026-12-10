@@ -7631,7 +7631,12 @@ function LiveTab({
     return {
       ...base,
       operators: base.operators.filter(
-        (op) => op.isOnline || op.conversations.length > 0 || (op.waitingReplyCount ?? 0) > 0,
+        (op) =>
+          op.isOnline ||
+          op.conversations.length > 0 ||
+          (op.waitingReplyCount ?? 0) > 0 ||
+          (op.activeTodayCount ?? 0) > 0 ||
+          (op.sentMessagesToday ?? 0) > 0,
       ),
     };
   }, [liveData, opIdFilter, sectorIdFilter, pipelineFilter, searchTerm, hideInactive]);
@@ -7710,10 +7715,10 @@ function LiveTab({
         return Boolean(c.isUnanswered);
       }
       if (sidebarFilter === "unstarted") {
-        return c.activityCategory === "awaiting_first_contact" || c.hasRealInteraction === false;
+        return c.activityCategory === "awaiting_first_contact";
       }
       if (sidebarFilter === "active") {
-        if (c.queueState === "fila" || c.queueState === "automacao") return true;
+        if (c.queueState === "automacao") return true;
         if (c.isUnanswered || c.isActiveToday) return true;
         if (c.activityCategory === "recent_active") return true;
         return false;
@@ -7726,27 +7731,25 @@ function LiveTab({
   // Operadores filtrados e ordenados por urgência/atividade no recorte ativo
   const filteredOperators = filteredDataset.operators;
 
-  // Contadores para as pílulas da sidebar (100% alinhados com o recorte filtrado)
+  // Contadores para as pílulas da sidebar (100% alinhados com Cockpit Executivo e Radar)
   const filterCounts = useMemo(() => {
     const opConvs = filteredDataset.operators.flatMap((o) => o.conversations);
-    const queueCount = filteredDataset.unassigned.length;
+    const queueConvs = filteredDataset.unassigned;
+    const queueCount = queueConvs.length;
     const autoCount = filteredDataset.automation.length;
 
+    const isActiveConv = (c: LiveConversation) =>
+      Boolean(c.isUnanswered || c.isActiveToday || c.activityCategory === "recent_active");
+
     const waitingCount =
-      opConvs.filter((c) => c.isUnanswered).length + queueCount;
+      opConvs.filter((c) => c.isUnanswered).length +
+      queueConvs.filter((c) => c.isUnanswered).length;
     const activeCount =
-      opConvs.filter(
-        (c) =>
-          c.isUnanswered ||
-          c.isActiveToday ||
-          c.activityCategory === "recent_active"
-      ).length +
-      queueCount +
+      opConvs.filter(isActiveConv).length +
+      queueConvs.filter(isActiveConv).length +
       autoCount;
-    const unstartedCount = opConvs.filter(
-      (c) =>
-        c.activityCategory === "awaiting_first_contact" ||
-        c.hasRealInteraction === false
+    const unstartedCount = [...opConvs, ...queueConvs].filter(
+      (c) => c.activityCategory === "awaiting_first_contact"
     ).length;
     const allCount = opConvs.length + queueCount + autoCount;
 
@@ -7784,7 +7787,10 @@ function LiveTab({
   );
 
   const filteredAutomation = useMemo(
-    () => (sidebarFilter === "unstarted" ? [] : filteredDataset.automation),
+    () =>
+      sidebarFilter === "unstarted" || sidebarFilter === "waiting"
+        ? []
+        : filteredDataset.automation,
     [filteredDataset.automation, sidebarFilter]
   );
 
@@ -8724,32 +8730,35 @@ function LiveExecutiveOverview({
   const summary = dataset.summary;
 
   const allEnrichedConvs = [
-    ...unassigned.map((c) => ({ ...c, isQueue: true })),
+    ...unassigned.map((c) => ({ ...c, isQueue: true, isAutomation: false })),
     ...operators.flatMap((op) =>
       op.conversations.map((c) => ({
         ...c,
         operatorName: op.operatorName,
         isQueue: false,
+        isAutomation: false,
       }))
     ),
     ...automation.map((c) => ({
       ...c,
       operatorName: `${aiPersonaName} (IA)`,
       isQueue: false,
+      isAutomation: true,
     })),
   ];
 
-  // Modo 1: Clientes aguardando resposta + Fila sem consultor (já 100% dentro dos filtros ativos)
+  // Modo 1: Clientes aguardando resposta humana (carteira dos consultores + fila real sem consultor)
+  // 100% alinhado com o card "Esperando Resposta" e com a pílula "Espera" da sidebar (exclui cadastros vazios, já respondidos e triagem IA).
   const waitingConvs = allEnrichedConvs
-    .filter((c) => c.isQueue || c.isUnanswered)
+    .filter((c) => !c.isAutomation && c.isUnanswered)
     .sort((a, b) => b.waitingMinutes - a.waitingMinutes);
 
-  // Modo 2: Falhas de Entrega Meta WhatsApp (#131026, #130472, #131049)
+  // Modo 2: Falhas de Entrega Meta WhatsApp não resolvidas (<48h)
   const failedConvs = allEnrichedConvs
     .filter((c) => (c.failedMessagesCount ?? 0) > 0)
     .sort((a, b) => (b.failedMessagesCount ?? 0) - (a.failedMessagesCount ?? 0));
 
-  // Modo 3: Janela 24h expirando (<= 120m) ou Tarefas CRM em atraso
+  // Modo 3: Janela 24h expirando (<= 120m) ou Tarefas CRM em atraso (apenas deals abertos)
   const expiringOrOverdueConvs = allEnrichedConvs
     .filter(
       (c) =>
@@ -8765,6 +8774,9 @@ function LiveExecutiveOverview({
     });
 
   const waitingCount = summary.waitingReplyCount;
+  const unassignedWaitingCount =
+    summary.unassignedWaitingCount ?? unassigned.filter((c) => c.isUnanswered).length;
+  const totalWaitingHuman = waitingCount + unassignedWaitingCount;
   const criticalWaitCount = summary.criticalWaitCount;
   const maxWaitMinutes = summary.maxWaitMinutes;
   const activeTodayCount = summary.activeTodayCount;
@@ -8837,12 +8849,12 @@ function LiveExecutiveOverview({
               Esperando Resposta
             </span>
             <div className="h-7 w-7 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
-              <Clock className={`h-4 w-4 ${waitingCount > 0 ? "animate-pulse" : ""}`} />
+              <Clock className={`h-4 w-4 ${totalWaitingHuman > 0 ? "animate-pulse" : ""}`} />
             </div>
           </div>
           <div className="flex items-baseline gap-2">
             <span className="text-2xl font-black text-foreground">
-              {waitingCount + unassigned.length}
+              {totalWaitingHuman}
             </span>
             {criticalWaitCount > 0 && (
               <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded-md bg-primary/15 text-primary border border-primary/25">
@@ -8880,7 +8892,7 @@ function LiveExecutiveOverview({
             </span>
           </div>
           <p className="text-[10px] text-muted-foreground">
-            Fila: <strong className="text-foreground">{unassigned.length}</strong> · Triagem{" "}
+            Fila ativa: <strong className="text-foreground">{unassignedWaitingCount}</strong> · Triagem{" "}
             {aiPersonaName}: <strong className="text-foreground">{automation.length}</strong>
           </p>
         </motion.button>
@@ -9386,8 +9398,7 @@ function LiveConvCard({
   isClientTyping?: boolean;
   isOperatorTyping?: boolean;
 }) {
-  const isUnstarted =
-    conv.activityCategory === "awaiting_first_contact" || conv.hasRealInteraction === false;
+  const isUnstarted = conv.activityCategory === "awaiting_first_contact";
   const hasFailed = (conv.failedMessagesCount ?? 0) > 0;
   const mediaIcon = getLiveMessageMediaIcon(
     conv.lastMessage,

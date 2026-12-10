@@ -119,6 +119,7 @@ export type LiveConversation = {
   failedMessagesCount?: number;
   sentMessagesToday?: number;
   responseDeltasMinutes?: number[];
+  suppressedByAssessment?: boolean;
   operatorId?: string | null;
   operatorName?: string | null;
   messages: LiveMessage[];
@@ -135,6 +136,9 @@ export type LiveOperator = {
   usageSecondsToday?: number;
   sentMessagesToday?: number;
   avgResponseMinutesToday?: number | null;
+  extraSentMessagesToday?: number;
+  extraResponseDeltasToday?: number[];
+  closedActiveTodayCount?: number;
   failedDeliveriesCount?: number;
   expiringWindowCount?: number;
   waitingReplyCount?: number;
@@ -151,6 +155,7 @@ export type LiveSummary = {
   totalOperators: number;
   onlineOperators: number;
   unassignedQueueCount: number;
+  unassignedWaitingCount?: number;
   automationCount: number;
   waitingReplyCount: number;
   criticalWaitCount: number;

@@ -27,8 +27,13 @@ import {
   matchesLivePipeline,
   matchesLiveSector,
 } from "../../../lib/monitor/live-filters";
+import {
+  evaluateLiveConversationState,
+  LIVE_DELIVERY_FAILURE_WINDOW_MS,
+  type LiveConvSqlSummary,
+} from "../../../lib/monitor/live-evaluator";
+import { loadAlertAssessmentsForConversations } from "../../../lib/alert-intent-classifier";
 import type {
-  LiveActivityCategory,
   LiveDealSummary,
   LiveOperatorDirectoryItem,
   LivePipelineOption,
@@ -41,9 +46,6 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "GET, PATCH, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type",
 };
-
-const BOILERPLATE_SYSTEM_RE =
-  /^(Contato criado\.?|Contato criado\.\s*Aguardando captura do atendimento\.?|Atendimento iniciado\.?|Conversa iniciada\.?|Aguardando captura do atendimento\.?)$/i;
 
 function extractRows<T = any>(result: unknown): T[] {
   if (Array.isArray(result)) return result as T[];
@@ -301,22 +303,50 @@ export const Route = createFileRoute("/api/gestao/live")({
             ...automationConvsRaw.map((c) => c.id),
           ];
 
-          // 6. Buscar resumo leve de mensagens (1 linha por conversa em SQL), produtividade de hoje, deals e tarefas em paralelo
-          type ConvMsgSummary = {
-            hasRealMsg: boolean;
-            lastRealSenderType: string | null;
-            lastRealContent: string | null;
-            lastRealSentAt: string | null;
-            lastAnyContent: string | null;
-            lastClientSentAt: string | null;
-            firstUnansweredClientSentAt: string | null;
-            failedMessagesCount: number;
-          };
-
-          const msgSummaryMap = new Map<string, ConvMsgSummary>();
+          // 6. Buscar resumo leve de mensagens (1 linha por conversa em SQL), produtividade de hoje (incl. finalizadas hoje), deals, tarefas e avaliações IA em paralelo
+          const msgSummaryMap = new Map<string, LiveConvSqlSummary>();
           const todayStatsByConvMap = new Map<
             string,
             { sentMessagesToday: number; responseDeltasMinutes: number[] }
+          >();
+          const extraStatsByOpId = new Map<
+            string,
+            {
+              sentMessagesToday: number;
+              responseDeltasMinutes: number[];
+              closedActiveConvIds: Set<string>;
+            }
+          >();
+          const ensureOpExtraStats = (opId: string) => {
+            let entry = extraStatsByOpId.get(opId);
+            if (!entry) {
+              entry = {
+                sentMessagesToday: 0,
+                responseDeltasMinutes: [],
+                closedActiveConvIds: new Set<string>(),
+              };
+              extraStatsByOpId.set(opId, entry);
+            }
+            return entry;
+          };
+          const opNameToId = new Map<string, string>();
+          for (const op of opList) {
+            const norm = (op.name || "").trim().toLowerCase();
+            if (norm && !opNameToId.has(norm)) {
+              opNameToId.set(norm, op.id);
+            }
+          }
+          const opConvOwnerMap = new Map<string, string | null>(
+            operatorConvsRaw.map((c) => [c.id, c.operatorId || null])
+          );
+          const assessmentsMap = new Map<
+            string,
+            Awaited<ReturnType<typeof loadAlertAssessmentsForConversations>> extends Map<
+              string,
+              infer V
+            >
+              ? V
+              : never
           >();
           const dealByConvMap = new Map<string, LiveDealSummary>();
           const linkedPipelinesByConvMap = new Map<string, string[]>();
@@ -331,92 +361,237 @@ export const Route = createFileRoute("/api/gestao/live")({
             }
           >();
 
-          if (allRelevantIds.length > 0) {
-            const idParams = sql.join(
-              allRelevantIds.map((id) => sql`${id}`),
-              sql`, `
-            );
+          const shouldIncludeClosedToday =
+            (!dateFilter || dateFilter === todayBrt) && !pipelineIdFilter && !searchLower;
+          const failedCutoffIso = new Date(
+            now.getTime() - LIVE_DELIVERY_FAILURE_WINDOW_MS
+          ).toISOString();
+
+          // Produtividade de conversas FINALIZADAS hoje (para não penalizar quem encerra atendimentos)
+          const closedTodayPromise = shouldIncludeClosedToday
+            ? db
+                .select({
+                  id: conversations.id,
+                  operatorId: conversations.operatorId,
+                  sectorId: conversations.sectorId,
+                  queueState: conversations.queueState,
+                  walletOperatorId: contacts.walletOperatorId,
+                })
+                .from(conversations)
+                .leftJoin(
+                  contacts,
+                  and(eq(conversations.contactId, contacts.id), eq(contacts.tenantId, tenantId))
+                )
+                .where(
+                  and(
+                    eq(conversations.tenantId, tenantId),
+                    conversationReadCondition(session),
+                    eq(conversations.queueState, "finalizados"),
+                    gte(conversations.lastMessageTime, todayLookbackStart),
+                    ...(opIdFilter ? [eq(conversations.operatorId, opIdFilter)] : [])
+                  )
+                )
+                .catch(() => [])
+            : Promise.resolve([]);
+
+          if (allRelevantIds.length > 0 || shouldIncludeClosedToday) {
+            const idParams =
+              allRelevantIds.length > 0
+                ? sql.join(
+                    allRelevantIds.map((id) => sql`${id}`),
+                    sql`, `
+                  )
+                : null;
             const opConvIds = operatorConvsRaw.map((c) => c.id);
 
-            const [msgSummaryRes, todayMsgsRes, dealRowsRes, taskItemsRes] = await Promise.all([
-              // 6.1. Resumo leve de mensagens por conversa (sem trafegar 35 objetos completos + JSONB)
-              db.execute(sql`
-                SELECT
-                  c.id AS "conversationId",
-                  s."hasRealMsg",
-                  s."lastRealSenderType",
-                  s."lastRealContent",
-                  s."lastRealSentAt",
-                  s."lastAnyContent",
-                  s."lastClientSentAt",
-                  s."firstUnansweredClientSentAt",
-                  s."failedMessagesCount"
-                FROM conversations c
-                CROSS JOIN LATERAL (
-                  WITH recent_raw AS (
+            const [
+              msgSummaryRes,
+              todayMsgsRes,
+              dealRowsRes,
+              taskItemsRes,
+              loadedAssessments,
+              closedTodayConvsRaw,
+            ] = await Promise.all([
+              // 6.1. Resumo leve de mensagens por conversa (alinhado a gestao-alerts-engine.ts:
+              // corte por último encerramento, ignora notas/sistema, ignora status='failed' como resposta,
+              // impede atravessar histórico migrado rd_conversas e restringe falhas a <48h não resolvidas)
+              idParams
+                ? db.execute(sql`
                     SELECT
-                      m.id,
-                      m.sender_type,
-                      m.content,
-                      m.sent_at,
-                      m.is_internal_note,
-                      m.status
-                    FROM messages m
-                    WHERE m.tenant_id = ${tenantId}
-                      AND m.conversation_id = c.id
-                    ORDER BY m.sent_at DESC, m.id DESC
-                    LIMIT 35
-                  ),
-                  recent AS (
-                    SELECT
-                      r.id,
-                      r.sender_type,
-                      r.content,
-                      r.sent_at,
-                      r.is_internal_note,
-                      r.status,
-                      ROW_NUMBER() OVER (ORDER BY r.sent_at DESC, r.id DESC) AS rn_any,
-                      CASE
-                        WHEN NOT COALESCE(r.is_internal_note, false) AND r.sender_type <> 'system'
-                        THEN ROW_NUMBER() OVER (
-                          PARTITION BY (NOT COALESCE(r.is_internal_note, false) AND r.sender_type <> 'system')
-                          ORDER BY r.sent_at DESC, r.id DESC
-                        )
-                        ELSE NULL
-                      END AS rn_real
-                    FROM recent_raw r
-                  ),
-                  last_non_client AS (
-                    SELECT MIN(rn_real) AS non_client_rn
-                    FROM recent
-                    WHERE rn_real IS NOT NULL AND sender_type <> 'client'
-                  )
-                  SELECT
-                    (COUNT(*) FILTER (WHERE r.rn_real IS NOT NULL) > 0) AS "hasRealMsg",
-                    MAX(r.sender_type) FILTER (WHERE r.rn_real = 1) AS "lastRealSenderType",
-                    MAX(LEFT(r.content, 280)) FILTER (WHERE r.rn_real = 1) AS "lastRealContent",
-                    MAX(r.sent_at) FILTER (WHERE r.rn_real = 1) AS "lastRealSentAt",
-                    MAX(LEFT(r.content, 280)) FILTER (WHERE r.rn_any = 1) AS "lastAnyContent",
-                    MAX(r.sent_at) FILTER (WHERE r.rn_real IS NOT NULL AND r.sender_type = 'client') AS "lastClientSentAt",
-                    MIN(r.sent_at) FILTER (
-                      WHERE r.rn_real IS NOT NULL
-                        AND r.sender_type = 'client'
-                        AND (lnc.non_client_rn IS NULL OR r.rn_real < lnc.non_client_rn)
-                    ) AS "firstUnansweredClientSentAt",
-                    COUNT(*) FILTER (WHERE r.status = 'failed')::int AS "failedMessagesCount"
-                  FROM recent r
-                  CROSS JOIN last_non_client lnc
-                ) s
-                WHERE c.tenant_id = ${tenantId}
-                  AND c.id IN (${idParams})
-              `),
+                      c.id AS "conversationId",
+                      s."hasCycleRealMsg",
+                      s."hasAnyRealMsg",
+                      s."lastValidMsgId",
+                      s."lastValidSenderType",
+                      s."lastValidContent",
+                      s."lastValidSentAt",
+                      s."lastValidProvider",
+                      s."lastAnyContent",
+                      s."lastClientMsgId",
+                      s."lastClientContent",
+                      s."lastClientSentAt",
+                      s."lastClientProvider",
+                      s."firstUnansweredClientSentAt",
+                      s."hasHumanReplyAfterLastClient",
+                      s."unresolvedFailedCount48h",
+                      s."lastFailedContent48h"
+                    FROM conversations c
+                    CROSS JOIN LATERAL (
+                      WITH last_closed AS (
+                        SELECT m.sent_at AS closed_at
+                        FROM messages m
+                        WHERE m.tenant_id = ${tenantId}
+                          AND m.conversation_id = c.id
+                          AND m.sender_type = 'system'
+                          AND (
+                            m.content ILIKE '%encaminhado para os Finalizados%'
+                            OR m.content ILIKE '%Atendimento encerrado%'
+                            OR m.content ILIKE '%Triagem concluída sem transferência%'
+                            OR m.content ILIKE '%Ciclo concluído/arquivado%'
+                          )
+                        ORDER BY m.sent_at DESC, m.id DESC
+                        LIMIT 1
+                      ),
+                      recent_real_all AS (
+                        SELECT
+                          m.id,
+                          m.sender_type,
+                          m.content,
+                          m.sent_at,
+                          m.status,
+                          m.provider
+                        FROM messages m
+                        WHERE m.tenant_id = ${tenantId}
+                          AND m.conversation_id = c.id
+                          AND NOT COALESCE(m.is_internal_note, false)
+                          AND m.sender_type <> 'system'
+                        ORDER BY m.sent_at DESC, m.id DESC
+                        LIMIT 25
+                      ),
+                      cycle_real AS (
+                        SELECT
+                          r.id,
+                          r.sender_type,
+                          r.content,
+                          r.sent_at,
+                          r.status,
+                          r.provider,
+                          ROW_NUMBER() OVER (ORDER BY r.sent_at DESC, r.id DESC) AS rn_cycle,
+                          CASE
+                            WHEN COALESCE(r.status, 'accepted') <> 'failed'
+                            THEN ROW_NUMBER() OVER (
+                              PARTITION BY (COALESCE(r.status, 'accepted') <> 'failed')
+                              ORDER BY r.sent_at DESC, r.id DESC
+                            )
+                            ELSE NULL
+                          END AS rn_valid
+                        FROM recent_real_all r
+                        LEFT JOIN last_closed lc ON TRUE
+                        WHERE lc.closed_at IS NULL OR r.sent_at > lc.closed_at
+                      ),
+                      last_non_client_valid AS (
+                        SELECT MIN(rn_valid) AS non_client_rn
+                        FROM cycle_real
+                        WHERE rn_valid IS NOT NULL AND sender_type <> 'client'
+                      ),
+                      last_client_valid AS (
+                        SELECT
+                          id AS client_id,
+                          LEFT(content, 280) AS client_content,
+                          sent_at AS client_sent_at,
+                          provider AS client_provider,
+                          rn_valid AS client_rn
+                        FROM cycle_real
+                        WHERE rn_valid IS NOT NULL AND sender_type = 'client'
+                        ORDER BY rn_valid ASC
+                        LIMIT 1
+                      ),
+                      last_failed_48h AS (
+                        SELECT
+                          MIN(rn_cycle) AS latest_failed_rn,
+                          COUNT(*)::int AS failed_cnt
+                        FROM cycle_real
+                        WHERE status = 'failed'
+                          AND sender_type IN ('agent', 'bot')
+                          AND sent_at >= ${failedCutoffIso}::timestamp
+                      ),
+                      last_any AS (
+                        SELECT LEFT(m.content, 280) AS content
+                        FROM messages m
+                        WHERE m.tenant_id = ${tenantId}
+                          AND m.conversation_id = c.id
+                        ORDER BY m.sent_at DESC, m.id DESC
+                        LIMIT 1
+                      )
+                      SELECT
+                        (COUNT(cr.id) > 0) AS "hasCycleRealMsg",
+                        EXISTS (SELECT 1 FROM recent_real_all) AS "hasAnyRealMsg",
+                        MAX(cr.id) FILTER (WHERE cr.rn_valid = 1) AS "lastValidMsgId",
+                        MAX(cr.sender_type) FILTER (WHERE cr.rn_valid = 1) AS "lastValidSenderType",
+                        MAX(LEFT(cr.content, 280)) FILTER (WHERE cr.rn_valid = 1) AS "lastValidContent",
+                        MAX(cr.sent_at) FILTER (WHERE cr.rn_valid = 1) AS "lastValidSentAt",
+                        MAX(cr.provider) FILTER (WHERE cr.rn_valid = 1) AS "lastValidProvider",
+                        (SELECT content FROM last_any) AS "lastAnyContent",
+                        (SELECT client_id FROM last_client_valid) AS "lastClientMsgId",
+                        (SELECT client_content FROM last_client_valid) AS "lastClientContent",
+                        (SELECT client_sent_at FROM last_client_valid) AS "lastClientSentAt",
+                        (SELECT client_provider FROM last_client_valid) AS "lastClientProvider",
+                        MIN(cr.sent_at) FILTER (
+                          WHERE cr.rn_valid IS NOT NULL
+                            AND cr.sender_type = 'client'
+                            AND (lnc.non_client_rn IS NULL OR cr.rn_valid < lnc.non_client_rn)
+                            AND (
+                              COALESCE((SELECT client_provider FROM last_client_valid), '') = 'rd_conversas'
+                              OR COALESCE(cr.provider, '') <> 'rd_conversas'
+                            )
+                        ) AS "firstUnansweredClientSentAt",
+                        EXISTS (
+                          SELECT 1
+                          FROM cycle_real crh
+                          CROSS JOIN last_client_valid lcv
+                          WHERE crh.rn_valid IS NOT NULL
+                            AND crh.sender_type = 'agent'
+                            AND crh.rn_valid < lcv.client_rn
+                        ) AS "hasHumanReplyAfterLastClient",
+                        CASE
+                          WHEN lf.latest_failed_rn IS NOT NULL
+                            AND NOT EXISTS (
+                              SELECT 1
+                              FROM cycle_real cr_after
+                              WHERE cr_after.rn_cycle < lf.latest_failed_rn
+                                AND COALESCE(cr_after.status, 'accepted') <> 'failed'
+                            )
+                          THEN lf.failed_cnt
+                          ELSE 0
+                        END AS "unresolvedFailedCount48h",
+                        CASE
+                          WHEN lf.latest_failed_rn IS NOT NULL
+                            AND NOT EXISTS (
+                              SELECT 1
+                              FROM cycle_real cr_after
+                              WHERE cr_after.rn_cycle < lf.latest_failed_rn
+                                AND COALESCE(cr_after.status, 'accepted') <> 'failed'
+                            )
+                          THEN MAX(LEFT(cr.content, 280)) FILTER (WHERE cr.rn_cycle = lf.latest_failed_rn)
+                          ELSE NULL
+                        END AS "lastFailedContent48h"
+                      FROM last_failed_48h lf
+                      LEFT JOIN cycle_real cr ON TRUE
+                      LEFT JOIN last_non_client_valid lnc ON TRUE
+                      GROUP BY lf.latest_failed_rn, lf.failed_cnt
+                    ) s
+                    WHERE c.tenant_id = ${tenantId}
+                      AND c.id IN (${idParams})
+                  `)
+                : Promise.resolve([]),
 
-              // 6.2. Produtividade de hoje (apenas 3 colunas escalares — query tipada Drizzle para serialização segura de Date no postgres-js)
+              // 6.2. Produtividade de hoje em conversas abertas (exclui mensagens failed; traz senderName p/ atribuição real)
               opConvIds.length > 0
                 ? db
                     .select({
                       conversationId: messages.conversationId,
                       senderType: messages.senderType,
+                      senderName: messages.senderName,
                       sentAt: messages.sentAt,
                     })
                     .from(messages)
@@ -426,6 +601,7 @@ export const Route = createFileRoute("/api/gestao/live")({
                         inArray(messages.conversationId, opConvIds),
                         gte(messages.sentAt, todayLookbackStart),
                         eq(messages.isInternalNote, false),
+                        ne(messages.status, "failed"),
                         inArray(messages.senderType, ["client", "agent"])
                       )
                     )
@@ -437,107 +613,129 @@ export const Route = createFileRoute("/api/gestao/live")({
                 : Promise.resolve([]),
 
               // 6.3. Deals vinculados (prioriza deal aberto, vínculo direto, mesmo operador da conversa e atualização recente)
-              db
-                .execute(sql`
-                  SELECT
-                    links.conv_id AS "conversationId",
-                    d.id AS "dealId",
-                    d.title AS "title",
-                    d.value AS "value",
-                    d.status AS "status",
-                    d.rating AS "rating",
-                    d.pipeline_id AS "pipelineId",
-                    p.name AS "pipelineName",
-                    d.stage_id AS "stageId",
-                    s.name AS "stageName",
-                    d.operator_id AS "dealOperatorId"
-                  FROM (
-                    SELECT c.id AS conv_id, c.operator_id AS conv_operator_id, cdc.current_deal_id AS deal_id, 1 AS priority
-                    FROM conversations c
-                    INNER JOIN conversation_deal_contexts cdc
-                      ON cdc.conversation_id = c.id AND cdc.tenant_id = ${tenantId}
-                    WHERE c.tenant_id = ${tenantId}
-                      AND c.id IN (${idParams})
-                      AND cdc.current_deal_id IS NOT NULL
+              idParams
+                ? db
+                    .execute(sql`
+                      SELECT
+                        links.conv_id AS "conversationId",
+                        d.id AS "dealId",
+                        d.title AS "title",
+                        d.value AS "value",
+                        d.status AS "status",
+                        d.rating AS "rating",
+                        d.pipeline_id AS "pipelineId",
+                        p.name AS "pipelineName",
+                        d.stage_id AS "stageId",
+                        s.name AS "stageName",
+                        d.operator_id AS "dealOperatorId"
+                      FROM (
+                        SELECT c.id AS conv_id, c.operator_id AS conv_operator_id, cdc.current_deal_id AS deal_id, 1 AS priority
+                        FROM conversations c
+                        INNER JOIN conversation_deal_contexts cdc
+                          ON cdc.conversation_id = c.id AND cdc.tenant_id = ${tenantId}
+                        WHERE c.tenant_id = ${tenantId}
+                          AND c.id IN (${idParams})
+                          AND cdc.current_deal_id IS NOT NULL
 
-                    UNION ALL
+                        UNION ALL
 
-                    SELECT ccd.conversation_id AS conv_id, c.operator_id AS conv_operator_id, ccd.deal_id AS deal_id, 2 AS priority
-                    FROM crm_conversation_deals ccd
-                    INNER JOIN conversations c
-                      ON c.id = ccd.conversation_id AND c.tenant_id = ${tenantId}
-                    WHERE ccd.tenant_id = ${tenantId}
-                      AND ccd.conversation_id IN (${idParams})
-                      AND ccd.is_active = true
+                        SELECT ccd.conversation_id AS conv_id, c.operator_id AS conv_operator_id, ccd.deal_id AS deal_id, 2 AS priority
+                        FROM crm_conversation_deals ccd
+                        INNER JOIN conversations c
+                          ON c.id = ccd.conversation_id AND c.tenant_id = ${tenantId}
+                        WHERE ccd.tenant_id = ${tenantId}
+                          AND ccd.conversation_id IN (${idParams})
+                          AND ccd.is_active = true
 
-                    UNION ALL
+                        UNION ALL
 
-                    SELECT c.id AS conv_id, c.operator_id AS conv_operator_id, dc.deal_id AS deal_id, 3 AS priority
-                    FROM conversations c
-                    INNER JOIN crm_deal_contacts dc
-                      ON dc.contact_id = c.contact_id AND dc.tenant_id = ${tenantId}
-                    WHERE c.tenant_id = ${tenantId}
-                      AND c.id IN (${idParams})
-                  ) links
-                  INNER JOIN crm_deals d
-                    ON d.id = links.deal_id AND d.tenant_id = ${tenantId}
-                  LEFT JOIN crm_pipelines p
-                    ON p.id = d.pipeline_id AND p.tenant_id = ${tenantId}
-                  LEFT JOIN crm_stages s
-                    ON s.id = d.stage_id AND s.tenant_id = ${tenantId}
-                  ORDER BY
-                    links.conv_id,
-                    CASE WHEN d.status = 'open' THEN 0 ELSE 1 END ASC,
-                    links.priority ASC,
-                    CASE WHEN links.conv_operator_id IS NOT NULL AND d.operator_id = links.conv_operator_id THEN 0 ELSE 1 END ASC,
-                    d.updated_at DESC
-                `)
-                .catch((dealErr: any) => {
-                  console.warn(
-                    "[gestao/live] Falha não-crítica ao buscar deals ativos:",
-                    dealErr?.message
-                  );
-                  return [];
-                }),
+                        SELECT c.id AS conv_id, c.operator_id AS conv_operator_id, dc.deal_id AS deal_id, 3 AS priority
+                        FROM conversations c
+                        INNER JOIN crm_deal_contacts dc
+                          ON dc.contact_id = c.contact_id AND dc.tenant_id = ${tenantId}
+                        WHERE c.tenant_id = ${tenantId}
+                          AND c.id IN (${idParams})
+                      ) links
+                      INNER JOIN crm_deals d
+                        ON d.id = links.deal_id AND d.tenant_id = ${tenantId}
+                      LEFT JOIN crm_pipelines p
+                        ON p.id = d.pipeline_id AND p.tenant_id = ${tenantId}
+                      LEFT JOIN crm_stages s
+                        ON s.id = d.stage_id AND s.tenant_id = ${tenantId}
+                      ORDER BY
+                        links.conv_id,
+                        CASE WHEN d.status = 'open' THEN 0 ELSE 1 END ASC,
+                        links.priority ASC,
+                        CASE WHEN links.conv_operator_id IS NOT NULL AND d.operator_id = links.conv_operator_id THEN 0 ELSE 1 END ASC,
+                        d.updated_at DESC
+                    `)
+                    .catch((dealErr: any) => {
+                      console.warn(
+                        "[gestao/live] Falha não-crítica ao buscar deals ativos:",
+                        dealErr?.message
+                      );
+                      return [];
+                    })
+                : Promise.resolve([]),
 
-              // 6.4. Tarefas abertas vinculadas
-              db
-                .execute(sql`
-                  SELECT
-                    t.chat_conversation_id AS "conversationId",
-                    t.id AS "id",
-                    t.name AS "title",
-                    t.type AS "type",
-                    t.due_date AS "dueDate",
-                    t.deal_name AS "dealTitle"
-                  FROM tasks t
-                  WHERE t.tenant_id = ${tenantId}
-                    AND t.chat_conversation_id IN (${idParams})
-                    AND t.status NOT IN ('done', 'completed', 'cancelled')
+              // 6.4. Tarefas abertas vinculadas (ignora tarefas de deals já ganhos/perdidos)
+              idParams
+                ? db
+                    .execute(sql`
+                      SELECT
+                        t.chat_conversation_id AS "conversationId",
+                        t.id AS "id",
+                        t.name AS "title",
+                        t.type AS "type",
+                        t.due_date AS "dueDate",
+                        t.deal_name AS "dealTitle"
+                      FROM tasks t
+                      LEFT JOIN crm_deals d
+                        ON d.id = t.deal_id AND d.tenant_id = ${tenantId}
+                      WHERE t.tenant_id = ${tenantId}
+                        AND t.chat_conversation_id IN (${idParams})
+                        AND t.status NOT IN ('done', 'completed', 'cancelled')
+                        AND (t.deal_id IS NULL OR d.id IS NULL OR d.status = 'open')
 
-                  UNION ALL
+                      UNION ALL
 
-                  SELECT
-                    cda.conversation_id AS "conversationId",
-                    cda.id AS "id",
-                    cda.title AS "title",
-                    cda.type AS "type",
-                    cda.due_date AS "dueDate",
-                    NULL AS "dealTitle"
-                  FROM crm_deal_activities cda
-                  WHERE cda.tenant_id = ${tenantId}
-                    AND cda.conversation_id IN (${idParams})
-                    AND cda.status = 'pending'
-                    AND cda.type NOT IN ('note', 'system_event')
-                `)
-                .catch((taskErr: any) => {
-                  console.warn(
-                    "[gestao/live] Falha não-crítica ao buscar tarefas:",
-                    taskErr?.message
-                  );
-                  return [];
-                }),
+                      SELECT
+                        cda.conversation_id AS "conversationId",
+                        cda.id AS "id",
+                        cda.title AS "title",
+                        cda.type AS "type",
+                        cda.due_date AS "dueDate",
+                        d.title AS "dealTitle"
+                      FROM crm_deal_activities cda
+                      INNER JOIN crm_deals d
+                        ON d.id = cda.deal_id AND d.tenant_id = ${tenantId}
+                      WHERE cda.tenant_id = ${tenantId}
+                        AND cda.conversation_id IN (${idParams})
+                        AND cda.status = 'pending'
+                        AND cda.type NOT IN ('note', 'system_event')
+                        AND d.status = 'open'
+                    `)
+                    .catch((taskErr: any) => {
+                      console.warn(
+                        "[gestao/live] Falha não-crítica ao buscar tarefas:",
+                        taskErr?.message
+                      );
+                      return [];
+                    })
+                : Promise.resolve([]),
+
+              // 6.5. Avaliações contextuais persistidas (Vertex AI + override manual da Central de Alertas)
+              allRelevantIds.length > 0
+                ? loadAlertAssessmentsForConversations(tenantId, allRelevantIds).catch(() => new Map())
+                : Promise.resolve(new Map()),
+
+              // 6.6. Conversas finalizadas hoje no escopo (para envios, TMR e "Conversando Hoje" reais)
+              closedTodayPromise,
             ]);
+
+            for (const [cid, assessment] of loadedAssessments.entries()) {
+              assessmentsMap.set(cid, assessment);
+            }
 
             const toIso = (val: unknown): string | null => {
               if (!val) return null;
@@ -548,18 +746,38 @@ export const Route = createFileRoute("/api/gestao/live")({
 
             for (const row of extractRows(msgSummaryRes)) {
               msgSummaryMap.set(String(row.conversationId), {
-                hasRealMsg: Boolean(row.hasRealMsg),
-                lastRealSenderType: row.lastRealSenderType ? String(row.lastRealSenderType) : null,
-                lastRealContent: row.lastRealContent !== null && row.lastRealContent !== undefined ? String(row.lastRealContent) : null,
-                lastRealSentAt: toIso(row.lastRealSentAt),
-                lastAnyContent: row.lastAnyContent !== null && row.lastAnyContent !== undefined ? String(row.lastAnyContent) : null,
+                hasCycleRealMsg: Boolean(row.hasCycleRealMsg),
+                hasAnyRealMsg: Boolean(row.hasAnyRealMsg),
+                lastValidMsgId: row.lastValidMsgId ? String(row.lastValidMsgId) : null,
+                lastValidSenderType: row.lastValidSenderType ? String(row.lastValidSenderType) : null,
+                lastValidContent:
+                  row.lastValidContent !== null && row.lastValidContent !== undefined
+                    ? String(row.lastValidContent)
+                    : null,
+                lastValidSentAt: toIso(row.lastValidSentAt),
+                lastValidProvider: row.lastValidProvider ? String(row.lastValidProvider) : null,
+                lastAnyContent:
+                  row.lastAnyContent !== null && row.lastAnyContent !== undefined
+                    ? String(row.lastAnyContent)
+                    : null,
+                lastClientMsgId: row.lastClientMsgId ? String(row.lastClientMsgId) : null,
+                lastClientContent:
+                  row.lastClientContent !== null && row.lastClientContent !== undefined
+                    ? String(row.lastClientContent)
+                    : null,
                 lastClientSentAt: toIso(row.lastClientSentAt),
+                lastClientProvider: row.lastClientProvider ? String(row.lastClientProvider) : null,
                 firstUnansweredClientSentAt: toIso(row.firstUnansweredClientSentAt),
-                failedMessagesCount: Number(row.failedMessagesCount || 0),
+                hasHumanReplyAfterLastClient: Boolean(row.hasHumanReplyAfterLastClient),
+                unresolvedFailedCount48h: Number(row.unresolvedFailedCount48h || 0),
+                lastFailedContent48h:
+                  row.lastFailedContent48h !== null && row.lastFailedContent48h !== undefined
+                    ? String(row.lastFailedContent48h)
+                    : null,
               });
             }
 
-            // Agrupa produtividade de hoje por conversa
+            // Agrupa produtividade de hoje por conversa aberta (com atribuição ao remetente real)
             const pendingClientMsByConv = new Map<string, number | null>();
             for (const row of extractRows(todayMsgsRes)) {
               const cid = String(row.conversationId);
@@ -581,15 +799,113 @@ export const Route = createFileRoute("/api/gestao/live")({
                 }
               } else if (row.senderType === "agent") {
                 if (isMsgToday) {
-                  stats.sentMessagesToday += 1;
-                  if (pendingClientMs !== null && sentDate.getTime() >= pendingClientMs) {
-                    const diffMin = (sentDate.getTime() - pendingClientMs) / 60000;
-                    if (diffMin <= 240) {
+                  const convOwnerId = opConvOwnerMap.get(cid) ?? null;
+                  const matchedSenderOpId = row.senderName
+                    ? opNameToId.get(String(row.senderName).trim().toLowerCase()) ?? null
+                    : null;
+                  const isDifferentAuthor = Boolean(
+                    matchedSenderOpId && convOwnerId && matchedSenderOpId !== convOwnerId
+                  );
+
+                  const diffMin =
+                    pendingClientMs !== null && sentDate.getTime() >= pendingClientMs
+                      ? (sentDate.getTime() - pendingClientMs) / 60000
+                      : null;
+
+                  if (isDifferentAuthor && matchedSenderOpId) {
+                    const authorExtra = ensureOpExtraStats(matchedSenderOpId);
+                    authorExtra.sentMessagesToday += 1;
+                    if (diffMin !== null && diffMin <= 240) {
+                      authorExtra.responseDeltasMinutes.push(diffMin);
+                    }
+                  } else {
+                    stats.sentMessagesToday += 1;
+                    if (diffMin !== null && diffMin <= 240) {
                       stats.responseDeltasMinutes.push(diffMin);
                     }
                   }
                 }
                 pendingClientMsByConv.set(cid, null);
+              }
+            }
+
+            // Processa produtividade de hoje em conversas FINALIZADAS hoje no escopo
+            const scopedClosedToday =
+              gestaoScope.isFiltered || gestaoScope.requestedOperatorId
+                ? closedTodayConvsRaw.filter((c) =>
+                    matchesScopedConversation(gestaoScope, {
+                      operatorId: c.operatorId,
+                      sectorId: c.sectorId,
+                      queueState: c.queueState,
+                      walletOperatorId: c.walletOperatorId,
+                    })
+                  )
+                : closedTodayConvsRaw;
+
+            const closedOwnerByConv = new Map<string, string | null>(
+              scopedClosedToday.map((c) => [c.id, c.operatorId || null])
+            );
+            const closedTodayIds = scopedClosedToday.map((c) => c.id);
+
+            if (closedTodayIds.length > 0) {
+              const closedTodayMsgs = await db
+                .select({
+                  conversationId: messages.conversationId,
+                  senderType: messages.senderType,
+                  senderName: messages.senderName,
+                  sentAt: messages.sentAt,
+                })
+                .from(messages)
+                .where(
+                  and(
+                    eq(messages.tenantId, tenantId),
+                    inArray(messages.conversationId, closedTodayIds),
+                    gte(messages.sentAt, todayLookbackStart),
+                    eq(messages.isInternalNote, false),
+                    ne(messages.status, "failed"),
+                    inArray(messages.senderType, ["client", "agent"])
+                  )
+                )
+                .orderBy(asc(messages.conversationId), asc(messages.sentAt), asc(messages.id))
+                .catch(() => []);
+
+              const pendingClosedClientMs = new Map<string, number | null>();
+              for (const row of closedTodayMsgs) {
+                const cid = String(row.conversationId);
+                const sentDate = row.sentAt instanceof Date ? row.sentAt : new Date(String(row.sentAt));
+                if (Number.isNaN(sentDate.getTime())) continue;
+
+                const isMsgToday = getBrtDateKey(sentDate) === todayBrt;
+                const pendingMs = pendingClosedClientMs.get(cid) ?? null;
+                const convOwnerId = closedOwnerByConv.get(cid) ?? null;
+
+                if (row.senderType === "client") {
+                  if (pendingMs === null) {
+                    pendingClosedClientMs.set(cid, sentDate.getTime());
+                  }
+                  if (isMsgToday && convOwnerId) {
+                    ensureOpExtraStats(convOwnerId).closedActiveConvIds.add(cid);
+                  }
+                } else if (row.senderType === "agent") {
+                  if (isMsgToday) {
+                    const matchedSenderOpId = row.senderName
+                      ? opNameToId.get(String(row.senderName).trim().toLowerCase()) ?? null
+                      : null;
+                    const targetOpId = matchedSenderOpId || convOwnerId;
+                    if (targetOpId) {
+                      const extra = ensureOpExtraStats(targetOpId);
+                      extra.sentMessagesToday += 1;
+                      extra.closedActiveConvIds.add(cid);
+                      if (pendingMs !== null && sentDate.getTime() >= pendingMs) {
+                        const diffMin = (sentDate.getTime() - pendingMs) / 60000;
+                        if (diffMin <= 240) {
+                          extra.responseDeltasMinutes.push(diffMin);
+                        }
+                      }
+                    }
+                  }
+                  pendingClosedClientMs.set(cid, null);
+                }
               }
             }
 
@@ -690,76 +1006,22 @@ export const Route = createFileRoute("/api/gestao/live")({
             }
           }
 
-          // 7. Função helper para montar LiveConversation com classificação real (sem array gigante de mensagens)
+          // 7. Função helper para montar LiveConversation com classificação real (alinhada à Central de Alertas)
           const buildLiveConv = (c: (typeof filteredConvs)[0]) => {
             const ms = msgSummaryMap.get(c.id);
-            const rawLastText = (c.lastMessageText || ms?.lastAnyContent || "").trim();
-            const hasRealInteraction =
-              Boolean(ms?.hasRealMsg) ||
-              (Boolean(rawLastText) && !BOILERPLATE_SYSTEM_RE.test(rawLastText));
+            const evaluated = evaluateLiveConversationState({
+              now,
+              todayBrt,
+              conversation: {
+                queueState: c.queueState,
+                operatorId: c.operatorId || null,
+                lastMessageText: c.lastMessageText || null,
+                lastMessageTime: c.lastMessageTime,
+              },
+              summary: ms,
+              assessment: assessmentsMap.get(c.id) ?? null,
+            });
 
-            let waitingMinutes = 0;
-            let isUnanswered = false;
-
-            if (ms?.lastRealSenderType === "client") {
-              isUnanswered = true;
-              const waitStartIso = ms.firstUnansweredClientSentAt || ms.lastRealSentAt;
-              if (waitStartIso) {
-                const msgTime = new Date(waitStartIso).getTime();
-                if (!Number.isNaN(msgTime)) {
-                  waitingMinutes = Math.max(0, Math.floor((now.getTime() - msgTime) / 60000));
-                }
-              }
-            } else if (c.queueState === "fila" && !c.operatorId) {
-              const refTime = new Date(ms?.lastRealSentAt || c.lastMessageTime).getTime();
-              if (!Number.isNaN(refTime)) {
-                waitingMinutes = Math.max(0, Math.floor((now.getTime() - refTime) / 60000));
-                isUnanswered = true;
-              }
-            }
-
-            // Janela de 24h da Meta baseada na última mensagem do cliente
-            const lastClientMessageAt = ms?.lastClientSentAt ?? null;
-            let metaWindowOpen = false;
-            let metaWindowRemainingMinutes: number | null = null;
-            if (lastClientMessageAt) {
-              const clientMs = new Date(lastClientMessageAt).getTime();
-              const elapsedMs = now.getTime() - clientMs;
-              const windowMs = 24 * 60 * 60 * 1000;
-              if (elapsedMs >= 0 && elapsedMs < windowMs) {
-                metaWindowOpen = true;
-                metaWindowRemainingMinutes = Math.max(
-                  1,
-                  Math.floor((windowMs - elapsedMs) / 60000)
-                );
-              }
-            }
-
-            const effectiveLastTime = ms?.lastRealSentAt
-              ? new Date(ms.lastRealSentAt)
-              : c.lastMessageTime instanceof Date
-              ? c.lastMessageTime
-              : new Date(c.lastMessageTime);
-
-            const isActiveToday =
-              hasRealInteraction &&
-              !Number.isNaN(effectiveLastTime.getTime()) &&
-              getBrtDateKey(effectiveLastTime) === todayBrt;
-
-            let activityCategory: LiveActivityCategory = "dormant";
-            if (!hasRealInteraction) {
-              activityCategory = "awaiting_first_contact";
-            } else if (isUnanswered) {
-              activityCategory = "waiting_reply";
-            } else if (isActiveToday) {
-              activityCategory = "active_today";
-            } else if (now.getTime() - effectiveLastTime.getTime() <= 48 * 3600 * 1000) {
-              activityCategory = "recent_active";
-            } else {
-              activityCategory = "dormant";
-            }
-
-            const failedMessagesCount = ms?.failedMessagesCount ?? 0;
             const taskSummary = tasksByConvMap.get(c.id);
             const opRecord = c.operatorId ? opMap.get(c.operatorId) : null;
             const secRecord = c.sectorId ? sectorMap.get(c.sectorId) : null;
@@ -777,23 +1039,19 @@ export const Route = createFileRoute("/api/gestao/live")({
               queueState: c.queueState,
               sectorId: c.sectorId || null,
               sectorName: secRecord?.name || null,
-              lastMessage:
-                ms?.lastRealContent ||
-                c.lastMessageText ||
-                ms?.lastAnyContent ||
-                "Nenhuma mensagem recente",
+              lastMessage: evaluated.lastMessage,
               lastMessageTime:
                 c.lastMessageTime instanceof Date
                   ? c.lastMessageTime.toISOString()
                   : String(c.lastMessageTime),
-              waitingMinutes,
-              isUnanswered,
-              hasRealInteraction,
-              isActiveToday,
-              activityCategory,
-              lastClientMessageAt,
-              metaWindowOpen,
-              metaWindowRemainingMinutes,
+              waitingMinutes: evaluated.waitingMinutes,
+              isUnanswered: evaluated.isUnanswered,
+              hasRealInteraction: evaluated.hasRealInteraction,
+              isActiveToday: evaluated.isActiveToday,
+              activityCategory: evaluated.activityCategory,
+              lastClientMessageAt: evaluated.lastClientMessageAt,
+              metaWindowOpen: evaluated.metaWindowOpen,
+              metaWindowRemainingMinutes: evaluated.metaWindowRemainingMinutes,
               activeDeal: dealByConvMap.get(c.id) || null,
               linkedPipelineIds: linkedPipelinesByConvMap.get(c.id) ?? [],
               hasOpenDeal: hasOpenDealSet.has(c.id),
@@ -801,9 +1059,10 @@ export const Route = createFileRoute("/api/gestao/live")({
               overdueTasksCount: taskSummary?.overdueCount ?? 0,
               nextTaskTitle: taskSummary?.nextTitle ?? null,
               tasks: taskSummary?.items ?? [],
-              failedMessagesCount,
+              failedMessagesCount: evaluated.failedMessagesCount,
               sentMessagesToday: todayStats?.sentMessagesToday ?? 0,
               responseDeltasMinutes: todayStats?.responseDeltasMinutes ?? [],
+              suppressedByAssessment: evaluated.suppressedByAssessment,
               operatorId: c.operatorId || null,
               operatorName: opRecord?.name || null,
               messages: [],
@@ -896,14 +1155,17 @@ export const Route = createFileRoute("/api/gestao/live")({
             builtConvsInput: ReturnType<typeof buildLiveConv>[]
           ) => {
             const builtConvs = [...builtConvsInput].sort(sortConversationsByPriority);
+            const extraOpStats = shouldIncludeClosedToday ? extraStatsByOpId.get(opId) : undefined;
+            const extraSentMessagesToday = extraOpStats?.sentMessagesToday ?? 0;
+            const extraResponseDeltasToday = extraOpStats?.responseDeltasMinutes ?? [];
+            const closedActiveTodayCount = extraOpStats?.closedActiveConvIds.size ?? 0;
 
             const waitingReplyCount = builtConvs.filter((c) => c.isUnanswered).length;
             const criticalWaitCount = builtConvs.filter(
               (c) => c.isUnanswered && c.waitingMinutes >= 15
             ).length;
-            const activeTodayCount = builtConvs.filter(
-              (c) => c.isActiveToday || c.isUnanswered
-            ).length;
+            const activeTodayCount =
+              builtConvs.filter((c) => c.isActiveToday).length + closedActiveTodayCount;
             const awaitingFirstContactCount = builtConvs.filter(
               (c) => c.activityCategory === "awaiting_first_contact"
             ).length;
@@ -941,13 +1203,13 @@ export const Route = createFileRoute("/api/gestao/live")({
                 c.metaWindowRemainingMinutes <= 120
             ).length;
 
-            const sentMessagesToday = builtConvs.reduce(
-              (acc, c) => acc + (c.sentMessagesToday ?? 0),
-              0
-            );
-            const responseDeltasMinutes = builtConvs.flatMap(
-              (c) => c.responseDeltasMinutes ?? []
-            );
+            const sentMessagesToday =
+              builtConvs.reduce((acc, c) => acc + (c.sentMessagesToday ?? 0), 0) +
+              extraSentMessagesToday;
+            const responseDeltasMinutes = [
+              ...builtConvs.flatMap((c) => c.responseDeltasMinutes ?? []),
+              ...extraResponseDeltasToday,
+            ];
 
             const avgResponseMinutesToday =
               responseDeltasMinutes.length > 0
@@ -971,6 +1233,9 @@ export const Route = createFileRoute("/api/gestao/live")({
               usageSecondsToday: presence.usageSecondsToday,
               sentMessagesToday,
               avgResponseMinutesToday,
+              extraSentMessagesToday,
+              extraResponseDeltasToday,
+              closedActiveTodayCount,
               failedDeliveriesCount,
               expiringWindowCount,
               waitingReplyCount,

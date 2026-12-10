@@ -30,7 +30,7 @@ export interface FilteredLiveDataset {
 export function matchesLiveSector(
   conv: { sectorId?: string | null; operatorId?: string | null },
   sectorIdFilter: string | null | undefined,
-  sectorOperatorIds?: ReadonlySet<string> | null
+  sectorOperatorIds?: ReadonlySet<string> | null,
 ): boolean {
   const normalized = (sectorIdFilter || "").trim();
   if (!normalized) return true;
@@ -51,7 +51,7 @@ export function matchesLiveSector(
  */
 export function matchesLivePipeline(
   conv: Pick<LiveConversation, "activeDeal" | "linkedPipelineIds" | "hasOpenDeal">,
-  pipelineFilter: string | null | undefined
+  pipelineFilter: string | null | undefined,
 ): boolean {
   const normalized = (pipelineFilter || "").trim();
   if (!normalized) return true;
@@ -72,11 +72,8 @@ export function matchesLivePipeline(
  * Resolve busca textual/telefone em cliente, telefone, empresa, negócio ou operador.
  */
 export function matchesLiveSearch(
-  conv: Pick<
-    LiveConversation,
-    "contactName" | "contactPhone" | "accountName" | "activeDeal"
-  >,
-  searchTerm: string | null | undefined
+  conv: Pick<LiveConversation, "contactName" | "contactPhone" | "accountName" | "activeDeal">,
+  searchTerm: string | null | undefined,
 ): boolean {
   const searchLower = (searchTerm || "").toLowerCase().trim();
   if (!searchLower) return true;
@@ -94,24 +91,27 @@ export function matchesLiveSearch(
  */
 export function recomputeOperatorMetrics(
   op: LiveOperator,
-  conversations: LiveConversation[]
+  conversations: LiveConversation[],
+  options?: { includeExtraTodayMetrics?: boolean },
 ): LiveOperator {
+  const includeExtraToday =
+    options?.includeExtraTodayMetrics ?? conversations.length === op.conversations.length;
   const waitingReplyCount = conversations.filter((c) => c.isUnanswered).length;
   const criticalWaitCount = conversations.filter(
-    (c) => c.isUnanswered && c.waitingMinutes >= 15
+    (c) => c.isUnanswered && c.waitingMinutes >= 15,
   ).length;
-  const activeTodayCount = conversations.filter(
-    (c) => c.isActiveToday || c.isUnanswered
-  ).length;
+  const openActiveTodayCount = conversations.filter((c) => c.isActiveToday).length;
+  const activeTodayCount =
+    openActiveTodayCount + (includeExtraToday ? (op.closedActiveTodayCount ?? 0) : 0);
   const awaitingFirstContactCount = conversations.filter(
-    (c) => c.activityCategory === "awaiting_first_contact"
+    (c) => c.activityCategory === "awaiting_first_contact",
   ).length;
   const dormantCount = conversations.filter(
-    (c) => c.activityCategory === "dormant" || c.activityCategory === "recent_active"
+    (c) => c.activityCategory === "dormant" || c.activityCategory === "recent_active",
   ).length;
   const maxWaitMinutes = conversations.reduce(
     (max, c) => (c.isUnanswered && c.waitingMinutes > max ? c.waitingMinutes : max),
-    0
+    0,
   );
 
   const seenDealIds = new Set<string>();
@@ -129,36 +129,43 @@ export function recomputeOperatorMetrics(
   }, 0);
 
   const failedDeliveriesCount = conversations.filter(
-    (c) => (c.failedMessagesCount ?? 0) > 0
+    (c) => (c.failedMessagesCount ?? 0) > 0,
   ).length;
   const expiringWindowCount = conversations.filter(
     (c) =>
       Boolean(c.metaWindowOpen) &&
       typeof c.metaWindowRemainingMinutes === "number" &&
-      c.metaWindowRemainingMinutes <= 120
+      c.metaWindowRemainingMinutes <= 120,
   ).length;
 
-  const hasPerConvSent = conversations.some(
-    (c) => typeof c.sentMessagesToday === "number"
-  );
-  const sentMessagesToday = hasPerConvSent
+  const hasPerConvSent = conversations.some((c) => typeof c.sentMessagesToday === "number");
+  const openSentToday = hasPerConvSent
     ? conversations.reduce((acc, c) => acc + (c.sentMessagesToday ?? 0), 0)
-    : conversations.length === op.conversations.length
-    ? (op.sentMessagesToday ?? 0)
-    : 0;
+    : conversations.length === 0 && includeExtraToday
+      ? 0
+      : conversations.length === op.conversations.length
+        ? (op.sentMessagesToday ?? 0)
+        : 0;
+  const sentMessagesToday =
+    openSentToday +
+    (includeExtraToday && (hasPerConvSent || conversations.length === 0)
+      ? (op.extraSentMessagesToday ?? 0)
+      : 0);
 
-  const hasPerConvDeltas = conversations.some((c) =>
-    Array.isArray(c.responseDeltasMinutes)
-  );
+  const extraDeltas =
+    includeExtraToday && Array.isArray(op.extraResponseDeltasToday)
+      ? op.extraResponseDeltasToday
+      : [];
+  const hasPerConvDeltas = conversations.some((c) => Array.isArray(c.responseDeltasMinutes));
   let avgResponseMinutesToday: number | null;
-  if (hasPerConvDeltas) {
-    const allDeltas = conversations.flatMap((c) => c.responseDeltasMinutes ?? []);
+  if (hasPerConvDeltas || extraDeltas.length > 0) {
+    const allDeltas = [
+      ...conversations.flatMap((c) => c.responseDeltasMinutes ?? []),
+      ...extraDeltas,
+    ];
     avgResponseMinutesToday =
       allDeltas.length > 0
-        ? Math.max(
-            1,
-            Math.round(allDeltas.reduce((a, b) => a + b, 0) / allDeltas.length)
-          )
+        ? Math.max(1, Math.round(allDeltas.reduce((a, b) => a + b, 0) / allDeltas.length))
         : null;
   } else {
     avgResponseMinutesToday =
@@ -190,24 +197,22 @@ export function recomputeOperatorMetrics(
 export function computeLiveSummary(
   operators: LiveOperator[],
   unassigned: LiveConversation[],
-  automation: LiveConversation[]
+  automation: LiveConversation[],
 ): LiveSummary {
   const allOpConvs = operators.flatMap((o) => o.conversations);
   const allLiveConvs = [...allOpConvs, ...unassigned, ...automation];
-  const allUnanswered = [
-    ...allOpConvs.filter((c) => c.isUnanswered),
-    ...unassigned,
-  ];
+  const opUnanswered = allOpConvs.filter((c) => c.isUnanswered);
+  const unassignedWaiting = unassigned.filter((c) => c.isUnanswered);
+  const allUnanswered = [...opUnanswered, ...unassignedWaiting];
 
   const maxWaitMinutes = allUnanswered.reduce(
     (max, c) => (c.waitingMinutes > max ? c.waitingMinutes : max),
-    0
+    0,
   );
   const avgWaitMinutes =
     allUnanswered.length > 0
       ? Math.round(
-          allUnanswered.reduce((acc, c) => acc + c.waitingMinutes, 0) /
-            allUnanswered.length
+          allUnanswered.reduce((acc, c) => acc + c.waitingMinutes, 0) / allUnanswered.length,
         )
       : 0;
 
@@ -216,11 +221,7 @@ export function computeLiveSummary(
   let openDealsInLiveCount = 0;
 
   for (const c of allLiveConvs) {
-    if (
-      c.activeDeal &&
-      c.activeDeal.status === "open" &&
-      !seenDealIds.has(c.activeDeal.id)
-    ) {
+    if (c.activeDeal && c.activeDeal.status === "open" && !seenDealIds.has(c.activeDeal.id)) {
       seenDealIds.add(c.activeDeal.id);
       openDealsInLiveCount += 1;
       if (c.activeDeal.value) {
@@ -229,36 +230,43 @@ export function computeLiveSummary(
     }
   }
 
-  const failedDeliveriesCount = allLiveConvs.filter(
-    (c) => (c.failedMessagesCount ?? 0) > 0
-  ).length;
+  const failedDeliveriesCount = allLiveConvs.filter((c) => (c.failedMessagesCount ?? 0) > 0).length;
   const expiringWindowsCount = allLiveConvs.filter(
     (c) =>
       Boolean(c.metaWindowOpen) &&
       typeof c.metaWindowRemainingMinutes === "number" &&
-      c.metaWindowRemainingMinutes <= 120
+      c.metaWindowRemainingMinutes <= 120,
   ).length;
   const overdueTasksConversationsCount = allLiveConvs.filter(
-    (c) => (c.overdueTasksCount ?? 0) > 0
+    (c) => (c.overdueTasksCount ?? 0) > 0,
   ).length;
   const totalSentMessagesToday = operators.reduce(
     (acc, op) => acc + (op.sentMessagesToday ?? 0),
-    0
+    0,
+  );
+  const activeTodayCount = operators.reduce(
+    (acc, op) =>
+      acc +
+      (typeof op.activeTodayCount === "number"
+        ? op.activeTodayCount
+        : op.conversations.filter((c) => c.isActiveToday).length),
+    0,
   );
 
   return {
     totalOperators: operators.length,
     onlineOperators: operators.filter((o) => o.isOnline).length,
     unassignedQueueCount: unassigned.length,
+    unassignedWaitingCount: unassignedWaiting.length,
     automationCount: automation.length,
-    waitingReplyCount: allOpConvs.filter((c) => c.isUnanswered).length,
+    waitingReplyCount: opUnanswered.length,
     criticalWaitCount: allUnanswered.filter((c) => c.waitingMinutes >= 15).length,
-    activeTodayCount: allOpConvs.filter((c) => c.isActiveToday || c.isUnanswered).length,
-    awaitingFirstContactCount: allOpConvs.filter(
-      (c) => c.activityCategory === "awaiting_first_contact"
+    activeTodayCount,
+    awaitingFirstContactCount: [...allOpConvs, ...unassigned].filter(
+      (c) => c.activityCategory === "awaiting_first_contact",
     ).length,
     dormantCount: allOpConvs.filter(
-      (c) => c.activityCategory === "dormant" || c.activityCategory === "recent_active"
+      (c) => c.activityCategory === "dormant" || c.activityCategory === "recent_active",
     ).length,
     maxWaitMinutes,
     avgWaitMinutes,
@@ -279,7 +287,7 @@ export function computeLiveSummary(
  */
 export function filterLiveDataset(
   liveData: LiveData | null,
-  criteria: LiveFilterCriteria
+  criteria: LiveFilterCriteria,
 ): FilteredLiveDataset {
   const opIdFilter = (criteria.opIdFilter || "").trim();
   const sectorIdFilter = (criteria.sectorIdFilter || "").trim();
@@ -330,7 +338,11 @@ export function filterLiveDataset(
       continue;
     }
 
-    filteredOperators.push(recomputeOperatorMetrics(op, filteredConvs));
+    filteredOperators.push(
+      recomputeOperatorMetrics(op, filteredConvs, {
+        includeExtraTodayMetrics: !hasRestrictiveConvFilter && !sectorIdFilter,
+      }),
+    );
   }
 
   filteredOperators.sort((a, b) => {
@@ -347,19 +359,11 @@ export function filterLiveDataset(
   });
 
   // Quando um operador específico está selecionado, fila sem consultor e triagem IA NÃO pertencem a ele
-  const filteredUnassigned = opIdFilter
-    ? []
-    : (liveData.unassigned ?? []).filter(convMatchesAll);
+  const filteredUnassigned = opIdFilter ? [] : (liveData.unassigned ?? []).filter(convMatchesAll);
 
-  const filteredAutomation = opIdFilter
-    ? []
-    : (liveData.automation ?? []).filter(convMatchesAll);
+  const filteredAutomation = opIdFilter ? [] : (liveData.automation ?? []).filter(convMatchesAll);
 
-  const summary = computeLiveSummary(
-    filteredOperators,
-    filteredUnassigned,
-    filteredAutomation
-  );
+  const summary = computeLiveSummary(filteredOperators, filteredUnassigned, filteredAutomation);
 
   return {
     operators: filteredOperators,

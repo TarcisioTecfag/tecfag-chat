@@ -53,8 +53,7 @@ const corsHeaders = {
 
 const DAY_NAMES_PT = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 
-const BOILERPLATE_SYSTEM_RE =
-  /^(Contato criado\.?|Contato criado\.\s*Aguardando captura do atendimento\.?|Atendimento iniciado\.?|Conversa iniciada\.?|Aguardando captura do atendimento\.?)$/i;
+import { BOILERPLATE_SYSTEM_RE } from "../../../lib/monitor/live-evaluator";
 
 const BRT_OFFSET_MS = 3 * 60 * 60 * 1000;
 

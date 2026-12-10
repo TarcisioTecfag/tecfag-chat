@@ -786,11 +786,29 @@ export const Route = createFileRoute("/api/operators")({
                 )
               );
 
-            // 3. Conversas vão para a fila geral
+            // 3. Apenas conversas NÃO finalizadas vão para a fila geral (nunca ressuscitar finalizados)
             await db
               .update(conversations)
               .set({ operatorId: null, queueState: "fila", updatedAt: new Date() })
-              .where(and(eq(conversations.operatorId as any, id), eq(conversations.tenantId, tenantId)));
+              .where(
+                and(
+                  eq(conversations.operatorId as any, id),
+                  eq(conversations.tenantId, tenantId),
+                  ne(conversations.queueState, "finalizados")
+                )
+              );
+
+            // 3b. Conversas já finalizadas apenas desvinculam o operador deletado preservando 'finalizados'
+            await db
+              .update(conversations)
+              .set({ operatorId: null, updatedAt: new Date() })
+              .where(
+                and(
+                  eq(conversations.operatorId as any, id),
+                  eq(conversations.tenantId, tenantId),
+                  eq(conversations.queueState, "finalizados")
+                )
+              );
 
             // 4. Atividades / Tarefas perdem o responsável
             await db
