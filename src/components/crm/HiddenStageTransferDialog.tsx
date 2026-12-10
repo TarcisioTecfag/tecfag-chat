@@ -17,6 +17,11 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { sortAlphabeticallyByName } from "@/lib/operator-initial-navigation";
+import { ManualTransferReasonFields } from "./ManualTransferReasonFields";
+import {
+  validateManualTransferReason,
+  type ManualTransferReasonCode,
+} from "@/lib/crm/manual-transfer-reason";
 
 export interface HiddenTransferOperatorOption {
   id: string;
@@ -34,11 +39,17 @@ interface HiddenStageTransferDialogProps {
   targetStageName: string;
   /** Se true, o operador atual é o responsável pelo card e é obrigado a escolher outro responsável */
   requiresReassignment: boolean;
+  /** Se true, exige motivo estruturado + complemento ao reatribuir responsável (R5) */
+  requireTransferReason?: boolean;
   currentOperatorId?: string | null;
   operators: HiddenTransferOperatorOption[];
   isSubmitting?: boolean;
   loading?: boolean;
-  onConfirm: (payload: { newOperatorId?: string }) => void;
+  onConfirm: (payload: {
+    newOperatorId?: string;
+    transferReasonCode?: ManualTransferReasonCode;
+    transferReasonText?: string;
+  }) => void;
 }
 
 export const HiddenStageTransferDialog: React.FC<HiddenStageTransferDialogProps> = ({
@@ -50,6 +61,7 @@ export const HiddenStageTransferDialog: React.FC<HiddenStageTransferDialogProps>
   targetPipelineName,
   targetStageName,
   requiresReassignment,
+  requireTransferReason = false,
   currentOperatorId,
   operators,
   isSubmitting = false,
@@ -63,6 +75,8 @@ export const HiddenStageTransferDialog: React.FC<HiddenStageTransferDialogProps>
     if (!next) onCancel?.();
   };
   const [selectedOperatorId, setSelectedOperatorId] = useState<string>("");
+  const [transferReasonCode, setTransferReasonCode] = useState<string>("");
+  const [transferReasonText, setTransferReasonText] = useState<string>("");
 
   const eligibleOperators = sortAlphabeticallyByName(
     operators.filter((op) => !currentOperatorId || op.id !== currentOperatorId),
@@ -71,10 +85,22 @@ export const HiddenStageTransferDialog: React.FC<HiddenStageTransferDialogProps>
   useEffect(() => {
     if (resolvedOpen) {
       setSelectedOperatorId("");
+      setTransferReasonCode("");
+      setTransferReasonText("");
     }
   }, [resolvedOpen]);
 
-  const canConfirm = !requiresReassignment || Boolean(selectedOperatorId.trim());
+  const reasonRequiredHere = Boolean(requireTransferReason && requiresReassignment);
+  const reasonCheck = reasonRequiredHere
+    ? validateManualTransferReason({
+        reasonCode: transferReasonCode,
+        reasonText: transferReasonText,
+      })
+    : null;
+
+  const canConfirm =
+    (!requiresReassignment || Boolean(selectedOperatorId.trim())) &&
+    (!reasonRequiredHere || Boolean(reasonCheck?.ok));
 
   const handleConfirm = () => {
     if (!canConfirm || resolvedLoading) return;
@@ -82,6 +108,12 @@ export const HiddenStageTransferDialog: React.FC<HiddenStageTransferDialogProps>
       newOperatorId: requiresReassignment
         ? selectedOperatorId
         : selectedOperatorId || undefined,
+      ...(reasonCheck?.ok
+        ? {
+            transferReasonCode: reasonCheck.value.reasonCode,
+            transferReasonText: reasonCheck.value.reasonText,
+          }
+        : {}),
     });
   };
 
@@ -151,6 +183,19 @@ export const HiddenStageTransferDialog: React.FC<HiddenStageTransferDialogProps>
                   </SelectContent>
                 </Select>
               </div>
+
+              {reasonRequiredHere && (
+                <div className="pt-1">
+                  <ManualTransferReasonFields
+                    reasonCode={transferReasonCode}
+                    reasonText={transferReasonText}
+                    onReasonCodeChange={setTransferReasonCode}
+                    onReasonTextChange={setTransferReasonText}
+                    disabled={resolvedLoading}
+                    compact
+                  />
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -160,19 +205,19 @@ export const HiddenStageTransferDialog: React.FC<HiddenStageTransferDialogProps>
             type="button"
             variant="outline"
             size="sm"
-            disabled={isSubmitting}
-            onClick={() => onOpenChange(false)}
+            disabled={resolvedLoading}
+            onClick={() => handleOpenChange(false)}
           >
             Cancelar
           </Button>
           <Button
             type="button"
             size="sm"
-            disabled={!canConfirm || isSubmitting}
+            disabled={!canConfirm || resolvedLoading}
             onClick={handleConfirm}
             className="bg-amber-600 hover:bg-amber-700 text-white"
           >
-            {isSubmitting ? "Transferindo..." : "Confirmar e Transferir"}
+            {resolvedLoading ? "Transferindo..." : "Confirmar e Transferir"}
           </Button>
         </DialogFooter>
       </DialogContent>

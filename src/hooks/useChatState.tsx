@@ -295,6 +295,7 @@ type ChatContextType = {
     sectorName: string | null,
     targetOperatorId: string,
     dealSelection?: { dealId: string; expectedVersion: number },
+    transferReason?: import("@/lib/crm/manual-transfer-reason").ManualTransferReasonPayload,
   ) => Promise<boolean>;
   finishChat: (id: string) => void;
   logSystemEvent: (chatId: string, eventText: string) => Promise<void>;
@@ -311,6 +312,7 @@ type ChatContextType = {
     contactId: string,
     walletOperatorId: string | null,
     targetOperatorId?: string | null,
+    transferReason?: import("@/lib/crm/manual-transfer-reason").ManualTransferReasonPayload,
   ) => Promise<void>;
   createContact: (
     name: string,
@@ -4405,6 +4407,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     sectorName: string | null,
     targetOperatorId: string,
     dealSelection?: { dealId: string; expectedVersion: number },
+    transferReason?: import("@/lib/crm/manual-transfer-reason").ManualTransferReasonPayload,
   ): Promise<boolean> => {
     const previousState = conversationsRef.current.find((c) => c.id === id);
     const targetOp = targetOperatorId ? operators.find((op) => op.id === targetOperatorId) : null;
@@ -4443,6 +4446,12 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           ...(sectorId !== undefined ? { sectorId } : {}),
           systemMessageText: textLog,
           isTransfer: true,
+          ...(transferReason
+            ? {
+                transferReasonCode: transferReason.reasonCode,
+                transferReasonText: transferReason.reasonText,
+              }
+            : {}),
           expectedContextVersion: dealSelection?.expectedVersion ?? dealContext.version,
           nextDealId: dealSelection?.dealId,
           expectedVersion: previousState?.version ?? 1,
@@ -4940,6 +4949,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     contactId: string,
     walletOperatorId: string | null,
     targetOperatorId?: string | null,
+    transferReason?: import("@/lib/crm/manual-transfer-reason").ManualTransferReasonPayload,
   ) => {
     // 1. Identifica a conversa ativa do contato (não finalizada) antes de alterar o estado
     const activeConversation = conversations.find(
@@ -5047,6 +5057,12 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             operatorId: targetOperatorId,
             systemMessageText: logText,
             isTransfer: true,
+            ...(transferReason
+              ? {
+                  transferReasonCode: transferReason.reasonCode,
+                  transferReasonText: transferReason.reasonText,
+                }
+              : {}),
             expectedVersion: activeConversation.version ?? 1,
           }),
         });

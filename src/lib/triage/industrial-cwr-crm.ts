@@ -621,6 +621,11 @@ export interface MoveDealOnSdrApprovalParams {
   machineOfInterest?: string | null;
   approvedByOperatorId: string | null;
   approvedByOperatorName: string;
+  divergenceReasonCode?: string | null;
+  divergenceReasonLabel?: string | null;
+  divergenceNote?: string | null;
+  formattedDivergenceReason?: string | null;
+  divergedFields?: string[] | null;
 }
 
 export interface MoveDealOnSdrApprovalResult {
@@ -805,6 +810,33 @@ export async function moveDealOnSdrApproval(
 
     if (!created.success || !created.dealId) {
       throw new Error(created.error || "Não foi possível criar a negociação no funil de destino.");
+    }
+
+    if (params.formattedDivergenceReason || params.divergenceNote) {
+      await tx.insert(crmDealEvents).values({
+        id: `ev-appr-op-${Date.now()}-${crypto.randomUUID().slice(0, 6)}`,
+        tenantId,
+        dealId: created.dealId,
+        eventType: "operator_changed",
+        operatorId: approvedByOperatorId,
+        metadata: {
+          origin: "sdr_human_approval",
+          actorName: approvedByOperatorName,
+          fromOperatorId: null,
+          toOperatorId: targetOperatorId,
+          toOperatorName: targetOperatorName,
+          approvedByOperatorName,
+          conversationId,
+          ...(params.divergenceReasonCode ? { divergenceReasonCode: params.divergenceReasonCode } : {}),
+          ...(params.divergenceReasonLabel ? { divergenceReasonLabel: params.divergenceReasonLabel } : {}),
+          ...(params.divergenceNote ? { divergenceNote: params.divergenceNote } : {}),
+          ...(params.formattedDivergenceReason ? { reason: params.formattedDivergenceReason } : {}),
+          ...(Array.isArray(params.divergedFields) && params.divergedFields.length > 0
+            ? { divergedFields: params.divergedFields }
+            : {}),
+        },
+        createdAt: now,
+      });
     }
 
     return {
@@ -992,6 +1024,7 @@ export async function moveDealOnSdrApproval(
       operatorId: approvedByOperatorId,
       metadata: {
         origin: "sdr_human_approval",
+        actorName: approvedByOperatorName,
         fromPipelineId,
         toPipelineId: targetPipelineId,
         targetFunnel,
@@ -1000,12 +1033,19 @@ export async function moveDealOnSdrApproval(
         allocatedOperatorId: targetOperatorId,
         allocatedOperatorName: targetOperatorName,
         conversationId,
+        ...(params.divergenceReasonCode ? { divergenceReasonCode: params.divergenceReasonCode } : {}),
+        ...(params.divergenceReasonLabel ? { divergenceReasonLabel: params.divergenceReasonLabel } : {}),
+        ...(params.divergenceNote ? { divergenceNote: params.divergenceNote } : {}),
+        ...(params.formattedDivergenceReason ? { reason: params.formattedDivergenceReason } : {}),
+        ...(Array.isArray(params.divergedFields) && params.divergedFields.length > 0
+          ? { divergedFields: params.divergedFields }
+          : {}),
       },
       createdAt: now,
     });
   }
 
-  if (fromOperatorId !== targetOperatorId) {
+  if (fromOperatorId !== targetOperatorId || params.formattedDivergenceReason) {
     await tx.insert(crmDealEvents).values({
       id: `ev-appr-op-${Date.now()}-${crypto.randomUUID().slice(0, 6)}`,
       tenantId,
@@ -1014,11 +1054,19 @@ export async function moveDealOnSdrApproval(
       operatorId: approvedByOperatorId,
       metadata: {
         origin: "sdr_human_approval",
+        actorName: approvedByOperatorName,
         fromOperatorId,
         toOperatorId: targetOperatorId,
         toOperatorName: targetOperatorName,
         approvedByOperatorName,
         conversationId,
+        ...(params.divergenceReasonCode ? { divergenceReasonCode: params.divergenceReasonCode } : {}),
+        ...(params.divergenceReasonLabel ? { divergenceReasonLabel: params.divergenceReasonLabel } : {}),
+        ...(params.divergenceNote ? { divergenceNote: params.divergenceNote } : {}),
+        ...(params.formattedDivergenceReason ? { reason: params.formattedDivergenceReason } : {}),
+        ...(Array.isArray(params.divergedFields) && params.divergedFields.length > 0
+          ? { divergedFields: params.divergedFields }
+          : {}),
       },
       createdAt: now,
     });
@@ -1032,6 +1080,11 @@ export async function moveDealOnSdrApproval(
   const noteBody = [
     `Triagem realizada por ${persona.name} (IA) e aprovada por ${approvedByOperatorName}.`,
     `Destino aprovado: ${targetFunnel} • Responsável: ${targetOperatorName}`,
+    ...(params.formattedDivergenceReason
+      ? [`Justificativa de divergência SDR: ${params.formattedDivergenceReason}`]
+      : params.divergenceNote
+        ? [`Observação SDR: ${params.divergenceNote}`]
+        : []),
     ...(filledLines.length > 0 ? ["", "Dados coletados:", ...filledLines] : []),
   ].join("\n");
 

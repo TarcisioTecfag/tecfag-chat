@@ -5,6 +5,11 @@ import { getAllowedPipelineIds, requireCrmPermission } from "../../../../lib/rba
 import { crmService, handleCrmError } from "../../../../lib/crm/crm-service";
 import { db } from "../../../../db";
 import { crmActionHistory } from "../../../../db/schema";
+import {
+  extractAuditClientIp,
+  inferHttpSourceChannel,
+  runWithAuditContext,
+} from "../../../../lib/audit/audit-context";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -96,27 +101,62 @@ export const Route = createFileRoute("/api/crm/deals/bulk")({
             );
           }
 
-          const result = await crmService.bulkUpdateDeals(tenantId, session.operator.id, {
-            dealIds: body.dealIds || [],
-            allFiltered: body.allFiltered,
-            filterParams: body.filterParams,
-            stageId: body.stageId,
-            pipelineId: body.pipelineId,
-            operatorId: body.operatorId,
-            status: body.status,
-            lossReason: body.lossReason,
-            rating: body.rating,
-            campaign: body.campaign,
-            source: body.source,
-            productId: body.productId,
-            action: body.action,
-            deleteConversationIds: Array.isArray(body.deleteConversationIds) ? body.deleteConversationIds : undefined,
-            deleteContactIds: Array.isArray(body.deleteContactIds) ? body.deleteContactIds : undefined,
-            excludedDealIds: Array.isArray(body.excludedDealIds) ? body.excludedDealIds : undefined,
-            onlyWithoutConversations: typeof body.onlyWithoutConversations === "boolean" ? body.onlyWithoutConversations : undefined,
-            taskData: body.taskData,
-            authorizedPipelineIds,
-          }, session.operator.name, session.operator.role !== "admin" && !session.permissions?.crm?.canViewAllDeals ? session.operator.id : undefined);
+          const result = await runWithAuditContext(
+            {
+              actorType: "human",
+              sourceChannel: inferHttpSourceChannel(request),
+              actorOperatorId: session.operator.id,
+              actorName: session.operator.name,
+              clientIp: extractAuditClientIp(request),
+            },
+            () =>
+              crmService.bulkUpdateDeals(
+                tenantId,
+                session.operator.id,
+                {
+                  dealIds: body.dealIds || [],
+                  allFiltered: body.allFiltered,
+                  filterParams: body.filterParams,
+                  stageId: body.stageId,
+                  pipelineId: body.pipelineId,
+                  operatorId: body.operatorId,
+                  status: body.status,
+                  lossReason: body.lossReason,
+                  rating: body.rating,
+                  campaign: body.campaign,
+                  source: body.source,
+                  productId: body.productId,
+                  action: body.action,
+                  deleteConversationIds: Array.isArray(body.deleteConversationIds)
+                    ? body.deleteConversationIds
+                    : undefined,
+                  deleteContactIds: Array.isArray(body.deleteContactIds)
+                    ? body.deleteContactIds
+                    : undefined,
+                  excludedDealIds: Array.isArray(body.excludedDealIds)
+                    ? body.excludedDealIds
+                    : undefined,
+                  onlyWithoutConversations:
+                    typeof body.onlyWithoutConversations === "boolean"
+                      ? body.onlyWithoutConversations
+                      : undefined,
+                  taskData: body.taskData,
+                  authorizedPipelineIds,
+                  transferReasonCode:
+                    typeof body.transferReasonCode === "string"
+                      ? body.transferReasonCode
+                      : undefined,
+                  transferReasonText:
+                    typeof body.transferReasonText === "string"
+                      ? body.transferReasonText
+                      : undefined,
+                },
+                session.operator.name,
+                session.operator.role !== "admin" && !session.permissions?.crm?.canViewAllDeals
+                  ? session.operator.id
+                  : undefined,
+              ),
+          );
 
           return new Response(JSON.stringify(result), {
             status: 200,

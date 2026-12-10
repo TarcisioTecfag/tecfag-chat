@@ -23,6 +23,8 @@ import { isPersonalPendingQueueEnabled } from "@/lib/chat-pending-queue";
 import { MultiTenantAccessPanel } from "./MultiTenantAccessPanel";
 import { MetaTemplatesManager } from "./MetaTemplatesManager";
 import { getAiPersona } from "@/lib/ai-persona";
+import { isManualTransferReasonRequired } from "@/lib/crm/manual-transfer-reason";
+import { DealOwnerTransferDialog } from "@/components/crm/DealOwnerTransferDialog";
 import { compressAvatarFile } from "@/lib/avatar-image";
 import { usePermissions } from "@/hooks/usePermissions";
 import { buildAppRoutePath, getInitialTabFromUrl, useSyncModuleTabWithUrl } from "@/lib/app-routes";
@@ -39,6 +41,7 @@ interface OperatorWalletCardProps {
 
 function OperatorWalletCard({ op }: OperatorWalletCardProps) {
   const {
+    tenant,
     conversations,
     operators,
     updateContactWallet,
@@ -55,6 +58,11 @@ function OperatorWalletCard({ op }: OperatorWalletCardProps) {
 
   // Modal de transferência de carteira (portal)
   const [transferTarget, setTransferTarget] = useState<any | null>(null);
+  const [pendingWalletReasonTarget, setPendingWalletReasonTarget] = useState<{
+    client: any;
+    targetOp: Operator;
+  } | null>(null);
+  const [savingWalletTransfer, setSavingWalletTransfer] = useState(false);
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -119,6 +127,10 @@ function OperatorWalletCard({ op }: OperatorWalletCardProps) {
   // Confirma a transferência de carteira (e atendimento ativo) para outro operador
   const handleConfirmTransfer = async (client: any, targetOp: Operator) => {
     setTransferTarget(null);
+    if (isManualTransferReasonRequired(tenant)) {
+      setPendingWalletReasonTarget({ client, targetOp });
+      return;
+    }
     const contactId = client.contactId || client.id;
     await updateContactWallet(contactId, targetOp.id, targetOp.id);
     toast.success(`${client.name} transferido(a) para a carteira de ${targetOp.name}.`);
@@ -354,6 +366,41 @@ function OperatorWalletCard({ op }: OperatorWalletCardProps) {
           </div>,
           document.body
         )}
+
+      {/* Modal R5: Motivo obrigatório ao transferir carteira/atendimento */}
+      {pendingWalletReasonTarget && (
+        <DealOwnerTransferDialog
+          open={true}
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen && !savingWalletTransfer) setPendingWalletReasonTarget(null);
+          }}
+          title="Transferir Carteira e Atendimento"
+          itemLabel={pendingWalletReasonTarget.client?.name || "Cliente"}
+          fromOperatorName={op.name}
+          toOperatorName={pendingWalletReasonTarget.targetOp.name}
+          submitting={savingWalletTransfer}
+          onConfirm={async ({ transferReasonCode, transferReasonText }) => {
+            setSavingWalletTransfer(true);
+            try {
+              const contactId =
+                pendingWalletReasonTarget.client.contactId ||
+                pendingWalletReasonTarget.client.id;
+              await updateContactWallet(
+                contactId,
+                pendingWalletReasonTarget.targetOp.id,
+                pendingWalletReasonTarget.targetOp.id,
+                { reasonCode: transferReasonCode, reasonText: transferReasonText },
+              );
+              toast.success(
+                `${pendingWalletReasonTarget.client.name} transferido(a) para a carteira de ${pendingWalletReasonTarget.targetOp.name}.`,
+              );
+              setPendingWalletReasonTarget(null);
+            } finally {
+              setSavingWalletTransfer(false);
+            }
+          }}
+        />
+      )}
     </>
   );
 }

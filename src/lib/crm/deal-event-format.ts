@@ -183,17 +183,38 @@ export function formatDealEvent(
       };
     }
 
-    case "owner_changed": {
+    case "owner_changed":
+    case "operator_changed": {
       const toOp =
-        text(meta.toOperatorName) || operator(meta.toOperatorId) || "Sem responsável";
+        text(meta.toOperatorName) ||
+        text(meta.operatorName) ||
+        operator(meta.toOperatorId || meta.operatorId) ||
+        "Sem responsável";
       const fromOp =
-        text(meta.fromOperatorName) || operator(meta.fromOperatorId) || "Sem responsável";
+        text(meta.fromOperatorName) ||
+        operator(meta.fromOperatorId) ||
+        "Sem responsável";
+      const actorName = text(meta.actorName);
+      const transferReason =
+        text(meta.transferReason) ||
+        text(meta.divergenceReason) ||
+        text(meta.reason);
+      const hasPreviousOwner = Boolean(
+        text(meta.fromOperatorName) ||
+          text(meta.fromOperatorId) ||
+          event.eventType === "owner_changed",
+      );
+      const descParts = [
+        hasPreviousOwner ? `Antes: ${fromOp}` : null,
+        actorName && actorName !== "Sistema" ? `Por: ${actorName}` : null,
+        transferReason ? `Motivo: ${transferReason}` : null,
+      ].filter(Boolean);
       return {
         title:
           toOp === "Sem responsável"
             ? "Responsável removido da negociação"
             : `Responsável alterado para ${toOp}`,
-        description: `Antes: ${fromOp}`,
+        description: descParts.join(" · ") || null,
       };
     }
 
@@ -275,9 +296,14 @@ export function formatDealEvent(
       const previous =
         text(meta.fromStageName) ||
         stage(meta.fromStageId || meta.oldStageId || event.fromStageId);
+      const divergenceReason = text(meta.divergenceReason);
+      const descParts = [
+        previous ? `Etapa anterior: ${previous}` : null,
+        divergenceReason ? `Motivo: ${divergenceReason}` : null,
+      ].filter(Boolean);
       return {
         title: next ? `Etapa alterada para ${next}` : "Etapa da negociação alterada",
-        description: previous ? `Etapa anterior: ${previous}` : null,
+        description: descParts.join(" · ") || null,
       };
     }
 
@@ -336,6 +362,13 @@ export function formatDealEvent(
     }
 
     case "bulk_updated": {
+      const fromOp =
+        text(meta.previousOperatorName) || operator(meta.previousOperatorId);
+      const toOp =
+        text(meta.newOperatorName) || operator(meta.newOperatorId);
+      const actorName = text(meta.actorName);
+      const transferReason =
+        text(meta.transferReason) || text(meta.reason);
       const changes = [
         stage(meta.previousStageId) &&
         stage(meta.newStageId) &&
@@ -347,9 +380,13 @@ export function formatDealEvent(
         statusLabel(meta.newStatus)
           ? `Status: ${statusLabel(meta.previousStatus)} → ${statusLabel(meta.newStatus)}`
           : null,
-        meta.previousOperatorId !== meta.newOperatorId && operator(meta.newOperatorId)
-          ? `Responsável: ${operator(meta.newOperatorId)}`
+        meta.previousOperatorId !== meta.newOperatorId && toOp
+          ? fromOp
+            ? `Responsável: ${fromOp} → ${toOp}`
+            : `Responsável: ${toOp}`
           : null,
+        actorName && actorName !== "Sistema" ? `Por: ${actorName}` : null,
+        transferReason ? `Motivo: ${transferReason}` : null,
       ].filter(Boolean);
       return {
         title: "Negociação atualizada em lote",

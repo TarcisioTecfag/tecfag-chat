@@ -13,6 +13,9 @@ import {
 import { getAiPersona } from "../ai-persona";
 import { SessionManager } from "../baileys/session-manager";
 import {
+  APPROVAL_DIVERGENCE_REASONS,
+} from "../triage/industrial-approval-governance";
+import {
   approveIndustrialTriage,
   completeIndustrialTriageWithoutTransfer,
   loadIndustrialApprovalOptions,
@@ -136,10 +139,25 @@ export const MCP_SDR_ORCHESTRATOR_TOOLS: McpToolDefinition[] = [
           description:
             "Quando true (padrão), envia a confirmação oficial de encaminhamento ao cliente no canal (com aviso de fora do expediente se aplicável).",
         },
+        divergenceReasonCode: {
+          type: "string",
+          enum: APPROVAL_DIVERGENCE_REASONS.map((r) => r.code),
+          description:
+            "Código do motivo pronto de divergência (OBRIGATÓRIO junto com 'note' sempre que divergir da sugestão do Fagner em setor, operador ou linha comercial).",
+        },
         note: {
           type: "string",
           description:
-            "Observação/justificativa do Orquestrador SDR gravada na auditoria e nota interna do chat (ex: motivo de correção de setor/vendedor).",
+            "Texto complementar da justificativa (OBRIGATÓRIO junto com 'divergenceReasonCode', mín. 5 chars, sempre que divergir da sugestão do Fagner). Gravado na auditoria, card CRM e nota interna.",
+        },
+        semiPersonnalite: {
+          type: "string",
+          description:
+            "Opcional: reclassificação explícita do campo SEMI - PERSONNALITÉ ('Semi', 'Personnalité', 'Ambos' ou 'Não se aplica / Indefinido'). Necessária antes de redirecionar um lead Semi para Personnalité ou vice-versa.",
+        },
+        machineOfInterest: {
+          type: "string",
+          description: "Opcional: atualização explícita do campo MÁQUINA DE INTERESSE.",
         },
         actorOperatorId: {
           type: "string",
@@ -483,6 +501,8 @@ export async function executeSdrOrchestratorMcpTool(
         actor,
       );
 
+      const divergenceReasonCode =
+        asTrimmedString(args.divergenceReasonCode) || asTrimmedString(args.reasonCode) || null;
       const note = asTrimmedString(args.note) || null;
       const result = await approveIndustrialTriage(db, tenantId, approvalActor, {
         conversationId,
@@ -492,7 +512,24 @@ export async function executeSdrOrchestratorMcpTool(
         stageId,
         targetFunnel,
         sendClientConfirmation: args.sendClientConfirmation !== false,
+        divergenceReasonCode,
         note,
+        ...("semiPersonnalite" in args
+          ? {
+              semiPersonnalite:
+                args.semiPersonnalite === null
+                  ? null
+                  : asTrimmedString(args.semiPersonnalite) || null,
+            }
+          : {}),
+        ...("machineOfInterest" in args
+          ? {
+              machineOfInterest:
+                args.machineOfInterest === null
+                  ? null
+                  : asTrimmedString(args.machineOfInterest) || null,
+            }
+          : {}),
       });
 
       return {

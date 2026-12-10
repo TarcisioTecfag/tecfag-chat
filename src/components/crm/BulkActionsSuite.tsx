@@ -34,6 +34,9 @@ import {
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { toast } from "sonner";
 import { SystemTooltip } from "@/components/ui/tooltip";
+import { useChat } from "@/hooks/useChatState";
+import { isManualTransferReasonRequired } from "@/lib/crm/manual-transfer-reason";
+import { DealOwnerTransferDialog } from "./DealOwnerTransferDialog";
 import { CatalogSelect } from "./CatalogSelect";
 import {
   filterAndGroupCatalogProducts,
@@ -131,6 +134,11 @@ export function BulkActionsSuite({
   onSuccess,
 }: BulkActionsSuiteProps) {
   const [loading, setLoading] = useState(false);
+  const { tenant } = useChat();
+  const [pendingBulkTransfer, setPendingBulkTransfer] = useState<{
+    opId: string;
+    opName: string;
+  } | null>(null);
 
   // Contagem efetiva
   const effectiveCount = isAllFilterSelected ? total : selectedIds.size;
@@ -288,6 +296,11 @@ export function BulkActionsSuite({
 
   // 1. AÇÃO: Transferir Operador
   const handleExecuteTransfer = async (opId: string, opName: string) => {
+    if (isManualTransferReasonRequired(tenant)) {
+      setTransferOpen(false);
+      setPendingBulkTransfer({ opId, opName });
+      return;
+    }
     const ok = await executeBulkRequest(
       { operatorId: opId },
       `Negociações transferidas para ${opName} com sucesso!`
@@ -2891,6 +2904,33 @@ export function BulkActionsSuite({
           </div>
         </SheetContent>
       </Sheet>
+
+      {/* Modal R5: Motivo obrigatório em transferências em lote */}
+      {pendingBulkTransfer && (
+        <DealOwnerTransferDialog
+          open={true}
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen && !loading) setPendingBulkTransfer(null);
+          }}
+          title="Transferir Negociações em Lote"
+          itemLabel={`${effectiveCount} negociação(ões) selecionada(s)`}
+          toOperatorName={pendingBulkTransfer.opName}
+          submitting={loading}
+          onConfirm={async ({ transferReasonCode, transferReasonText }) => {
+            const ok = await executeBulkRequest(
+              {
+                operatorId: pendingBulkTransfer.opId,
+                transferReasonCode,
+                transferReasonText,
+              },
+              `Negociações transferidas para ${pendingBulkTransfer.opName} com sucesso!`,
+            );
+            if (ok) {
+              setPendingBulkTransfer(null);
+            }
+          }}
+        />
+      )}
     </>
   );
 }

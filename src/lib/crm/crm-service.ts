@@ -50,6 +50,11 @@ import {
 import { ensureAuditOriginSchema } from "../audit/audit-schema";
 import { normalizeLossReasonInput, resolveRequiredLossReason } from "./loss-reason-policy";
 import {
+  isManualTransferReasonRequired,
+  validateManualTransferReason,
+  type ValidatedManualTransferReason,
+} from "./manual-transfer-reason";
+import {
   computeInitialSlaDueAt,
   computeSlaTransitionPatch,
   isRetentionOutcome,
@@ -5878,6 +5883,10 @@ export class CrmService {
       csatComment?: string | null;
       expectedVersion?: number;
       customFields?: CustomFieldValues;
+      transferReasonCode?: string | null;
+      transferReasonText?: string | null;
+      actorName?: string | null;
+      skipTransferReasonCheck?: boolean;
     },
     authorizedOperatorId?: string
   ): Promise<CrmDeal> {
@@ -5891,6 +5900,7 @@ export class CrmService {
       becameLost: boolean;
       isServiceMode: boolean;
       csatEnabled: boolean;
+      transferReason: ValidatedManualTransferReason | null;
     };
     let webhookDiff: DealWebhookDiff | null = null;
 
@@ -6027,6 +6037,7 @@ export class CrmService {
       // Validação de operador se alterado
       const targetOpId = updates.operatorId !== undefined ? updates.operatorId : updates.ownerId;
       let toOperatorName: string | null = null;
+      let validatedTransferReason: ValidatedManualTransferReason | null = null;
       if (targetOpId !== undefined) {
         if (targetOpId !== null) {
           const [op] = await tx
@@ -6038,6 +6049,26 @@ export class CrmService {
             throw new CrmCrossTenantError(`O operador informado (${targetOpId}) não pertence ao tenant ${tenantId}.`);
           }
           toOperatorName = op.name;
+        }
+        if (targetOpId !== current.operatorId) {
+          const hasTransferReasonInput = Boolean(
+            (typeof updates.transferReasonCode === "string" && updates.transferReasonCode.trim()) ||
+              (typeof updates.transferReasonText === "string" && updates.transferReasonText.trim()),
+          );
+          if (
+            (!updates.skipTransferReasonCheck && isManualTransferReasonRequired(tenantId)) ||
+            hasTransferReasonInput
+          ) {
+            const reasonCheck = validateManualTransferReason({
+              reasonCode: updates.transferReasonCode,
+              reasonText: updates.transferReasonText,
+            });
+            if (reasonCheck.ok) {
+              validatedTransferReason = reasonCheck.value;
+            } else if (!updates.skipTransferReasonCheck && isManualTransferReasonRequired(tenantId)) {
+              throw new CrmValidationError(reasonCheck.error, reasonCheck.code);
+            }
+          }
         }
         setPayload.operatorId = targetOpId;
       }
@@ -6589,6 +6620,18 @@ export class CrmService {
             .limit(1);
           fromOperatorName = prevOp?.name || null;
         }
+        let resolvedActorName: string | null =
+          typeof updates.actorName === "string" && updates.actorName.trim()
+            ? updates.actorName.trim()
+            : null;
+        if (!resolvedActorName && operatorId) {
+          const [actorOp] = await tx
+            .select({ name: operators.name })
+            .from(operators)
+            .where(and(eq(operators.id, operatorId), eq(operators.tenantId, tenantId)))
+            .limit(1);
+          resolvedActorName = actorOp?.name || null;
+        }
         await this.logDealEvent(
           tenantId,
           dealId,
@@ -6599,6 +6642,16 @@ export class CrmService {
             fromOperatorName,
             toOperatorId: setPayload.operatorId,
             toOperatorName,
+            ...(resolvedActorName ? { actorName: resolvedActorName } : {}),
+            ...(validatedTransferReason
+              ? {
+                  transferReasonCode: validatedTransferReason.reasonCode,
+                  transferReasonLabel: validatedTransferReason.reasonLabel,
+                  transferReasonText: validatedTransferReason.reasonText,
+                  transferReason: validatedTransferReason.formattedReason,
+                  reason: validatedTransferReason.formattedReason,
+                }
+              : {}),
           },
           tx
         );
@@ -6860,6 +6913,7 @@ export class CrmService {
         becameLost: statusChanged && effectiveNewStatus === "lost",
         isServiceMode: isTargetServiceMode,
         csatEnabled: Boolean(targetServiceConfig.csatEnabled),
+        transferReason: validatedTransferReason,
       };
 
       return updated;
@@ -6916,6 +6970,14 @@ export class CrmService {
           previousOperatorId: diff.previousOperatorId,
           changedFields: diff.changedFields,
           lossReason: updatedDeal.lossReason ?? null,
+          ...(diff.transferReason
+            ? {
+                transferReasonCode: diff.transferReason.reasonCode,
+                transferReasonLabel: diff.transferReason.reasonLabel,
+                transferReasonText: diff.transferReason.reasonText,
+                transferReason: diff.transferReason.formattedReason,
+              }
+            : {}),
         },
       });
 
@@ -7267,6 +7329,9 @@ export class CrmService {
         operatorId?: string;
       };
       authorizedPipelineIds?: string[];
+      transferReasonCode?: string | null;
+      transferReasonText?: string | null;
+      skipTransferReasonCheck?: boolean;
     },
     operatorName: string,
     authorizedOperatorId?: string
@@ -7752,15 +7817,53 @@ export class CrmService {
           .where(and(eq(crmStages.pipelineId, targetStage.pipelineId), eq(crmStages.tenantId, tenantId)));
       }
 
-      // 3. Se operatorId informado, valida operador no tenant
+      // 3. Se operatorId informado, valida operador no tenant e motivo obrigatório de transferência (R5)
+      let targetBulkOperatorName: string | null = null;
+      let validatedBulkTransferReason: ValidatedManualTransferReason | null = null;
+      const previousOperatorNameMap = new Map<string, string>();
       if (params.operatorId) {
         const [op] = await tx
-          .select({ id: operators.id })
+          .select({ id: operators.id, name: operators.name })
           .from(operators)
           .where(and(eq(operators.id, params.operatorId), eq(operators.tenantId, tenantId)))
           .limit(1);
         if (!op) {
           throw new CrmCrossTenantError(`O operador (${params.operatorId}) não pertence ao tenant.`);
+        }
+        targetBulkOperatorName = op.name;
+
+        const anyOwnerChanges = foundDeals.some((d) => d.operatorId !== params.operatorId);
+        const hasTransferReasonInput = Boolean(
+          (typeof params.transferReasonCode === "string" && params.transferReasonCode.trim()) ||
+            (typeof params.transferReasonText === "string" && params.transferReasonText.trim()),
+        );
+        if (
+          anyOwnerChanges &&
+          ((!params.skipTransferReasonCheck && isManualTransferReasonRequired(tenantId)) ||
+            hasTransferReasonInput)
+        ) {
+          const check = validateManualTransferReason({
+            reasonCode: params.transferReasonCode,
+            reasonText: params.transferReasonText,
+          });
+          if (check.ok) {
+            validatedBulkTransferReason = check.value;
+          } else if (!params.skipTransferReasonCheck && isManualTransferReasonRequired(tenantId)) {
+            throw new CrmValidationError(check.error, check.code);
+          }
+        }
+
+        const prevOpIds = Array.from(
+          new Set(foundDeals.map((d) => d.operatorId).filter((id): id is string => Boolean(id))),
+        );
+        if (prevOpIds.length > 0) {
+          const prevOps = await tx
+            .select({ id: operators.id, name: operators.name })
+            .from(operators)
+            .where(and(eq(operators.tenantId, tenantId), inArray(operators.id, prevOpIds)));
+          for (const prevOp of prevOps) {
+            previousOperatorNameMap.set(prevOp.id, prevOp.name);
+          }
         }
       }
 
@@ -7969,6 +8072,8 @@ export class CrmService {
         }
 
         // Evento de auditoria
+        const bulkOwnerChangedForEvent =
+          Boolean(setPayload.operatorId) && setPayload.operatorId !== deal.operatorId;
         await this.logDealEvent(
           tenantId,
           deal.id,
@@ -7980,7 +8085,25 @@ export class CrmService {
             previousStatus: deal.status,
             newStatus: setPayload.status || deal.status,
             previousOperatorId: deal.operatorId,
+            previousOperatorName: deal.operatorId
+              ? previousOperatorNameMap.get(deal.operatorId) || null
+              : null,
             newOperatorId: setPayload.operatorId || deal.operatorId,
+            newOperatorName: setPayload.operatorId
+              ? targetBulkOperatorName
+              : deal.operatorId
+                ? previousOperatorNameMap.get(deal.operatorId) || null
+                : null,
+            ...(operatorName ? { actorName: operatorName } : {}),
+            ...(bulkOwnerChangedForEvent && validatedBulkTransferReason
+              ? {
+                  transferReasonCode: validatedBulkTransferReason.reasonCode,
+                  transferReasonLabel: validatedBulkTransferReason.reasonLabel,
+                  transferReasonText: validatedBulkTransferReason.reasonText,
+                  transferReason: validatedBulkTransferReason.formattedReason,
+                  reason: validatedBulkTransferReason.formattedReason,
+                }
+              : {}),
           },
           tx
         );
@@ -8045,6 +8168,14 @@ export class CrmService {
           status: params.status, lossReason: params.lossReason, rating: params.rating,
           campaign: params.campaign, source: params.source, productId: params.productId,
         },
+        ...(validatedBulkTransferReason
+          ? {
+              transferReasonCode: validatedBulkTransferReason.reasonCode,
+              transferReasonLabel: validatedBulkTransferReason.reasonLabel,
+              transferReasonText: validatedBulkTransferReason.reasonText,
+              transferReason: validatedBulkTransferReason.formattedReason,
+            }
+          : {}),
         allFiltered: !!params.allFiltered,
       });
 

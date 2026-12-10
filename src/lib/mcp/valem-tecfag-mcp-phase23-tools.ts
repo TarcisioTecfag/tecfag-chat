@@ -1370,6 +1370,12 @@ export async function executePhase23McpTool(
                   const op = await getCachedOperator(asTrimmedString(item.operatorId));
                   patch.operatorId = op!.id;
                 }
+                if (item.transferReasonCode !== undefined) {
+                  patch.transferReasonCode = asTrimmedString(item.transferReasonCode) ?? null;
+                }
+                if (item.transferReasonText !== undefined) {
+                  patch.transferReasonText = asTrimmedString(item.transferReasonText) ?? null;
+                }
               }
               if (item.expectedCloseDate !== undefined) {
                 patch.expectedCloseDate =

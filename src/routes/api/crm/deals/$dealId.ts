@@ -9,6 +9,11 @@ import {
   parseDealClosedAtInput,
 } from "../../../../lib/crm/closed-at-policy";
 import { conversationReadCondition } from "../../../../lib/access-control/conversation-access";
+import {
+  extractAuditClientIp,
+  inferHttpSourceChannel,
+  runWithAuditContext,
+} from "../../../../lib/audit/audit-context";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -160,44 +165,71 @@ export const Route = createFileRoute("/api/crm/deals/$dealId")({
 
           const targetOpId = body.operatorId !== undefined ? body.operatorId : body.ownerId;
 
-          const updated = await crmService.updateDeal(tenantId, dealId, session.operator.id, {
-            title: body.title,
-            pipelineId: body.pipelineId,
-            stageId: body.stageId,
-            status: body.status,
-            value: body.value,
-            expectedCloseDate:
-              body.expectedCloseDate === null
-                ? null
-                : body.expectedCloseDate
-                  ? new Date(body.expectedCloseDate)
+          const updated = await runWithAuditContext(
+            {
+              actorType: "human",
+              sourceChannel: inferHttpSourceChannel(request),
+              actorOperatorId: session.operator.id,
+              actorName: session.operator.name,
+              clientIp: extractAuditClientIp(request),
+            },
+            () =>
+              crmService.updateDeal(
+                tenantId,
+                dealId,
+                session.operator.id,
+                {
+                  title: body.title,
+                  pipelineId: body.pipelineId,
+                  stageId: body.stageId,
+                  status: body.status,
+                  value: body.value,
+                  expectedCloseDate:
+                    body.expectedCloseDate === null
+                      ? null
+                      : body.expectedCloseDate
+                        ? new Date(body.expectedCloseDate)
+                        : undefined,
+                  closedAt: parsedExplicitClosedAt,
+                  closedAtReason:
+                    isManualClosedAtEdit && typeof body.closedAtReason === "string"
+                      ? body.closedAtReason
+                      : undefined,
+                  operatorId: targetOpId,
+                  accountId: body.accountId,
+                  rating: body.rating,
+                  source: body.source,
+                  campaign: body.campaign,
+                  lossReason: body.lossReason,
+                  pausedReason: body.pausedReason,
+                  winReason: body.winReason,
+                  servicePriority: body.servicePriority,
+                  slaDueAt:
+                    body.slaDueAt === null
+                      ? null
+                      : body.slaDueAt
+                        ? new Date(body.slaDueAt)
+                        : undefined,
+                  resolutionOutcome: body.resolutionOutcome,
+                  isRetentionSaved:
+                    typeof body.isRetentionSaved === "boolean" ? body.isRetentionSaved : undefined,
+                  expectedVersion: body.expectedVersion,
+                  customFields: body.customFields,
+                  transferReasonCode:
+                    typeof body.transferReasonCode === "string"
+                      ? body.transferReasonCode
+                      : undefined,
+                  transferReasonText:
+                    typeof body.transferReasonText === "string"
+                      ? body.transferReasonText
+                      : undefined,
+                  actorName: session.operator.name,
+                },
+                session.operator.role !== "admin" && !session.permissions?.crm?.canViewAllDeals
+                  ? session.operator.id
                   : undefined,
-            closedAt: parsedExplicitClosedAt,
-            closedAtReason:
-              isManualClosedAtEdit && typeof body.closedAtReason === "string"
-                ? body.closedAtReason
-                : undefined,
-            operatorId: targetOpId,
-            accountId: body.accountId,
-            rating: body.rating,
-            source: body.source,
-            campaign: body.campaign,
-            lossReason: body.lossReason,
-            pausedReason: body.pausedReason,
-            winReason: body.winReason,
-            servicePriority: body.servicePriority,
-            slaDueAt:
-              body.slaDueAt === null
-                ? null
-                : body.slaDueAt
-                  ? new Date(body.slaDueAt)
-                  : undefined,
-            resolutionOutcome: body.resolutionOutcome,
-            isRetentionSaved:
-              typeof body.isRetentionSaved === "boolean" ? body.isRetentionSaved : undefined,
-            expectedVersion: body.expectedVersion,
-            customFields: body.customFields,
-          }, session.operator.role !== "admin" && !session.permissions?.crm?.canViewAllDeals ? session.operator.id : undefined);
+              ),
+          );
 
           return new Response(JSON.stringify({ deal: updated }), {
             headers: { ...corsHeaders, "Content-Type": "application/json" },

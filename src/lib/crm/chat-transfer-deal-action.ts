@@ -215,6 +215,8 @@ export interface BuildDealActionPatchInput {
   /** Quando true, mantém o responsável atual sem enviar `operatorId` no PATCH */
   keepCurrentOperator?: boolean;
   customFields?: CustomFieldValues;
+  transferReasonCode?: string | null;
+  transferReasonText?: string | null;
 }
 
 export type BuildDealActionPatchResult =
@@ -348,6 +350,12 @@ export function buildDealActionPatchPayload(
   }
   if (!input.keepCurrentOperator && effectiveOperatorId !== (input.currentDeal.operatorId ?? null)) {
     payload.operatorId = effectiveOperatorId;
+    if (typeof input.transferReasonCode === "string" && input.transferReasonCode.trim()) {
+      payload.transferReasonCode = input.transferReasonCode.trim();
+    }
+    if (typeof input.transferReasonText === "string" && input.transferReasonText.trim()) {
+      payload.transferReasonText = input.transferReasonText.trim();
+    }
   }
   if (validatedLossReason) {
     payload.lossReason = validatedLossReason;

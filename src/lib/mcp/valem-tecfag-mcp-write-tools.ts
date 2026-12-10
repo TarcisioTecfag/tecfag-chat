@@ -28,6 +28,12 @@ import {
   tasks,
 } from "../../db/schema";
 import { crmService } from "../crm/crm-service";
+import {
+  MANUAL_TRANSFER_REASONS,
+  isManualTransferReasonRequired,
+  validateManualTransferReason,
+  type ValidatedManualTransferReason,
+} from "../crm/manual-transfer-reason";
 import { parseDealClosedAtInput } from "../crm/closed-at-policy";
 import { recordCrmAction } from "../crm/action-history";
 import { resolveAccountCustomFieldsInput } from "./valem-tecfag-mcp-account-fields";
@@ -372,7 +378,7 @@ export const MCP_EXTENDED_TOOLS: McpToolDefinition[] = [
     name: "update_crm_deal_owner",
     access: "write",
     description:
-      "[ESCRITA] Altera o vendedor/operador responsável de uma negociação no CRM via crmService, validando que o operador pertence ao mesmo tenant.",
+      "[ESCRITA] Altera o vendedor/operador responsável de uma negociação no CRM via crmService, validando que o operador pertence ao mesmo tenant. Em tenant industrial (R5), exige transferReasonCode (lista) + transferReasonText (complemento escrito).",
     inputSchema: {
       type: "object",
       required: ["dealId", "operatorId"],
@@ -380,6 +386,15 @@ export const MCP_EXTENDED_TOOLS: McpToolDefinition[] = [
         tenantId: TENANT_ID_PROP,
         dealId: { type: "string", description: "ID da negociação." },
         operatorId: { type: "string", description: "ID do novo vendedor responsável." },
+        transferReasonCode: {
+          type: "string",
+          enum: MANUAL_TRANSFER_REASONS.map((r) => r.code),
+          description: "Código do motivo da transferência na lista oficial (obrigatório em tenant industrial — R5).",
+        },
+        transferReasonText: {
+          type: "string",
+          description: "Complemento escrito explicando o critério da transferência (mínimo 5 caracteres, obrigatório em tenant industrial — R5).",
+        },
       },
     },
   },
@@ -674,7 +689,7 @@ export const MCP_EXTENDED_TOOLS: McpToolDefinition[] = [
     name: "chat_transfer_conversation",
     access: "write",
     description:
-      "[ESCRITA] Transfere uma conversa para um operador específico (queueState='meus'), validando existência no mesmo tenant, gravando mensagem de sistema e emitindo evento SSE. Exige operatorId obrigatório (não é permitido transferir para fila sem operador).",
+      "[ESCRITA] Transfere uma conversa para um operador específico (queueState='meus'), validando existência no mesmo tenant, gravando mensagem de sistema e emitindo evento SSE. Exige operatorId obrigatório; em tenant industrial (R5), exige também transferReasonCode + transferReasonText.",
     inputSchema: {
       type: "object",
       required: ["conversationId", "operatorId"],
@@ -690,7 +705,16 @@ export const MCP_EXTENDED_TOOLS: McpToolDefinition[] = [
           description:
             "ID do setor de destino (opcional — classifica o setor junto ao operador informado; não permite transferir para fila sem operador).",
         },
-        reason: { type: "string", description: "Motivo ou contexto da transferência (opcional)." },
+        transferReasonCode: {
+          type: "string",
+          enum: MANUAL_TRANSFER_REASONS.map((r) => r.code),
+          description: "Código do motivo da transferência na lista oficial (obrigatório em tenant industrial — R5).",
+        },
+        transferReasonText: {
+          type: "string",
+          description: "Complemento escrito do motivo da transferência (mínimo 5 caracteres, obrigatório em tenant industrial — R5).",
+        },
+        reason: { type: "string", description: "Fallback opcional para transferReasonText." },
       },
     },
   },
@@ -1109,7 +1133,16 @@ export const MCP_EXTENDED_TOOLS: McpToolDefinition[] = [
         },
         operatorId: {
           type: ["string", "null"],
-          description: "ID do vendedor/operador responsável (ou null para deixar sem dono).",
+          description: "ID do vendedor/operador responsável (ou null para deixar sem dono). Em tenant industrial, alterar o responsável exige transferReasonCode + transferReasonText (R5).",
+        },
+        transferReasonCode: {
+          type: "string",
+          enum: MANUAL_TRANSFER_REASONS.map((r) => r.code),
+          description: "Código do motivo da transferência na lista oficial (obrigatório ao alterar operatorId em tenant industrial — R5).",
+        },
+        transferReasonText: {
+          type: "string",
+          description: "Complemento escrito do motivo da transferência (mínimo 5 caracteres, obrigatório ao alterar operatorId em tenant industrial — R5).",
         },
         pipelineId: { type: "string", description: "ID do funil de destino (opcional)." },
         pipelineName: { type: "string", description: "Nome do funil de destino (alternativa a pipelineId)." },
@@ -1807,6 +1840,8 @@ export async function executeExtendedMcpTool(
       const targetOp = await assertOperatorInTenant(tenantId, operatorId);
       const updated = await crmService.updateDeal(tenantId, dealId, null, {
         operatorId: targetOp!.id,
+        transferReasonCode: asTrimmedString(args.transferReasonCode) ?? null,
+        transferReasonText: asTrimmedString(args.transferReasonText) ?? null,
       });
 
       return {
@@ -2738,12 +2773,27 @@ export async function executeExtendedMcpTool(
       const conversationId = asTrimmedString(args.conversationId);
       const operatorId = asTrimmedString(args.operatorId);
       const sectorId = asTrimmedString(args.sectorId);
-      const reason = asTrimmedString(args.reason);
+      const transferReasonCode = asTrimmedString(args.transferReasonCode);
+      const transferReasonText = asTrimmedString(args.transferReasonText) ?? asTrimmedString(args.reason);
+      const reason = transferReasonText;
       if (!conversationId) throw new Error("Campo obrigatório 'conversationId' não informado.");
       if (!operatorId) {
         throw new Error(
           "Campo obrigatório 'operatorId' não informado. Selecione um operador responsável para transferir o atendimento — não é permitido transferir para uma fila sem operador.",
         );
+      }
+
+      let validatedTransferReason: ValidatedManualTransferReason | null = null;
+      if (isManualTransferReasonRequired(tenantId) || transferReasonCode) {
+        const check = validateManualTransferReason({
+          reasonCode: transferReasonCode,
+          reasonText: transferReasonText,
+        });
+        if (check.ok) {
+          validatedTransferReason = check.value;
+        } else if (isManualTransferReasonRequired(tenantId)) {
+          throw new Error(check.error);
+        }
       }
 
       const [conv] = await db
@@ -2803,6 +2853,7 @@ export async function executeExtendedMcpTool(
             targetSectorId: targetSector ? targetSector.id : undefined,
             targetSectorName: targetSector?.name ?? null,
             actorName: actorLabel,
+            transferReason: validatedTransferReason,
             now,
           }),
         );
@@ -2922,7 +2973,8 @@ export async function executeExtendedMcpTool(
       SdrDebouncer.getInstance().clearSession(conversationId);
 
       const sysMsgId = `sys-${crypto.randomUUID()}`;
-      const sysText = `Atendimento transferido para ${targetOp.name}${targetSector ? ` (Setor: ${targetSector.name})` : ""} via ${actorLabel}.${reason ? ` Motivo: ${reason}` : ""}`;
+      const formattedReasonText = validatedTransferReason?.formattedReason || reason || null;
+      const sysText = `Atendimento transferido para ${targetOp.name}${targetSector ? ` (Setor: ${targetSector.name})` : ""} via ${actorLabel}.${formattedReasonText ? ` Motivo: ${formattedReasonText}` : ""}`;
 
       await db.insert(messages).values({
         id: sysMsgId,
@@ -2932,6 +2984,14 @@ export async function executeExtendedMcpTool(
         senderType: "system",
         senderName: "Sistema",
         content: sysText,
+        metaDetails: validatedTransferReason
+          ? {
+              transferReasonCode: validatedTransferReason.reasonCode,
+              transferReasonLabel: validatedTransferReason.reasonLabel,
+              transferReasonText: validatedTransferReason.reasonText,
+              transferReason: validatedTransferReason.formattedReason,
+            }
+          : undefined,
         isInternalNote: false,
         provider: "system",
         direction: "outbound",
@@ -4235,6 +4295,8 @@ export async function executeExtendedMcpTool(
           const targetOp = await assertOperatorInTenant(tenantId, asTrimmedString(args.operatorId));
           updatePayload.operatorId = targetOp!.id;
         }
+        updatePayload.transferReasonCode = asTrimmedString(args.transferReasonCode) ?? null;
+        updatePayload.transferReasonText = asTrimmedString(args.transferReasonText) ?? null;
         updatedFields.push("operatorId");
       }
 
@@ -4381,7 +4443,12 @@ export async function executeExtendedMcpTool(
       }
 
       if (Object.keys(updatePayload).length > 0) {
-        await crmService.updateDeal(tenantId, dealId, null, updatePayload);
+        await crmService.updateDeal(
+          tenantId,
+          dealId,
+          actorOp?.id ?? null,
+          actorOp ? { ...updatePayload, actorName: actorOp.name } : updatePayload,
+        );
       }
 
       const [freshDeal] = await db

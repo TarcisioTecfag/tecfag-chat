@@ -1078,6 +1078,7 @@ export async function dispatchSiteTriageToWhatsApp(
       ...rawSuggestion,
       dealId: dealResult.dealId || rawSuggestion.dealId || null,
       suggestedSemiPersonnalite: hitlClassification.line,
+      originalSuggestedSemiPersonnalite: hitlClassification.line,
       suggestedMachineOfInterest: hitlClassification.machineOfInterest,
       suggestedCatalogMachineId: hitlClassification.catalogMachineId,
       classificationConfidence: hitlClassification.confidence,

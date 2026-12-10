@@ -233,6 +233,9 @@ export function projectIndustrialMonitoring(
                 : null,
             modelSelectionPending: pendingApproval.modelSelectionPending === true,
             suggestedSemiPersonnalite: text(pendingApproval.suggestedSemiPersonnalite),
+            originalSuggestedSemiPersonnalite: text(
+              pendingApproval.originalSuggestedSemiPersonnalite,
+            ),
             suggestedMachineOfInterest: text(pendingApproval.suggestedMachineOfInterest),
             suggestedCatalogMachineId: text(pendingApproval.suggestedCatalogMachineId),
             classificationConfidence:

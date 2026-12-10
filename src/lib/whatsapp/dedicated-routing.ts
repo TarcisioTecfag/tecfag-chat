@@ -53,6 +53,12 @@ export interface HandoffAcrossChannelsParams {
   preferredDealId?: string | null;
   sourceSystemMessageText?: string | null;
   targetSystemMessageText?: string | null;
+  transferReason?: {
+    reasonCode: string;
+    reasonLabel: string;
+    reasonText: string;
+    formattedReason: string;
+  } | null;
   lastMessagePreview?: string | null;
   sourceMetaDetails?: Record<string, unknown>;
   targetMetaDetails?: Record<string, unknown>;
@@ -784,14 +790,18 @@ export async function handoffConversationAcrossChannels(
         ? `a fila do setor ${params.targetSectorName}`
         : "a Fila de Espera";
 
+  const transferReasonSuffix = params.transferReason?.formattedReason
+    ? ` Motivo: ${params.transferReason.formattedReason}.`
+    : "";
+
   const sourceMsgText =
     params.sourceSystemMessageText ||
-    `Atendimento transferido para ${destinationLabel} via ${targetChannelLabel} por ${actorName}. Esta conversa foi encerrada neste número para continuidade no número de destino.`;
+    `Atendimento transferido para ${destinationLabel} via ${targetChannelLabel} por ${actorName}.${transferReasonSuffix} Esta conversa foi encerrada neste número para continuidade no número de destino.`;
   const targetMsgText =
     params.targetSystemMessageText ||
     `Atendimento direcionado para ${destinationLabel} neste número (${targetChannelLabel}) a partir do ${sourceChannelLabel} por ${actorName}.${
       params.targetSectorName ? ` Setor: ${params.targetSectorName}.` : ""
-    }${
+    }${transferReasonSuffix}${
       targetConnMeta && !targetConnMeta.isConnectedLive
         ? " Atenção: este WhatsApp dedicado está desconectado no momento — reconecte o QR Code para enviar mensagens."
         : ""
@@ -810,6 +820,14 @@ export async function handoffConversationAcrossChannels(
     targetConnectionDisconnected: Boolean(targetConnMeta && !targetConnMeta.isConnectedLive),
     attendanceActor: { name: actorName, operatorId: actorOperatorId },
     attendanceSkip: true,
+    ...(params.transferReason
+      ? {
+          transferReasonCode: params.transferReason.reasonCode,
+          transferReasonLabel: params.transferReason.reasonLabel,
+          transferReasonText: params.transferReason.reasonText,
+          transferReason: params.transferReason.formattedReason,
+        }
+      : {}),
   };
 
   await tx.insert(messages).values([
@@ -875,6 +893,15 @@ export async function handoffConversationAcrossChannels(
           toOperatorId: targetConversation.operatorId,
           fromSectorId: sourceConversation.sectorId,
           toSectorId: targetConversation.sectorId,
+          ...(params.transferReason
+            ? {
+                transferReasonCode: params.transferReason.reasonCode,
+                transferReasonLabel: params.transferReason.reasonLabel,
+                transferReasonText: params.transferReason.reasonText,
+                transferReason: params.transferReason.formattedReason,
+                reason: params.transferReason.formattedReason,
+              }
+            : {}),
         },
       });
     } catch (err) {

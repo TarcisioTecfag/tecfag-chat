@@ -61,6 +61,7 @@ import { SystemAnnotationBubble } from "@/components/chat/SystemAnnotationBubble
 import { CitedMessageMediaPreview } from "@/components/chat/CitedMessageMediaPreview";
 import { ChannelTransitionDivider, SiteOriginTag } from "@/components/chat/ChannelOriginIndicators";
 import { computeChannelBoundaryMarkers } from "@/lib/chat/message-channel-origin";
+import { isManualTransferReasonRequired } from "@/lib/crm/manual-transfer-reason";
 import { getVigosPhoneLink } from "@/lib/utils";
 export { getVigosPhoneLink };
 import {
@@ -1629,7 +1630,10 @@ export function CrmChatWidget() {
         currentDeal?.status,
       );
 
-      if (currentDeal && dealPerms.hasAnyAction) {
+      const shouldPromptTransferReason =
+        isManualTransferReasonRequired(tenant) && targetOpId !== currentOperatorId;
+
+      if ((currentDeal && dealPerms.hasAnyAction) || shouldPromptTransferReason) {
         const chatToTransfer = transferTargetChat;
         setTransferTargetChat(null);
         setTransferSearch("");
@@ -1641,7 +1645,7 @@ export function CrmChatWidget() {
           sectorName: null,
           targetOperatorId: targetOpId,
           targetLabel,
-          currentDeal,
+          currentDeal: currentDeal && dealPerms.hasAnyAction ? currentDeal : null,
         });
         return;
       }

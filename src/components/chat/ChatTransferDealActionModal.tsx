@@ -33,6 +33,12 @@ import {
 import { SystemTooltip } from "@/components/ui/tooltip";
 import { CatalogSelect } from "@/components/crm/CatalogSelect";
 import { CustomFieldsEditor, useCustomFields } from "@/components/crm/CustomFieldsEditor";
+import { ManualTransferReasonFields } from "@/components/crm/ManualTransferReasonFields";
+import {
+  isManualTransferReasonRequired,
+  validateManualTransferReason,
+  type ManualTransferReasonPayload,
+} from "@/lib/crm/manual-transfer-reason";
 import { useChat } from "@/hooks/useChatState";
 import { usePermissions } from "@/hooks/usePermissions";
 import { invalidateDealCache } from "@/lib/crm/deal-prefetch";
@@ -65,7 +71,7 @@ export interface PendingChatTransferIntent {
   targetOperatorId: string;
   targetLabel: string;
   dealSelection?: { dealId: string; expectedVersion: number };
-  currentDeal: CurrentDealSummary;
+  currentDeal: CurrentDealSummary | null;
 }
 
 interface ChatTransferDealActionModalProps {
@@ -111,6 +117,8 @@ export const ChatTransferDealActionModal: React.FC<ChatTransferDealActionModalPr
   const [winReason, setWinReason] = useState("");
   const [lossReason, setLossReason] = useState("");
   const [pauseReason, setPauseReason] = useState("");
+  const [transferReasonCode, setTransferReasonCode] = useState("");
+  const [transferReasonText, setTransferReasonText] = useState("");
 
   const [pipelines, setPipelines] = useState<TransferPipelineOption[]>([]);
   const [loadingPipelines, setLoadingPipelines] = useState(false);
@@ -134,7 +142,7 @@ export const ChatTransferDealActionModal: React.FC<ChatTransferDealActionModalPr
   );
 
   const effectiveDeal = useMemo(() => {
-    if (!intent) return null;
+    if (!intent?.currentDeal) return null;
     const base = intent.currentDeal;
     return {
       id: base.id,
@@ -174,6 +182,40 @@ export const ChatTransferDealActionModal: React.FC<ChatTransferDealActionModalPr
     [canViewCrm, canCloseDeals, canEditDeals, canMoveStages, canSendToHidden, effectiveDeal?.status],
   );
 
+  const dealOwnerWillChange = Boolean(
+    effectiveDeal &&
+      mode === "transfer_deal" &&
+      permitted.canChangePipelineOrOwner &&
+      ((selectedOperatorId === UNASSIGNED_OPERATOR_VALUE || !selectedOperatorId
+        ? null
+        : selectedOperatorId) !== (effectiveDeal.operatorId ?? null)),
+  );
+
+  const requiresTransferReason = Boolean(
+    isManualTransferReasonRequired(tenant) &&
+      ((intent?.targetOperatorId && intent.targetOperatorId !== currentOperatorId) ||
+        dealOwnerWillChange),
+  );
+
+  const transferReasonValidation = useMemo(
+    () =>
+      requiresTransferReason
+        ? validateManualTransferReason({
+            reasonCode: transferReasonCode,
+            reasonText: transferReasonText,
+          })
+        : null,
+    [requiresTransferReason, transferReasonCode, transferReasonText],
+  );
+
+  const validatedTransferReasonPayload: ManualTransferReasonPayload | undefined =
+    transferReasonValidation?.ok
+      ? {
+          reasonCode: transferReasonValidation.value.reasonCode,
+          reasonText: transferReasonValidation.value.reasonText,
+        }
+      : undefined;
+
   // Carrega definições de campos customizados apenas quando o usuário abre "Transferir Negociação"
   const customFieldsState = useCustomFields("deal", open && mode === "transfer_deal");
 
@@ -184,17 +226,19 @@ export const ChatTransferDealActionModal: React.FC<ChatTransferDealActionModalPr
     setWinReason("");
     setLossReason("");
     setPauseReason("");
+    setTransferReasonCode("");
+    setTransferReasonText("");
     setErrorMessage(null);
     setSubmitting("none");
     setDealActionCompleted(false);
     setDealDetail(null);
     setCustomFieldValues({});
 
-    const initialPipelineId = intent.currentDeal.pipelineId || "";
-    const initialStageId = intent.currentDeal.stageId || "";
+    const initialPipelineId = intent.currentDeal?.pipelineId || "";
+    const initialStageId = intent.currentDeal?.stageId || "";
     // Sugere o operador destino da conversa como responsável inicial quando houver transferência direta para operador
     const suggestedOperator =
-      intent.targetOperatorId || intent.currentDeal.operatorId || UNASSIGNED_OPERATOR_VALUE;
+      intent.targetOperatorId || intent.currentDeal?.operatorId || UNASSIGNED_OPERATOR_VALUE;
 
     setSelectedPipelineId(initialPipelineId);
     setSelectedStageId(initialStageId);
@@ -203,7 +247,7 @@ export const ChatTransferDealActionModal: React.FC<ChatTransferDealActionModalPr
 
   // Busca detalhes atualizados do card Atual + lista de funis/etapas permitidos
   useEffect(() => {
-    if (!open || !intent?.currentDeal.id) return;
+    if (!open || !intent?.currentDeal?.id) return;
     let active = true;
     const dealId = intent.currentDeal.id;
 
@@ -451,6 +495,14 @@ export const ChatTransferDealActionModal: React.FC<ChatTransferDealActionModalPr
 
   const handleTransferChatOnly = async () => {
     if (!intent || submitting !== "none") return;
+    if (requiresTransferReason && !transferReasonValidation?.ok) {
+      const msg =
+        (transferReasonValidation && !transferReasonValidation.ok && transferReasonValidation.error) ||
+        "Informe o motivo da transferência antes de concluir.";
+      setErrorMessage(msg);
+      toast.error(msg);
+      return;
+    }
     setSubmitting("chat_only");
     setErrorMessage(null);
     try {
@@ -463,7 +515,7 @@ export const ChatTransferDealActionModal: React.FC<ChatTransferDealActionModalPr
           intent.conversationId,
         );
         nextDealSelection =
-          intent.dealSelection && intent.dealSelection.dealId !== intent.currentDeal.id
+          intent.dealSelection && intent.dealSelection.dealId !== intent.currentDeal?.id
             ? { dealId: intent.dealSelection.dealId, expectedVersion: freshContext.version }
             : undefined;
       }
@@ -473,6 +525,7 @@ export const ChatTransferDealActionModal: React.FC<ChatTransferDealActionModalPr
         intent.sectorName,
         intent.targetOperatorId,
         nextDealSelection,
+        validatedTransferReasonPayload,
       );
       if (ok) {
         onCompleted?.({ dealAction: dealActionCompleted ? mode : "none" });
@@ -485,6 +538,14 @@ export const ChatTransferDealActionModal: React.FC<ChatTransferDealActionModalPr
 
   const handleConfirmWithDealAction = async () => {
     if (!intent || !effectiveDeal || mode === "none" || submitting !== "none") return;
+    if (requiresTransferReason && !transferReasonValidation?.ok) {
+      const msg =
+        (transferReasonValidation && !transferReasonValidation.ok && transferReasonValidation.error) ||
+        "Informe o motivo da transferência antes de concluir.";
+      setErrorMessage(msg);
+      toast.error(msg);
+      return;
+    }
     setErrorMessage(null);
 
     let dealClosed = mode === "mark_won" || mode === "mark_lost" || Boolean(selectedStage?.isLossStage);
@@ -517,6 +578,8 @@ export const ChatTransferDealActionModal: React.FC<ChatTransferDealActionModalPr
           Object.keys(changedTransferCustomFields).length > 0
             ? changedTransferCustomFields
             : undefined,
+        transferReasonCode: validatedTransferReasonPayload?.reasonCode ?? null,
+        transferReasonText: validatedTransferReasonPayload?.reasonText ?? null,
       });
 
       if (!patchResult.ok) {
@@ -536,6 +599,7 @@ export const ChatTransferDealActionModal: React.FC<ChatTransferDealActionModalPr
             intent.sectorName,
             intent.targetOperatorId,
             intent.dealSelection,
+            validatedTransferReasonPayload,
           );
           if (transferred) {
             onCompleted?.({ dealAction: appliedDealAction });
@@ -623,6 +687,7 @@ export const ChatTransferDealActionModal: React.FC<ChatTransferDealActionModalPr
         intent.sectorName,
         intent.targetOperatorId,
         nextDealSelection,
+        validatedTransferReasonPayload,
       );
 
       if (transferred) {
@@ -654,8 +719,13 @@ export const ChatTransferDealActionModal: React.FC<ChatTransferDealActionModalPr
     return "Confirmar";
   }, [mode, submitting, isTransferDealNoop]);
 
+  const isChatOnlyDisabled =
+    submitting !== "none" ||
+    (requiresTransferReason && !transferReasonValidation?.ok);
+
   const isConfirmDisabled = useMemo(() => {
     if (submitting !== "none" || mode === "none") return true;
+    if (requiresTransferReason && !transferReasonValidation?.ok) return true;
     if (mode === "mark_lost" && !lossReason.trim()) return true;
     if (mode === "transfer_deal") {
       if (!selectedPipelineId || !selectedStageId) return true;
@@ -673,6 +743,8 @@ export const ChatTransferDealActionModal: React.FC<ChatTransferDealActionModalPr
   }, [
     submitting,
     mode,
+    requiresTransferReason,
+    transferReasonValidation?.ok,
     lossReason,
     selectedPipelineId,
     selectedStageId,
@@ -682,14 +754,15 @@ export const ChatTransferDealActionModal: React.FC<ChatTransferDealActionModalPr
     currentOperatorId,
   ]);
 
-  if (!intent || !effectiveDeal) return null;
+  if (!intent) return null;
 
-  const dealStatusLabel =
-    effectiveDeal.status === "paused"
+  const dealStatusLabel = effectiveDeal
+    ? effectiveDeal.status === "paused"
       ? "Pausada"
       : effectiveDeal.status === "open"
         ? "Em andamento"
-        : effectiveDeal.status;
+        : effectiveDeal.status
+    : "";
 
   return (
     <Dialog
@@ -709,7 +782,9 @@ export const ChatTransferDealActionModal: React.FC<ChatTransferDealActionModalPr
             <span>Transferir Conversa</span>
           </DialogTitle>
           <DialogDescription className="text-xs font-medium text-foreground/90 leading-relaxed pt-0.5">
-            Gostaria de transferir ou tomar alguma ação também na negociação dessa conversa?
+            {effectiveDeal
+              ? "Gostaria de transferir ou tomar alguma ação também na negociação dessa conversa?"
+              : "Informe o motivo da transferência para registrar no histórico antes de concluir."}
           </DialogDescription>
         </DialogHeader>
 
@@ -729,45 +804,65 @@ export const ChatTransferDealActionModal: React.FC<ChatTransferDealActionModalPr
             )}
           </div>
 
-          <div className="border-t border-border/60 pt-2 flex items-start justify-between gap-2">
-            <div className="min-w-0 space-y-0.5">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="inline-flex items-center gap-1 rounded-md bg-primary/15 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-primary">
-                  <Columns3 className="h-3 w-3" />
-                  Atual
-                </span>
-                <span className="font-bold text-foreground truncate">{effectiveDeal.title}</span>
-              </div>
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
-                {loadingDeal && !effectiveDeal.pipelineName ? (
-                  <span className="inline-flex items-center gap-1">
-                    <Loader2 className="h-3 w-3 animate-spin" />
-                    Carregando detalhes da negociação...
+          {effectiveDeal && (
+            <div className="border-t border-border/60 pt-2 flex items-start justify-between gap-2">
+              <div className="min-w-0 space-y-0.5">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="inline-flex items-center gap-1 rounded-md bg-primary/15 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-primary">
+                    <Columns3 className="h-3 w-3" />
+                    Atual
                   </span>
-                ) : (
-                  <>
-                    {effectiveDeal.pipelineName && (
-                      <span>
-                        {effectiveDeal.pipelineName}
-                        {effectiveDeal.stageName ? (
-                          <>
-                            {" "}
-                            <ArrowRight className="inline h-3 w-3 mx-0.5 opacity-60" />{" "}
-                            <strong className="text-foreground/85">{effectiveDeal.stageName}</strong>
-                          </>
-                        ) : null}
-                      </span>
-                    )}
-                    {effectiveDeal.operatorName && (
-                      <span>• Resp.: {effectiveDeal.operatorName}</span>
-                    )}
-                    <span>• Status: {dealStatusLabel}</span>
-                  </>
-                )}
+                  <span className="font-bold text-foreground truncate">{effectiveDeal.title}</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
+                  {loadingDeal && !effectiveDeal.pipelineName ? (
+                    <span className="inline-flex items-center gap-1">
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                      Carregando detalhes da negociação...
+                    </span>
+                  ) : (
+                    <>
+                      {effectiveDeal.pipelineName && (
+                        <span>
+                          {effectiveDeal.pipelineName}
+                          {effectiveDeal.stageName ? (
+                            <>
+                              {" "}
+                              <ArrowRight className="inline h-3 w-3 mx-0.5 opacity-60" />{" "}
+                              <strong className="text-foreground/85">{effectiveDeal.stageName}</strong>
+                            </>
+                          ) : null}
+                        </span>
+                      )}
+                      {effectiveDeal.operatorName && (
+                        <span>• Resp.: {effectiveDeal.operatorName}</span>
+                      )}
+                      <span>• Status: {dealStatusLabel}</span>
+                    </>
+                  )}
+                </div>
               </div>
             </div>
-          </div>
+          )}
         </div>
+
+        {/* R5: Motivo obrigatório da transferência manual (preenchido 1 única vez para conversa e card) */}
+        {requiresTransferReason && (
+          <ManualTransferReasonFields
+            reasonCode={transferReasonCode}
+            reasonText={transferReasonText}
+            onReasonCodeChange={(val) => {
+              setTransferReasonCode(val);
+              setErrorMessage(null);
+            }}
+            onReasonTextChange={(val) => {
+              setTransferReasonText(val);
+              setErrorMessage(null);
+            }}
+            disabled={submitting !== "none"}
+            compact
+          />
+        )}
 
         {/* Alerta de erro ou estado parcial */}
         {errorMessage && (
@@ -781,7 +876,7 @@ export const ChatTransferDealActionModal: React.FC<ChatTransferDealActionModalPr
         )}
 
         {/* Seção 1: Tomar ação */}
-        {(permitted.canMarkWon || permitted.canMarkLost || permitted.canMarkPaused) && (
+        {effectiveDeal && (permitted.canMarkWon || permitted.canMarkLost || permitted.canMarkPaused) && (
           <div className="space-y-2">
             <div className="text-[11px] font-extrabold uppercase tracking-wider text-muted-foreground">
               Tomar ação na negociação atual
@@ -924,7 +1019,7 @@ export const ChatTransferDealActionModal: React.FC<ChatTransferDealActionModalPr
         )}
 
         {/* Seção 2: Transferir Negociação */}
-        {permitted.canTransferDeal && (
+        {effectiveDeal && permitted.canTransferDeal && (
           <div className="space-y-2">
             <div className="text-[11px] font-extrabold uppercase tracking-wider text-muted-foreground">
               Transferir
@@ -1179,12 +1274,20 @@ export const ChatTransferDealActionModal: React.FC<ChatTransferDealActionModalPr
 
           <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2">
             {(mode === "none" || dealActionCompleted || !isTransferDealNoop) && (
-              <SystemTooltip content="Transfere apenas a conversa no chat, sem alterar a negociação atual">
+              <SystemTooltip
+                content={
+                  requiresTransferReason && !transferReasonValidation?.ok
+                    ? "Selecione um motivo na lista e complemente por escrito para liberar a transferência"
+                    : effectiveDeal
+                      ? "Transfere apenas a conversa no chat, sem alterar a negociação atual"
+                      : "Confirma a transferência da conversa registrando o motivo no histórico"
+                }
+              >
                 <button
                   type="button"
-                  disabled={submitting !== "none"}
+                  disabled={isChatOnlyDisabled}
                   onClick={() => void handleTransferChatOnly()}
-                  className={`min-h-9 py-2 px-3.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap disabled:opacity-50 ${
+                  className={`min-h-9 py-2 px-3.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed ${
                     mode === "none" || dealActionCompleted
                       ? "bg-primary hover:opacity-90 text-primary-foreground shadow-sm"
                       : "border border-border bg-muted/60 text-foreground hover:bg-muted"
@@ -1197,16 +1300,18 @@ export const ChatTransferDealActionModal: React.FC<ChatTransferDealActionModalPr
                     </>
                   ) : (
                     <span>
-                      {mode === "none" || dealActionCompleted
-                        ? "Transferir apenas conversa"
-                        : "Apenas conversa"}
+                      {!effectiveDeal
+                        ? "Confirmar Transferência"
+                        : mode === "none" || dealActionCompleted
+                          ? "Transferir apenas conversa"
+                          : "Apenas conversa"}
                     </span>
                   )}
                 </button>
               </SystemTooltip>
             )}
 
-            {mode !== "none" && !dealActionCompleted && (
+            {effectiveDeal && mode !== "none" && !dealActionCompleted && (
               <button
                 type="button"
                 disabled={isConfirmDisabled}

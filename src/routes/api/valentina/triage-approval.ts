@@ -18,6 +18,7 @@ import {
 } from "../../../lib/marketing/cwr-custom-fields";
 import { loadTenantIndustrialCatalog } from "../../../lib/marketing/cwr-classification-reeval";
 import { resolveEffectiveCatalogLine } from "../../../lib/triage/industrial-decisor";
+import { APPROVAL_DIVERGENCE_REASONS } from "../../../lib/triage/industrial-approval-governance";
 
 const headers = {
   "Content-Type": "application/json",
@@ -92,6 +93,7 @@ export const Route = createFileRoute("/api/valentina/triage-approval")({
               ...options,
               commercialPipelineIds,
               cwrClassificationOptions: [...CWR_SEMI_PERSONNALITE_OPTIONS],
+              approvalDivergenceReasons: [...APPROVAL_DIVERGENCE_REASONS],
               catalogMachines,
             },
             { status: 200, headers },
@@ -154,6 +156,12 @@ export const Route = createFileRoute("/api/valentina/triage-approval")({
               stageId: typeof body.stageId === "string" && body.stageId.trim() ? body.stageId.trim() : null,
               targetFunnel: typeof body.targetFunnel === "string" ? body.targetFunnel.trim() : null,
               sendClientConfirmation: body.sendClientConfirmation !== false,
+              divergenceReasonCode:
+                typeof body.divergenceReasonCode === "string"
+                  ? body.divergenceReasonCode.trim() || null
+                  : typeof body.reasonCode === "string"
+                    ? body.reasonCode.trim() || null
+                    : null,
               note: typeof body.note === "string" ? body.note.trim() : null,
               ...("semiPersonnalite" in body
                 ? {
@@ -242,7 +250,10 @@ export const Route = createFileRoute("/api/valentina/triage-approval")({
           );
         } catch (err: any) {
           if (err instanceof IndustrialApprovalError) {
-            return Response.json({ error: err.message }, { status: err.status, headers });
+            return Response.json(
+              { error: err.message, ...(err.code ? { code: err.code } : {}) },
+              { status: err.status, headers },
+            );
           }
           console.error("[api/valentina/triage-approval] Erro no POST:", err?.message || err);
           return Response.json(

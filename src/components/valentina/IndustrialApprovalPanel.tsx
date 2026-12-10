@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CheckCircle2,
   XCircle,
@@ -12,6 +12,7 @@ import {
   Filter,
   Loader2,
   AlertTriangle,
+  ShieldAlert,
   ChevronDown,
   ChevronUp,
   Smartphone,
@@ -45,6 +46,14 @@ import {
   INDUSTRIAL_SETTINGS_UPDATED_EVENT,
   resolveLiveApprovalCrmDestination,
 } from "@/lib/triage/industrial-approval-selection";
+import {
+  APPROVAL_DIVERGENCE_REASONS,
+  MIN_DIVERGENCE_NOTE_LENGTH,
+  classifyApprovalDestinationKind,
+  evaluateIndustrialApprovalGovernance,
+  resolveDestinationKeyFromCommercialLine,
+  validateApprovalDivergenceReason,
+} from "@/lib/triage/industrial-approval-governance";
 import { formatSitePartialWhatsappFallbackReason } from "@/lib/livechat/site-partial-rescue";
 
 export interface ApprovalOptionsPayload {
@@ -92,6 +101,7 @@ export interface ApprovalOptionsPayload {
   >;
   commercialPipelineIds?: string[];
   cwrClassificationOptions?: string[];
+  approvalDivergenceReasons?: Array<{ code: string; label: string }>;
   catalogMachines?: Array<{
     id: string;
     name: string;
@@ -307,10 +317,17 @@ export const IndustrialApprovalPanel = React.memo(function IndustrialApprovalPan
   const [savingClassification, setSavingClassification] = useState(false);
   const [catalogPickerOpen, setCatalogPickerOpen] = useState(false);
   const [catalogSearch, setCatalogSearch] = useState("");
+  const [divergenceReasonCode, setDivergenceReasonCode] = useState("");
+  const [divergenceNote, setDivergenceNote] = useState("");
 
   const userEditedCrmRef = useRef(false);
   const userEditedOperatorRef = useRef(false);
   const userEditedClassificationRef = useRef(false);
+  const autoSyncedLegacyConvRef = useRef<string | null>(null);
+  const frozenOriginalLineRef = useRef<{ conversationId: string; line: string | null }>({
+    conversationId: "",
+    line: null,
+  });
 
   const [showDismissBox, setShowDismissBox] = useState(false);
   const [dismissReason, setDismissReason] = useState("");
@@ -329,9 +346,12 @@ export const IndustrialApprovalPanel = React.memo(function IndustrialApprovalPan
     userEditedCrmRef.current = false;
     userEditedOperatorRef.current = false;
     userEditedClassificationRef.current = false;
+    autoSyncedLegacyConvRef.current = null;
     setClassificationEditedBySdr(false);
     setCatalogPickerOpen(false);
     setCatalogSearch("");
+    setDivergenceReasonCode("");
+    setDivergenceNote("");
   }, [session.conversationId, isAwaitingApproval]);
 
   useEffect(() => {
@@ -559,6 +579,226 @@ export const IndustrialApprovalPanel = React.memo(function IndustrialApprovalPan
     return isCommercialPipelineNameClient(selectedPipe?.name);
   }, [pipelineId, options?.commercialPipelineIds, options?.pipelines]);
 
+  const originalSuggestedLine = useMemo(() => {
+    const rawOriginal =
+      typeof (pending as Record<string, unknown> | null)?.originalSuggestedSemiPersonnalite ===
+      "string"
+        ? ((pending as Record<string, unknown>).originalSuggestedSemiPersonnalite as string)
+        : null;
+    const normalizedOriginal = normalizeCwrLineDisplay(rawOriginal);
+    if (normalizedOriginal) {
+      frozenOriginalLineRef.current = {
+        conversationId: session.conversationId,
+        line: normalizedOriginal,
+      };
+      return normalizedOriginal;
+    }
+    if (frozenOriginalLineRef.current.conversationId === session.conversationId) {
+      return frozenOriginalLineRef.current.line;
+    }
+    const fallback = initialCwr.semiPersonnalite || null;
+    frozenOriginalLineRef.current = {
+      conversationId: session.conversationId,
+      line: fallback,
+    };
+    return fallback;
+  }, [pending, session.conversationId, initialCwr.semiPersonnalite]);
+
+  const syncDestinationFromCommercialLine = useCallback(
+    (nextLine: string, opts?: { forceSync?: boolean }) => {
+      if (!options) return;
+      if (isDirectOperatorRequest && !opts?.forceSync) return;
+
+      const currentKind = classifyApprovalDestinationKind({
+        sectorId,
+        sectorName: options.sectors.find((s) => s.id === sectorId)?.name || null,
+        destinations: options.destinations,
+      });
+      // Não sobrescreve destinos não-comerciais (Peças, Financeiro, Suporte) a menos que forçado
+      if (!opts?.forceSync && currentKind === "NON_COMMERCIAL") {
+        return;
+      }
+
+      const preferPersonnaliteForAmbos = Boolean(
+        currentKind === "PERSONNALITE" ||
+          pending?.destinationKey === "PERSONNALITE" ||
+          pending?.highCapitalSocialAlert === true ||
+          classifyApprovalDestinationKind({
+            targetFunnel: pending?.targetFunnel || session.targetFunnel || null,
+          }) === "PERSONNALITE",
+      );
+
+      const destKey = resolveDestinationKeyFromCommercialLine({
+        line: nextLine,
+        preferPersonnaliteForAmbos,
+      });
+      if (!destKey) return;
+
+      const destOpt = options.destinations[destKey];
+      const targetSectorId =
+        destOpt?.sectorId ||
+        options.sectors.find(
+          (sec) =>
+            classifyApprovalDestinationKind({
+              sectorId: sec.id,
+              sectorName: sec.name,
+              destinations: options.destinations,
+            }) === destKey,
+        )?.id ||
+        "";
+      if (!targetSectorId) return;
+
+      const targetSectorChanged = targetSectorId !== sectorId;
+      if (targetSectorChanged) {
+        setSectorId(targetSectorId);
+        setShowAllOperators(false);
+        userEditedCrmRef.current = false;
+        userEditedOperatorRef.current = false;
+
+        const nextDest = resolveLiveApprovalCrmDestination({
+          sectorId: targetSectorId,
+          destinationKey: destKey,
+          destinations: options.destinations,
+          sectorDestinations: options.sectorDestinations,
+          pipelines: options.pipelines,
+          stages: options.stages,
+          fallbackPipelineId: null,
+          fallbackStageId: null,
+        });
+        if (nextDest.pipelineId) {
+          setPipelineId(nextDest.pipelineId);
+          setStageId(nextDest.stageId);
+        }
+
+        const nextFilter = filterApprovalOperatorsForSector({
+          sectorId: targetSectorId,
+          destinationKey: destKey,
+          sectors: options.sectors,
+          operators: options.operators,
+          destinations: options.destinations,
+          showAll: false,
+          suggestedOperatorId: pending?.suggestedOperatorId || null,
+          isDirectOperatorRequest: false,
+        });
+        setOperatorId(nextFilter.recommendedOperatorId);
+      }
+    },
+    [
+      options,
+      isDirectOperatorRequest,
+      sectorId,
+      pending?.destinationKey,
+      pending?.highCapitalSocialAlert,
+      pending?.targetFunnel,
+      pending?.suggestedOperatorId,
+      session.targetFunnel,
+    ],
+  );
+
+  const governance = useMemo(() => {
+    if (!options) {
+      return {
+        destinationKind: "OTHER" as const,
+        operatorScope: "OTHER" as const,
+        effectiveLine: null,
+        originalLine: null,
+        isNominalDirectBypass: false,
+        blocked: false,
+        blockCode: null,
+        blockMessage: null,
+        diverged: false,
+        divergedFields: [] as Array<"sector" | "operator" | "line">,
+        requiresDivergenceJustification: false,
+      };
+    }
+    const selectedSector = options.sectors.find((s) => s.id === sectorId) || null;
+    const selectedOperator = options.operators.find((o) => o.id === operatorId) || null;
+    return evaluateIndustrialApprovalGovernance({
+      suggestedSectorId: pending?.suggestedSectorId || null,
+      suggestedSectorName: pending?.suggestedSectorName || null,
+      suggestedTargetFunnel: pending?.targetFunnel || session.targetFunnel || null,
+      suggestedDestinationKey: pending?.destinationKey || null,
+      suggestedOperatorId: pending?.suggestedOperatorId || null,
+      suggestedSemiPersonnalite: originalSuggestedLine,
+      suggestedReason: pending?.reason || null,
+      suggestedNeedsReview: pending?.needsReview === true,
+      approvedSectorId: sectorId || null,
+      approvedSectorName: selectedSector?.name || null,
+      approvedTargetFunnel:
+        selectedSector?.name || pending?.targetFunnel || session.targetFunnel || null,
+      approvedOperator: selectedOperator,
+      approvedSemiPersonnalite: isCommercialTargetPipeline ? semiPersonnalite || null : null,
+      isCommercialTargetPipeline,
+      sectors: options.sectors,
+      destinations: options.destinations,
+    });
+  }, [
+    options,
+    sectorId,
+    operatorId,
+    pending?.suggestedSectorId,
+    pending?.suggestedSectorName,
+    pending?.targetFunnel,
+    pending?.destinationKey,
+    pending?.suggestedOperatorId,
+    pending?.reason,
+    pending?.needsReview,
+    session.targetFunnel,
+    originalSuggestedLine,
+    semiPersonnalite,
+    isCommercialTargetPipeline,
+  ]);
+
+  // R3: Corrige automaticamente cards legados que carregaram com destino contraditório à linha (ex.: Semi apontando para Personnalité)
+  useEffect(() => {
+    if (!options || !isAwaitingApproval) return;
+    if (autoSyncedLegacyConvRef.current === session.conversationId) return;
+    if (
+      userEditedOperatorRef.current ||
+      userEditedClassificationRef.current ||
+      isDirectOperatorRequest
+    ) {
+      return;
+    }
+    if (governance.blocked && semiPersonnalite) {
+      autoSyncedLegacyConvRef.current = session.conversationId;
+      syncDestinationFromCommercialLine(semiPersonnalite, { forceSync: true });
+    }
+  }, [
+    options,
+    isAwaitingApproval,
+    session.conversationId,
+    governance.blocked,
+    semiPersonnalite,
+    isDirectOperatorRequest,
+    syncDestinationFromCommercialLine,
+  ]);
+
+  const divergenceReasonOptions = useMemo(
+    () =>
+      options?.approvalDivergenceReasons && options.approvalDivergenceReasons.length > 0
+        ? options.approvalDivergenceReasons
+        : [...APPROVAL_DIVERGENCE_REASONS],
+    [options?.approvalDivergenceReasons],
+  );
+
+  const divergenceValidation = useMemo(
+    () =>
+      governance.requiresDivergenceJustification
+        ? validateApprovalDivergenceReason({
+            reasonCode: divergenceReasonCode,
+            note: divergenceNote,
+          })
+        : null,
+    [governance.requiresDivergenceJustification, divergenceReasonCode, divergenceNote],
+  );
+
+  const canApprove = Boolean(
+    operatorId &&
+      !governance.blocked &&
+      (!governance.requiresDivergenceJustification || divergenceValidation?.ok),
+  );
+
   const isClassificationDirty =
     isCommercialTargetPipeline &&
     (semiPersonnalite !== savedClassification.semi ||
@@ -777,6 +1017,23 @@ export const IndustrialApprovalPanel = React.memo(function IndustrialApprovalPan
       toast.error("Selecione tanto o Funil CRM quanto a Etapa de destino.");
       return;
     }
+    if (governance.blocked) {
+      toast.error(
+        governance.blockMessage ||
+          "Aprovação bloqueada por incompatibilidade entre linha comercial, setor e operador.",
+      );
+      return;
+    }
+    if (governance.requiresDivergenceJustification) {
+      const check = validateApprovalDivergenceReason({
+        reasonCode: divergenceReasonCode,
+        note: divergenceNote,
+      });
+      if (!check.ok) {
+        toast.error(check.error);
+        return;
+      }
+    }
 
     setSubmittingAction("approve");
     try {
@@ -796,6 +1053,10 @@ export const IndustrialApprovalPanel = React.memo(function IndustrialApprovalPan
           sendClientConfirmation: true,
           semiPersonnalite: isCommercialTargetPipeline ? semiPersonnalite.trim() || null : null,
           machineOfInterest: isCommercialTargetPipeline ? machineOfInterest.trim() || null : null,
+          divergenceReasonCode: governance.requiresDivergenceJustification
+            ? divergenceReasonCode.trim() || null
+            : null,
+          note: governance.requiresDivergenceJustification ? divergenceNote.trim() || null : null,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -1254,8 +1515,12 @@ export const IndustrialApprovalPanel = React.memo(function IndustrialApprovalPan
                     <Select
                       value={semiPersonnalite || "__empty__"}
                       onValueChange={(val) => {
+                        const nextLine = val === "__empty__" ? "" : val;
                         userEditedClassificationRef.current = true;
-                        setSemiPersonnalite(val === "__empty__" ? "" : val);
+                        setSemiPersonnalite(nextLine);
+                        if (nextLine) {
+                          syncDestinationFromCommercialLine(nextLine);
+                        }
                       }}
                     >
                       <SelectTrigger className="h-9 sm:h-8 text-xs rounded-xl bg-card">
@@ -1328,6 +1593,7 @@ export const IndustrialApprovalPanel = React.memo(function IndustrialApprovalPan
                                         setMachineOfInterest(machine.name);
                                         if (semiPersonnalite !== "Ambos") {
                                           setSemiPersonnalite(machine.line);
+                                          syncDestinationFromCommercialLine(machine.line);
                                         }
                                         setCatalogPickerOpen(false);
                                       }}
@@ -1405,13 +1671,116 @@ export const IndustrialApprovalPanel = React.memo(function IndustrialApprovalPan
                 )}
               </div>
 
+              {/* Aviso de exceção nominal (R1) */}
+              {governance.isNominalDirectBypass && (
+                <div className="flex items-start gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 p-2.5 text-[11px] text-emerald-900 dark:text-emerald-200">
+                  <UserCheck className="h-3.5 w-3.5 shrink-0 mt-0.5 text-emerald-600 dark:text-emerald-300" />
+                  <span>
+                    <strong>Pedido nominal do cliente:</strong> direcionamento direto para o
+                    vendedor solicitado está autorizado mesmo divergindo da linha padrão.
+                  </span>
+                </div>
+              )}
+
+              {/* Trava R1 / R4b: bloqueio bidirecional entre linha, setor e operador */}
+              {governance.blocked && governance.blockMessage && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-xl border border-rose-500/50 bg-rose-500/12 p-2.5 text-[11px] text-rose-900 dark:text-rose-200"
+                >
+                  <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+                  <div className="space-y-0.5 min-w-0">
+                    <p className="font-extrabold">Encaminhamento bloqueado</p>
+                    <p className="leading-snug">{governance.blockMessage}</p>
+                  </div>
+                </div>
+              )}
+
+              {/* R2: Justificativa obrigatória ao divergir da sugestão do Fagner */}
+              {!governance.blocked && governance.requiresDivergenceJustification && (
+                <div className="rounded-xl border border-amber-500/45 bg-amber-500/10 p-2.5 space-y-2">
+                  <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                    <span className="text-[10px] font-extrabold uppercase tracking-wide text-amber-900 dark:text-amber-200 inline-flex items-center gap-1">
+                      <AlertTriangle className="h-3.5 w-3.5 text-amber-600 dark:text-amber-300 shrink-0" />
+                      Justificativa Obrigatória (Divergência)
+                    </span>
+                    <div className="flex items-center gap-1 flex-wrap">
+                      {governance.divergedFields.map((field) => (
+                        <span
+                          key={field}
+                          className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-900 dark:text-amber-100 border border-amber-500/35 text-[9px] font-bold"
+                        >
+                          {field === "sector"
+                            ? "Setor"
+                            : field === "operator"
+                              ? "Operador"
+                              : "Linha"}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                  <p className="text-[10px] text-amber-900/85 dark:text-amber-200/85 leading-snug">
+                    Você alterou a sugestão original de {personaName}. Escolha o motivo na lista e
+                    complemente por escrito para registrar o critério no card e na auditoria.
+                  </p>
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold uppercase tracking-wide text-amber-900/90 dark:text-amber-200/90 block">
+                      Motivo da divergência *
+                    </label>
+                    <Select value={divergenceReasonCode} onValueChange={setDivergenceReasonCode}>
+                      <SelectTrigger className="h-9 sm:h-8 text-xs rounded-xl bg-card border-amber-500/40">
+                        <SelectValue placeholder="Selecione o motivo da divergência..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {divergenceReasonOptions.map((item) => (
+                          <SelectItem key={item.code} value={item.code} className="text-xs">
+                            {item.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-1">
+                      <label className="text-[10px] font-bold uppercase tracking-wide text-amber-900/90 dark:text-amber-200/90">
+                        Complemento escrito *
+                      </label>
+                      <span
+                        className={`text-[9px] font-semibold ${
+                          divergenceNote.trim().length >= MIN_DIVERGENCE_NOTE_LENGTH
+                            ? "text-emerald-700 dark:text-emerald-300"
+                            : "text-amber-800 dark:text-amber-300"
+                        }`}
+                      >
+                        {divergenceNote.trim().length}/{MIN_DIVERGENCE_NOTE_LENGTH}+ caracteres
+                      </span>
+                    </div>
+                    <textarea
+                      value={divergenceNote}
+                      onChange={(e) => setDivergenceNote(e.target.value)}
+                      rows={2}
+                      placeholder="Descreva o critério utilizado para divergir da sugestão da IA..."
+                      className="w-full rounded-xl border border-amber-500/40 bg-card px-2.5 py-2 text-xs text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 focus:ring-amber-500/35 resize-none"
+                    />
+                  </div>
+                </div>
+              )}
+
               {/* Ação 1: Aprovar e Transferir */}
-              <SystemTooltip content="Consome a vez do rodízio, move o card do CWR para o funil escolhido, transfere o chat e oculta do Kanban ativo">
+              <SystemTooltip
+                content={
+                  governance.blocked
+                    ? governance.blockMessage || "Encaminhamento bloqueado pelas regras de governança"
+                    : governance.requiresDivergenceJustification && !divergenceValidation?.ok
+                      ? "Selecione o motivo da divergência e complemente por escrito antes de aprovar"
+                      : "Consome a vez do rodízio, move o card do CWR para o funil escolhido, transfere o chat e oculta do Kanban ativo"
+                }
+              >
                 <button
                   type="button"
-                  disabled={submittingAction !== null || !operatorId}
+                  disabled={submittingAction !== null || !canApprove}
                   onClick={handleApprove}
-                  className="w-full py-3 sm:py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm transition cursor-pointer disabled:opacity-50"
+                  className="w-full py-3 sm:py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {submittingAction === "approve" ? (
                     <Loader2 className="h-4 w-4 sm:h-3.5 sm:w-3.5 animate-spin" />

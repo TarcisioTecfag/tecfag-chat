@@ -16,6 +16,7 @@ import { AiAvatar } from "@/components/ui/AiAvatar";
 import { ConversationDealTransferContext } from "@/components/crm/ConversationDealContext";
 import { cachedDealContext, fetchDealContext } from "@/lib/crm/conversation-deal-client";
 import { getPermittedDealActions, resolveTransferTargetDeal } from "@/lib/crm/chat-transfer-deal-action";
+import { isManualTransferReasonRequired } from "@/lib/crm/manual-transfer-reason";
 import {
   ChatTransferDealActionModal,
   type PendingChatTransferIntent,
@@ -123,7 +124,10 @@ export const MobileActionsModal: React.FC<MobileActionsModalProps> = ({
         currentDeal?.status,
       );
 
-      if (currentDeal && dealPerms.hasAnyAction) {
+      const shouldPromptTransferReason =
+        isManualTransferReasonRequired(tenant) && targetOpId !== currentOperatorId;
+
+      if ((currentDeal && dealPerms.hasAnyAction) || shouldPromptTransferReason) {
         setShowTransferSelect(false);
         setHighlightedOpId(null);
         setInitialMeta(null);
@@ -134,7 +138,7 @@ export const MobileActionsModal: React.FC<MobileActionsModalProps> = ({
           targetOperatorId: targetOpId,
           targetLabel,
           dealSelection: transferDealSelection,
-          currentDeal,
+          currentDeal: currentDeal && dealPerms.hasAnyAction ? currentDeal : null,
         });
         return;
       }

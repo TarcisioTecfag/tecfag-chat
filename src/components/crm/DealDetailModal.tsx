@@ -156,9 +156,14 @@ import {
   invalidateDealCache,
 } from "@/lib/crm/deal-prefetch";
 import { HiddenStageTransferDialog } from "./HiddenStageTransferDialog";
+import { DealOwnerTransferDialog } from "./DealOwnerTransferDialog";
 import { DuplicateDealDialog } from "./DuplicateDealDialog";
 import { DeleteDealDialog } from "./DeleteDealDialog";
 import { hasCrmPermission, normalizeGroupPermissions } from "@/lib/rbac";
+import {
+  isManualTransferReasonRequired,
+  type ManualTransferReasonCode,
+} from "@/lib/crm/manual-transfer-reason";
 
 export function normalizeMultilineMarkdown(rawText: string): string {
   if (!rawText) return "";
@@ -2229,6 +2234,14 @@ export function DealDetailModal({
   } | null>(null);
   const [savingHiddenTransfer, setSavingHiddenTransfer] = useState(false);
 
+  // Estado para modal de motivo obrigatório ao transferir responsável do card (R5)
+  const [pendingOwnerTransfer, setPendingOwnerTransfer] = useState<{
+    targetOperatorId: string | null;
+    fromOperatorName: string;
+    toOperatorName: string;
+  } | null>(null);
+  const [savingOwnerTransfer, setSavingOwnerTransfer] = useState(false);
+
   const loadPipelines = async () => {
     try {
       const pipelines = await fetchTransferPipelinesCached();
@@ -3018,7 +3031,15 @@ export function DealDetailModal({
     }
   };
 
-  const handleConfirmHiddenTransfer = async ({ newOperatorId }: { newOperatorId?: string }) => {
+  const handleConfirmHiddenTransfer = async ({
+    newOperatorId,
+    transferReasonCode,
+    transferReasonText,
+  }: {
+    newOperatorId?: string;
+    transferReasonCode?: ManualTransferReasonCode;
+    transferReasonText?: string;
+  }) => {
     if (!deal || !pendingHiddenTransfer) return;
     setSavingHiddenTransfer(true);
     try {
@@ -3028,6 +3049,8 @@ export function DealDetailModal({
       if (pendingHiddenTransfer.pipelineId) payload.pipelineId = pendingHiddenTransfer.pipelineId;
       if (pendingHiddenTransfer.stageId) payload.stageId = pendingHiddenTransfer.stageId;
       if (newOperatorId) payload.operatorId = newOperatorId;
+      if (transferReasonCode) payload.transferReasonCode = transferReasonCode;
+      if (transferReasonText) payload.transferReasonText = transferReasonText;
 
       const res = await fetch(`/api/crm/deals/${deal.id}`, {
         method: "PATCH",
@@ -4885,7 +4908,22 @@ export function DealDetailModal({
                     </label>
                     <Select
                       value={deal?.operatorId || deal?.ownerId || "__none__"}
-                      onValueChange={(val) => updateDeal({ operatorId: val === "__none__" ? null : val })}
+                      onValueChange={(val) => {
+                        const nextOpId = val === "__none__" ? null : val;
+                        const currentOpId = deal?.operatorId || deal?.ownerId || null;
+                        if (nextOpId === currentOpId) return;
+                        if (isManualTransferReasonRequired(chatContext?.tenant || deal?.tenantId)) {
+                          setPendingOwnerTransfer({
+                            targetOperatorId: nextOpId,
+                            fromOperatorName:
+                              (currentOpId && operatorsMap.get(currentOpId)) || "Sem responsável",
+                            toOperatorName:
+                              (nextOpId && operatorsMap.get(nextOpId)) || "Sem responsável",
+                          });
+                          return;
+                        }
+                        void updateDeal({ operatorId: nextOpId });
+                      }}
                     >
                       <SelectTrigger className="h-7 w-full text-xs rounded-lg border border-border bg-card px-2 font-semibold text-foreground">
                         <SelectValue
@@ -9307,6 +9345,9 @@ export function DealDetailModal({
           targetStageName={pendingHiddenTransfer.stageName}
           targetPipelineName={pendingHiddenTransfer.pipelineName}
           requiresReassignment={pendingHiddenTransfer.requiresReassignment}
+          requireTransferReason={isManualTransferReasonRequired(
+            chatContext?.tenant || deal?.tenantId,
+          )}
           currentOperatorId={pendingHiddenTransfer.currentOperatorId}
           operators={
             operators.length > 0
@@ -9318,6 +9359,36 @@ export function DealDetailModal({
             if (!savingHiddenTransfer) setPendingHiddenTransfer(null);
           }}
           onConfirm={handleConfirmHiddenTransfer}
+        />
+      )}
+
+      {/* Modal R5: Motivo obrigatório ao transferir responsável do card */}
+      {pendingOwnerTransfer && deal && (
+        <DealOwnerTransferDialog
+          open={true}
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen && !savingOwnerTransfer) setPendingOwnerTransfer(null);
+          }}
+          title="Transferir Responsável da Negociação"
+          itemLabel={deal.title || "Negociação"}
+          fromOperatorName={pendingOwnerTransfer.fromOperatorName}
+          toOperatorName={pendingOwnerTransfer.toOperatorName}
+          submitting={savingOwnerTransfer}
+          onConfirm={async ({ transferReasonCode, transferReasonText }) => {
+            setSavingOwnerTransfer(true);
+            try {
+              const ok = await updateDeal({
+                operatorId: pendingOwnerTransfer.targetOperatorId,
+                transferReasonCode,
+                transferReasonText,
+              });
+              if (ok) {
+                setPendingOwnerTransfer(null);
+              }
+            } finally {
+              setSavingOwnerTransfer(false);
+            }
+          }}
         />
       )}
 

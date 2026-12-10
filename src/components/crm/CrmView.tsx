@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useTrainingSurface } from "@/hooks/useTrainingSurface";
 import { useChat } from "@/hooks/useChatState";
+import { isManualTransferReasonRequired } from "@/lib/crm/manual-transfer-reason";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useTabNavigation } from "@/hooks/useTabNavigation";
 import { CrmToolbar, PipelineOption, CrmStatusFilter } from "./CrmToolbar";
@@ -702,6 +703,8 @@ export function CrmView() {
         value?: string | number | null;
         operatorId?: string | null;
         hiddenTarget?: boolean;
+        transferReasonCode?: string;
+        transferReasonText?: string;
       },
     ) => {
       const isHiddenTarget = Boolean(
@@ -741,6 +744,8 @@ export function CrmView() {
           if (terminalData.isRetentionSaved !== undefined) payload.isRetentionSaved = terminalData.isRetentionSaved;
           if (terminalData.value !== undefined) payload.value = terminalData.value;
           if (terminalData.operatorId) payload.operatorId = terminalData.operatorId;
+          if (terminalData.transferReasonCode) payload.transferReasonCode = terminalData.transferReasonCode;
+          if (terminalData.transferReasonText) payload.transferReasonText = terminalData.transferReasonText;
         }
 
         const res = await fetch(`/api/crm/deals/${dealId}`, {
@@ -1100,6 +1105,7 @@ export function CrmView() {
               stagesSummaryMap={stagesSummaryMap}
               operatorsMap={operatorsMap}
               currentOperatorId={currentOperatorId}
+              requireTransferReason={isManualTransferReasonRequired(tenant)}
               onDealClick={handleDealClick}
               onMoveDeal={handleMoveDeal}
               onNewDealAtStage={handleNewDealAtStage}

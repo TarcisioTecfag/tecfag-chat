@@ -35,6 +35,7 @@ interface PipelineBoardProps {
   stagesSummaryMap?: Map<string, PipelineStageSummary>;
   operatorsMap: Map<string, string>;
   currentOperatorId?: string | null;
+  requireTransferReason?: boolean;
   onDealClick: (deal: DealCardData) => void;
   onMoveDeal: (
     dealId: string,
@@ -48,6 +49,8 @@ interface PipelineBoardProps {
       value?: string | number | null;
       operatorId?: string | null;
       hiddenTarget?: boolean;
+      transferReasonCode?: string;
+      transferReasonText?: string;
     }
   ) => void;
   onNewDealAtStage?: (stageId: string) => void;
@@ -135,6 +138,7 @@ export const PipelineBoard = React.memo(function PipelineBoard({
   stagesSummaryMap,
   operatorsMap,
   currentOperatorId,
+  requireTransferReason = false,
   onDealClick,
   onMoveDeal,
   onNewDealAtStage,
@@ -1035,15 +1039,21 @@ export const PipelineBoard = React.memo(function PipelineBoard({
           targetStageName={hiddenTransferConfirm.targetStageName}
           targetPipelineName={pipeline.name}
           requiresReassignment={hiddenTransferConfirm.requiresReassignment}
+          requireTransferReason={requireTransferReason}
           currentOperatorId={hiddenTransferConfirm.currentOperatorId}
           operators={Array.from(operatorsMap.entries()).map(([id, name]) => ({ id, name }))}
           onCancel={() => setHiddenTransferConfirm(null)}
-          onConfirm={({ newOperatorId }) => {
+          onConfirm={({ newOperatorId, transferReasonCode, transferReasonText }) => {
             onMoveDeal(
               hiddenTransferConfirm.dealId,
               hiddenTransferConfirm.targetStageId,
               hiddenTransferConfirm.version,
-              { operatorId: newOperatorId, hiddenTarget: true }
+              {
+                operatorId: newOperatorId,
+                hiddenTarget: true,
+                transferReasonCode,
+                transferReasonText,
+              }
             );
             setHiddenTransferConfirm(null);
           }}

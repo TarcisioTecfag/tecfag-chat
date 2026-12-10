@@ -39,6 +39,7 @@ import {
   reconcileOrRetryMessage,
 } from "@/lib/whatsapp/reconcile-client";
 import { analyzeMetaUnsupportedMessage } from "@/lib/whatsapp/meta-message-text";
+import { isManualTransferReasonRequired } from "@/lib/crm/manual-transfer-reason";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Smile,
@@ -1847,7 +1848,10 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
         currentDeal?.status,
       );
 
-      if (currentDeal && dealPerms.hasAnyAction) {
+      const shouldPromptTransferReason =
+        isManualTransferReasonRequired(tenant) && params.targetOperatorId !== currentOperatorId;
+
+      if ((currentDeal && dealPerms.hasAnyAction) || shouldPromptTransferReason) {
         setPendingTransferIntent({
           conversationId: params.conversationId,
           contactName: params.contactName ?? activeChat?.name ?? null,
@@ -1855,7 +1859,7 @@ export function ChatPanel({ embedded = false }: { embedded?: boolean }) {
           targetOperatorId: params.targetOperatorId,
           targetLabel: params.targetLabel,
           dealSelection: params.dealSelection,
-          currentDeal,
+          currentDeal: currentDeal && dealPerms.hasAnyAction ? currentDeal : null,
         });
         return true;
       }

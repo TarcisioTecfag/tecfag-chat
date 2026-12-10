@@ -85,11 +85,18 @@ import {
   loadTenantIndustrialCatalog,
   matchMachineAgainstIndustrialCatalog,
 } from "../marketing/cwr-classification-reeval";
+import {
+  classifyOperatorCommercialScope,
+  evaluateIndustrialApprovalGovernance,
+  resolveDestinationKeyFromCommercialLine,
+  validateApprovalDivergenceReason,
+} from "./industrial-approval-governance";
 
 export class IndustrialApprovalError extends Error {
   constructor(
     public readonly status: number,
     message: string,
+    public readonly code?: string,
   ) {
     super(message);
   }
@@ -127,6 +134,7 @@ export interface PendingApprovalSuggestion {
   capitalSocial?: number | null;
   modelSelectionPending?: boolean;
   suggestedSemiPersonnalite?: CwrMachineLineLabel | null;
+  originalSuggestedSemiPersonnalite?: CwrMachineLineLabel | null;
   suggestedMachineOfInterest?: string | null;
   suggestedCatalogMachineId?: string | null;
   classificationConfidence?: number | null;
@@ -374,6 +382,13 @@ export function resolveCommercialLinePromotionForApproval(params: {
     promotedLine = "PERSONNALITE";
   } else if (hitlClassification?.line === "Semi" && hitlClassification.method !== "none") {
     promotedLine = "SEMI-INDUSTRIAL";
+  } else if (hitlClassification?.line === "Ambos" && hitlClassification.method !== "none") {
+    // Decisão do Vini (R1/R3): linha "Ambos" vai para Personnalité quando a prioridade/ênfase da conversa foi Personnalité.
+    const preferPersonnalite =
+      route.subflow === "PERSONNALITE" ||
+      normalizeTriageText(route.targetFunnel || "").includes("personnalite") ||
+      normalizeTriageText(route.targetFunnel || "").includes("personalite");
+    promotedLine = preferPersonnalite ? "PERSONNALITE" : "SEMI-INDUSTRIAL";
   }
 
   if (!promotedLine) {
@@ -528,6 +543,41 @@ export async function computePendingApprovalSuggestion(
     readiness = { ...readiness, action: "review", createsDeal: false };
   }
 
+  // R3 — O destino comercial sugerido nasce da linha (`SEMI - PERSONNALITÉ`), nunca o contrário.
+  if (
+    isCommercial &&
+    readiness.action !== "review" &&
+    effectiveRoute.reason !== "direct_operator_requested" &&
+    params.hitlClassification?.line
+  ) {
+    const preferPersonnaliteForAmbos =
+      machine?.line === "PERSONNALITE" ||
+      effectiveRoute.subflow === "PERSONNALITE" ||
+      normalizeTriageText(effectiveRoute.targetFunnel || "").includes("personnalite") ||
+      normalizeTriageText(effectiveRoute.targetFunnel || "").includes("personalite");
+    const lineDerivedDestKey = resolveDestinationKeyFromCommercialLine({
+      line: params.hitlClassification.line,
+      preferPersonnaliteForAmbos,
+    });
+    if (lineDerivedDestKey === "MAQUINAS" && effectiveRoute.subflow !== "MAQUINAS") {
+      effectiveRoute = {
+        ...effectiveRoute,
+        subflow: "MAQUINAS",
+        funnelStage: "maquinas",
+        targetFunnel: "Máquinas",
+        funnel: "Máquinas",
+      };
+    } else if (lineDerivedDestKey === "PERSONNALITE" && effectiveRoute.subflow !== "PERSONNALITE") {
+      effectiveRoute = {
+        ...effectiveRoute,
+        subflow: "PERSONNALITE",
+        funnelStage: "personnalite",
+        targetFunnel: "Personnalité",
+        funnel: "Personnalité",
+      };
+    }
+  }
+
   const destinationKey: IndustrialDestinationKey | null =
     effectiveRoute.reason === "direct_operator_requested"
       ? industrialDestinationKey(effectiveRoute) || "REVIEW"
@@ -665,8 +715,8 @@ export async function computePendingApprovalSuggestion(
       }
     } else if (sectorOpIds && sectorOpIds.length > 0) {
       // Fallback por setor: considera apenas membros do setor que estejam ATIVOS no Fluxo
-      // (`isParticipating === true`, sem folga e não ausentes), evitando sugerir quem foi
-      // explicitamente desligado ou não participa do rodízio.
+      // (`isParticipating === true`, sem folga e não ausentes) e sem conflito comercial
+      // (R4b: Máquinas nunca aloca operadora exclusiva de Personnalité, e vice-versa).
       const flowById = new Map(flowOps.map((op) => [op.id, op]));
       const sectorCandidates = sectorOpIds
         .map((id) => opById.get(id))
@@ -676,7 +726,22 @@ export async function computePendingApprovalSuggestion(
           if (!fOp || !(fOp.isParticipating ?? false)) return false;
           const onLeave = isOperatorOnLeaveToday(fOp, todayBrt);
           const isAusente = normalizeTriageText(op.status || "") === "ausente";
-          return !onLeave && !isAusente;
+          if (onLeave || isAusente) return false;
+          const opScope = classifyOperatorCommercialScope({
+            operator: {
+              id: op.id,
+              area: typeof fOp.area === "string" ? fOp.area : null,
+              funnels: Array.isArray(fOp.funnels) ? fOp.funnels : [],
+            },
+            sectors: tenantSectors.map((s) => ({
+              id: s.id,
+              name: s.name,
+              operatorIds: Array.isArray(s.operatorIds) ? s.operatorIds : [],
+            })),
+          });
+          if (destinationKey === "MAQUINAS" && opScope === "PERSONNALITE_ONLY") return false;
+          if (destinationKey === "PERSONNALITE" && opScope === "MAQUINAS_ONLY") return false;
+          return true;
         })
         .map((op) => {
           const fOp = flowById.get(op.id);
@@ -935,7 +1000,7 @@ export async function resolveHitlCwrClassification(
     }
   }
 
-  // 4. Linha já preenchida ou inferida pela rota/funil comercial
+  // 4. Linha já preenchida ou inferida pela rota/funil comercial (exceto quando o decisor pediu revisão sem match)
   if (existingLine) {
     return {
       line: existingLine,
@@ -943,6 +1008,18 @@ export async function resolveHitlCwrClassification(
       catalogMachineId: null,
       confidence: 0.85,
       method: "existing_collected_data",
+    };
+  }
+
+  // R3: quando o decisor caiu em revisão humana sem confirmação de catálogo (ex.: no_category_match),
+  // NÃO chutar "Semi" pelo subflow "MAQUINAS" — manter indefinido/vazio até a classificação humana SDR.
+  if (route.needsReview || machineDecision?.status === "review") {
+    return {
+      line: null,
+      machineOfInterest: rawInterest,
+      catalogMachineId: null,
+      confidence: 0,
+      method: "review_unclassified",
     };
   }
 
@@ -1109,6 +1186,7 @@ export async function prepareIndustrialApproval(
     const suggestionWithClassification: PendingApprovalSuggestion = {
       ...rawSuggestion,
       suggestedSemiPersonnalite: hitlClassification.line,
+      originalSuggestedSemiPersonnalite: hitlClassification.line,
       suggestedMachineOfInterest: hitlClassification.machineOfInterest,
       suggestedCatalogMachineId: hitlClassification.catalogMachineId,
       classificationConfidence: hitlClassification.confidence,
@@ -1609,6 +1687,8 @@ export async function updatePendingApprovalClassification(
     const nextPending: PendingApprovalSuggestion | null = pending
       ? {
           ...pending,
+          originalSuggestedSemiPersonnalite:
+            pending.originalSuggestedSemiPersonnalite ?? pending.suggestedSemiPersonnalite ?? null,
           suggestedSemiPersonnalite: nextLine,
           suggestedMachineOfInterest: nextMachine,
         }
@@ -1750,6 +1830,7 @@ export interface ApproveIndustrialTriageInput {
   stageId?: string | null;
   targetFunnel?: string | null;
   sendClientConfirmation?: boolean;
+  divergenceReasonCode?: string | null;
   note?: string | null;
   semiPersonnalite?: CwrMachineLineLabel | string | null;
   machineOfInterest?: string | null;
@@ -2036,6 +2117,117 @@ export async function approveIndustrialTriage(
       INDUSTRIAL_REVIEW_FUNNEL;
     const targetFunnel = normalizeIndustrialFunnel(rawTargetFunnel);
 
+    // 0. Governança obrigatória R1 + R2 + R4b (tenants industriais)
+    let governanceDiverged = false;
+    let governanceDivergedFields: string[] = [];
+    let validatedDivergenceReasonCode: string | null = null;
+    let validatedDivergenceReasonLabel: string | null = null;
+    let validatedDivergenceNote: string | null = input.note?.trim() || null;
+    let formattedDivergenceReason: string | null = null;
+
+    if (persona.triagePolicy === "industrial") {
+      const [settingsStateForGov, allTenantSectorsForGov] = await Promise.all([
+        readIndustrialSettings(tx, tenantId).catch(() => ({
+          row: undefined,
+          revision: 0,
+          settings: { version: 1 as const, catalog: [], blockedFamilies: [], destinations: {} },
+          catalogFingerprint: "",
+        })),
+        tx
+          .select({ id: sectors.id, name: sectors.name, operatorIds: sectors.operatorIds })
+          .from(sectors)
+          .where(eq(sectors.tenantId, tenantId)),
+      ]);
+
+      const govDestinations: Record<
+        string,
+        { key: IndustrialDestinationKey; sectorId: string | null }
+      > = {};
+      for (const key of DESTINATION_KEYS) {
+        const resolved = resolveIndustrialDestination(settingsStateForGov.settings, key).destination;
+        govDestinations[key] = {
+          key,
+          sectorId: resolved?.sectorId || null,
+        };
+      }
+
+      const govRodizioConfig = ((rodizioRow?.config as RodizioConfig | undefined) ||
+        {}) as RodizioConfig;
+      const govFlowOps = Array.isArray(govRodizioConfig.flowOperators)
+        ? govRodizioConfig.flowOperators
+        : [];
+      const targetFlowOp = govFlowOps.find((op) => op.id === targetOp.id);
+
+      const governance = evaluateIndustrialApprovalGovernance({
+        suggestedSectorId: pending?.suggestedSectorId ?? null,
+        suggestedSectorName: pending?.suggestedSectorName ?? null,
+        suggestedTargetFunnel:
+          pending?.targetFunnel ??
+          (typeof flowMeta.targetFunnel === "string" ? flowMeta.targetFunnel : null),
+        suggestedDestinationKey: pending?.destinationKey ?? null,
+        suggestedOperatorId: pending?.suggestedOperatorId ?? null,
+        suggestedSemiPersonnalite: originalSuggestedLine,
+        suggestedReason:
+          pending?.reason ?? (typeof flowMeta.routeReason === "string" ? flowMeta.routeReason : null),
+        suggestedNeedsReview: Boolean(pending?.needsReview ?? flowMeta.needsReview),
+        approvedSectorId: resolvedSectorId,
+        approvedSectorName: resolvedSectorName,
+        approvedTargetFunnel: targetFunnel,
+        approvedOperator: {
+          id: targetOp.id,
+          name: targetOp.name,
+          area: typeof targetFlowOp?.area === "string" ? targetFlowOp.area : null,
+          funnels: Array.isArray(targetFlowOp?.funnels) ? targetFlowOp.funnels : [],
+        },
+        approvedSemiPersonnalite: isCommercialTargetPipeline
+          ? effectiveSemiPersonnalite
+          : finalSemiPersonnalite,
+        isCommercialTargetPipeline: targetPipelineId ? isCommercialTargetPipeline : true,
+        sectors: allTenantSectorsForGov.map((s) => ({
+          id: s.id,
+          name: s.name,
+          operatorIds: Array.isArray(s.operatorIds) ? s.operatorIds : [],
+        })),
+        destinations: govDestinations,
+      });
+
+      if (governance.blocked) {
+        throw new IndustrialApprovalError(
+          400,
+          governance.blockMessage || "Aprovação bloqueada pelas regras de linha e destino.",
+          governance.blockCode || "LINE_DESTINATION_BLOCKED",
+        );
+      }
+
+      governanceDiverged = governance.diverged;
+      governanceDivergedFields = governance.divergedFields;
+
+      if (governance.requiresDivergenceJustification) {
+        const reasonCheck = validateApprovalDivergenceReason({
+          reasonCode: input.divergenceReasonCode,
+          note: input.note,
+        });
+        if (!reasonCheck.ok) {
+          throw new IndustrialApprovalError(400, reasonCheck.error, reasonCheck.code);
+        }
+        validatedDivergenceReasonCode = reasonCheck.reasonCode;
+        validatedDivergenceReasonLabel = reasonCheck.reasonLabel;
+        validatedDivergenceNote = reasonCheck.note;
+        formattedDivergenceReason = reasonCheck.formattedReason;
+      } else if (input.divergenceReasonCode || input.note?.trim()) {
+        const optionalCheck = validateApprovalDivergenceReason({
+          reasonCode: input.divergenceReasonCode,
+          note: input.note,
+        });
+        if (optionalCheck.ok) {
+          validatedDivergenceReasonCode = optionalCheck.reasonCode;
+          validatedDivergenceReasonLabel = optionalCheck.reasonLabel;
+          validatedDivergenceNote = optionalCheck.note;
+          formattedDivergenceReason = optionalCheck.formattedReason;
+        }
+      }
+    }
+
     const clientName =
       collectedData["NOME COMPLETO"]?.value?.trim() ||
       pending?.clientName ||
@@ -2074,6 +2266,11 @@ export async function approveIndustrialTriage(
           : null,
         approvedByOperatorId: actor.id,
         approvedByOperatorName: actor.name,
+        divergenceReasonCode: validatedDivergenceReasonCode,
+        divergenceReasonLabel: validatedDivergenceReasonLabel,
+        divergenceNote: validatedDivergenceNote,
+        formattedDivergenceReason,
+        divergedFields: governanceDivergedFields,
       });
     }
 
@@ -2093,7 +2290,9 @@ export async function approveIndustrialTriage(
     let updatedConv: typeof conversations.$inferSelect;
     let closedSourceConv: typeof conversations.$inferSelect | null = null;
     let redirectedDedicated = false;
-    const sysText = `Triagem do ${persona.name} aprovada por ${actor.name} e encaminhada para ${targetOp.name}${targetFunnel ? ` (${targetFunnel})` : ""}.`;
+    const sysText = `Triagem do ${persona.name} aprovada por ${actor.name} e encaminhada para ${targetOp.name}${targetFunnel ? ` (${targetFunnel})` : ""}.${
+      formattedDivergenceReason ? ` Motivo da divergência: ${formattedDivergenceReason}.` : ""
+    }`;
 
     if (willRedirectDedicated && targetDedicatedConn) {
       const handoff = await handoffConversationAcrossChannels(tx as any, {
@@ -2297,6 +2496,12 @@ export async function approveIndustrialTriage(
             (normOrigSector && normApprovedSector && normOrigSector === normApprovedSector),
         ),
         operatorMatched: Boolean(originalOperatorId && originalOperatorId === targetOp.id),
+        diverged: governanceDiverged,
+        divergedFields: governanceDivergedFields,
+        divergenceReasonCode: validatedDivergenceReasonCode,
+        divergenceReasonLabel: validatedDivergenceReasonLabel,
+        divergenceNote: validatedDivergenceNote,
+        formattedDivergenceReason,
       };
 
       const nextMeta: Record<string, unknown> = {
@@ -2312,7 +2517,10 @@ export async function approveIndustrialTriage(
           operatorId: actor.id,
           operatorName: actor.name,
           approvedAt: now.toISOString(),
-          note: input.note?.trim() || null,
+          reasonCode: validatedDivergenceReasonCode,
+          reasonLabel: validatedDivergenceReasonLabel,
+          note: validatedDivergenceNote,
+          formattedReason: formattedDivergenceReason,
         },
         ...(dealResult
           ? {
@@ -2421,19 +2629,28 @@ export async function approveIndustrialTriage(
               approvedByOperatorName: actor.name,
               allocatedOperatorId: targetOp.id,
               allocatedOperatorName: targetOp.name,
+              diverged: governanceDiverged,
+              divergedFields: governanceDivergedFields,
+              divergenceReasonCode: validatedDivergenceReasonCode,
+              divergenceReasonLabel: validatedDivergenceReasonLabel,
               originalSuggestion: {
                 line: originalSuggestedLine,
                 machineOfInterest: originalSuggestedMachine,
                 catalogMachineId: originalCatalogMachineId,
                 confidence: originalConfidence,
+                targetFunnel: pending?.targetFunnel ?? null,
+                sectorName: pending?.suggestedSectorName ?? null,
+                operatorName: pending?.suggestedOperatorName ?? null,
               },
             },
-            rationale: sdrEditedClassification
-              ? `Classificação revisada e aprovada pelo SDR (${actor.name}) no Human-in-the-Loop.`
-              : `Classificação automática do ${persona.name} confirmada pelo SDR (${actor.name}).`,
+            rationale: formattedDivergenceReason
+              ? `Aprovação com divergência registrada pelo SDR (${actor.name}): ${formattedDivergenceReason}`
+              : sdrEditedClassification
+                ? `Classificação revisada e aprovada pelo SDR (${actor.name}) no Human-in-the-Loop.`
+                : `Classificação e destino do ${persona.name} confirmados integralmente pelo SDR (${actor.name}).`,
             reviewedBy: actor.id,
             reviewedAt: now,
-            reviewNote: input.note?.trim() || null,
+            reviewNote: formattedDivergenceReason || validatedDivergenceNote || null,
             createdAt: now,
             updatedAt: now,
           });

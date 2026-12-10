@@ -22,6 +22,11 @@ import {
   resolveTargetConnectionForTransfer,
   type DedicatedConnectionInfo,
 } from "../../../lib/whatsapp/dedicated-routing";
+import {
+  isManualTransferReasonRequired,
+  validateManualTransferReason,
+  type ValidatedManualTransferReason,
+} from "../../../lib/crm/manual-transfer-reason";
 
 export const Route = createFileRoute("/api/chats/update-queue")({
   server: {
@@ -181,6 +186,37 @@ export const Route = createFileRoute("/api/chats/update-queue")({
             const hasDeal = await db.transaction((tx) => syncConversationDeals(tx, session.tenantId, conv.id, conv.contactId, session.operator.id));
             if (!hasDeal) return Response.json({ error: DEAL_REQUIRED_MESSAGE, code: "DEAL_REQUIRED", conversationId: conv.id }, { status: 409 });
           }
+
+          // R5 — Motivo obrigatório em transferências manuais para outro operador
+          const isManualTransferToOtherOperator =
+            queueState === "meus" &&
+            Boolean(operatorId) &&
+            operatorId !== session.operator.id &&
+            (conv.operatorId !== operatorId ||
+              conv.queueState !== "meus" ||
+              body.isTransfer === true);
+          let validatedTransferReason: ValidatedManualTransferReason | null = null;
+          if (isManualTransferToOtherOperator) {
+            const hasTransferReasonInput = Boolean(
+              (typeof body.transferReasonCode === "string" && body.transferReasonCode.trim()) ||
+                (typeof body.transferReasonText === "string" && body.transferReasonText.trim()),
+            );
+            if (isManualTransferReasonRequired(session.tenantId) || hasTransferReasonInput) {
+              const reasonCheck = validateManualTransferReason({
+                reasonCode: body.transferReasonCode,
+                reasonText: body.transferReasonText,
+              });
+              if (reasonCheck.ok) {
+                validatedTransferReason = reasonCheck.value;
+              } else if (isManualTransferReasonRequired(session.tenantId)) {
+                return new Response(
+                  JSON.stringify({ error: reasonCheck.error, code: reasonCheck.code }),
+                  { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+                );
+              }
+            }
+          }
+
           // 2. Determinar responsável e persona dinamicamente
           const aiPersona = getAiPersona(session.tenantId);
           const aiName = `${aiPersona.name} IA`;
@@ -201,10 +237,16 @@ export const Route = createFileRoute("/api/chats/update-queue")({
               );
             const opName = op?.name || "Operador";
             respName = opName;
-            systemMessageText = conv.operatorId !== targetOpId && conv.queueState === "meus"
+            const isTransferMessage =
+              isManualTransferToOtherOperator ||
+              (conv.operatorId !== targetOpId && conv.queueState === "meus");
+            systemMessageText = isTransferMessage
               ? `Atendimento transferido para ${opName} por ${session.operator.name}.`
               : `Atendimento assumido por ${opName}.`;
             if (targetSectorName) systemMessageText += ` Setor: ${targetSectorName}.`;
+            if (validatedTransferReason) {
+              systemMessageText += ` Motivo: ${validatedTransferReason.formattedReason}.`;
+            }
           } else if (queueState === "fila") {
             respName = "Na Fila";
             systemMessageText = targetSectorName ? `Atendimento transferido para a fila de ${targetSectorName} por ${session.operator.name}.` : `Atendimento devolvido para a Fila de Espera.`;
@@ -314,6 +356,7 @@ export const Route = createFileRoute("/api/chats/update-queue")({
                   actorOperatorId: session.operator.id,
                   actorName: session.operator.name,
                   preferredDealId: body.nextDealId || state.context.currentDealId || graceDeal?.id || null,
+                  transferReason: validatedTransferReason,
                   updateContactWallet: true,
                 });
                 redirectedChannel = handoff.redirected;
@@ -411,7 +454,18 @@ export const Route = createFileRoute("/api/chats/update-queue")({
                   whatsappConnectionId: convResult.whatsappConnectionId ?? null,
                   senderType: "system",
                   senderName: "Sistema",
-                  metaDetails: { attendanceActor: { name: session.operator.name, operatorId: session.operator.id }, attendanceSkip: true },
+                  metaDetails: {
+                    attendanceActor: { name: session.operator.name, operatorId: session.operator.id },
+                    attendanceSkip: true,
+                    ...(validatedTransferReason
+                      ? {
+                          transferReasonCode: validatedTransferReason.reasonCode,
+                          transferReasonLabel: validatedTransferReason.reasonLabel,
+                          transferReasonText: validatedTransferReason.reasonText,
+                          transferReason: validatedTransferReason.formattedReason,
+                        }
+                      : {}),
+                  },
                   content: systemMessageText,
                   isInternalNote: true,
                   direction: "outbound",
@@ -423,9 +477,23 @@ export const Route = createFileRoute("/api/chats/update-queue")({
                 await recordConversationAction(tx, {
                   tenantId: session.tenantId, conversationId, dealId: state.context.currentDealId || body.nextDealId || graceDeal?.id || null,
                   operatorId: session.operator.id, messageId, content: systemMessageText, type: "system_event",
-                  metadata: { fromQueueState: state.conversation.queueState, toQueueState: queueState,
-                    fromOperatorId: state.conversation.operatorId, toOperatorId: convResult.operatorId,
-                    fromSectorId: state.conversation.sectorId, toSectorId: convResult.sectorId },
+                  metadata: {
+                    fromQueueState: state.conversation.queueState,
+                    toQueueState: queueState,
+                    fromOperatorId: state.conversation.operatorId,
+                    toOperatorId: convResult.operatorId,
+                    fromSectorId: state.conversation.sectorId,
+                    toSectorId: convResult.sectorId,
+                    ...(validatedTransferReason
+                      ? {
+                          transferReasonCode: validatedTransferReason.reasonCode,
+                          transferReasonLabel: validatedTransferReason.reasonLabel,
+                          transferReasonText: validatedTransferReason.reasonText,
+                          transferReason: validatedTransferReason.formattedReason,
+                          reason: validatedTransferReason.formattedReason,
+                        }
+                      : {}),
+                  },
                 });
               }
               if (body.nextDealId) await selectDealContext(tx, session.tenantId, conversationId, body.nextDealId, session.operator.id, state.context.version);
@@ -505,6 +573,14 @@ export const Route = createFileRoute("/api/chats/update-queue")({
                 previousOperatorId: conv.operatorId,
                 toOperatorId: targetOpId ?? null,
                 sectorId: sectorId ?? updatedConv.sectorId ?? null,
+                ...(validatedTransferReason
+                  ? {
+                      transferReasonCode: validatedTransferReason.reasonCode,
+                      transferReasonLabel: validatedTransferReason.reasonLabel,
+                      transferReasonText: validatedTransferReason.reasonText,
+                      transferReason: validatedTransferReason.formattedReason,
+                    }
+                  : {}),
               },
             }).catch(() => {});
             try {
