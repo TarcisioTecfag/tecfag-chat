@@ -8,7 +8,119 @@ export const CWR_LINE_OPTIONS = [
 export type CwrMachineLineLabel = (typeof CWR_LINE_OPTIONS)[number];
 
 export type MarketingAuditSubtabId =
-  "overview" | "attribution" | "classification" | "backfill" | "settings";
+  "overview" | "attribution" | "classification" | "sanitation" | "backfill" | "settings";
+
+export interface WalletSanitationItemDto {
+  dealId: string;
+  title: string;
+  status: string;
+  value: number | null;
+  operatorId: string;
+  operatorName: string;
+  walletSector: string;
+  walletSectorLabel: string;
+  expectedSector: string;
+  expectedSectorLabel: string;
+  pipelineId: string;
+  pipelineName: string;
+  stageName: string;
+  sectorCurrent: string | null;
+  classifiedLine: string | null;
+  machineOfInterest: string | null;
+  mismatchReason: string;
+  createdAt: string;
+  updatedAt: string;
+  dealUrl: string;
+}
+
+export interface WalletSanitationOperatorSummaryDto {
+  operatorId: string;
+  operatorName: string;
+  walletSector: string;
+  walletSectorLabel: string;
+  totalDeals: number;
+  misalignedTotal: number;
+  misalignedOpen: number;
+  misalignedLost: number;
+  misalignedWon: number;
+  misalignedPaused: number;
+  misalignedPct: number;
+  breakdownByExpectedSector: Array<{
+    expectedSector: string;
+    expectedSectorLabel: string;
+    count: number;
+    openCount: number;
+  }>;
+}
+
+export interface WalletSanitationQueueDto {
+  tenantId: string;
+  generatedAt: string;
+  readOnlyPolicyNotice: string;
+  summary: {
+    totalDealsAnalyzed: number;
+    totalMisaligned: number;
+    misalignedOpen: number;
+    misalignedLost: number;
+    misalignedWon: number;
+    misalignedPaused: number;
+    affectedOperatorsCount: number;
+  };
+  byOperator: WalletSanitationOperatorSummaryDto[];
+  matrix: Array<{
+    walletSector: string;
+    walletSectorLabel: string;
+    expectedSector: string;
+    expectedSectorLabel: string;
+    count: number;
+    openCount: number;
+  }>;
+  totalFilteredItems: number;
+  items: WalletSanitationItemDto[];
+}
+
+export interface OperatorClassificationCoverageDto {
+  operatorId: string | null;
+  operatorName: string;
+  walletSectorLabel: string;
+  totalDeals: number;
+  classifiedDeals: number;
+  unclassifiedDeals: number;
+  coveragePct: number;
+  openTotalDeals: number;
+  openClassifiedDeals: number;
+  openUnclassifiedDeals: number;
+  openCoveragePct: number;
+  byLine: {
+    semi: number;
+    personnalite: number;
+    ambos: number;
+    indefinido: number;
+  };
+}
+
+export interface ClassificationCoverageResponseDto {
+  tenantId: string;
+  generatedAt: string;
+  scope: "all" | "commercial";
+  summary: {
+    totalDeals: number;
+    classifiedDeals: number;
+    unclassifiedDeals: number;
+    coveragePct: number;
+    openTotalDeals: number;
+    openClassifiedDeals: number;
+    openUnclassifiedDeals: number;
+    openCoveragePct: number;
+    byLine: {
+      semi: number;
+      personnalite: number;
+      ambos: number;
+      indefinido: number;
+    };
+  };
+  byOperator: OperatorClassificationCoverageDto[];
+}
 
 export type MarketingAuditSettingsSectionId =
   "general" | "attribution_depara" | "cwr_triggers" | "integrations";

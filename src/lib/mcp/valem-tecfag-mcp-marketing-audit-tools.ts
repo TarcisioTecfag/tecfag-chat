@@ -51,6 +51,12 @@ import {
 } from "../marketing/phrase-depara-matcher";
 import { resolveAttributionAudit } from "../marketing/rd-wa-attribution-engine";
 import { dispatchMarketingClassificationWebhook } from "../webhooks/dispatcher";
+import {
+  buildClassificationCoverageByOperator,
+  buildWalletSanitationQueue,
+  type CanonicalWalletSector,
+} from "../crm/wallet-sanitation-service";
+import { buildTriageAssertivenessDigest } from "../crm/reports/triage-assertiveness-weekly";
 import type { McpToolDefinition, McpWriteActorContext } from "./valem-tecfag-mcp-write-tools";
 
 const TENANT_ID_PROP = {
@@ -431,6 +437,96 @@ export const MCP_MARKETING_AUDIT_TOOLS: McpToolDefinition[] = [
       },
     },
   },
+  {
+    name: "get_wallet_sanitation_queue",
+    access: "read",
+    description:
+      "[LEITURA · N6] Lista os cards parados no setor errado dentro da carteira de cada vendedor, com resumo por vendedor, matriz Setor da Carteira → Setor Esperado e lista paginada de cards. Somente leitura (respeita decisão Item 23: não move nenhum card).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        tenantId: TENANT_ID_PROP,
+        status: {
+          type: "string",
+          enum: ["all", "open", "lost", "won", "paused"],
+          default: "all",
+          description: "Filtro de status dos cards ('all', 'open', 'lost', 'won' ou 'paused').",
+        },
+        operatorId: {
+          type: "string",
+          description: "Opcional: filtra os cards de um vendedor específico.",
+        },
+        walletSector: {
+          type: "string",
+          enum: ["MAQUINAS", "PERSONNALITE", "PECAS", "POS_VENDA", "SUPORTE", "FINANCEIRO", "SDR"],
+          description: "Opcional: filtra pelo setor da carteira do vendedor.",
+        },
+        expectedSector: {
+          type: "string",
+          enum: ["MAQUINAS", "PERSONNALITE", "PECAS", "POS_VENDA", "SUPORTE", "FINANCEIRO", "SDR"],
+          description: "Opcional: filtra pelo setor esperado do card.",
+        },
+        search: {
+          type: "string",
+          description: "Opcional: busca livre por título, vendedor, funil ou ID.",
+        },
+        limit: {
+          type: "number",
+          default: 100,
+          description: "Máximo de cards retornados na página (1 a 500).",
+        },
+        offset: {
+          type: "number",
+          default: 0,
+          description: "Deslocamento para paginação.",
+        },
+      },
+    },
+  },
+  {
+    name: "get_classification_coverage_by_operator",
+    access: "read",
+    description:
+      "[LEITURA · N1] Retorna o indicador de cobertura da classificação SEMI × Personnalité por vendedor (% da carteira total e % da carteira em aberto já classificada, com distribuição por linha).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        tenantId: TENANT_ID_PROP,
+        scope: {
+          type: "string",
+          enum: ["all", "commercial"],
+          default: "all",
+          description:
+            "'all' inclui toda a base (exceto Lixeira/Teste); 'commercial' restringe aos funis comerciais CWR/Máquinas/Personnalité.",
+        },
+      },
+    },
+  },
+  {
+    name: "get_triage_assertiveness_digest",
+    access: "read",
+    description:
+      "[LEITURA · N7] Retorna o relatório contínuo/semanal de assertividade do pré-vendas: taxa de acerto IA × SDR (setor, linha, operador), divergências do período, aprovações sem justificativa, passagens sem classificação e os Dois Relógios (Relógio A = Fagner; Relógio B = fila pré-vendas em tempo útil BRT 08h–18h seg–sex por faixa de entrada).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        tenantId: TENANT_ID_PROP,
+        dateFrom: {
+          type: "string",
+          description: "Data inicial YYYY-MM-DD (BRT). Padrão: últimos 7 dias.",
+        },
+        dateTo: {
+          type: "string",
+          description: "Data final YYYY-MM-DD (BRT). Padrão: hoje.",
+        },
+        days: {
+          type: "number",
+          default: 7,
+          description: "Janela em dias caso dateFrom/dateTo não sejam informados (1 a 90; padrão 7).",
+        },
+      },
+    },
+  },
 ];
 
 export const MCP_MARKETING_AUDIT_TOOL_LABELS_PT: Record<string, string> = {
@@ -441,6 +537,9 @@ export const MCP_MARKETING_AUDIT_TOOL_LABELS_PT: Record<string, string> = {
   resolve_marketing_classification_audit: "Resolver Fila de Classificação CWR",
   manage_deal_cwr_classification: "Gerenciar Classificação CWR do Card",
   run_marketing_backfill: "Executar / Controlar Backfill Histórico MKT",
+  get_wallet_sanitation_queue: "Consultar Fila de Saneamento de Carteiras (N6)",
+  get_classification_coverage_by_operator: "Consultar Cobertura de Classificação por Vendedor (N1)",
+  get_triage_assertiveness_digest: "Consultar Relatório Contínuo de Assertividade SDR (N7)",
 };
 
 const MARKETING_AUDIT_TOOL_NAMES = new Set(MCP_MARKETING_AUDIT_TOOLS.map((t) => t.name));
@@ -1117,6 +1216,61 @@ export async function executeMarketingAuditMcpTool(
       throw new Error(
         `Ação inválida '${action}'. Use 'create_dry_run', 'apply', 'pause', 'resume' ou 'cancel'.`,
       );
+    }
+
+    case "get_wallet_sanitation_queue": {
+      const rawStatus = typeof args.status === "string" ? args.status.trim().toLowerCase() : "all";
+      const status =
+        rawStatus === "open" ||
+        rawStatus === "lost" ||
+        rawStatus === "won" ||
+        rawStatus === "paused"
+          ? rawStatus
+          : "all";
+      const operatorId =
+        typeof args.operatorId === "string" && args.operatorId.trim()
+          ? args.operatorId.trim()
+          : null;
+      const walletSector =
+        typeof args.walletSector === "string" && args.walletSector.trim()
+          ? (args.walletSector.trim().toUpperCase() as CanonicalWalletSector)
+          : null;
+      const expectedSector =
+        typeof args.expectedSector === "string" && args.expectedSector.trim()
+          ? (args.expectedSector.trim().toUpperCase() as CanonicalWalletSector)
+          : null;
+      const search =
+        typeof args.search === "string" && args.search.trim() ? args.search.trim() : null;
+      const limit =
+        typeof args.limit === "number" && Number.isFinite(args.limit) ? args.limit : 100;
+      const offset =
+        typeof args.offset === "number" && Number.isFinite(args.offset) ? args.offset : 0;
+
+      return buildWalletSanitationQueue(tenantId, {
+        status,
+        operatorId,
+        walletSector,
+        expectedSector,
+        search,
+        limit,
+        offset,
+      });
+    }
+
+    case "get_classification_coverage_by_operator": {
+      const scope = args.scope === "commercial" ? "commercial" : "all";
+      return buildClassificationCoverageByOperator(tenantId, { scope });
+    }
+
+    case "get_triage_assertiveness_digest": {
+      const dateFrom =
+        typeof args.dateFrom === "string" && args.dateFrom.trim()
+          ? args.dateFrom.trim()
+          : undefined;
+      const dateTo =
+        typeof args.dateTo === "string" && args.dateTo.trim() ? args.dateTo.trim() : undefined;
+      const days = typeof args.days === "number" && Number.isFinite(args.days) ? args.days : 7;
+      return buildTriageAssertivenessDigest(tenantId, { dateFrom, dateTo, days });
     }
 
     default:

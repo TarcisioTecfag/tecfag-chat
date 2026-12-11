@@ -24,6 +24,8 @@ const AVAILABLE_EVENTS: Array<{ value: string; label: string; category: string }
   { value: "conversation.created", label: "Nova conversa iniciada", category: "Chat" },
   { value: "message.received", label: "Mensagem recebida de cliente", category: "Chat" },
   { value: "triage.mode_changed", label: "Modo da triagem IA alterado", category: "IA" },
+  { value: "triage.approval_diverged", label: "Alerta: aprovação SDR divergiu da sugestão da IA (N7)", category: "IA" },
+  { value: "triage.weekly_assertiveness_report", label: "Relatório semanal contínuo de assertividade SDR (N7)", category: "IA" },
 ];
 
 export function WebhookSettingsTab({ tenant }: { tenant: string }) {

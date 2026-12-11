@@ -13,6 +13,8 @@ export const SUPPORTED_WEBHOOK_EVENTS = [
   "deal.won",
   "deal.lost",
   "triage.mode_changed",
+  "triage.approval_diverged",
+  "triage.weekly_assertiveness_report",
   "marketing.attribution_applied",
   "marketing.classification_updated",
   "contact.merged",
@@ -251,6 +253,78 @@ export function dispatchContactMergedWebhook(
     eventId:
       options?.eventId ||
       `contact-merged:${data.targetContactId}:${data.mergedSourceContactId}`,
+    awaitDelivery: options?.awaitDelivery,
+  });
+}
+
+export interface TriageApprovalDivergedWebhookData {
+  conversationId: string;
+  flowId?: string | null;
+  dealId?: string | null;
+  clientName: string;
+  companyName?: string | null;
+  approvedByOperatorId?: string | null;
+  approvedByOperatorName: string;
+  divergedFields: string[];
+  aiSuggestedSector?: string | null;
+  sdrApprovedSector?: string | null;
+  aiSuggestedLine?: string | null;
+  sdrApprovedLine?: string | null;
+  aiSuggestedOperatorName?: string | null;
+  sdrApprovedOperatorName?: string | null;
+  divergenceReasonCode?: string | null;
+  divergenceReasonLabel?: string | null;
+  divergenceNote?: string | null;
+  formattedReason?: string | null;
+  timestamp?: string;
+}
+
+/**
+ * N7 — Emite alerta imediato via Webhook sempre que a aprovação SDR diverge da sugestão da IA.
+ */
+export function dispatchTriageApprovalDivergedWebhook(
+  tenantId: string,
+  data: TriageApprovalDivergedWebhookData,
+  options?: { eventId?: string; awaitDelivery?: boolean },
+): Promise<{ enqueued: number; eventId: string; results?: WebhookAttemptResult[] }> {
+  const nowIso = new Date().toISOString();
+  const payload: Record<string, unknown> = {
+    ...data,
+    timestamp: data.timestamp || nowIso,
+  };
+  return dispatchWebhook(tenantId, "triage.approval_diverged", payload, {
+    eventId:
+      options?.eventId ||
+      `triage-diverged:${data.conversationId}:${data.flowId || nowIso}`,
+    awaitDelivery: options?.awaitDelivery,
+  });
+}
+
+export interface WeeklyAssertivenessReportWebhookData {
+  weekKey: string;
+  periodLabel: string;
+  dateFrom: string;
+  dateTo: string;
+  summary: Record<string, unknown>;
+  topDivergences: Array<Record<string, unknown>>;
+  timestamp?: string;
+}
+
+/**
+ * N7 — Emite o resumo semanal contínuo de assertividade do pré-vendas (com Relógio B em tempo útil BRT).
+ */
+export function dispatchWeeklyAssertivenessReportWebhook(
+  tenantId: string,
+  data: WeeklyAssertivenessReportWebhookData,
+  options?: { eventId?: string; awaitDelivery?: boolean },
+): Promise<{ enqueued: number; eventId: string; results?: WebhookAttemptResult[] }> {
+  const nowIso = new Date().toISOString();
+  const payload: Record<string, unknown> = {
+    ...data,
+    timestamp: data.timestamp || nowIso,
+  };
+  return dispatchWebhook(tenantId, "triage.weekly_assertiveness_report", payload, {
+    eventId: options?.eventId || `triage-weekly-assertiveness:${tenantId}:${data.weekKey}`,
     awaitDelivery: options?.awaitDelivery,
   });
 }

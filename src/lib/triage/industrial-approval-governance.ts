@@ -535,3 +535,181 @@ export function resolveGovernanceQuickReclassifyAction(
 
   return null;
 }
+
+export interface AutomaticAllocationCoherenceInput {
+  destinationKey?: string | null;
+  targetFunnel?: string | null;
+  targetSectorId?: string | null;
+  targetSectorName?: string | null;
+  commercialLine?: string | null;
+  operator?: Pick<ApprovalOperatorOption, "id" | "name" | "area" | "funnels"> | null;
+  sectors: ReadonlyArray<Pick<ApprovalSectorOption, "id" | "name" | "operatorIds">>;
+  destinations?: Record<string, Pick<ApprovalDestinationOption, "key" | "sectorId">> | null;
+  isDirectNominalRequest?: boolean;
+}
+
+export interface AutomaticAllocationCoherenceResult {
+  coherent: boolean;
+  destinationKind: ApprovalCommercialDestinationKind;
+  operatorScope: OperatorCommercialScope;
+  effectiveLine: NormalizedCommercialLine;
+  code:
+    | "AUTO_LINE_DESTINATION_MISMATCH"
+    | "AUTO_OPERATOR_SECTOR_MISMATCH"
+    | "AUTO_NON_COMMERCIAL_LEAK"
+    | null;
+  reason: string | null;
+}
+
+/**
+ * N2 — Trava de coerência já na alocação automática da triagem (antes da aprovação SDR),
+ * nos dois sentidos e para todos os setores (Máquinas, Personnalité, Peças, Suporte, Pós-Venda,
+ * Financeiro e SDR).
+ */
+export function evaluateAutomaticAllocationCoherence(
+  input: AutomaticAllocationCoherenceInput,
+): AutomaticAllocationCoherenceResult {
+  const destinationKind = classifyApprovalDestinationKind({
+    sectorId: input.targetSectorId,
+    sectorName: input.targetSectorName,
+    targetFunnel: input.targetFunnel,
+    destinationKey: input.destinationKey,
+    destinations: input.destinations,
+  });
+  const effectiveLine = normalizeGovernanceLine(input.commercialLine);
+  const operatorScope = classifyOperatorCommercialScope({
+    operator: input.operator,
+    sectors: input.sectors,
+    destinations: input.destinations,
+  });
+
+  // Pedido nominal explícito do cliente tem exceção aprovada (R1/N2)
+  if (input.isDirectNominalRequest) {
+    return {
+      coherent: true,
+      destinationKind,
+      operatorScope,
+      effectiveLine,
+      code: null,
+      reason: null,
+    };
+  }
+
+  // 1. Coerência Linha do Lead × Destino Comercial (nos 2 sentidos)
+  if (destinationKind === "PERSONNALITE") {
+    if (
+      effectiveLine === null ||
+      effectiveLine === "Semi" ||
+      effectiveLine === "Não se aplica / Indefinido"
+    ) {
+      return {
+        coherent: false,
+        destinationKind,
+        operatorScope,
+        effectiveLine,
+        code: "AUTO_LINE_DESTINATION_MISMATCH",
+        reason: `Alocação automática bloqueada (N2): linha "${effectiveLine || "sem classificação"}" não pode ser alocada em Personnalité.`,
+      };
+    }
+  } else if (destinationKind === "MAQUINAS") {
+    if (effectiveLine === "Personnalité") {
+      return {
+        coherent: false,
+        destinationKind,
+        operatorScope,
+        effectiveLine,
+        code: "AUTO_LINE_DESTINATION_MISMATCH",
+        reason: `Alocação automática bloqueada (N2): linha "Personnalité" não pode ser alocada em Máquinas.`,
+      };
+    }
+  }
+
+  // 2. Coerência Operador × Setor/Destino (se um operador candidato foi informado)
+  if (input.operator) {
+    const targetSector = input.targetSectorId
+      ? input.sectors.find((s) => s.id === input.targetSectorId) || null
+      : null;
+    const targetSectorHasMembers = Boolean(
+      targetSector && Array.isArray(targetSector.operatorIds) && targetSector.operatorIds.length > 0,
+    );
+
+    if (destinationKind === "MAQUINAS") {
+      if (operatorScope === "PERSONNALITE_ONLY" || operatorScope === "OTHER") {
+        return {
+          coherent: false,
+          destinationKind,
+          operatorScope,
+          effectiveLine,
+          code: "AUTO_OPERATOR_SECTOR_MISMATCH",
+          reason: `Operador "${input.operator.name}" (${operatorScope}) é incoerente com o setor Máquinas.`,
+        };
+      }
+      if (targetSectorHasMembers && !targetSector!.operatorIds.includes(input.operator.id)) {
+        return {
+          coherent: false,
+          destinationKind,
+          operatorScope,
+          effectiveLine,
+          code: "AUTO_OPERATOR_SECTOR_MISMATCH",
+          reason: `Operador "${input.operator.name}" não pertence ao setor configurado (${targetSector!.name}).`,
+        };
+      }
+    } else if (destinationKind === "PERSONNALITE") {
+      if (operatorScope === "MAQUINAS_ONLY" || operatorScope === "OTHER") {
+        return {
+          coherent: false,
+          destinationKind,
+          operatorScope,
+          effectiveLine,
+          code: "AUTO_OPERATOR_SECTOR_MISMATCH",
+          reason: `Operador "${input.operator.name}" (${operatorScope}) é incoerente com o setor Personnalité.`,
+        };
+      }
+      if (targetSectorHasMembers && !targetSector!.operatorIds.includes(input.operator.id)) {
+        return {
+          coherent: false,
+          destinationKind,
+          operatorScope,
+          effectiveLine,
+          code: "AUTO_OPERATOR_SECTOR_MISMATCH",
+          reason: `Operador "${input.operator.name}" não pertence ao setor configurado (${targetSector!.name}).`,
+        };
+      }
+    } else if (destinationKind === "NON_COMMERCIAL" || destinationKind === "SDR_REVIEW") {
+      // Setores não-comerciais (Peças, Financeiro, 3_AT/Suporte, Pós-Venda, SDR):
+      // nunca podem vazar para vendedor comercial de fora do setor.
+      if (targetSectorHasMembers && !targetSector!.operatorIds.includes(input.operator.id)) {
+        return {
+          coherent: false,
+          destinationKind,
+          operatorScope,
+          effectiveLine,
+          code: "AUTO_NON_COMMERCIAL_LEAK",
+          reason: `Operador "${input.operator.name}" não pertence ao setor ${targetSector!.name} (bloqueio N2).`,
+        };
+      }
+      if (
+        !targetSectorHasMembers &&
+        (operatorScope === "MAQUINAS_ONLY" || operatorScope === "PERSONNALITE_ONLY")
+      ) {
+        return {
+          coherent: false,
+          destinationKind,
+          operatorScope,
+          effectiveLine,
+          code: "AUTO_NON_COMMERCIAL_LEAK",
+          reason: `Operador comercial exclusivo "${input.operator.name}" não pode receber alocação automática de ${input.targetFunnel || input.destinationKey || "setor não-comercial"}.`,
+        };
+      }
+    }
+  }
+
+  return {
+    coherent: true,
+    destinationKind,
+    operatorScope,
+    effectiveLine,
+    code: null,
+    reason: null,
+  };
+}

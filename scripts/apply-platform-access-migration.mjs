@@ -1754,6 +1754,55 @@ if (!databaseUrl) {
       );
     }
 
+    // 10b. N3 (11/12/2026) — Backfill idempotente do nome real do operador em crm_action_history (remove "Operador"/"Sistema" quando há operator_id humano)
+    const actionHistoryRealNamesMigration =
+      "backfill_crm_action_history_real_operator_names_2026_12_11_v1";
+    const [appliedActionHistoryRealNames] = await sql`
+      SELECT name FROM app_deploy_migrations WHERE name = ${actionHistoryRealNamesMigration}
+    `;
+    if (!appliedActionHistoryRealNames) {
+      await sql.begin(async (tx) => {
+        await tx`SELECT pg_advisory_xact_lock(hashtext(${actionHistoryRealNamesMigration}))`;
+        const [recheck] = await tx`
+          SELECT name FROM app_deploy_migrations WHERE name = ${actionHistoryRealNamesMigration}
+        `;
+        if (recheck) return;
+        const updatedRows = await tx`
+          UPDATE crm_action_history h
+          SET
+            operator_name = o.name,
+            details = CASE
+              WHEN h.details IS NOT NULL AND jsonb_typeof(h.details) = 'object'
+                THEN jsonb_set(h.details, '{actorName}', to_jsonb(o.name), true)
+              ELSE h.details
+            END
+          FROM operators o
+          WHERE h.tenant_id = o.tenant_id
+            AND h.operator_id = o.id
+            AND COALESCE(h.source_channel, '') NOT IN ('mcp', 'webhook')
+            AND COALESCE(h.actor_type, 'human') = 'human'
+            AND (
+              h.operator_name IS NULL
+              OR LOWER(TRIM(h.operator_name)) IN ('operador', 'operator', 'sistema', 'system', '')
+              OR LOWER(TRIM(COALESCE(h.details->>'actorName', ''))) IN ('operador', 'operator', 'sistema', 'system')
+            )
+          RETURNING h.id
+        `;
+        await tx`
+          INSERT INTO app_deploy_migrations (name)
+          VALUES (${actionHistoryRealNamesMigration})
+          ON CONFLICT (name) DO NOTHING
+        `;
+        console.log(
+          `[platform migration] ${actionHistoryRealNamesMigration} concluída: ${updatedRows.length} registros atualizados com nome real do operador.`,
+        );
+      });
+    } else {
+      console.log(
+        `[platform migration] ${actionHistoryRealNamesMigration} já aplicada anteriormente.`,
+      );
+    }
+
     // 11. Higienização contínua de sectors.operator_ids (remove IDs de operadores órfãos/excluídos e deduplica por setor)
     try {
       const [allSectors, allOperators] = await Promise.all([

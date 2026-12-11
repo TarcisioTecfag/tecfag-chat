@@ -30,6 +30,7 @@ import {
 import { OverviewAndQueueSubtab } from "./OverviewAndQueueSubtab";
 import { AttributionAndDeparaSubtab } from "./AttributionAndDeparaSubtab";
 import { CwrClassificationSubtab } from "./CwrClassificationSubtab";
+import { SanitationQueueSubtab } from "./SanitationQueueSubtab";
 import { BackfillSubtab } from "./BackfillSubtab";
 import { SettingsSubtab } from "./SettingsSubtab";
 import type {
@@ -52,6 +53,7 @@ export function MarketingAuditTab() {
     "overview",
     "attribution",
     "classification",
+    "sanitation",
     "backfill",
     "settings",
   ];
@@ -286,6 +288,13 @@ export function MarketingAuditTab() {
       icon: Sparkles,
       badge: pendingCwr > 0 ? pendingCwr : undefined,
       badgeTone: "warning",
+    },
+    {
+      id: "sanitation",
+      label: "Saneamento",
+      tooltip:
+        "Fila somente leitura de cards parados no setor errado dentro da carteira de cada vendedor (N6)",
+      icon: AlertTriangle,
     },
     {
       id: "backfill",
@@ -548,6 +557,8 @@ export function MarketingAuditTab() {
             onOpenSettings={() => navigateToSettings("cwr_triggers")}
           />
         )}
+
+        {activeSubtab === "sanitation" && <SanitationQueueSubtab />}
 
         {activeSubtab === "backfill" && (
           <BackfillSubtab

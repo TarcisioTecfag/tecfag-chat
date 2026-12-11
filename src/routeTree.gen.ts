@@ -88,6 +88,7 @@ import { Route as ApiLivechatJourneyRouteImport } from './routes/api/livechat/jo
 import { Route as ApiLivechatCatalogMediaRouteImport } from './routes/api/livechat/catalog-media'
 import { Route as ApiGroupsWhatsappConnectionsRouteImport } from './routes/api/groups/whatsapp-connections'
 import { Route as ApiGestaoWhispersRouteImport } from './routes/api/gestao/whispers'
+import { Route as ApiGestaoTriageAssertivenessRouteImport } from './routes/api/gestao/triage-assertiveness'
 import { Route as ApiGestaoTasksRouteImport } from './routes/api/gestao/tasks'
 import { Route as ApiGestaoSlaRouteImport } from './routes/api/gestao/sla'
 import { Route as ApiGestaoScopeRouteImport } from './routes/api/gestao/scope'
@@ -191,9 +192,11 @@ import { Route as ApiSettingsMcpDocsExportRouteImport } from './routes/api/setti
 import { Route as ApiLivechatVisitorVisitorIdRouteImport } from './routes/api/livechat/visitor/$visitorId'
 import { Route as ApiGestaoOneOnOneDeckExportRouteImport } from './routes/api/gestao/one-on-one-deck/export'
 import { Route as ApiGestaoMarketingAuditSettingsRouteImport } from './routes/api/gestao/marketing-audit/settings'
+import { Route as ApiGestaoMarketingAuditSanitationRouteImport } from './routes/api/gestao/marketing-audit/sanitation'
 import { Route as ApiGestaoMarketingAuditOverviewRouteImport } from './routes/api/gestao/marketing-audit/overview'
 import { Route as ApiGestaoMarketingAuditInspectRouteImport } from './routes/api/gestao/marketing-audit/inspect'
 import { Route as ApiGestaoMarketingAuditDeparaRulesRouteImport } from './routes/api/gestao/marketing-audit/depara-rules'
+import { Route as ApiGestaoMarketingAuditClassificationCoverageRouteImport } from './routes/api/gestao/marketing-audit/classification-coverage'
 import { Route as ApiGestaoMarketingAuditClassificationRouteImport } from './routes/api/gestao/marketing-audit/classification'
 import { Route as ApiGestaoMarketingAuditBackfillRouteImport } from './routes/api/gestao/marketing-audit/backfill'
 import { Route as ApiGestaoMarketingAuditAttributionRouteImport } from './routes/api/gestao/marketing-audit/attribution'
@@ -654,6 +657,12 @@ const ApiGestaoWhispersRoute = ApiGestaoWhispersRouteImport.update({
   path: '/api/gestao/whispers',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiGestaoTriageAssertivenessRoute =
+  ApiGestaoTriageAssertivenessRouteImport.update({
+    id: '/api/gestao/triage-assertiveness',
+    path: '/api/gestao/triage-assertiveness',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiGestaoTasksRoute = ApiGestaoTasksRouteImport.update({
   id: '/api/gestao/tasks',
   path: '/api/gestao/tasks',
@@ -1201,6 +1210,12 @@ const ApiGestaoMarketingAuditSettingsRoute =
     path: '/api/gestao/marketing-audit/settings',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiGestaoMarketingAuditSanitationRoute =
+  ApiGestaoMarketingAuditSanitationRouteImport.update({
+    id: '/api/gestao/marketing-audit/sanitation',
+    path: '/api/gestao/marketing-audit/sanitation',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiGestaoMarketingAuditOverviewRoute =
   ApiGestaoMarketingAuditOverviewRouteImport.update({
     id: '/api/gestao/marketing-audit/overview',
@@ -1217,6 +1232,12 @@ const ApiGestaoMarketingAuditDeparaRulesRoute =
   ApiGestaoMarketingAuditDeparaRulesRouteImport.update({
     id: '/api/gestao/marketing-audit/depara-rules',
     path: '/api/gestao/marketing-audit/depara-rules',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiGestaoMarketingAuditClassificationCoverageRoute =
+  ApiGestaoMarketingAuditClassificationCoverageRouteImport.update({
+    id: '/api/gestao/marketing-audit/classification-coverage',
+    path: '/api/gestao/marketing-audit/classification-coverage',
     getParentRoute: () => rootRouteImport,
   } as any)
 const ApiGestaoMarketingAuditClassificationRoute =
@@ -1638,6 +1659,7 @@ export interface FileRoutesByFullPath {
   '/api/gestao/scope': typeof ApiGestaoScopeRoute
   '/api/gestao/sla': typeof ApiGestaoSlaRoute
   '/api/gestao/tasks': typeof ApiGestaoTasksRoute
+  '/api/gestao/triage-assertiveness': typeof ApiGestaoTriageAssertivenessRoute
   '/api/gestao/whispers': typeof ApiGestaoWhispersRoute
   '/api/groups/whatsapp-connections': typeof ApiGroupsWhatsappConnectionsRoute
   '/api/livechat/catalog-media': typeof ApiLivechatCatalogMediaRoute
@@ -1705,9 +1727,11 @@ export interface FileRoutesByFullPath {
   '/api/gestao/marketing-audit/attribution': typeof ApiGestaoMarketingAuditAttributionRoute
   '/api/gestao/marketing-audit/backfill': typeof ApiGestaoMarketingAuditBackfillRoute
   '/api/gestao/marketing-audit/classification': typeof ApiGestaoMarketingAuditClassificationRoute
+  '/api/gestao/marketing-audit/classification-coverage': typeof ApiGestaoMarketingAuditClassificationCoverageRoute
   '/api/gestao/marketing-audit/depara-rules': typeof ApiGestaoMarketingAuditDeparaRulesRoute
   '/api/gestao/marketing-audit/inspect': typeof ApiGestaoMarketingAuditInspectRoute
   '/api/gestao/marketing-audit/overview': typeof ApiGestaoMarketingAuditOverviewRoute
+  '/api/gestao/marketing-audit/sanitation': typeof ApiGestaoMarketingAuditSanitationRoute
   '/api/gestao/marketing-audit/settings': typeof ApiGestaoMarketingAuditSettingsRoute
   '/api/gestao/one-on-one-deck/export': typeof ApiGestaoOneOnOneDeckExportRoute
   '/api/livechat/visitor/$visitorId': typeof ApiLivechatVisitorVisitorIdRoute
@@ -1879,6 +1903,7 @@ export interface FileRoutesByTo {
   '/api/gestao/scope': typeof ApiGestaoScopeRoute
   '/api/gestao/sla': typeof ApiGestaoSlaRoute
   '/api/gestao/tasks': typeof ApiGestaoTasksRoute
+  '/api/gestao/triage-assertiveness': typeof ApiGestaoTriageAssertivenessRoute
   '/api/gestao/whispers': typeof ApiGestaoWhispersRoute
   '/api/groups/whatsapp-connections': typeof ApiGroupsWhatsappConnectionsRoute
   '/api/livechat/catalog-media': typeof ApiLivechatCatalogMediaRoute
@@ -1946,9 +1971,11 @@ export interface FileRoutesByTo {
   '/api/gestao/marketing-audit/attribution': typeof ApiGestaoMarketingAuditAttributionRoute
   '/api/gestao/marketing-audit/backfill': typeof ApiGestaoMarketingAuditBackfillRoute
   '/api/gestao/marketing-audit/classification': typeof ApiGestaoMarketingAuditClassificationRoute
+  '/api/gestao/marketing-audit/classification-coverage': typeof ApiGestaoMarketingAuditClassificationCoverageRoute
   '/api/gestao/marketing-audit/depara-rules': typeof ApiGestaoMarketingAuditDeparaRulesRoute
   '/api/gestao/marketing-audit/inspect': typeof ApiGestaoMarketingAuditInspectRoute
   '/api/gestao/marketing-audit/overview': typeof ApiGestaoMarketingAuditOverviewRoute
+  '/api/gestao/marketing-audit/sanitation': typeof ApiGestaoMarketingAuditSanitationRoute
   '/api/gestao/marketing-audit/settings': typeof ApiGestaoMarketingAuditSettingsRoute
   '/api/gestao/one-on-one-deck/export': typeof ApiGestaoOneOnOneDeckExportRoute
   '/api/livechat/visitor/$visitorId': typeof ApiLivechatVisitorVisitorIdRoute
@@ -2121,6 +2148,7 @@ export interface FileRoutesById {
   '/api/gestao/scope': typeof ApiGestaoScopeRoute
   '/api/gestao/sla': typeof ApiGestaoSlaRoute
   '/api/gestao/tasks': typeof ApiGestaoTasksRoute
+  '/api/gestao/triage-assertiveness': typeof ApiGestaoTriageAssertivenessRoute
   '/api/gestao/whispers': typeof ApiGestaoWhispersRoute
   '/api/groups/whatsapp-connections': typeof ApiGroupsWhatsappConnectionsRoute
   '/api/livechat/catalog-media': typeof ApiLivechatCatalogMediaRoute
@@ -2188,9 +2216,11 @@ export interface FileRoutesById {
   '/api/gestao/marketing-audit/attribution': typeof ApiGestaoMarketingAuditAttributionRoute
   '/api/gestao/marketing-audit/backfill': typeof ApiGestaoMarketingAuditBackfillRoute
   '/api/gestao/marketing-audit/classification': typeof ApiGestaoMarketingAuditClassificationRoute
+  '/api/gestao/marketing-audit/classification-coverage': typeof ApiGestaoMarketingAuditClassificationCoverageRoute
   '/api/gestao/marketing-audit/depara-rules': typeof ApiGestaoMarketingAuditDeparaRulesRoute
   '/api/gestao/marketing-audit/inspect': typeof ApiGestaoMarketingAuditInspectRoute
   '/api/gestao/marketing-audit/overview': typeof ApiGestaoMarketingAuditOverviewRoute
+  '/api/gestao/marketing-audit/sanitation': typeof ApiGestaoMarketingAuditSanitationRoute
   '/api/gestao/marketing-audit/settings': typeof ApiGestaoMarketingAuditSettingsRoute
   '/api/gestao/one-on-one-deck/export': typeof ApiGestaoOneOnOneDeckExportRoute
   '/api/livechat/visitor/$visitorId': typeof ApiLivechatVisitorVisitorIdRoute
@@ -2364,6 +2394,7 @@ export interface FileRouteTypes {
     | '/api/gestao/scope'
     | '/api/gestao/sla'
     | '/api/gestao/tasks'
+    | '/api/gestao/triage-assertiveness'
     | '/api/gestao/whispers'
     | '/api/groups/whatsapp-connections'
     | '/api/livechat/catalog-media'
@@ -2431,9 +2462,11 @@ export interface FileRouteTypes {
     | '/api/gestao/marketing-audit/attribution'
     | '/api/gestao/marketing-audit/backfill'
     | '/api/gestao/marketing-audit/classification'
+    | '/api/gestao/marketing-audit/classification-coverage'
     | '/api/gestao/marketing-audit/depara-rules'
     | '/api/gestao/marketing-audit/inspect'
     | '/api/gestao/marketing-audit/overview'
+    | '/api/gestao/marketing-audit/sanitation'
     | '/api/gestao/marketing-audit/settings'
     | '/api/gestao/one-on-one-deck/export'
     | '/api/livechat/visitor/$visitorId'
@@ -2605,6 +2638,7 @@ export interface FileRouteTypes {
     | '/api/gestao/scope'
     | '/api/gestao/sla'
     | '/api/gestao/tasks'
+    | '/api/gestao/triage-assertiveness'
     | '/api/gestao/whispers'
     | '/api/groups/whatsapp-connections'
     | '/api/livechat/catalog-media'
@@ -2672,9 +2706,11 @@ export interface FileRouteTypes {
     | '/api/gestao/marketing-audit/attribution'
     | '/api/gestao/marketing-audit/backfill'
     | '/api/gestao/marketing-audit/classification'
+    | '/api/gestao/marketing-audit/classification-coverage'
     | '/api/gestao/marketing-audit/depara-rules'
     | '/api/gestao/marketing-audit/inspect'
     | '/api/gestao/marketing-audit/overview'
+    | '/api/gestao/marketing-audit/sanitation'
     | '/api/gestao/marketing-audit/settings'
     | '/api/gestao/one-on-one-deck/export'
     | '/api/livechat/visitor/$visitorId'
@@ -2846,6 +2882,7 @@ export interface FileRouteTypes {
     | '/api/gestao/scope'
     | '/api/gestao/sla'
     | '/api/gestao/tasks'
+    | '/api/gestao/triage-assertiveness'
     | '/api/gestao/whispers'
     | '/api/groups/whatsapp-connections'
     | '/api/livechat/catalog-media'
@@ -2913,9 +2950,11 @@ export interface FileRouteTypes {
     | '/api/gestao/marketing-audit/attribution'
     | '/api/gestao/marketing-audit/backfill'
     | '/api/gestao/marketing-audit/classification'
+    | '/api/gestao/marketing-audit/classification-coverage'
     | '/api/gestao/marketing-audit/depara-rules'
     | '/api/gestao/marketing-audit/inspect'
     | '/api/gestao/marketing-audit/overview'
+    | '/api/gestao/marketing-audit/sanitation'
     | '/api/gestao/marketing-audit/settings'
     | '/api/gestao/one-on-one-deck/export'
     | '/api/livechat/visitor/$visitorId'
@@ -3079,6 +3118,7 @@ export interface RootRouteChildren {
   ApiGestaoScopeRoute: typeof ApiGestaoScopeRoute
   ApiGestaoSlaRoute: typeof ApiGestaoSlaRoute
   ApiGestaoTasksRoute: typeof ApiGestaoTasksRoute
+  ApiGestaoTriageAssertivenessRoute: typeof ApiGestaoTriageAssertivenessRoute
   ApiGestaoWhispersRoute: typeof ApiGestaoWhispersRoute
   ApiLivechatCatalogMediaRoute: typeof ApiLivechatCatalogMediaRoute
   ApiLivechatJourneyRoute: typeof ApiLivechatJourneyRoute
@@ -3128,9 +3168,11 @@ export interface RootRouteChildren {
   ApiGestaoMarketingAuditAttributionRoute: typeof ApiGestaoMarketingAuditAttributionRoute
   ApiGestaoMarketingAuditBackfillRoute: typeof ApiGestaoMarketingAuditBackfillRoute
   ApiGestaoMarketingAuditClassificationRoute: typeof ApiGestaoMarketingAuditClassificationRoute
+  ApiGestaoMarketingAuditClassificationCoverageRoute: typeof ApiGestaoMarketingAuditClassificationCoverageRoute
   ApiGestaoMarketingAuditDeparaRulesRoute: typeof ApiGestaoMarketingAuditDeparaRulesRoute
   ApiGestaoMarketingAuditInspectRoute: typeof ApiGestaoMarketingAuditInspectRoute
   ApiGestaoMarketingAuditOverviewRoute: typeof ApiGestaoMarketingAuditOverviewRoute
+  ApiGestaoMarketingAuditSanitationRoute: typeof ApiGestaoMarketingAuditSanitationRoute
   ApiGestaoMarketingAuditSettingsRoute: typeof ApiGestaoMarketingAuditSettingsRoute
   ApiLivechatVisitorVisitorIdRoute: typeof ApiLivechatVisitorVisitorIdRoute
   ApiSettingsMcpDocsExportRoute: typeof ApiSettingsMcpDocsExportRoute
@@ -3716,6 +3758,13 @@ declare module '@tanstack/react-router' {
       path: '/api/gestao/whispers'
       fullPath: '/api/gestao/whispers'
       preLoaderRoute: typeof ApiGestaoWhispersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/gestao/triage-assertiveness': {
+      id: '/api/gestao/triage-assertiveness'
+      path: '/api/gestao/triage-assertiveness'
+      fullPath: '/api/gestao/triage-assertiveness'
+      preLoaderRoute: typeof ApiGestaoTriageAssertivenessRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/gestao/tasks': {
@@ -4439,6 +4488,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiGestaoMarketingAuditSettingsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/gestao/marketing-audit/sanitation': {
+      id: '/api/gestao/marketing-audit/sanitation'
+      path: '/api/gestao/marketing-audit/sanitation'
+      fullPath: '/api/gestao/marketing-audit/sanitation'
+      preLoaderRoute: typeof ApiGestaoMarketingAuditSanitationRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/gestao/marketing-audit/overview': {
       id: '/api/gestao/marketing-audit/overview'
       path: '/api/gestao/marketing-audit/overview'
@@ -4458,6 +4514,13 @@ declare module '@tanstack/react-router' {
       path: '/api/gestao/marketing-audit/depara-rules'
       fullPath: '/api/gestao/marketing-audit/depara-rules'
       preLoaderRoute: typeof ApiGestaoMarketingAuditDeparaRulesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/gestao/marketing-audit/classification-coverage': {
+      id: '/api/gestao/marketing-audit/classification-coverage'
+      path: '/api/gestao/marketing-audit/classification-coverage'
+      fullPath: '/api/gestao/marketing-audit/classification-coverage'
+      preLoaderRoute: typeof ApiGestaoMarketingAuditClassificationCoverageRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/gestao/marketing-audit/classification': {
@@ -5311,6 +5374,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiGestaoScopeRoute: ApiGestaoScopeRoute,
   ApiGestaoSlaRoute: ApiGestaoSlaRoute,
   ApiGestaoTasksRoute: ApiGestaoTasksRoute,
+  ApiGestaoTriageAssertivenessRoute: ApiGestaoTriageAssertivenessRoute,
   ApiGestaoWhispersRoute: ApiGestaoWhispersRoute,
   ApiLivechatCatalogMediaRoute: ApiLivechatCatalogMediaRoute,
   ApiLivechatJourneyRoute: ApiLivechatJourneyRoute,
@@ -5362,10 +5426,14 @@ const rootRouteChildren: RootRouteChildren = {
   ApiGestaoMarketingAuditBackfillRoute: ApiGestaoMarketingAuditBackfillRoute,
   ApiGestaoMarketingAuditClassificationRoute:
     ApiGestaoMarketingAuditClassificationRoute,
+  ApiGestaoMarketingAuditClassificationCoverageRoute:
+    ApiGestaoMarketingAuditClassificationCoverageRoute,
   ApiGestaoMarketingAuditDeparaRulesRoute:
     ApiGestaoMarketingAuditDeparaRulesRoute,
   ApiGestaoMarketingAuditInspectRoute: ApiGestaoMarketingAuditInspectRoute,
   ApiGestaoMarketingAuditOverviewRoute: ApiGestaoMarketingAuditOverviewRoute,
+  ApiGestaoMarketingAuditSanitationRoute:
+    ApiGestaoMarketingAuditSanitationRoute,
   ApiGestaoMarketingAuditSettingsRoute: ApiGestaoMarketingAuditSettingsRoute,
   ApiLivechatVisitorVisitorIdRoute: ApiLivechatVisitorVisitorIdRoute,
   ApiSettingsMcpDocsExportRoute: ApiSettingsMcpDocsExportRoute,

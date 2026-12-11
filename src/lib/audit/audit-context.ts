@@ -164,6 +164,19 @@ export function formatAuditTimestampBrt(value: Date | string | number | null | u
   return `${formatted} BRT`;
 }
 
+export function isGenericAuditActorName(raw: unknown): boolean {
+  if (typeof raw !== "string") return true;
+  const v = raw.trim().toLowerCase();
+  return !v || v === "sistema" || v === "system" || v === "operador" || v === "operator";
+}
+
+function pickNonGenericName(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed || isGenericAuditActorName(trimmed)) return null;
+  return trimmed;
+}
+
 export function resolveAuditOrigin(params?: {
   tenantId?: string | null;
   operatorId?: string | null;
@@ -255,10 +268,10 @@ export function resolveAuditOrigin(params?: {
       : "IA";
 
   const explicitActorName =
-    (typeof override.actorName === "string" && override.actorName.trim()) ||
-    (typeof store?.actorName === "string" && store.actorName.trim()) ||
-    (typeof meta.actorName === "string" && meta.actorName.trim()) ||
-    (effectiveActorType === "human" && typeof params?.operatorName === "string" && params.operatorName.trim()) ||
+    pickNonGenericName(override.actorName) ||
+    pickNonGenericName(store?.actorName) ||
+    pickNonGenericName(meta.actorName) ||
+    (effectiveActorType === "human" && pickNonGenericName(params?.operatorName)) ||
     (effectiveSourceChannel === "mcp"
       ? mcpKeyLabel
         ? `MCP (${mcpKeyLabel})`
@@ -267,7 +280,11 @@ export function resolveAuditOrigin(params?: {
         ? fallbackAiName
         : effectiveSourceChannel === "webhook"
           ? "Webhook"
-          : "Sistema");
+          : (typeof override.actorName === "string" && override.actorName.trim()) ||
+            (typeof store?.actorName === "string" && store.actorName.trim()) ||
+            (typeof meta.actorName === "string" && meta.actorName.trim()) ||
+            (effectiveActorType === "human" && typeof params?.operatorName === "string" && params.operatorName.trim()) ||
+            "Sistema");
 
   return {
     actorType: effectiveActorType,
@@ -361,11 +378,11 @@ export function extractAuditOriginFromStoredRecord(
   const rawStoredName =
     (typeof record.actorName === "string" && record.actorName.trim() ? record.actorName.trim() : null) ||
     (typeof bag.actorName === "string" && bag.actorName.trim() ? bag.actorName.trim() : null);
-  const isGenericSystemLabel =
-    rawStoredName !== null &&
-    (rawStoredName.toLowerCase() === "sistema" || rawStoredName.toLowerCase() === "system");
+  const isGenericLabel = rawStoredName !== null && isGenericAuditActorName(rawStoredName);
   const humanOperatorFallback =
-    typeof record.operatorName === "string" && record.operatorName.trim()
+    typeof record.operatorName === "string" &&
+    record.operatorName.trim() &&
+    !isGenericAuditActorName(record.operatorName)
       ? record.operatorName.trim()
       : null;
 
@@ -374,9 +391,12 @@ export function extractAuditOriginFromStoredRecord(
     sourceChannel !== "mcp" &&
     sourceChannel !== "webhook" &&
     humanOperatorFallback &&
-    (!rawStoredName || isGenericSystemLabel)
+    (!rawStoredName || isGenericLabel)
       ? humanOperatorFallback
-      : rawStoredName || humanOperatorFallback || null;
+      : (!isGenericLabel ? rawStoredName : null) ||
+        humanOperatorFallback ||
+        rawStoredName ||
+        (typeof record.operatorName === "string" && record.operatorName.trim() ? record.operatorName.trim() : null);
 
   return {
     actorType,

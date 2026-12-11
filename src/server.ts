@@ -5,6 +5,9 @@ import {
   shouldTrackHttpPathForWatchdog,
   trackEventLoopOperation,
 } from "./lib/event-loop-watchdog";
+import { startWeeklyAssertivenessScheduler } from "./lib/crm/reports/triage-assertiveness-weekly";
+
+startWeeklyAssertivenessScheduler();
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;

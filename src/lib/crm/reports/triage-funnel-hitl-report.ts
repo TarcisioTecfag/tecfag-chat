@@ -15,8 +15,11 @@ import {
 } from "../rodizio-transfers-report-service";
 import {
   buildExecutiveWorkbookBuffer,
+  computeBusinessSecondsBetween,
+  computeMedian,
   EXECUTIVE_REPORT_XLSX_MAX_ROWS,
   executiveReportFilterSchema,
+  formatDurationPtBr,
   generateCsvStringFromTabular,
   parseTimestampSafeMs,
   toPgNaiveUtcTimestampString,
@@ -59,6 +62,31 @@ function readCollected(collected: Record<string, unknown>, keys: string[]): stri
     }
   }
   return "";
+}
+
+export type QueueEntryBand = "business_hours" | "after_hours" | "weekend";
+
+/**
+ * Item 17 / N7: classifica a faixa de entrada na fila de aprovação em horário BRT (UTC-3):
+ * - Seg–Sex 08h–18h → "business_hours"
+ * - Seg–Sex fora de 08h–18h → "after_hours"
+ * - Sáb / Dom → "weekend"
+ */
+export function classifyBrtQueueEntryBand(timestampMs: number | null | undefined): QueueEntryBand | null {
+  if (!timestampMs || !Number.isFinite(timestampMs)) return null;
+  const BRT_OFFSET_MS = -3 * 60 * 60 * 1000;
+  const brt = new Date(timestampMs + BRT_OFFSET_MS);
+  const dow = brt.getUTCDay(); // 0=Dom..6=Sab
+  if (dow === 0 || dow === 6) return "weekend";
+  const hour = brt.getUTCHours();
+  return hour >= 8 && hour < 18 ? "business_hours" : "after_hours";
+}
+
+export function formatQueueEntryBandLabel(band: QueueEntryBand | null): string {
+  if (band === "business_hours") return "Horário Comercial";
+  if (band === "after_hours") return "Fora de Expediente";
+  if (band === "weekend") return "Fim de Semana";
+  return "—";
 }
 
 export type TriageBucketKey =
@@ -104,6 +132,17 @@ export interface TriageSessionRow {
   lineMatched: boolean | null;
   operatorMatched: boolean | null;
   hitlVerdict: string;
+  // N7 — Governança, Divergências, Justificativa R2, Classificação e Dois Relógios (Item 17)
+  isDivergent: boolean;
+  divergedFields: string[];
+  divergenceReasonLabel: string;
+  divergenceNote: string;
+  formattedDivergenceReason: string;
+  hasJustification: boolean;
+  hadClassificationOnApproval: boolean;
+  fagnerDurationSeconds: number | null;
+  approvalQueueWaitBusinessSeconds: number | null;
+  approvalEntryBand: QueueEntryBand | null;
   conversationId: string;
   dealId: string;
   conversationUrl: string;
@@ -138,6 +177,21 @@ export interface TriageFunnelHitlDataset {
     hitlOperatorAccuracyPct: number;
     hitlFullMatchCount: number;
     hitlSdrPullCount: number;
+    // N7 — Assertividade, Justificativas, Classificação e Dois Relógios (Tempo Útil BRT)
+    hitlDivergenceCount: number;
+    hitlDivergenceRatePct: number;
+    hitlWithoutJustificationCount: number;
+    hitlWithoutJustificationPct: number;
+    hitlWithoutClassificationCount: number;
+    hitlWithoutClassificationPct: number;
+    clockAFagnerMedianSeconds: number | null;
+    clockBApprovalBusinessMedianSeconds: number | null;
+    clockBApprovalBusinessAvgSeconds: number | null;
+    clockBOver1hCount: number;
+    clockBOver6hCount: number;
+    clockBBusinessHoursMedianSeconds: number | null;
+    clockBAfterHoursMedianSeconds: number | null;
+    clockBWeekendMedianSeconds: number | null;
   };
   byBucket: Array<{ bucketKey: TriageBucketKey; label: string; count: number; sharePct: number }>;
   byTargetFunnel: Array<{ funnel: string; count: number; transferred: number; sharePct: number }>;
@@ -290,7 +344,10 @@ export async function buildTriageFunnelHitlDataset(
     const approvedBy = parseObj(meta.approvedBy);
     const pendingApproval = parseObj(meta.pendingApproval);
     const accuracy = parseObj(meta.triageAccuracy);
-    const aiSuggested = parseObj(accuracy.aiSuggested);
+    const aiSuggested =
+      Object.keys(parseObj(accuracy.originalSuggestion)).length > 0
+        ? parseObj(accuracy.originalSuggestion)
+        : parseObj(accuracy.aiSuggested);
     const approvedOutcome = parseObj(accuracy.approvedOutcome);
     const handoffReceipt = parseObj(meta.handoffReceipt);
 
@@ -393,18 +450,32 @@ export async function buildTriageFunnelHitlDataset(
 
     // Assertividade HITL
     const hasHitlReview = Boolean(
-      approvedBy.operatorId || approvedBy.approvedByName || Object.keys(accuracy).length > 0,
+      approvedBy.operatorId ||
+        approvedBy.operatorName ||
+        approvedBy.approvedByName ||
+        Object.keys(accuracy).length > 0,
     );
     const approvedByName = cleanApprovalActorName(
-      String(approvedBy.approvedByName || approvedBy.by || ""),
+      String(approvedBy.operatorName || approvedBy.approvedByName || approvedBy.by || ""),
     );
     const aiSuggestedSector = String(
-      aiSuggested.targetFunnel || aiSuggested.sector || pendingApproval.suggestedFunnel || "",
+      aiSuggested.sectorName ||
+        aiSuggested.targetFunnel ||
+        aiSuggested.sector ||
+        pendingApproval.suggestedSectorName ||
+        pendingApproval.suggestedFunnel ||
+        "",
     ).trim();
     const sdrApprovedSector = String(
-      approvedOutcome.targetFunnel || approvedBy.targetFunnel || targetFunnel || "",
+      approvedOutcome.sectorName ||
+        approvedOutcome.targetFunnel ||
+        approvedBy.targetFunnel ||
+        targetFunnel ||
+        "",
     ).trim();
-    const aiSuggestedLine = String(aiSuggested.semiPersonnalite || aiSuggested.line || "").trim();
+    const aiSuggestedLine = String(
+      aiSuggested.semiPersonnalite || aiSuggested.machineLine || aiSuggested.line || "",
+    ).trim();
     const sdrApprovedLine = String(approvedOutcome.semiPersonnalite || line || "").trim();
     const aiSuggestedOperator = String(
       aiSuggested.operatorName || pendingApproval.suggestedOperatorName || "",
@@ -435,6 +506,37 @@ export async function buildTriageFunnelHitlDataset(
             normalizeRodizioPolicyText(sdrApprovedOperator)
           : null;
 
+    const divergedFields = Array.isArray(accuracy.divergedFields)
+      ? accuracy.divergedFields.map((x) => String(x))
+      : [
+          ...(sectorMatched === false ? ["sector"] : []),
+          ...(lineMatched === false ? ["line"] : []),
+          ...(operatorMatched === false ? ["operator"] : []),
+        ];
+    const isDivergent =
+      typeof accuracy.diverged === "boolean"
+        ? accuracy.diverged
+        : hasHitlReview && (sectorMatched === false || lineMatched === false || operatorMatched === false);
+
+    const divergenceReasonLabel = String(
+      accuracy.divergenceReasonLabel || approvedBy.reasonLabel || "",
+    ).trim();
+    const divergenceNote = String(accuracy.divergenceNote || approvedBy.note || "").trim();
+    const formattedDivergenceReason = String(
+      accuracy.formattedDivergenceReason ||
+        approvedBy.formattedReason ||
+        (divergenceReasonLabel && divergenceNote
+          ? `${divergenceReasonLabel} — ${divergenceNote}`
+          : divergenceReasonLabel || divergenceNote),
+    ).trim();
+    const hasJustification = Boolean(
+      formattedDivergenceReason &&
+        !/^classifica[cç][aã]o autom[aá]tica/i.test(formattedDivergenceReason),
+    );
+    const hadClassificationOnApproval = Boolean(
+      sdrApprovedLine && !/^(—|indefinido|nao se aplica)/i.test(normalizeRodizioPolicyText(sdrApprovedLine)),
+    );
+
     const isSdrPull =
       hasHitlReview &&
       normalizeRodizioPolicyText(sdrApprovedSector).includes("sdr") &&
@@ -442,11 +544,17 @@ export async function buildTriageFunnelHitlDataset(
 
     let hitlVerdict = "—";
     if (hasHitlReview) {
-      if (sectorMatched === true && operatorMatched === true) hitlVerdict = "Acerto Total (IA = SDR)";
-      else if (sectorMatched === true && operatorMatched === false) hitlVerdict = "Troca de Operador (Mesmo Setor)";
-      else if (isSdrPull) hitlVerdict = "Puxada p/ SDR";
-      else if (sectorMatched === false) hitlVerdict = "Divergência de Setor";
-      else hitlVerdict = "Aprovado no Painel";
+      if (sectorMatched === true && operatorMatched === true && lineMatched !== false) {
+        hitlVerdict = "Acerto Total (IA = SDR)";
+      } else if (sectorMatched === true && operatorMatched === false) {
+        hitlVerdict = "Troca de Operador (Mesmo Setor)";
+      } else if (isSdrPull) {
+        hitlVerdict = "Puxada p/ SDR";
+      } else if (sectorMatched === false || lineMatched === false) {
+        hitlVerdict = "Divergência de Setor/Linha";
+      } else {
+        hitlVerdict = "Aprovado no Painel";
+      }
     }
 
     const closeReason = String(
@@ -470,6 +578,28 @@ export async function buildTriageFunnelHitlDataset(
     const brtStart = formatUtcIsoToBrtParts(startedIso);
     const compMs = parseTimestampSafeMs(row.completed_at);
     const completedAtBrt = compMs ? formatUtcIsoToBrtParts(new Date(compMs).toISOString()).full : "—";
+
+    // Item 17 / N7 — Dois Relógios (Relógio A = Fagner; Relógio B = fila pré-vendas em tempo útil BRT)
+    const approvalPreparedMs = parseTimestampSafeMs(
+      accuracy.approvalPreparedAt ||
+        meta.approvalPreparedAt ||
+        pendingApproval.preparedAt ||
+        meta.handoffPreparedAt,
+    );
+    const approvedAtMs = parseTimestampSafeMs(
+      approvedBy.approvedAt || accuracy.recordedAt || handoffReceipt.committedAt || row.completed_at,
+    );
+    const fagnerDurationSeconds =
+      approvalPreparedMs && approvalPreparedMs >= startedMs
+        ? Math.round((approvalPreparedMs - startedMs) / 1000)
+        : null;
+    const approvalQueueWaitBusinessSeconds =
+      hasHitlReview && approvalPreparedMs && approvedAtMs && approvedAtMs >= approvalPreparedMs
+        ? computeBusinessSecondsBetween(approvalPreparedMs, approvedAtMs)
+        : null;
+    const approvalEntryBand = approvalPreparedMs
+      ? classifyBrtQueueEntryBand(approvalPreparedMs)
+      : null;
 
     const clientName =
       readCollected(collected, ["NOME COMPLETO", "nome"]) ||
@@ -549,6 +679,16 @@ export async function buildTriageFunnelHitlDataset(
       lineMatched,
       operatorMatched,
       hitlVerdict,
+      isDivergent,
+      divergedFields,
+      divergenceReasonLabel,
+      divergenceNote,
+      formattedDivergenceReason,
+      hasJustification,
+      hadClassificationOnApproval,
+      fagnerDurationSeconds,
+      approvalQueueWaitBusinessSeconds,
+      approvalEntryBand,
       conversationId: convId,
       dealId,
       conversationUrl: convUrl,
@@ -614,6 +754,28 @@ export async function buildTriageFunnelHitlDataset(
   const lineEvaluated = hitlRows.filter((h) => h.lineMatched !== null);
   const opEvaluated = hitlRows.filter((h) => h.operatorMatched !== null);
 
+  const divergentRows = hitlRows.filter((h) => h.isDivergent);
+  const hitlWithoutJustificationCount = divergentRows.filter((h) => !h.hasJustification).length;
+  const hitlWithoutClassificationCount = hitlRows.filter((h) => !h.hadClassificationOnApproval).length;
+  const clockAValues = sessions
+    .map((s) => s.fagnerDurationSeconds)
+    .filter((v): v is number => v !== null && Number.isFinite(v) && v >= 0);
+  const clockBValues = hitlRows
+    .map((h) => h.approvalQueueWaitBusinessSeconds)
+    .filter((v): v is number => v !== null && Number.isFinite(v) && v >= 0);
+  const clockBBusinessValues = hitlRows
+    .filter((h) => h.approvalEntryBand === "business_hours")
+    .map((h) => h.approvalQueueWaitBusinessSeconds)
+    .filter((v): v is number => v !== null && Number.isFinite(v) && v >= 0);
+  const clockBAfterHoursValues = hitlRows
+    .filter((h) => h.approvalEntryBand === "after_hours")
+    .map((h) => h.approvalQueueWaitBusinessSeconds)
+    .filter((v): v is number => v !== null && Number.isFinite(v) && v >= 0);
+  const clockBWeekendValues = hitlRows
+    .filter((h) => h.approvalEntryBand === "weekend")
+    .map((h) => h.approvalQueueWaitBusinessSeconds)
+    .filter((v): v is number => v !== null && Number.isFinite(v) && v >= 0);
+
   const transferredCount = sessions.filter((s) => s.bucket === "transferred").length;
   const avgFieldsCompletionPct =
     total > 0
@@ -662,6 +824,30 @@ export async function buildTriageFunnelHitlDataset(
           : 0,
       hitlFullMatchCount: hitlRows.filter((h) => h.hitlVerdict === "Acerto Total (IA = SDR)").length,
       hitlSdrPullCount: hitlRows.filter((h) => h.hitlVerdict === "Puxada p/ SDR").length,
+      hitlDivergenceCount: divergentRows.length,
+      hitlDivergenceRatePct:
+        hitlRows.length > 0 ? Number(((divergentRows.length / hitlRows.length) * 100).toFixed(1)) : 0,
+      hitlWithoutJustificationCount,
+      hitlWithoutJustificationPct:
+        divergentRows.length > 0
+          ? Number(((hitlWithoutJustificationCount / divergentRows.length) * 100).toFixed(1))
+          : 0,
+      hitlWithoutClassificationCount,
+      hitlWithoutClassificationPct:
+        hitlRows.length > 0
+          ? Number(((hitlWithoutClassificationCount / hitlRows.length) * 100).toFixed(1))
+          : 0,
+      clockAFagnerMedianSeconds: computeMedian(clockAValues),
+      clockBApprovalBusinessMedianSeconds: computeMedian(clockBValues),
+      clockBApprovalBusinessAvgSeconds:
+        clockBValues.length > 0
+          ? Math.round(clockBValues.reduce((sum, v) => sum + v, 0) / clockBValues.length)
+          : null,
+      clockBOver1hCount: clockBValues.filter((v) => v > 3600).length,
+      clockBOver6hCount: clockBValues.filter((v) => v > 6 * 3600).length,
+      clockBBusinessHoursMedianSeconds: computeMedian(clockBBusinessValues),
+      clockBAfterHoursMedianSeconds: computeMedian(clockBAfterHoursValues),
+      clockBWeekendMedianSeconds: computeMedian(clockBWeekendValues),
     },
     byBucket,
     byTargetFunnel: Array.from(funnelMap.entries())
@@ -732,13 +918,19 @@ export async function previewTriageFunnelHitlReport(
         id: "hitl_line",
         label: "Assertividade Linha",
         value: `${ds.summary.hitlLineAccuracyPct}%`,
-        sublabel: `Operador: ${ds.summary.hitlOperatorAccuracyPct}%`,
+        sublabel: `Divergências: ${ds.summary.hitlDivergenceCount} (${ds.summary.hitlWithoutJustificationCount} s/ justif.)`,
+      },
+      {
+        id: "clock_b",
+        label: "Fila SDR (Relógio B Útil)",
+        value: formatDurationPtBr(ds.summary.clockBApprovalBusinessMedianSeconds),
+        sublabel: `Média: ${formatDurationPtBr(ds.summary.clockBApprovalBusinessAvgSeconds)} · >1h: ${ds.summary.clockBOver1hCount}`,
       },
       {
         id: "completion",
-        label: "Completude Média",
+        label: "Completude / Classif.",
         value: `${ds.summary.avgFieldsCompletionPct}%`,
-        sublabel: `Site→WA: ${ds.summary.siteToWhatsappBridgeCount} pontes`,
+        sublabel: `S/ classif. aprov.: ${ds.summary.hitlWithoutClassificationCount} · Site→WA: ${ds.summary.siteToWhatsappBridgeCount}`,
       },
     ],
     rankingTitle: "Funil de Triagem por Desfecho",
@@ -803,9 +995,9 @@ export async function generateTriageFunnelHitlXlsxBuffer(
           { label: "Sessões Engajadas", value: ds.summary.totalEngagedSessions, sublabel: `${ds.summary.outboundColdExcluded} outbound frio fora`, numFmt: "#,##0", accentArgb: "FF7C3AED" },
           { label: "Transferidos", value: ds.summary.transferredCount, sublabel: `Taxa real: ${ds.summary.transferRatePct}%`, numFmt: "#,##0", accentArgb: "FF059669" },
           { label: "Assert. Setor HITL", value: `${ds.summary.hitlSectorAccuracyPct}%`, sublabel: `${ds.summary.hitlReviewedCount} aprovações`, accentArgb: "FF2563EB" },
-          { label: "Assert. Linha", value: `${ds.summary.hitlLineAccuracyPct}%`, sublabel: `Operador: ${ds.summary.hitlOperatorAccuracyPct}%`, accentArgb: "FF1E3A8A" },
-          { label: "Auto-Descartes", value: ds.summary.autoClosedNonLeadCount, sublabel: `Abandonos: ${ds.summary.abandonedCount}`, numFmt: "#,##0", accentArgb: "FFD97706" },
-          { label: "Completude Média", value: `${ds.summary.avgFieldsCompletionPct}%`, sublabel: `Site→WA: ${ds.summary.siteToWhatsappBridgeCount} pontes`, accentArgb: "FF0F766E" },
+          { label: "Divergências HITL", value: ds.summary.hitlDivergenceCount, sublabel: `${ds.summary.hitlWithoutJustificationCount} s/ justificativa · ${ds.summary.hitlWithoutClassificationCount} s/ classif.`, numFmt: "#,##0", accentArgb: "FFDC2626" },
+          { label: "Fila SDR (Relógio B Útil)", value: formatDurationPtBr(ds.summary.clockBApprovalBusinessMedianSeconds), sublabel: `Média ${formatDurationPtBr(ds.summary.clockBApprovalBusinessAvgSeconds)} · >1h: ${ds.summary.clockBOver1hCount} · >6h: ${ds.summary.clockBOver6hCount}`, accentArgb: "FF1E3A8A" },
+          { label: "Completude Média", value: `${ds.summary.avgFieldsCompletionPct}%`, sublabel: `Relógio A med.: ${formatDurationPtBr(ds.summary.clockAFagnerMedianSeconds)} · Site→WA: ${ds.summary.siteToWhatsappBridgeCount}`, accentArgb: "FF0F766E" },
         ],
         sections: [
           {
@@ -856,6 +1048,11 @@ export async function generateTriageFunnelHitlXlsxBuffer(
               { header: "Linha SDR", width: 16, align: "center" },
               { header: "Operador IA", width: 22 },
               { header: "Operador SDR", width: 22, bold: true },
+              { header: "Justificativa R2", width: 34, wrapText: true },
+              { header: "Classificado?", width: 15, align: "center" },
+              { header: "Relógio A (IA)", width: 16, align: "center" },
+              { header: "Relógio B (Útil BRT)", width: 19, align: "center" },
+              { header: "Faixa Entrada", width: 18, align: "center" },
               { header: "Máquina", width: 30, wrapText: true },
               { header: "Link da Triagem", width: 40 },
               { header: "Link do Card", width: 40 },
@@ -870,7 +1067,7 @@ export async function generateTriageFunnelHitlXlsxBuffer(
                 badge:
                   h.hitlVerdict === "Acerto Total (IA = SDR)"
                     ? "success"
-                    : h.hitlVerdict === "Divergência de Setor"
+                    : h.hitlVerdict.startsWith("Divergência")
                       ? "danger"
                       : h.hitlVerdict === "Puxada p/ SDR"
                         ? "purple"
@@ -882,6 +1079,13 @@ export async function generateTriageFunnelHitlXlsxBuffer(
               h.sdrApprovedLine,
               h.aiSuggestedOperator,
               h.sdrApprovedOperator,
+              h.formattedDivergenceReason || (h.isDivergent ? "Sem justificativa" : "—"),
+              h.hadClassificationOnApproval
+                ? { value: "Sim", badge: "success" }
+                : { value: "Sem classif.", badge: "danger" },
+              formatDurationPtBr(h.fagnerDurationSeconds),
+              formatDurationPtBr(h.approvalQueueWaitBusinessSeconds),
+              formatQueueEntryBandLabel(h.approvalEntryBand),
               h.machineOfInterest || "—",
               h.triageUrl ? { text: h.triageUrl, hyperlink: h.triageUrl, tooltip: "Abrir Triagem" } : "—",
               h.dealUrl ? { text: h.dealUrl, hyperlink: h.dealUrl, tooltip: "Abrir Card CRM" } : "—",
@@ -1002,6 +1206,12 @@ export function generateTriageFunnelHitlCsvString(ds: TriageFunnelHitlDataset): 
       "Veredito HITL",
       "Setor IA",
       "Setor SDR",
+      "Divergência?",
+      "Justificativa R2",
+      "Classificado na Aprovação?",
+      "Relógio A (Fagner)",
+      "Relógio B (Fila Útil BRT)",
+      "Faixa Entrada Fila",
       "Motivo / Observação",
       "Link Conversa",
       "Link Card",
@@ -1024,6 +1234,12 @@ export function generateTriageFunnelHitlCsvString(ds: TriageFunnelHitlDataset): 
       s.hitlVerdict,
       s.aiSuggestedSector,
       s.sdrApprovedSector,
+      s.isDivergent ? "Sim" : "Não",
+      s.formattedDivergenceReason,
+      s.hasHitlReview ? (s.hadClassificationOnApproval ? "Sim" : "Não") : "—",
+      formatDurationPtBr(s.fagnerDurationSeconds),
+      formatDurationPtBr(s.approvalQueueWaitBusinessSeconds),
+      formatQueueEntryBandLabel(s.approvalEntryBand),
       s.closeReason,
       s.conversationUrl,
       s.dealUrl,

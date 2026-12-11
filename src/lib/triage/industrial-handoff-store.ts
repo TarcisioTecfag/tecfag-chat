@@ -65,6 +65,10 @@ import {
   handoffConversationAcrossChannels,
   resolveOperatorDedicatedConnection,
 } from "../whatsapp/dedicated-routing";
+import {
+  evaluateAutomaticAllocationCoherence,
+  resolveDestinationKeyFromCommercialLine,
+} from "./industrial-approval-governance";
 
 export interface HandoffRequest {
   version: 1;
@@ -685,7 +689,10 @@ export function createIndustrialHandoffStore(
           } else {
             const configuration = await readIndustrialSettings(tx, key.tenantId, true);
             const machine = request.machineDecision;
-            const isCommercial = ["MAQUINAS", "PERSONNALITE"].includes(request.route.subflow || "");
+            let effectiveHandoffRoute = request.route;
+            const isCommercial = ["MAQUINAS", "PERSONNALITE"].includes(
+              effectiveHandoffRoute.subflow || "",
+            );
             const validCatalogDecision =
               machine?.status === "confirmed" &&
               (machine.line === "SEMI-INDUSTRIAL" || machine.line === "PERSONNALITE") &&
@@ -699,8 +706,47 @@ export function createIndustrialHandoffStore(
               );
             if (isCommercial && !validCatalogDecision)
               readiness = { ...readiness, action: "review", createsDeal: false };
+
+            // N2 + R3: garantir coerência linha × destino na alocação automática direta
+            const handoffCommercialLine =
+              machine?.line === "SEMI-INDUSTRIAL"
+                ? "Semi"
+                : machine?.line === "PERSONNALITE"
+                  ? "Personnalité"
+                  : null;
+            if (isCommercial && readiness.action !== "review") {
+              const derivedKey = resolveDestinationKeyFromCommercialLine({
+                line: handoffCommercialLine,
+                preferPersonnaliteForAmbos: effectiveHandoffRoute.subflow === "PERSONNALITE",
+              });
+              if (derivedKey === "MAQUINAS" && effectiveHandoffRoute.subflow !== "MAQUINAS") {
+                effectiveHandoffRoute = {
+                  ...effectiveHandoffRoute,
+                  subflow: "MAQUINAS",
+                  funnelStage: "maquinas",
+                  targetFunnel: "Máquinas",
+                  funnel: "Máquinas",
+                };
+              } else if (
+                derivedKey === "PERSONNALITE" &&
+                effectiveHandoffRoute.subflow !== "PERSONNALITE"
+              ) {
+                effectiveHandoffRoute = {
+                  ...effectiveHandoffRoute,
+                  subflow: "PERSONNALITE",
+                  funnelStage: "personnalite",
+                  targetFunnel: "Personnalité",
+                  funnel: "Personnalité",
+                };
+              } else if (!derivedKey && effectiveHandoffRoute.subflow === "PERSONNALITE") {
+                readiness = { ...readiness, action: "review", createsDeal: false };
+              }
+            }
+
             const destinationKey =
-              readiness.action === "review" ? "REVIEW" : industrialDestinationKey(request.route);
+              readiness.action === "review"
+                ? "REVIEW"
+                : industrialDestinationKey(effectiveHandoffRoute);
             const resolvedDestination = destinationKey
               ? resolveIndustrialDestination(configuration.settings, destinationKey)
               : null;
@@ -718,24 +764,54 @@ export function createIndustrialHandoffStore(
             const funnel =
               readiness.action === "review"
                 ? INDUSTRIAL_REVIEW_FUNNEL
-                : request.route.targetFunnel &&
-                  normalizeIndustrialFunnel(request.route.targetFunnel);
-            const registered = await tx
-              .select({ id: operators.id, name: operators.name })
-              .from(operators)
-              .where(eq(operators.tenantId, key.tenantId))
-              .for("share");
+                : effectiveHandoffRoute.targetFunnel &&
+                  normalizeIndustrialFunnel(effectiveHandoffRoute.targetFunnel);
+            const [registered, tenantSectors] = await Promise.all([
+              tx
+                .select({ id: operators.id, name: operators.name })
+                .from(operators)
+                .where(eq(operators.tenantId, key.tenantId))
+                .for("share"),
+              tx
+                .select({ id: sectors.id, name: sectors.name, operatorIds: sectors.operatorIds })
+                .from(sectors)
+                .where(eq(sectors.tenantId, key.tenantId)),
+            ]);
             const ids = new Set(registered.map((op) => op.id));
+            const opNameById = new Map(registered.map((op) => [op.id, op.name]));
+            const normalizedSectorsForN2 = tenantSectors.map((s) => ({
+              id: s.id,
+              name: s.name,
+              operatorIds: Array.isArray(s.operatorIds) ? s.operatorIds : [],
+            }));
             const config = (rodizio?.config || {}) as RodizioConfig;
             const all = Array.isArray(config.flowOperators) ? config.flowOperators : [];
             if (new Set(all.map((op) => op.id)).size !== all.length)
               throw new HandoffOperationalError("rodizio_invalid");
-            const eligible = all.filter(
-              (op) =>
-                funnel &&
-                sector.operatorIds.includes(op.id) &&
-                isEligibleIndustrialOperator(op, funnel, ids),
-            );
+            const eligible = all.filter((op) => {
+              if (
+                !funnel ||
+                !sector.operatorIds.includes(op.id) ||
+                !isEligibleIndustrialOperator(op, funnel, ids)
+              ) {
+                return false;
+              }
+              const coherence = evaluateAutomaticAllocationCoherence({
+                destinationKey,
+                targetFunnel: funnel,
+                targetSectorId: sector.id,
+                targetSectorName: sector.name,
+                commercialLine: handoffCommercialLine,
+                operator: {
+                  id: op.id,
+                  name: opNameById.get(op.id) || op.name || op.id,
+                  area: typeof op.area === "string" ? op.area : null,
+                  funnels: Array.isArray(op.funnels) ? op.funnels : [],
+                },
+                sectors: normalizedSectorsForN2,
+              });
+              return coherence.coherent;
+            });
             eligible.sort(
               (a, b) =>
                 (a.leadsReceivedCount || 0) -

@@ -1951,7 +1951,7 @@ export class CrmService {
     void recordCrmAction({
       tenantId: params.tenantId,
       operatorId: params.operatorId,
-      operatorName: params.operatorId ? "Operador" : "Sistema",
+      operatorName: params.operatorId ? undefined : "Sistema",
       action: params.action,
       entityType: params.entityType,
       entityId: params.entityId,

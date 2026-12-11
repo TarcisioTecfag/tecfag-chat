@@ -38,6 +38,7 @@ import {
   formatUsd,
   type BackfillJobStatus,
   type BackfillJobType,
+  type ClassificationCoverageResponseDto,
   type MarketingBackfillJobDetailResponse,
   type MarketingBackfillJobDto,
   type MarketingBackfillJobItemDto,
@@ -215,6 +216,31 @@ export function BackfillSubtab({
   const [itemOffset, setItemOffset] = useState(0);
   const [selectedItemIds, setSelectedItemIds] = useState<Set<string>>(new Set());
   const [actionBusy, setActionBusy] = useState<string | null>(null);
+  const [coverageScope, setCoverageScope] = useState<"all" | "commercial">("all");
+  const [coverageData, setCoverageData] = useState<ClassificationCoverageResponseDto | null>(null);
+  const [loadingCoverage, setLoadingCoverage] = useState(false);
+
+  const fetchCoverage = useCallback(async (scope: "all" | "commercial") => {
+    setLoadingCoverage(true);
+    try {
+      const res = await fetch(
+        `/api/gestao/marketing-audit/classification-coverage?scope=${scope}`,
+        { credentials: "include" },
+      );
+      if (res.ok) {
+        const data: ClassificationCoverageResponseDto = await res.json();
+        setCoverageData(data);
+      }
+    } catch {
+      // Silencioso para não bloquear o backfill
+    } finally {
+      setLoadingCoverage(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void fetchCoverage(coverageScope);
+  }, [coverageScope, fetchCoverage]);
 
   useEffect(() => {
     setJobType(initialJobType);
@@ -441,6 +467,157 @@ export function BackfillSubtab({
 
   return (
     <div className="space-y-4 pb-6">
+      {/* N1 — Cobertura de Classificação por Vendedor */}
+      <div className="rounded-2xl border border-border bg-card p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <div className="h-9 w-9 rounded-xl bg-primary/10 text-primary border border-primary/20 flex items-center justify-center shrink-0">
+              <Sparkles className="h-4 w-4" />
+            </div>
+            <div className="space-y-0.5 min-w-0">
+              <h3 className="text-xs font-extrabold text-foreground">
+                Cobertura da Classificação por Vendedor (N1)
+              </h3>
+              <p className="text-[11px] text-muted-foreground leading-snug">
+                Acompanha o % da carteira classificada em <strong>SEMI × Personnalité</strong>. O
+                preenchimento retroativo apenas classifica os cards (sem mover de vendedor — Item
+                23).
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Select
+              value={coverageScope}
+              onValueChange={(v) => setCoverageScope(v === "commercial" ? "commercial" : "all")}
+            >
+              <SelectTrigger className="w-[175px] h-8 rounded-xl text-xs">
+                <SelectValue placeholder="Escopo da cobertura" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Toda a base (exceto Lixeira)</SelectItem>
+                <SelectItem value="commercial">Somente funis comerciais</SelectItem>
+              </SelectContent>
+            </Select>
+
+            <SystemTooltip content="Pré-preencher o formulário abaixo para classificar primeiro as carteiras abertas sem classificação">
+              <button
+                type="button"
+                onClick={() => {
+                  setJobType("cwr_classification");
+                  setStatuses(["open"]);
+                  setOnlyEmpty(true);
+                  toast.success("Formulário configurado para simular carteiras abertas sem classificação.");
+                }}
+                className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl border border-primary/30 bg-primary/8 hover:bg-primary/15 text-primary text-[11px] font-bold transition cursor-pointer"
+              >
+                <Rocket className="h-3.5 w-3.5" />
+                <span>Priorizar Carteiras Abertas</span>
+              </button>
+            </SystemTooltip>
+
+            <SystemTooltip content="Atualizar indicador de cobertura por vendedor">
+              <button
+                type="button"
+                disabled={loadingCoverage}
+                onClick={() => void fetchCoverage(coverageScope)}
+                className="inline-flex items-center gap-1 h-8 px-2.5 rounded-xl border border-border bg-card hover:bg-muted text-xs font-bold text-muted-foreground hover:text-foreground transition cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${loadingCoverage ? "animate-spin text-primary" : ""}`} />
+              </button>
+            </SystemTooltip>
+          </div>
+        </div>
+
+        {loadingCoverage && !coverageData ? (
+          <div className="py-4 flex items-center justify-center gap-2 text-xs text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin text-primary" />
+            <span>Calculando cobertura da base por vendedor...</span>
+          </div>
+        ) : coverageData ? (
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+              <div className="rounded-xl border border-border bg-muted/20 p-2.5">
+                <p className="text-[10px] font-semibold text-muted-foreground">Cobertura Geral</p>
+                <p className="text-lg font-extrabold text-foreground tabular-nums">
+                  {coverageData.summary.coveragePct}%
+                </p>
+                <p className="text-[10px] text-muted-foreground tabular-nums">
+                  {coverageData.summary.classifiedDeals.toLocaleString("pt-BR")} /{" "}
+                  {coverageData.summary.totalDeals.toLocaleString("pt-BR")} cards
+                </p>
+              </div>
+              <div className="rounded-xl border border-border bg-muted/20 p-2.5">
+                <p className="text-[10px] font-semibold text-muted-foreground">Cobertura Carteiras Abertas</p>
+                <p className="text-lg font-extrabold text-primary tabular-nums">
+                  {coverageData.summary.openCoveragePct}%
+                </p>
+                <p className="text-[10px] text-muted-foreground tabular-nums">
+                  {coverageData.summary.openClassifiedDeals.toLocaleString("pt-BR")} /{" "}
+                  {coverageData.summary.openTotalDeals.toLocaleString("pt-BR")} abertos
+                </p>
+              </div>
+              <div className="rounded-xl border border-border bg-muted/20 p-2.5">
+                <p className="text-[10px] font-semibold text-muted-foreground">Sem Classificação (Total)</p>
+                <p className="text-lg font-extrabold text-warning tabular-nums">
+                  {coverageData.summary.unclassifiedDeals.toLocaleString("pt-BR")}
+                </p>
+                <p className="text-[10px] text-muted-foreground tabular-nums">
+                  {coverageData.summary.openUnclassifiedDeals.toLocaleString("pt-BR")} em aberto
+                </p>
+              </div>
+              <div className="rounded-xl border border-border bg-muted/20 p-2.5">
+                <p className="text-[10px] font-semibold text-muted-foreground">Distribuição Classificada</p>
+                <p className="text-xs font-bold text-foreground mt-1 tabular-nums">
+                  Semi: {coverageData.summary.byLine.semi.toLocaleString("pt-BR")} · Pers.:{" "}
+                  {coverageData.summary.byLine.personnalite.toLocaleString("pt-BR")}
+                </p>
+                <p className="text-[10px] text-muted-foreground tabular-nums">
+                  Ambos: {coverageData.summary.byLine.ambos.toLocaleString("pt-BR")} · Indef.:{" "}
+                  {coverageData.summary.byLine.indefinido.toLocaleString("pt-BR")}
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2 max-h-60 overflow-y-auto scrollbar-none pr-0.5">
+              {coverageData.byOperator.map((op) => (
+                <div
+                  key={op.operatorId || "unassigned"}
+                  className="rounded-xl border border-border bg-muted/15 p-2.5 space-y-1.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-foreground truncate">{op.operatorName}</p>
+                      <p className="text-[10px] text-muted-foreground truncate">
+                        {op.walletSectorLabel}
+                      </p>
+                    </div>
+                    <span className="text-xs font-extrabold text-primary tabular-nums shrink-0">
+                      {op.coveragePct}%
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-primary transition-all"
+                      style={{ width: `${Math.min(100, Math.max(0, op.coveragePct))}%` }}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between text-[10px] text-muted-foreground tabular-nums">
+                    <span>
+                      Abertos: <strong className="text-foreground">{op.openCoveragePct}%</strong> (
+                      {op.openClassifiedDeals}/{op.openTotalDeals})
+                    </span>
+                    <span>
+                      Pendentes: <strong className="text-warning">{op.unclassifiedDeals}</strong>
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : null}
+      </div>
+
       {/* Guia simples em 3 passos */}
       <div className="rounded-2xl border border-border bg-card p-4 space-y-3">
         <div className="flex items-start gap-3">

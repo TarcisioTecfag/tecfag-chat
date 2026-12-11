@@ -1417,7 +1417,12 @@ export async function executeWave1McpTool(
       const totalEvents = Number(countRow[0]?.total ?? 0);
 
       const opIds = Array.from(
-        new Set(rawEvents.map((e) => e.operatorId).filter((id): id is string => Boolean(id))),
+        new Set(
+          [
+            ...rawEvents.map((e) => e.operatorId),
+            ...matchingAdminActions.map((a) => a.operatorId),
+          ].filter((id): id is string => Boolean(id)),
+        ),
       );
       const stageIds = Array.from(
         new Set(
@@ -1517,6 +1522,7 @@ export async function executeWave1McpTool(
         events,
         adminActionsCount: matchingAdminActions.length,
         adminActions: matchingAdminActions.map((a) => {
+          const resolvedOp = a.operatorId ? opMap.get(a.operatorId) : undefined;
           const origin = extractAuditOriginFromStoredRecord(
             {
               actorType: a.actorType,
@@ -1525,11 +1531,12 @@ export async function executeWave1McpTool(
               mcpKeyId: a.mcpKeyId,
               mcpKeyLabel: a.mcpKeyLabel,
               operatorId: a.operatorId,
-              operatorName: a.operatorName,
+              operatorName: resolvedOp?.name ?? a.operatorName,
               details: a.details as Record<string, unknown>,
             },
             tenantId,
           );
+          const displayName = origin.actorName || resolvedOp?.name || a.operatorName;
           return {
             id: a.id,
             action: a.action,
@@ -1539,12 +1546,12 @@ export async function executeWave1McpTool(
             actorTypeLabel: origin.actorTypeLabel,
             sourceChannel: origin.sourceChannel,
             sourceChannelLabel: origin.sourceChannelLabel,
-            actorName: origin.actorName || a.operatorName,
+            actorName: displayName,
             clientIp: origin.clientIp,
             mcpKeyId: origin.mcpKeyId,
             mcpKeyLabel: origin.mcpKeyLabel,
             operatorId: a.operatorId,
-            operatorName: a.operatorName,
+            operatorName: origin.sourceChannel === "mcp" ? displayName : (resolvedOp?.name ?? displayName),
             createdAt: a.createdAt.toISOString(),
             createdAtBrt: formatAuditTimestampBrt(a.createdAt),
             details: a.details,
@@ -1629,7 +1636,21 @@ export async function executeWave1McpTool(
         .offset(offset);
 
       const hasMore = rows.length > limit;
-      const entries = rows.slice(0, limit).map((row) => {
+      const slicedRows = rows.slice(0, limit);
+      const historyOpIds = Array.from(
+        new Set(slicedRows.map((r) => r.operatorId).filter((id): id is string => Boolean(id))),
+      );
+      const historyOpRows =
+        historyOpIds.length > 0
+          ? await db
+              .select({ id: operators.id, name: operators.name })
+              .from(operators)
+              .where(and(eq(operators.tenantId, tenantId), inArray(operators.id, historyOpIds)))
+          : [];
+      const historyOpMap = new Map(historyOpRows.map((o) => [o.id, o.name]));
+
+      const entries = slicedRows.map((row) => {
+        const resolvedOpName = row.operatorId ? historyOpMap.get(row.operatorId) ?? null : null;
         const origin = extractAuditOriginFromStoredRecord(
           {
             actorType: row.actorType,
@@ -1638,11 +1659,12 @@ export async function executeWave1McpTool(
             mcpKeyId: row.mcpKeyId,
             mcpKeyLabel: row.mcpKeyLabel,
             operatorId: row.operatorId,
-            operatorName: row.operatorName,
+            operatorName: resolvedOpName ?? row.operatorName,
             details: row.details as Record<string, unknown>,
           },
           tenantId,
         );
+        const displayName = origin.actorName || resolvedOpName || row.operatorName;
         return {
           id: row.id,
           entityType: row.entityType,
@@ -1653,8 +1675,9 @@ export async function executeWave1McpTool(
           actorTypeLabel: origin.actorTypeLabel,
           sourceChannel: origin.sourceChannel,
           sourceChannelLabel: origin.sourceChannelLabel,
-          actorName: origin.actorName || row.operatorName,
+          actorName: displayName,
           operatorId: row.operatorId,
+          operatorName: origin.sourceChannel === "mcp" ? displayName : (resolvedOpName ?? displayName),
           clientIp: origin.clientIp,
           mcpKeyId: origin.mcpKeyId,
           mcpKeyLabel: origin.mcpKeyLabel,
