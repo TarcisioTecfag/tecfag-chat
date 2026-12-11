@@ -1715,6 +1715,45 @@ if (!databaseUrl) {
       );
     }
 
+    // 10.6. Backfill único de saneamento do histórico, autoria e espelhamento de triagem Fagner nos cards CRM (tenant tecfag)
+    // Corrige: (1) operator_id falso em note-rd-*, (2) evento created import_rd em deal-rd-*, (3) notas note-rd-* a partir de custom_fields (FUNIL SDR),
+    // (4) espelhamento retroativo de briefings finais (triage-note-*) e resumos de aprovação (note-fappr-*) nos cards vinculados,
+    // (5) autoria RD Marketing em ev-rd-merge-*, (6) autoria humana real em crm_deal_events gravados como 'Sistema'.
+    const crmHistoryAuthorshipBackfillName =
+      "backfill_crm_history_authorship_and_triage_mirror_tecfag_2026_12_11";
+    const [crmHistoryAuthorshipAlreadyApplied] = await sql`
+      SELECT name FROM app_deploy_migrations WHERE name = ${crmHistoryAuthorshipBackfillName}
+    `;
+    if (!crmHistoryAuthorshipAlreadyApplied) {
+      await sql.begin(async (tx) => {
+        await tx`SELECT pg_advisory_xact_lock(1650547787, 85)`;
+        const [recheck] = await tx`
+          SELECT name FROM app_deploy_migrations WHERE name = ${crmHistoryAuthorshipBackfillName}
+        `;
+        if (recheck) return;
+        const { runCrmHistoryAndAuthorshipBackfill } = await import(
+          "./backfill-crm-history-and-authorship.mjs"
+        );
+        const backfillSummary = await runCrmHistoryAndAuthorshipBackfill(tx, {
+          tenantId: "tecfag",
+          applyMode: true,
+        });
+        await tx`
+          INSERT INTO app_deploy_migrations (name)
+          VALUES (${crmHistoryAuthorshipBackfillName})
+          ON CONFLICT (name) DO NOTHING
+        `;
+        console.log(
+          `[platform migration] ${crmHistoryAuthorshipBackfillName} concluída:`,
+          JSON.stringify(backfillSummary),
+        );
+      });
+    } else {
+      console.log(
+        `[platform migration] ${crmHistoryAuthorshipBackfillName} já aplicada anteriormente.`,
+      );
+    }
+
     // 11. Higienização contínua de sectors.operator_ids (remove IDs de operadores órfãos/excluídos e deduplica por setor)
     try {
       const [allSectors, allOperators] = await Promise.all([

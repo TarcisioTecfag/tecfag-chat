@@ -10,64 +10,14 @@
  *   5. Corrige eventos `ev-rd-merge-*` (`rd_webhook_dedup_sdr`) para `operator_id = NULL`, `actor_name = 'RD Marketing'`, `source_channel = 'webhook'`.
  *   6. Corrige eventos humanos em `crm_deal_events` com `operator_id IS NOT NULL` que tiveram `actor_name` / `metadata->>'actorName'` gravado como `'Sistema'`.
  *
- * Uso:
+ * Uso CLI:
  *   node scripts/backfill-crm-history-and-authorship.mjs --tenant=tecfag --dry-run
  *   node scripts/backfill-crm-history-and-authorship.mjs --tenant=tecfag --apply
  */
 
 import { existsSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import postgres from "postgres";
-
-if (!process.env.DATABASE_URL && !process.env.DATABASE_PUBLIC_URL) {
-  if (typeof process.loadEnvFile === "function") {
-    try {
-      if (existsSync(".env")) process.loadEnvFile(".env");
-    } catch {}
-  } else if (existsSync(".env")) {
-    try {
-      const envContent = readFileSync(".env", "utf8");
-      for (const line of envContent.split("\n")) {
-        const match = line.match(/^\s*([\w.-]+)\s*=\s*(.*)?\s*$/);
-        if (match) {
-          const key = match[1];
-          let val = (match[2] || "").trim();
-          if (val.startsWith('"') && val.endsWith('"')) val = val.slice(1, -1);
-          if (!process.env[key]) process.env[key] = val;
-        }
-      }
-    } catch {}
-  }
-}
-
-const args = process.argv.slice(2);
-const applyMode = args.includes("--apply");
-const preferPublic = args.includes("--use-public-url");
-const tenantArg = args.find((a) => a.startsWith("--tenant="));
-const tenantId = tenantArg ? tenantArg.split("=")[1].trim() : "tecfag";
-
-if (!tenantId || !/^[a-z0-9_-]+$/i.test(tenantId)) {
-  console.error("Tenant inválido:", tenantId);
-  process.exit(1);
-}
-
-const personaName = tenantId === "valem" ? "Valentina" : "Fagner";
-
-const rawDbUrl =
-  (preferPublic && process.env.DATABASE_PUBLIC_URL) ||
-  (process.env.DATABASE_URL &&
-  process.env.DATABASE_URL.includes(".railway.internal") &&
-  process.env.DATABASE_PUBLIC_URL
-    ? process.env.DATABASE_PUBLIC_URL
-    : process.env.DATABASE_URL || process.env.DATABASE_PUBLIC_URL);
-if (!rawDbUrl) {
-  console.error("DATABASE_URL / DATABASE_PUBLIC_URL não configurada.");
-  process.exit(1);
-}
-
-const parsedDbUrl = new URL(rawDbUrl);
-console.log(`Target DB host: ${parsedDbUrl.hostname}:${parsedDbUrl.port || 5432}${parsedDbUrl.pathname}`);
-
-const sql = postgres(rawDbUrl, { max: 2, prepare: false });
 
 function extractRdNoteFromCustomFields(cf) {
   if (!cf || typeof cf !== "object") return null;
@@ -78,10 +28,18 @@ function extractRdNoteFromCustomFields(cf) {
     }
     return "";
   };
-  const infoComp = get("cf-tf-deal-info-complementares", "Informações Complementares", "INFORMAÇÕES COMPLEMENTARES");
+  const infoComp = get(
+    "cf-tf-deal-info-complementares",
+    "Informações Complementares",
+    "INFORMAÇÕES COMPLEMENTARES",
+  );
   const preAnalise = get("cf-tf-deal-pre-analise", "Pré-Análise", "PRÉ-ANÁLISE", "PRÉ-ANÁLISE ");
   const descRd = get("cf-tf-deal-descricao", "Descrição", "DESCRIÇÃO");
-  const lossNote = get("cf-tf-deal-anotacao-perda", "Anotação do Motivo de Perda", "Anotação do motivo de perda");
+  const lossNote = get(
+    "cf-tf-deal-anotacao-perda",
+    "Anotação do Motivo de Perda",
+    "Anotação do motivo de perda",
+  );
 
   const parts = [];
   if (infoComp) parts.push(infoComp);
@@ -91,8 +49,36 @@ function extractRdNoteFromCustomFields(cf) {
   return parts.length > 0 ? parts.join("\n\n") : null;
 }
 
-async function main() {
-  console.log(`\n=== BACKFILL CRM HISTORY & AUTHORSHIP (tenant=${tenantId}, mode=${applyMode ? "APPLY" : "DRY-RUN"}) ===\n`);
+export async function runCrmHistoryAndAuthorshipBackfill(
+  sql,
+  { tenantId = "tecfag", applyMode = false } = {},
+) {
+  if (!tenantId || !/^[a-z0-9_-]+$/i.test(tenantId)) {
+    throw new Error(`Tenant inválido: ${tenantId}`);
+  }
+  const personaName = tenantId === "valem" ? "Valentina" : "Fagner";
+
+  console.log(
+    `[backfill-crm-history] Iniciando (tenant=${tenantId}, mode=${applyMode ? "APPLY" : "DRY-RUN"})...`,
+  );
+
+  if (applyMode) {
+    const existingAuditCols = await sql`
+      SELECT column_name
+      FROM information_schema.columns
+      WHERE table_schema = 'public'
+        AND table_name = 'crm_deal_events'
+        AND column_name IN ('actor_type', 'source_channel', 'actor_name')
+    `;
+    if (existingAuditCols.length < 3) {
+      await sql`
+        ALTER TABLE crm_deal_events
+          ADD COLUMN IF NOT EXISTS actor_type text,
+          ADD COLUMN IF NOT EXISTS source_channel text,
+          ADD COLUMN IF NOT EXISTS actor_name text
+      `;
+    }
+  }
 
   const summary = {
     tenantId,
@@ -119,7 +105,6 @@ async function main() {
       AND operator_id IS NOT NULL
   `;
   summary.op1_rdNotesClearedOperator = op1Count.cnt;
-  console.log(`[OP 1] Notas RD (note-rd-*) com operator_id humano falso: ${op1Count.cnt}`);
   if (applyMode && op1Count.cnt > 0) {
     const updated = await sql`
       UPDATE crm_deal_activities
@@ -128,7 +113,7 @@ async function main() {
         AND (id LIKE 'note-rd-%' OR title ILIKE '%(RD Station)%')
         AND operator_id IS NOT NULL
     `;
-    console.log(`  -> Atualizadas: ${updated.count}`);
+    summary.op1_rdNotesClearedOperator = updated.count ?? op1Count.cnt;
   }
 
   // ── OP 2: Evento `created` para cards RD Station sem evento de criação ──
@@ -146,7 +131,6 @@ async function main() {
       )
   `;
   summary.op2_rdDealsMissingCreatedEvent = op2Count.cnt;
-  console.log(`[OP 2] Cards RD sem evento 'created': ${op2Count.cnt}`);
   if (applyMode && op2Count.cnt > 0) {
     const inserted = await sql`
       INSERT INTO crm_deal_events (
@@ -197,8 +181,7 @@ async function main() {
         )
       ON CONFLICT (id) DO NOTHING
     `;
-    summary.op2_rdCreatedEventsInserted = inserted.count;
-    console.log(`  -> Eventos 'created' (import_rd) inseridos: ${inserted.count}`);
+    summary.op2_rdCreatedEventsInserted = inserted.count ?? 0;
   }
 
   // ── OP 3: Notas `note-rd-*` a partir de custom_fields para cards RD sem nota (ex.: FUNIL SDR) ──
@@ -239,7 +222,6 @@ async function main() {
     });
   }
   summary.op3_rdDealsMissingNoteWithCustomFields = op3Rows.length;
-  console.log(`[OP 3] Cards RD com custom_fields textuais mas sem nota note-rd-*: ${op3Rows.length}`);
   if (applyMode && op3Rows.length > 0) {
     const BATCH = 300;
     let totalIns = 0;
@@ -263,10 +245,9 @@ async function main() {
         )}
         ON CONFLICT (id) DO NOTHING
       `;
-      totalIns += res.count;
+      totalIns += res.count ?? 0;
     }
     summary.op3_rdNotesInsertedFromCustomFields = totalIns;
-    console.log(`  -> Notas note-rd-* inseridas: ${totalIns}`);
   }
 
   // ── OP 4A: Re-espelhar `BRIEFING FINAL DA TRIAGEM` faltantes em cards vinculados ──
@@ -282,6 +263,7 @@ async function main() {
     FROM messages m
     WHERE m.tenant_id = ${tenantId}
       AND m.is_internal_note = true
+      AND m.id LIKE 'triage-note-%'
       AND m.meta_details->'industrialTriage'->'briefing'->>'text' IS NOT NULL
       AND NOT EXISTS (
         SELECT 1
@@ -292,9 +274,12 @@ async function main() {
     ORDER BY m.sent_at ASC
   `;
 
-  // Pré-carregar todos os deals válidos e vínculos conversa->deal das conversas candidatas
-  const candidateConvIds = Array.from(new Set(briefingMsgs.map((m) => m.conversation_id).filter(Boolean)));
-  const snapshotDealIds = Array.from(new Set(briefingMsgs.map((m) => m.snapshot_deal_id).filter(Boolean)));
+  const candidateConvIds = Array.from(
+    new Set(briefingMsgs.map((m) => m.conversation_id).filter(Boolean)),
+  );
+  const snapshotDealIds = Array.from(
+    new Set(briefingMsgs.map((m) => m.snapshot_deal_id).filter(Boolean)),
+  );
 
   const validDealSet = new Set();
   if (snapshotDealIds.length > 0) {
@@ -303,6 +288,11 @@ async function main() {
     `;
     for (const r of existingSnapDeals) validDealSet.add(r.id);
   }
+
+  const validOperatorsRows = await sql`
+    SELECT id FROM operators WHERE tenant_id = ${tenantId}
+  `;
+  const validOperatorSet = new Set(validOperatorsRows.map((r) => r.id));
 
   const convDealsMap = new Map();
   if (candidateConvIds.length > 0) {
@@ -331,11 +321,13 @@ async function main() {
     } else {
       const links = convDealsMap.get(m.conversation_id) || [];
       const sentMs = new Date(m.sent_at).getTime();
-      // Procura card criado/atualizado próximo à triagem (±48h) priorizando ativos/abertos
       const nearby = links.find((l) => {
         const createdMs = new Date(l.created_at).getTime();
         const updatedMs = new Date(l.updated_at).getTime();
-        return Math.abs(createdMs - sentMs) <= 48 * 3600_000 || Math.abs(updatedMs - sentMs) <= 48 * 3600_000;
+        return (
+          Math.abs(createdMs - sentMs) <= 48 * 3600_000 ||
+          Math.abs(updatedMs - sentMs) <= 48 * 3600_000
+        );
       });
       if (nearby) {
         targetDealId = nearby.deal_id;
@@ -349,6 +341,10 @@ async function main() {
 
     if (!targetDealId) continue;
     const isHumanReview = m.triage_kind === "human_review";
+    const safeReviewOpId =
+      isHumanReview && m.review_operator_id && validOperatorSet.has(m.review_operator_id)
+        ? m.review_operator_id
+        : null;
     op4aRows.push({
       id: `brief-${m.id}`,
       tenant_id: tenantId,
@@ -358,14 +354,13 @@ async function main() {
       title: isHumanReview ? "Revisão humana da triagem" : "Briefing final da triagem",
       description: text,
       status: "completed",
-      operator_id: isHumanReview ? (m.review_operator_id || null) : null,
+      operator_id: safeReviewOpId,
       completed_at: m.sent_at,
       created_at: m.sent_at,
       updated_at: m.sent_at,
     });
   }
   summary.op4a_briefingNotesMissingOnDeal = op4aRows.length;
-  console.log(`[OP 4A] Briefings finais de triagem (${briefingMsgs.length} msgs sem espelho) elegíveis p/ card: ${op4aRows.length}`);
   if (applyMode && op4aRows.length > 0) {
     const BATCH = 300;
     let totalIns = 0;
@@ -389,10 +384,9 @@ async function main() {
         )}
         ON CONFLICT (id) DO NOTHING
       `;
-      totalIns += res.count;
+      totalIns += res.count ?? 0;
     }
     summary.op4a_briefingNotesMirrored = totalIns;
-    console.log(`  -> Briefings espelhados em crm_deal_activities: ${totalIns}`);
   }
 
   // ── OP 4B: Re-espelhar notas `note-fappr-*` (`Resumo da Triagem — Fagner`) faltantes nos cards ──
@@ -455,28 +449,32 @@ async function main() {
     });
   }
   summary.op4b_approvalNotesMissingOnDeal = op4bRows.length;
-  console.log(`[OP 4B] Notas 'Resumo da Triagem — ${personaName}' (note-fappr-*) sem espelho no card: ${op4bRows.length}`);
   if (applyMode && op4bRows.length > 0) {
-    const res = await sql`
-      INSERT INTO crm_deal_activities ${sql(
-        op4bRows,
-        "id",
-        "tenant_id",
-        "deal_id",
-        "conversation_id",
-        "type",
-        "title",
-        "description",
-        "status",
-        "operator_id",
-        "completed_at",
-        "created_at",
-        "updated_at",
-      )}
-      ON CONFLICT (id) DO NOTHING
-    `;
-    summary.op4b_approvalNotesMirrored = res.count;
-    console.log(`  -> Resumos espelhados em crm_deal_activities: ${res.count}`);
+    const BATCH = 300;
+    let totalIns = 0;
+    for (let i = 0; i < op4bRows.length; i += BATCH) {
+      const slice = op4bRows.slice(i, i + BATCH);
+      const res = await sql`
+        INSERT INTO crm_deal_activities ${sql(
+          slice,
+          "id",
+          "tenant_id",
+          "deal_id",
+          "conversation_id",
+          "type",
+          "title",
+          "description",
+          "status",
+          "operator_id",
+          "completed_at",
+          "created_at",
+          "updated_at",
+        )}
+        ON CONFLICT (id) DO NOTHING
+      `;
+      totalIns += res.count ?? 0;
+    }
+    summary.op4b_approvalNotesMirrored = totalIns;
   }
 
   // ── OP 5: Corrigir eventos `ev-rd-merge-*` (`rd_webhook_dedup_sdr`) atribuídos a operador humano ──
@@ -492,7 +490,6 @@ async function main() {
       )
   `;
   summary.op5_rdMergeEventsFixed = op5Count.cnt;
-  console.log(`[OP 5] Eventos RD dedup (ev-rd-merge-*) com autoria incorreta: ${op5Count.cnt}`);
   if (applyMode && op5Count.cnt > 0) {
     const updated = await sql`
       UPDATE crm_deal_events
@@ -510,7 +507,7 @@ async function main() {
           OR COALESCE(source_channel, '') <> 'webhook'
         )
     `;
-    console.log(`  -> Atualizados: ${updated.count}`);
+    summary.op5_rdMergeEventsFixed = updated.count ?? op5Count.cnt;
   }
 
   // ── OP 6: Corrigir eventos humanos com operator_id válido mas actor_name/metadata.actorName = 'Sistema' ──
@@ -528,7 +525,6 @@ async function main() {
       )
   `;
   summary.op6_humanSistemaEventsFixed = op6Count.cnt;
-  console.log(`[OP 6] Eventos humanos gravados como 'Sistema' (apesar de operator_id válido): ${op6Count.cnt}`);
   if (applyMode && op6Count.cnt > 0) {
     const updated = await sql`
       UPDATE crm_deal_events e
@@ -548,16 +544,68 @@ async function main() {
           OR e.metadata->>'actorName' IN ('Sistema', 'System')
         )
     `;
-    console.log(`  -> Atualizados: ${updated.count}`);
+    summary.op6_humanSistemaEventsFixed = updated.count ?? op6Count.cnt;
   }
 
-  console.log("\n=== RESUMO FINAL ===");
-  console.log(JSON.stringify(summary, null, 2));
+  console.log("[backfill-crm-history] Resumo:", JSON.stringify(summary));
+  return summary;
 }
 
-main()
-  .catch((err) => {
-    console.error("Erro fatal no backfill:", err);
-    process.exitCode = 1;
-  })
-  .finally(() => sql.end());
+const isMain =
+  process.argv[1] &&
+  fileURLToPath(import.meta.url).toLowerCase() ===
+    process.argv[1].replace(/\//g, "\\").toLowerCase();
+
+if (isMain) {
+  if (!process.env.DATABASE_URL && !process.env.DATABASE_PUBLIC_URL) {
+    if (typeof process.loadEnvFile === "function") {
+      try {
+        if (existsSync(".env")) process.loadEnvFile(".env");
+      } catch {}
+    } else if (existsSync(".env")) {
+      try {
+        const envContent = readFileSync(".env", "utf8");
+        for (const line of envContent.split("\n")) {
+          const match = line.match(/^\s*([\w.-]+)\s*=\s*(.*)?\s*$/);
+          if (match) {
+            const key = match[1];
+            let val = (match[2] || "").trim();
+            if (val.startsWith('"') && val.endsWith('"')) val = val.slice(1, -1);
+            if (!process.env[key]) process.env[key] = val;
+          }
+        }
+      } catch {}
+    }
+  }
+
+  const args = process.argv.slice(2);
+  const applyMode = args.includes("--apply");
+  const preferPublic = args.includes("--use-public-url");
+  const tenantArg = args.find((a) => a.startsWith("--tenant="));
+  const tenantId = tenantArg ? tenantArg.split("=")[1].trim() : "tecfag";
+
+  const rawDbUrl =
+    (preferPublic && process.env.DATABASE_PUBLIC_URL) ||
+    (process.env.DATABASE_URL &&
+    process.env.DATABASE_URL.includes(".railway.internal") &&
+    process.env.DATABASE_PUBLIC_URL
+      ? process.env.DATABASE_PUBLIC_URL
+      : process.env.DATABASE_URL || process.env.DATABASE_PUBLIC_URL);
+  if (!rawDbUrl) {
+    console.error("DATABASE_URL / DATABASE_PUBLIC_URL não configurada.");
+    process.exit(1);
+  }
+
+  const parsedDbUrl = new URL(rawDbUrl);
+  console.log(
+    `Target DB host: ${parsedDbUrl.hostname}:${parsedDbUrl.port || 5432}${parsedDbUrl.pathname}`,
+  );
+
+  const sql = postgres(rawDbUrl, { max: 2, prepare: false });
+  runCrmHistoryAndAuthorshipBackfill(sql, { tenantId, applyMode })
+    .catch((err) => {
+      console.error("Erro fatal no backfill:", err);
+      process.exitCode = 1;
+    })
+    .finally(() => sql.end());
+}
