@@ -1081,6 +1081,8 @@ export async function ensureIndustrialApprovalInternalNote(
           description: content,
           status: "completed",
           completedAt: sentAt,
+          createdAt: sentAt,
+          updatedAt: sentAt,
           operatorId: null,
         })
         .onConflictDoNothing();

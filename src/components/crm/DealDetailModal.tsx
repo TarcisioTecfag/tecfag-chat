@@ -2,6 +2,11 @@ import React, { useState, useEffect } from "react";
 import { useTrainingSurface } from "@/hooks/useTrainingSurface";
 import { sortAlphabeticallyByName } from "@/lib/operator-initial-navigation";
 import { formatDateKeySaoPaulo } from "@/lib/crm/closed-at-policy";
+import {
+  classifyDealActivityAuthor,
+  resolveDealEventAuthor,
+  resolveStructuredNoteDisplayTitle,
+} from "@/lib/crm/timeline-authorship";
 import { formatBrtTimeAndDate } from "@/lib/chat-preview";
 import {
   X,
@@ -3746,6 +3751,9 @@ export function DealDetailModal({
       pinnedAt?: Date | null;
       pinnedByOperatorName?: string | null;
       noteTaskCompletionTitle?: string | null;
+      noteDisplayTitle?: string | null;
+      isRdImport?: boolean;
+      isAiAuthor?: boolean;
       activityId?: string;
       editHistory?: DealNoteEditEntry[];
       source: "conversas" | "crm" | "marketing";
@@ -3845,19 +3853,35 @@ export function DealDetailModal({
         return;
       }
 
-      const authorName =
-        (evt.eventType === "deal_ai_priority_calculated" || evt.metadata?.actorType === "ai_sdr" || evt.metadata?.origin === "auto_sdr" || evt.metadata?.origin === "rodizio_reassignment" || evt.metadata?.actorName === aiPersona.name || (typeof evt.metadata?.actorName === "string" && evt.metadata.actorName.startsWith("IA ")) ? aiPersona.name : null) ||
-        (typeof evt.metadata?.actorName === "string" && evt.metadata.actorName.trim()) ||
-        evt.operatorName ||
-        (evt.operatorId ? operatorsMap.get(evt.operatorId) : null) ||
-        (evt.metadata?.source === "rd_marketing" || evt.metadata?.marketingOrigin ? "RD Marketing" : null) ||
-        "Sistema";
-
-      const isAiEvent = authorName === aiPersona.name;
+      const resolvedEventAuthor = resolveDealEventAuthor({
+        eventType: evt.eventType,
+        operatorId: evt.operatorId,
+        operatorName: evt.operatorName,
+        operatorAvatar: evt.operatorAvatar,
+        actorType: evt.actorType,
+        sourceChannel: evt.sourceChannel,
+        storedActorName: evt.actorName,
+        metadata: evt.metadata,
+        dealSource: deal.source,
+        aiPersonaName: aiPersona.name,
+        aiPersonaAvatarUrl: aiPersona.avatarUrl,
+        lookupOperator: (id) => {
+          const name = operatorsMap.get(id);
+          return name ? { name } : null;
+        },
+      });
+      const authorName = resolvedEventAuthor.authorName;
+      const isAiEvent = resolvedEventAuthor.isAiOrigin;
+      const isNonHumanEvent =
+        isAiEvent || resolvedEventAuthor.isRdImportOrigin || resolvedEventAuthor.isRdMarketingOrigin;
       const authorAvatar = resolveAvatar(
         authorName,
-        isAiEvent ? null : evt.operatorId,
-        isAiEvent ? aiPersona.avatarUrl : (evt.operatorAvatar || evt.metadata?.actorAvatar)
+        isNonHumanEvent ? null : evt.operatorId,
+        isAiEvent
+          ? aiPersona.avatarUrl
+          : isNonHumanEvent
+          ? null
+          : resolvedEventAuthor.authorAvatar || evt.operatorAvatar || evt.metadata?.actorAvatar
       );
 
       const isConvEvent =
@@ -3903,29 +3927,32 @@ export function DealDetailModal({
     (deal.activities || []).forEach((act: any) => {
       const isNote = act.type === "note";
       const titleStr = String(act.title || "");
-      const descStr = String(act.description || "");
-      const isAiSdr =
-        act.actorName === aiPersona.name ||
-        titleStr.includes("Triagem SDR") ||
-        descStr.includes("triado automaticamente pel") ||
-        (titleStr === "Responder o contato" && !act.operatorName);
-      const isRdMarketing =
-        act.actorName === "RD Marketing" ||
-        titleStr.includes("RD Marketing") ||
-        descStr.startsWith("Conversão RD Marketing:");
+      const classifiedAuthor = classifyDealActivityAuthor({
+        id: act.id,
+        title: titleStr,
+        description: act.description,
+        operatorId: act.operatorId,
+        operatorName: act.operatorName,
+        operatorAvatar: act.operatorAvatar,
+        actorName: act.actorName,
+        actorAvatar: act.actorAvatar,
+        aiPersonaName: aiPersona.name,
+        aiPersonaAvatarUrl: aiPersona.avatarUrl,
+        lookupOperatorName: (id) => operatorsMap.get(id),
+      });
 
-      const authorName =
-        act.actorName ||
-        (isAiSdr ? aiPersona.name : isRdMarketing ? "RD Marketing" : null) ||
-        act.operatorName ||
-        (act.operatorId ? operatorsMap.get(act.operatorId) : null) ||
-        "Sistema";
-
-      const isAiEvent = authorName === aiPersona.name;
+      const authorName = classifiedAuthor.authorName;
+      const isAiEvent = classifiedAuthor.isAiAuthor;
+      const isNonHumanActivity =
+        isAiEvent || classifiedAuthor.isRdImport || classifiedAuthor.isRdMarketing;
       const authorAvatar = resolveAvatar(
         authorName,
-        isAiEvent ? null : act.operatorId,
-        isAiEvent ? aiPersona.avatarUrl : (act.actorAvatar || act.operatorAvatar)
+        isNonHumanActivity ? null : act.operatorId,
+        isAiEvent
+          ? aiPersona.avatarUrl
+          : isNonHumanActivity
+          ? null
+          : classifiedAuthor.authorAvatar || act.actorAvatar || act.operatorAvatar
       );
 
       const taskMetaParts = [
@@ -3941,10 +3968,18 @@ export function DealDetailModal({
         ? taskMetaParts.join("\n")
         : null;
 
-      const noteTaskCompletionTitle =
-        isNote && /^Conclusão da tarefa:\s*/i.test(titleStr)
-          ? titleStr.replace(/^Conclusão da tarefa:\s*/i, "").trim() || null
-          : null;
+      const { noteTaskCompletionTitle, noteDisplayTitle } = resolveStructuredNoteDisplayTitle({
+        title: titleStr,
+        isNote,
+      });
+
+      const activityBadgeColor = isNote
+        ? classifiedAuthor.isRdImport
+          ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/25"
+          : classifiedAuthor.isAiAuthor
+          ? "bg-violet-500/10 text-violet-600 dark:text-violet-400 border border-violet-500/25"
+          : "bg-primary/10 text-primary border border-primary/20"
+        : "bg-muted text-muted-foreground";
 
       items.push({
         id: `act-${act.id}`,
@@ -3961,7 +3996,7 @@ export function DealDetailModal({
         authorAvatar: authorAvatar || null,
         date: new Date(act.createdAt),
         iconType: isNote ? "note" : "task",
-        badgeColor: isNote ? "bg-primary/10 text-primary border border-primary/20" : "bg-muted text-muted-foreground",
+        badgeColor: activityBadgeColor,
         isNote,
         isPinned: isNote && Boolean(act.isPinned),
         pinnedAt: isNote && act.pinnedAt ? new Date(act.pinnedAt) : null,
@@ -3971,6 +4006,9 @@ export function DealDetailModal({
             null
           : null,
         noteTaskCompletionTitle,
+        noteDisplayTitle,
+        isRdImport: classifiedAuthor.isRdImport,
+        isAiAuthor: classifiedAuthor.isAiAuthor,
         source: act.conversationId ? "conversas" : "crm",
       });
     });
@@ -9156,6 +9194,10 @@ export function DealDetailModal({
                                         {item.isNote
                                           ? item.noteTaskCompletionTitle
                                             ? `adicionou uma anotação ao concluir "${item.noteTaskCompletionTitle}":`
+                                            : item.isRdImport
+                                            ? "importou histórico do RD Station:"
+                                            : item.noteDisplayTitle
+                                            ? `registrou "${item.noteDisplayTitle}":`
                                             : "adicionou uma anotação:"
                                           : item.category === "activity"
                                           ? "criou a tarefa:"
@@ -9164,6 +9206,10 @@ export function DealDetailModal({
                                       <span className={`rounded-full px-2 py-0.5 text-[9px] font-bold tracking-wide uppercase ${item.badgeColor}`}>
                                         {item.source === "marketing"
                                           ? "RD Marketing"
+                                          : item.isRdImport
+                                          ? "RD Station"
+                                          : item.isNote && item.isAiAuthor
+                                          ? "Triagem IA"
                                           : item.source === "conversas"
                                           ? "Conversas"
                                           : item.category === "event"

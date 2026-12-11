@@ -10,6 +10,7 @@ import {
   crmDeals,
   crmPipelines,
   crmStages,
+  messages,
 } from "../../db/schema";
 import { getAiPersona } from "../ai-persona";
 import { ensureCatalogOption } from "../crm/catalogs";
@@ -645,6 +646,61 @@ export interface MoveDealOnSdrApprovalResult {
  *   "Responder o contato" + nota de triagem.
  * - Caso não exista card aberto vinculado, cria o novo card diretamente no funil/etapa aprovados.
  */
+async function mirrorRecentApprovalNotesToDealInTx(
+  tx: IndustrialTransaction,
+  params: {
+    tenantId: string;
+    conversationId: string;
+    dealId: string;
+    personaName: string;
+  },
+) {
+  try {
+    const recentNotes = await tx
+      .select({
+        id: messages.id,
+        content: messages.content,
+        sentAt: messages.sentAt,
+      })
+      .from(messages)
+      .where(
+        and(
+          eq(messages.tenantId, params.tenantId),
+          eq(messages.conversationId, params.conversationId),
+          eq(messages.isInternalNote, true),
+          sql`${messages.id} LIKE 'note-fappr-%'`,
+        ),
+      )
+      .orderBy(desc(messages.sentAt))
+      .limit(3);
+
+    for (const note of recentNotes) {
+      const text = String(note.content || "").trim();
+      if (!text) continue;
+      const when = note.sentAt instanceof Date ? note.sentAt : new Date(note.sentAt || Date.now());
+      await tx
+        .insert(crmDealActivities)
+        .values({
+          id: `chat-${note.id}`,
+          tenantId: params.tenantId,
+          dealId: params.dealId,
+          conversationId: params.conversationId,
+          type: "note",
+          title: `Resumo da Triagem — ${params.personaName}`,
+          description: text,
+          status: "completed",
+          completedAt: when,
+          createdAt: when,
+          updatedAt: when,
+          operatorId: null,
+        })
+        .onConflictDoNothing();
+    }
+  } catch (err) {
+    console.warn("[IndustrialCwrCrm] Falha não-bloqueante ao espelhar nota de aprovação no card:", err);
+  }
+}
+
 export async function moveDealOnSdrApproval(
   tx: IndustrialTransaction,
   params: MoveDealOnSdrApprovalParams,
@@ -838,6 +894,13 @@ export async function moveDealOnSdrApproval(
         createdAt: now,
       });
     }
+
+    await mirrorRecentApprovalNotesToDealInTx(tx, {
+      tenantId,
+      conversationId,
+      dealId: created.dealId,
+      personaName: persona.name,
+    });
 
     return {
       dealId: created.dealId,
@@ -1157,6 +1220,13 @@ export async function moveDealOnSdrApproval(
       updatedAt: now,
     });
   }
+
+  await mirrorRecentApprovalNotesToDealInTx(tx, {
+    tenantId,
+    conversationId,
+    dealId: existingDeal.id,
+    personaName: persona.name,
+  });
 
   return {
     dealId: existingDeal.id,

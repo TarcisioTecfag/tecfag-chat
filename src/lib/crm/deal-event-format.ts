@@ -145,6 +145,15 @@ export function formatDealEvent(
     }
     case "created": {
       const fromTitle = text(meta.duplicatedFromTitle);
+      const originStr = String(meta.origin || "").trim().toLowerCase();
+      const sourceChannelStr = String(meta.sourceChannel || "").trim().toLowerCase();
+      if (originStr === "import_rd" || originStr === "rd_crm_migration" || sourceChannelStr === "import") {
+        const rdId = text(meta.rdDealId);
+        return {
+          title: "Negociação importada do RD Station",
+          description: rdId ? `ID original RD: ${rdId}` : null,
+        };
+      }
       return {
         title: fromTitle ? "Negociação duplicada" : "Negociação criada",
         description: fromTitle ? `Duplicada a partir de "${fromTitle}"` : null,
@@ -559,6 +568,26 @@ export function formatDealEvent(
 
     case "note_created":
       return { title: "Nota comercial registrada", description: text(meta.activityTitle) };
+
+    case "note_added": {
+      const originStr = String(meta.origin || "").trim().toLowerCase();
+      if (originStr === "rd_webhook_dedup_sdr") {
+        return {
+          title: "Conversão RD Marketing vinculada ao card",
+          description: text(meta.text) || null,
+        };
+      }
+      if (originStr === "rd_returning_client") {
+        return {
+          title: "Retorno de cliente via RD Marketing",
+          description: text(meta.text) || null,
+        };
+      }
+      return {
+        title: "Observação registrada",
+        description: text(meta.text) || text(meta.activityTitle) || null,
+      };
+    }
 
     case "note_updated": {
       const editedBy = text(meta.editedByName);

@@ -112,33 +112,76 @@ export async function appendIndustrialJournal(
     .onConflictDoNothing()
     .returning({ id: messages.id });
   if (saved && briefing) {
-    const [linked] = await tx
-      .select({ id: crmDeals.id })
-      .from(crmConversationDeals)
-      .innerJoin(
-        crmDeals,
-        and(eq(crmDeals.id, crmConversationDeals.dealId), eq(crmDeals.tenantId, after.tenantId)),
-      )
-      .where(
-        and(
-          eq(crmConversationDeals.tenantId, after.tenantId),
-          eq(crmConversationDeals.conversationId, after.conversationId),
-          eq(crmDeals.status, "open"),
-          eq(crmConversationDeals.isActive, true),
-          sql`EXISTS (SELECT 1 FROM ${conversationDealContexts} c
-            WHERE c.tenant_id = ${after.tenantId} AND c.conversation_id = ${after.conversationId}
-              AND c.current_deal_id = ${crmDeals.id})`,
-        ),
-      )
-      .limit(1);
-    if (linked)
+    let targetDealId: string | null = null;
+
+    // 1. Prioridade máxima: dealId explícito registrado no snapshot/recibo do ciclo
+    const snapshotDealId =
+      typeof entry.metadata.snapshot.dealId === "string" && entry.metadata.snapshot.dealId.trim()
+        ? entry.metadata.snapshot.dealId.trim()
+        : null;
+    if (snapshotDealId) {
+      const [explicitDeal] = await tx
+        .select({ id: crmDeals.id })
+        .from(crmDeals)
+        .where(and(eq(crmDeals.tenantId, after.tenantId), eq(crmDeals.id, snapshotDealId)))
+        .limit(1);
+      if (explicitDeal) targetDealId = explicitDeal.id;
+    }
+
+    // 2. Fallback: negociação selecionada no contexto ativo da conversa
+    if (!targetDealId) {
+      const [contextLinked] = await tx
+        .select({ id: crmDeals.id })
+        .from(crmConversationDeals)
+        .innerJoin(
+          crmDeals,
+          and(eq(crmDeals.id, crmConversationDeals.dealId), eq(crmDeals.tenantId, after.tenantId)),
+        )
+        .where(
+          and(
+            eq(crmConversationDeals.tenantId, after.tenantId),
+            eq(crmConversationDeals.conversationId, after.conversationId),
+            eq(crmDeals.status, "open"),
+            eq(crmConversationDeals.isActive, true),
+            sql`EXISTS (SELECT 1 FROM ${conversationDealContexts} c
+              WHERE c.tenant_id = ${after.tenantId} AND c.conversation_id = ${after.conversationId}
+                AND c.current_deal_id = ${crmDeals.id})`,
+          ),
+        )
+        .limit(1);
+      if (contextLinked) targetDealId = contextLinked.id;
+    }
+
+    // 3. Fallback final: negociação aberta mais recente vinculada à conversa (mesmo antes de abrir o card/contexto)
+    if (!targetDealId) {
+      const [activeLinked] = await tx
+        .select({ id: crmDeals.id })
+        .from(crmConversationDeals)
+        .innerJoin(
+          crmDeals,
+          and(eq(crmDeals.id, crmConversationDeals.dealId), eq(crmDeals.tenantId, after.tenantId)),
+        )
+        .where(
+          and(
+            eq(crmConversationDeals.tenantId, after.tenantId),
+            eq(crmConversationDeals.conversationId, after.conversationId),
+            eq(crmDeals.status, "open"),
+            eq(crmConversationDeals.isActive, true),
+          ),
+        )
+        .orderBy(desc(crmDeals.updatedAt), desc(crmConversationDeals.createdAt))
+        .limit(1);
+      if (activeLinked) targetDealId = activeLinked.id;
+    }
+
+    if (targetDealId)
       await tx
         .insert(crmDealActivities)
         .values({
           id: `brief-${entry.id}`,
           tenantId: after.tenantId,
           conversationId: after.conversationId,
-          dealId: linked.id,
+          dealId: targetDealId,
           type: "note",
           status: "completed",
           title:

@@ -65,7 +65,7 @@ export function normalizeAuditSourceChannel(raw: unknown): AuditSourceChannel | 
   if (v === "api" || v === "rest" || v === "http_api") return "api";
   if (v === "mcp") return "mcp";
   if (v === "webhook" || v === "rd_webhook" || v === "rd_marketing" || v === "meta_webhook") return "webhook";
-  if (v === "import" || v === "importacao" || v === "migration" || v === "rd_import") return "import";
+  if (v === "import" || v === "importacao" || v === "migration" || v === "rd_import" || v === "import_rd") return "import";
   return null;
 }
 
@@ -358,11 +358,25 @@ export function extractAuditOriginFromStoredRecord(
     record.mcpKeyLabel ||
     (typeof bag.mcpKeyLabel === "string" ? bag.mcpKeyLabel : null) ||
     null;
+  const rawStoredName =
+    (typeof record.actorName === "string" && record.actorName.trim() ? record.actorName.trim() : null) ||
+    (typeof bag.actorName === "string" && bag.actorName.trim() ? bag.actorName.trim() : null);
+  const isGenericSystemLabel =
+    rawStoredName !== null &&
+    (rawStoredName.toLowerCase() === "sistema" || rawStoredName.toLowerCase() === "system");
+  const humanOperatorFallback =
+    typeof record.operatorName === "string" && record.operatorName.trim()
+      ? record.operatorName.trim()
+      : null;
+
   const actorName =
-    record.actorName ||
-    (typeof bag.actorName === "string" && bag.actorName.trim() ? bag.actorName.trim() : null) ||
-    record.operatorName ||
-    null;
+    actorType === "human" &&
+    sourceChannel !== "mcp" &&
+    sourceChannel !== "webhook" &&
+    humanOperatorFallback &&
+    (!rawStoredName || isGenericSystemLabel)
+      ? humanOperatorFallback
+      : rawStoredName || humanOperatorFallback || null;
 
   return {
     actorType,

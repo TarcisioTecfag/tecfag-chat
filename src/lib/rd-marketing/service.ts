@@ -1174,8 +1174,14 @@ export async function receiveLeads(flow: Flow, payload: unknown) {
             dealId: openDeal.id,
             eventType: "note_added",
             operatorId: null,
+            actorType: "system",
+            sourceChannel: "webhook",
+            actorName: "RD Marketing",
             metadata: {
               origin: RD_RETURNING_CLIENT_ORIGIN,
+              actorType: "rd_marketing",
+              actorName: "RD Marketing",
+              sourceChannel: "webhook",
               excludeFromRodizio: true,
               flowId: flow.id,
               conversionLabel: activityContent.conversionLabel,
@@ -1494,9 +1500,15 @@ export async function receiveLeads(flow: Flow, payload: unknown) {
           tenantId,
           dealId: existingDeal.id,
           eventType: "note_added",
-          operatorId: settings.operatorId || null,
+          operatorId: null,
+          actorType: "system",
+          sourceChannel: "webhook",
+          actorName: "RD Marketing",
           metadata: {
             origin: "rd_webhook_dedup_sdr",
+            actorType: "rd_marketing",
+            actorName: "RD Marketing",
+            sourceChannel: "webhook",
             flowId: flow.id,
             text:
               (mapped.deal.initialNote ? `${String(mapped.deal.initialNote)}\n` : "") +

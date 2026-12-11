@@ -18,7 +18,7 @@ import {
 } from "../../db/schema";
 import { getContactDealRows, resolveRelatedContactIds } from "./contact-deals-query";
 import { isAccountEligibleForCrossContactPropagation } from "./generic-account-guard";
-import { resolveAuditOrigin } from "../audit/audit-context";
+import { getAuditContext, resolveAuditOrigin } from "../audit/audit-context";
 
 export type DealTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 export const DEAL_REQUIRED_MESSAGE =
@@ -403,9 +403,19 @@ export async function linkContactToDeal(
       isPrimary,
       source: "link_contact_to_deal",
     };
+    let sanitizedOperatorName: string | null = null;
+    if (sanitizedOperatorId && !getAuditContext()?.actorName?.trim()) {
+      const [opRow] = await tx
+        .select({ name: operators.name })
+        .from(operators)
+        .where(and(eq(operators.tenantId, tenantId), eq(operators.id, sanitizedOperatorId)))
+        .limit(1);
+      if (opRow?.name) sanitizedOperatorName = opRow.name;
+    }
     const resolvedOrigin = resolveAuditOrigin({
       tenantId,
       operatorId: sanitizedOperatorId,
+      operatorName: sanitizedOperatorName,
       metadata: auditMetadata,
     });
     const eventOperatorId =

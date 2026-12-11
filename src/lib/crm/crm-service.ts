@@ -45,8 +45,13 @@ import { prepareMediaFileStorage, type PreparedMediaFileStorage } from "../objec
 import {
   extractAuditOriginFromStoredRecord,
   formatAuditTimestampBrt,
+  getAuditContext,
   resolveAuditOrigin,
 } from "../audit/audit-context";
+import {
+  classifyDealActivityAuthor,
+  resolveDealEventAuthor,
+} from "./timeline-authorship";
 import { ensureAuditOriginSchema } from "../audit/audit-schema";
 import { normalizeLossReasonInput, resolveRequiredLossReason } from "./loss-reason-policy";
 import {
@@ -4367,41 +4372,29 @@ export class CrmService {
           meta.description = `${prefix} ${fullContent}`;
         }
       }
-      const isAiOrigin =
-        ev.eventType === "deal_ai_priority_calculated" ||
-        meta.origin === "auto_sdr" ||
-        meta.origin === "rodizio_reassignment" ||
-        meta.actorType === "ai_sdr" ||
-        meta.actorName === aiPersona.name ||
-        (typeof meta.actorName === "string" && meta.actorName.startsWith("IA "));
-      const isRdOrigin =
-        meta.actorType === "rd_marketing" ||
-        meta.actorName === "Automação RD Station Marketing" ||
-        meta.actorName === "RD Marketing" ||
-        (ev.eventType === "created" && !ev.operatorId && deal.source?.toLowerCase().includes("rd"));
+      const resolvedEventAuthor = resolveDealEventAuthor({
+        eventType: ev.eventType,
+        operatorId: ev.operatorId,
+        actorType: (ev as any).actorType ?? null,
+        sourceChannel: (ev as any).sourceChannel ?? null,
+        storedActorName: (ev as any).actorName ?? null,
+        metadata: meta,
+        dealSource: deal.source,
+        aiPersonaName: aiPersona.name,
+        aiPersonaAvatarUrl: aiPersona.avatarUrl,
+        lookupOperator: (id) => tenantOpsMap.get(id) ?? null,
+      });
 
-      let operatorName: string | null = null;
-      let operatorAvatar: string | null = null;
+      let operatorName: string | null = resolvedEventAuthor.authorName || null;
+      let operatorAvatar: string | null = resolvedEventAuthor.authorAvatar || null;
 
-      if (isAiOrigin) {
+      if (resolvedEventAuthor.isAiOrigin) {
         meta.actorName = aiPersona.name;
         meta.actorAvatar = aiPersona.avatarUrl;
-        operatorName = aiPersona.name;
-        operatorAvatar = aiPersona.avatarUrl;
-      } else if (isRdOrigin) {
-        meta.actorName = "RD Marketing";
-        operatorName = "RD Marketing";
-        operatorAvatar = null;
-      } else if (meta.actorName) {
-        operatorName = String(meta.actorName);
-        operatorAvatar =
-          meta.actorAvatar ||
-          (ev.operatorId && tenantOpsMap.has(ev.operatorId) ? tenantOpsMap.get(ev.operatorId)!.avatar : null) ||
-          null;
-      } else if (ev.operatorId && tenantOpsMap.has(ev.operatorId)) {
-        const op = tenantOpsMap.get(ev.operatorId)!;
-        operatorName = op.name;
-        operatorAvatar = op.avatar;
+      } else if (resolvedEventAuthor.isRdImportOrigin) {
+        meta.actorName = resolvedEventAuthor.authorName;
+      } else if (resolvedEventAuthor.isRdMarketingOrigin) {
+        meta.actorName = resolvedEventAuthor.authorName;
       }
 
       const auditOrigin = extractAuditOriginFromStoredRecord(
@@ -4422,7 +4415,11 @@ export class CrmService {
       if (auditOrigin.sourceChannel === "mcp" && auditOrigin.actorName) {
         operatorName = auditOrigin.actorName;
         operatorAvatar = null;
-      } else if (!operatorName && auditOrigin.actorName) {
+      } else if (
+        !operatorName &&
+        auditOrigin.actorName &&
+        auditOrigin.actorName !== "Sistema"
+      ) {
         operatorName = auditOrigin.actorName;
       }
 
@@ -4435,7 +4432,7 @@ export class CrmService {
         actorTypeLabel: auditOrigin.actorTypeLabel,
         sourceChannel: auditOrigin.sourceChannel,
         sourceChannelLabel: auditOrigin.sourceChannelLabel,
-        actorName: auditOrigin.actorName || operatorName,
+        actorName: operatorName || auditOrigin.actorName,
         clientIp: auditOrigin.clientIp,
         mcpKeyId: auditOrigin.mcpKeyId,
         mcpKeyLabel: auditOrigin.mcpKeyLabel,
@@ -8737,25 +8734,20 @@ export class CrmService {
       const uniqueIds = Array.from(new Set(rawIds));
       const names = uniqueIds.map((id) => opNameMap.get(id)).filter(Boolean) as string[];
 
-      const titleStr = String(r.activity.title || "");
-      const descStr = String(r.activity.description || "");
-      const isAiSdrActivity =
-        titleStr.includes("Triagem SDR") ||
-        descStr.includes(`triado automaticamente pel`) ||
-        (titleStr === "Responder o contato" && !r.operatorName);
-      const isRdMarketingActivity =
-        titleStr.includes("RD Marketing") ||
-        descStr.startsWith("Conversão RD Marketing:");
+      const classifiedAuthor = classifyDealActivityAuthor({
+        id: r.activity.id,
+        title: r.activity.title,
+        description: r.activity.description,
+        operatorId: r.activity.operatorId,
+        operatorName: r.operatorName,
+        operatorAvatar: (r as any).operatorAvatar || null,
+        aiPersonaName: aiPersona.name,
+        aiPersonaAvatarUrl: aiPersona.avatarUrl,
+        lookupOperatorName: (id) => opNameMap.get(id) ?? null,
+      });
 
-      let actorName: string | null = r.operatorName || null;
-      let actorAvatar: string | null = (r as any).operatorAvatar || null;
-      if (isAiSdrActivity) {
-        actorName = aiPersona.name;
-        actorAvatar = aiPersona.avatarUrl;
-      } else if (isRdMarketingActivity) {
-        actorName = "RD Marketing";
-        actorAvatar = null;
-      }
+      const actorName: string | null = classifiedAuthor.authorName || null;
+      const actorAvatar: string | null = classifiedAuthor.authorAvatar || null;
 
       const normalizedEditHistory: CrmNoteEditEntry[] = Array.isArray(r.activity.editHistory)
         ? r.activity.editHistory
@@ -12305,9 +12297,28 @@ export class CrmService {
   ): Promise<void> {
     try {
       await ensureAuditOriginSchema().catch(() => {});
+      let resolvedOperatorName: string | null = null;
+      const activeAuditStore = getAuditContext();
+      const hasExplicitName = Boolean(
+        activeAuditStore?.actorName?.trim() ||
+          (typeof metadata?.actorName === "string" && metadata.actorName.trim()),
+      );
+      if (operatorId && !hasExplicitName) {
+        try {
+          const [opRow] = await executor
+            .select({ name: operators.name })
+            .from(operators)
+            .where(and(eq(operators.tenantId, tenantId), eq(operators.id, operatorId)))
+            .limit(1);
+          if (opRow?.name) resolvedOperatorName = opRow.name;
+        } catch {
+          // Ignora em mocks parciais
+        }
+      }
       const origin = resolveAuditOrigin({
         tenantId,
         operatorId,
+        operatorName: resolvedOperatorName,
         metadata,
       });
       const enrichedMetadata: Record<string, any> = {
