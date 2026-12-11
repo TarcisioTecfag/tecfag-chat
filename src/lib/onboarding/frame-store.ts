@@ -78,6 +78,86 @@ export async function handleTrainingRequest(store: TrainingStore, input: string 
     }
     return reply({ asOf: now, today: now.slice(0,10), month: now.slice(0,7), consultant: { id: store.operatorId, name: store.operatorName, avatar: operator.avatar, division: "maquinas" }, goal: { configured: true, targetValue: 100000, realizedValue: 40000, conversionRate: 25, businessDays: 22, elapsedDays: 12, remainingDays: 10, expectedPercent: 55, coveragePercent: 40, dailyRequired: 6000 }, deals: { openCount: store.deals.length, openValue: store.deals.reduce((v,d) => v + Number(d.value),0), wonThisMonthCount: 1 }, wonDeals: [], calendarDays: [], activities: store.tasks.map(t => { const deal = find(store.deals, t.deal?.id || t.dealId); return { id:t.id,title:t.name,type:t.type||"task",description:t.description||null,status:t.status||"pending",dueDate:t.dueDate,dealId:t.deal.id,dealTitle:t.deal.name,dealValue:Number(deal?.value||0),stageName:deal?.stageName||"Qualificação",accountId:deal?.accountId||store.accounts[0]?.id||null,accountName:deal?.account?.name||store.accounts[0]?.name||null,contactId:t.chatContactId||store.contacts[0]?.id||null,contactName:t.client?.name||store.contacts[0]?.name||null,contactPhone:t.client?.phone||store.contacts[0]?.phone||null,conversationId:t.chatConversationId||store.conversations[0]?.id||null }; }), directives: store.directives.map(d => { const deal = find(store.deals, d.dealId); return { ...d, accountId: d.accountId || deal?.accountId || store.accounts[0]?.id || null, accountName: d.accountName || deal?.account?.name || store.accounts[0]?.name || null, contactId: d.contactId || store.contacts[0]?.id || null, contactName: d.contactName || store.contacts[0]?.name || null, contactPhone: d.contactPhone || store.contacts[0]?.phone || null, conversationId: d.conversationId || store.conversations[0]?.id || null, assignedByOperatorName: d.assignedByOperatorName || "Gestão Comercial" }; }) });
   }
+  if (path === "/api/commercial/sales") {
+    if (!store.isCommercialConsultant) return reply({ error: "Histórico de vendas indisponível para este perfil." }, 403);
+    const now = new Date().toISOString();
+    const currentMonth = now.slice(0, 7);
+    const [cy, cm] = currentMonth.split("-").map(Number);
+    const prevDate = new Date(Date.UTC(cy, cm - 2, 1));
+    const previousMonth = `${prevDate.getUTCFullYear()}-${String(prevDate.getUTCMonth() + 1).padStart(2, "0")}`;
+    const reqMonth = (url.searchParams.get("month") || currentMonth).trim();
+    const demoDeal = store.deals[0];
+    const demoAccount = store.accounts[0];
+    const demoContact = store.contacts[0];
+    const demoSale = demoDeal ? {
+      id: demoDeal.id,
+      title: demoDeal.title,
+      value: Number(demoDeal.value || 40000),
+      status: "won",
+      pipelineId: demoDeal.pipelineId || "demo:pipeline",
+      pipelineName: "Funil Máquinas",
+      stageId: demoDeal.stageId || "demo:stage",
+      stageName: "Fechamento",
+      source: "Site",
+      campaign: null,
+      entryChannel: "whatsapp",
+      rating: 5,
+      rdDealId: null,
+      createdAt: now,
+      closedAt: now,
+      closedDay: now.slice(0, 10),
+      closedMonth: currentMonth,
+      closedTime: "14:30",
+      hasExplicitClosedAt: true,
+      cycleDays: 7,
+      accountId: demoAccount?.id || null,
+      accountName: demoAccount?.name || "Empresa Demonstração",
+      accountLegalName: null,
+      accountDocument: demoAccount?.document || null,
+      accountDocumentType: "cnpj",
+      accountType: "company",
+      accountPhone: demoAccount?.phone || null,
+      accountEmail: demoAccount?.email || null,
+      accountCity: null,
+      accountState: null,
+      contactId: demoContact?.id || null,
+      contactName: demoContact?.name || "Contato Demonstração",
+      contactPhone: demoContact?.phone || null,
+      contactEmail: demoContact?.email || null,
+      contactRole: "buyer",
+      additionalContactsCount: 0,
+      conversationId: demoContact?.latestConversationId || store.conversations[0]?.id || null,
+      products: [],
+    } : null;
+    const sales = demoSale && (reqMonth === "all" || reqMonth === currentMonth) ? [demoSale] : [];
+    const totalValue = sales.reduce((acc, s) => acc + s.value, 0);
+    return reply({
+      asOf: now,
+      today: now.slice(0, 10),
+      currentMonth,
+      previousMonth,
+      periodMode: reqMonth === "all" ? "all" : "month",
+      month: reqMonth,
+      consultant: { id: store.operatorId, name: store.operatorName, avatar: operator.avatar, division: "maquinas" },
+      summary: {
+        salesCount: sales.length,
+        totalValue,
+        averageTicket: sales.length ? totalValue / sales.length : 0,
+        highestSaleValue: sales.length ? Math.max(...sales.map((s) => s.value)) : 0,
+        activeDaysCount: sales.length ? 1 : 0,
+        activeMonthsCount: sales.length ? 1 : 0,
+        goalConfigured: reqMonth !== "all",
+        goalTargetValue: reqMonth !== "all" ? 100000 : 0,
+        goalAttainmentPercent: reqMonth !== "all" ? Math.round((totalValue / 100000) * 1000) / 10 : 0,
+        allTimeSalesCount: demoSale ? 1 : 0,
+        allTimeTotalValue: demoSale ? demoSale.value : 0,
+        earliestMonth: demoSale ? currentMonth : null,
+        truncated: false,
+      },
+      availableMonths: demoSale ? [{ month: currentMonth, count: 1, totalValue: demoSale.value }] : [],
+      sales,
+    });
+  }
   const evidence = path.match(/^\/api\/commercial\/directives\/([^/]+)\/evidence$/);
   if (evidence) {
     const directive = find(store.directives, evidence[1]);

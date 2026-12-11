@@ -135,6 +135,7 @@ export async function getCommercialHome(tenantId: string, operatorId: string, no
         value: crmDeals.value,
         closedAt: crmDeals.closedAt,
         createdAt: crmDeals.createdAt,
+        closedDay: sql<string>`to_char(((${effectiveCloseDateExpr} AT TIME ZONE 'UTC') AT TIME ZONE 'America/Sao_Paulo'), 'YYYY-MM-DD')`,
       })
       .from(crmDeals)
       .where(wonCondition)
@@ -445,6 +446,7 @@ export async function getCommercialHome(tenantId: string, operatorId: string, no
         title: d.title,
         value: Number(d.value ?? 0),
         closedAt: effectiveClosedAt ? effectiveClosedAt.toISOString() : null,
+        closedDay: d.closedDay || (effectiveClosedAt ? saoPauloDay(effectiveClosedAt) : null),
       };
     }),
     calendarDays: calendarRows.map((c) => ({

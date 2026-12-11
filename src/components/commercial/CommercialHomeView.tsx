@@ -11,8 +11,10 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { SystemTooltip } from "@/components/ui/tooltip";
 import { CommercialEvidenceDialog } from "./CommercialEvidenceDialog";
 import { CommercialHomeSkeleton } from "./CommercialHomeSkeleton";
+import { CommercialSalesModal } from "./CommercialSalesModal";
 import { AnimatedKpi } from "@/components/ui/AnimatedKpi";
 import { getDeterministicConsultantAvatar } from "@/lib/commercial/avatar-matcher";
+import { saoPauloDay } from "@/lib/commercial/metrics";
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -37,6 +39,7 @@ import {
   Search,
   Target,
   TrendingUp,
+  Trophy,
   User,
   X,
 } from "lucide-react";
@@ -64,6 +67,7 @@ type CommercialHome = {
     title: string;
     value: number;
     closedAt: string | null;
+    closedDay?: string | null;
   }>;
   calendarDays?: Array<{
     date: string;
@@ -327,6 +331,7 @@ export function CommercialHomeView({
     CommercialHome["directives"][number] | null
   >(null);
   const [isAgendaModalOpen, setIsAgendaModalOpen] = useState(false);
+  const [isSalesModalOpen, setIsSalesModalOpen] = useState(false);
   const [agendaModalFilter, setAgendaModalFilter] = useState<AgendaModalFilter>("todos");
   const [agendaSearch, setAgendaSearch] = useState("");
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
@@ -374,6 +379,7 @@ export function CommercialHomeView({
   useTrainingSurface("home", (step) => {
     if (loading || !data) return false;
     setIsAgendaModalOpen(step.id === "home.agenda-modal");
+    setIsSalesModalOpen(false);
     setSelectedDirective(step.surface === "home.evidence-dialog" ? data.directives[0] || null : null);
     setFilter(step.id === "home.overdue" ? "Atrasadas" : "Todas");
     return true;
@@ -459,6 +465,7 @@ export function CommercialHomeView({
   }) => {
     if (item.conversationId) {
       setIsAgendaModalOpen(false);
+      setIsSalesModalOpen(false);
       setIsNotificationsOpen(false);
       setSelectedChatId(item.conversationId);
       setActiveView("chat");
@@ -491,6 +498,7 @@ export function CommercialHomeView({
               : "todos"
           : "meus";
         setIsAgendaModalOpen(false);
+        setIsSalesModalOpen(false);
         setIsNotificationsOpen(false);
         setActiveQueue(queue);
         setSelectedChatId(payload.conversationId);
@@ -507,6 +515,7 @@ export function CommercialHomeView({
 
     toast.info("Nenhum contato com WhatsApp/Chat vinculado a esta negociação. Abrindo no CRM...");
     setIsAgendaModalOpen(false);
+    setIsSalesModalOpen(false);
     setIsNotificationsOpen(false);
     openDeal(item.dealId);
   };
@@ -779,8 +788,9 @@ export function CommercialHomeView({
 
     const wonMap = new Map<string, Array<NonNullable<CommercialHome["wonDeals"]>[number]>>();
     (data?.wonDeals || []).forEach((deal) => {
-      if (!deal.closedAt) return;
-      const dStr = deal.closedAt.slice(0, 10);
+      if (!deal.closedAt && !deal.closedDay) return;
+      const dStr = deal.closedDay || (deal.closedAt ? saoPauloDay(new Date(deal.closedAt)) : "");
+      if (!dStr) return;
       if (!wonMap.has(dStr)) wonMap.set(dStr, []);
       wonMap.get(dStr)!.push(deal);
     });
@@ -1279,23 +1289,45 @@ export function CommercialHomeView({
               </p>
             </div>
 
-            <motion.button
-              data-tour="home.today-agenda"
-              whileHover={{ x: 4, scale: 1.02 }}
-              whileTap={{ scale: 0.97 }}
-              transition={{ duration: 0.15 }}
-              onClick={() => setIsAgendaModalOpen(true)}
-              className="group flex min-h-10 sm:min-h-0 items-center gap-2 border border-border bg-card px-3.5 py-2 text-xs font-bold text-foreground hover:border-primary hover:text-primary cursor-pointer rounded-[4px] transition-colors dark:border-zinc-700 dark:bg-zinc-950/70 dark:text-zinc-300 dark:hover:border-rose-400 dark:hover:text-zinc-50 shadow-sm"
-            >
-              <CalendarDays size={15} className="text-primary group-hover:scale-110 transition-transform" />
-              Ver agenda de hoje
-              {unifiedAgendaItems.length > 0 && (
-                <span className="rounded-[2px] bg-primary/15 border border-primary/30 px-1.5 py-0.5 font-mono text-[10px] font-bold text-primary">
-                  {unifiedAgendaItems.length}
-                </span>
-              )}
-              <ArrowUpRight size={14} className="group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
-            </motion.button>
+            <div className="flex flex-wrap items-center gap-2">
+              <motion.button
+                type="button"
+                data-tour="home.today-agenda"
+                whileHover={{ x: 4, scale: 1.02 }}
+                whileTap={{ scale: 0.97 }}
+                transition={{ duration: 0.15 }}
+                onClick={() => setIsAgendaModalOpen(true)}
+                className="group flex min-h-10 sm:min-h-0 items-center gap-2 border border-border bg-card px-3.5 py-2 text-xs font-bold text-foreground hover:border-primary hover:text-primary cursor-pointer rounded-[4px] transition-colors dark:border-zinc-700 dark:bg-zinc-950/70 dark:text-zinc-300 dark:hover:border-rose-400 dark:hover:text-zinc-50 shadow-sm"
+              >
+                <CalendarDays size={15} className="text-primary group-hover:scale-110 transition-transform" />
+                Ver agenda de hoje
+                {unifiedAgendaItems.length > 0 && (
+                  <span className="rounded-[2px] bg-primary/15 border border-primary/30 px-1.5 py-0.5 font-mono text-[10px] font-bold text-primary">
+                    {unifiedAgendaItems.length}
+                  </span>
+                )}
+                <ArrowUpRight size={14} className="group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+              </motion.button>
+
+              <motion.button
+                type="button"
+                data-tour="home.today-sales"
+                whileHover={{ x: 4, scale: 1.02 }}
+                whileTap={{ scale: 0.97 }}
+                transition={{ duration: 0.15 }}
+                onClick={() => setIsSalesModalOpen(true)}
+                className="group flex min-h-10 sm:min-h-0 items-center gap-2 border border-border bg-card px-3.5 py-2 text-xs font-bold text-foreground hover:border-emerald-500 hover:text-emerald-600 cursor-pointer rounded-[4px] transition-colors dark:border-zinc-700 dark:bg-zinc-950/70 dark:text-zinc-300 dark:hover:border-emerald-400 dark:hover:text-zinc-50 shadow-sm"
+              >
+                <Trophy size={15} className="text-emerald-500 group-hover:scale-110 transition-transform" />
+                Ver vendas
+                {wonDealsCount > 0 && (
+                  <span className="rounded-[2px] bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-500">
+                    {wonDealsCount}
+                  </span>
+                )}
+                <ArrowUpRight size={14} className="group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+              </motion.button>
+            </div>
           </div>
         </motion.header>
 
@@ -2577,6 +2609,20 @@ export function CommercialHomeView({
           </div>
         )}
       </AnimatePresence>
+
+      {/* MODAL DE VENDAS REALIZADAS (MÊS ATUAL, ANTERIORES E HISTÓRICO COMPLETO) */}
+      <CommercialSalesModal
+        isOpen={isSalesModalOpen}
+        onClose={() => setIsSalesModalOpen(false)}
+        operatorId={operatorId}
+        initialMonth={data?.month}
+        consultantName={consultantName}
+        isManagementPreview={isManagementPreview}
+        startingChatKey={startingChatKey}
+        onOpenDeal={openDeal}
+        onOpenChat={handleOpenChatForItem}
+        onOpenCompany={handleOpenCompany}
+      />
 
       {/* MODAL DETALHADO DA EMPRESA (ACIONADO POR "ABRIR EMPRESA") */}
       <AccountDetailModal

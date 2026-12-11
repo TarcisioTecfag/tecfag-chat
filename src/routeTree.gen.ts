@@ -129,6 +129,7 @@ import { Route as ApiContactsCheckInactivityRouteImport } from './routes/api/con
 import { Route as ApiContactsAccountOptionsRouteImport } from './routes/api/contacts/account-options'
 import { Route as ApiContactsContactIdRouteImport } from './routes/api/contacts/$contactId'
 import { Route as ApiCommercialSettingsRouteImport } from './routes/api/commercial/settings'
+import { Route as ApiCommercialSalesRouteImport } from './routes/api/commercial/sales'
 import { Route as ApiCommercialPipelineMappingRouteImport } from './routes/api/commercial/pipeline-mapping'
 import { Route as ApiCommercialHomeRouteImport } from './routes/api/commercial/home'
 import { Route as ApiCommercialGoalsRouteImport } from './routes/api/commercial/goals'
@@ -864,6 +865,11 @@ const ApiCommercialSettingsRoute = ApiCommercialSettingsRouteImport.update({
   path: '/api/commercial/settings',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiCommercialSalesRoute = ApiCommercialSalesRouteImport.update({
+  id: '/api/commercial/sales',
+  path: '/api/commercial/sales',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiCommercialPipelineMappingRoute =
   ApiCommercialPipelineMappingRouteImport.update({
     id: '/api/commercial/pipeline-mapping',
@@ -1590,6 +1596,7 @@ export interface FileRoutesByFullPath {
   '/api/commercial/goals': typeof ApiCommercialGoalsRoute
   '/api/commercial/home': typeof ApiCommercialHomeRoute
   '/api/commercial/pipeline-mapping': typeof ApiCommercialPipelineMappingRoute
+  '/api/commercial/sales': typeof ApiCommercialSalesRoute
   '/api/commercial/settings': typeof ApiCommercialSettingsRoute
   '/api/contacts/$contactId': typeof ApiContactsContactIdRouteWithChildren
   '/api/contacts/account-options': typeof ApiContactsAccountOptionsRoute
@@ -1830,6 +1837,7 @@ export interface FileRoutesByTo {
   '/api/commercial/goals': typeof ApiCommercialGoalsRoute
   '/api/commercial/home': typeof ApiCommercialHomeRoute
   '/api/commercial/pipeline-mapping': typeof ApiCommercialPipelineMappingRoute
+  '/api/commercial/sales': typeof ApiCommercialSalesRoute
   '/api/commercial/settings': typeof ApiCommercialSettingsRoute
   '/api/contacts/$contactId': typeof ApiContactsContactIdRouteWithChildren
   '/api/contacts/account-options': typeof ApiContactsAccountOptionsRoute
@@ -2071,6 +2079,7 @@ export interface FileRoutesById {
   '/api/commercial/goals': typeof ApiCommercialGoalsRoute
   '/api/commercial/home': typeof ApiCommercialHomeRoute
   '/api/commercial/pipeline-mapping': typeof ApiCommercialPipelineMappingRoute
+  '/api/commercial/sales': typeof ApiCommercialSalesRoute
   '/api/commercial/settings': typeof ApiCommercialSettingsRoute
   '/api/contacts/$contactId': typeof ApiContactsContactIdRouteWithChildren
   '/api/contacts/account-options': typeof ApiContactsAccountOptionsRoute
@@ -2313,6 +2322,7 @@ export interface FileRouteTypes {
     | '/api/commercial/goals'
     | '/api/commercial/home'
     | '/api/commercial/pipeline-mapping'
+    | '/api/commercial/sales'
     | '/api/commercial/settings'
     | '/api/contacts/$contactId'
     | '/api/contacts/account-options'
@@ -2553,6 +2563,7 @@ export interface FileRouteTypes {
     | '/api/commercial/goals'
     | '/api/commercial/home'
     | '/api/commercial/pipeline-mapping'
+    | '/api/commercial/sales'
     | '/api/commercial/settings'
     | '/api/contacts/$contactId'
     | '/api/contacts/account-options'
@@ -2793,6 +2804,7 @@ export interface FileRouteTypes {
     | '/api/commercial/goals'
     | '/api/commercial/home'
     | '/api/commercial/pipeline-mapping'
+    | '/api/commercial/sales'
     | '/api/commercial/settings'
     | '/api/contacts/$contactId'
     | '/api/contacts/account-options'
@@ -3029,6 +3041,7 @@ export interface RootRouteChildren {
   ApiCommercialGoalsRoute: typeof ApiCommercialGoalsRoute
   ApiCommercialHomeRoute: typeof ApiCommercialHomeRoute
   ApiCommercialPipelineMappingRoute: typeof ApiCommercialPipelineMappingRoute
+  ApiCommercialSalesRoute: typeof ApiCommercialSalesRoute
   ApiCommercialSettingsRoute: typeof ApiCommercialSettingsRoute
   ApiCrmAccountsRoute: typeof ApiCrmAccountsRouteWithChildren
   ApiCrmActionHistoryRoute: typeof ApiCrmActionHistoryRoute
@@ -3990,6 +4003,13 @@ declare module '@tanstack/react-router' {
       path: '/api/commercial/settings'
       fullPath: '/api/commercial/settings'
       preLoaderRoute: typeof ApiCommercialSettingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/commercial/sales': {
+      id: '/api/commercial/sales'
+      path: '/api/commercial/sales'
+      fullPath: '/api/commercial/sales'
+      preLoaderRoute: typeof ApiCommercialSalesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/commercial/pipeline-mapping': {
@@ -5253,6 +5273,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiCommercialGoalsRoute: ApiCommercialGoalsRoute,
   ApiCommercialHomeRoute: ApiCommercialHomeRoute,
   ApiCommercialPipelineMappingRoute: ApiCommercialPipelineMappingRoute,
+  ApiCommercialSalesRoute: ApiCommercialSalesRoute,
   ApiCommercialSettingsRoute: ApiCommercialSettingsRoute,
   ApiCrmAccountsRoute: ApiCrmAccountsRouteWithChildren,
   ApiCrmActionHistoryRoute: ApiCrmActionHistoryRoute,
