@@ -793,3 +793,182 @@ describe("Integração Fagner / Triagem SDR com Modalidade Pós-Venda", () => {
     expect(sdrLocal).toContain('inArray(crmDeals.status, ["open", "paused"])');
   });
 });
+
+describe("0084_backfill_service_protocol_numbers migration & sidebar UI (PGlite)", () => {
+  test("está registrada no script de migração de boot logo após 0083", () => {
+    const scriptPath = resolve(process.cwd(), "scripts/apply-platform-access-migration.mjs");
+    const scriptContent = readFileSync(scriptPath, "utf8");
+    const idx83 = scriptContent.indexOf("0083_service_pipeline_mode");
+    const idx84 = scriptContent.indexOf("0084_backfill_service_protocol_numbers");
+    expect(idx83).toBeGreaterThan(-1);
+    expect(idx84).toBeGreaterThan(idx83);
+    expect(scriptContent).toContain("0084_backfill_service_protocol_numbers.sql");
+  });
+
+  test("gera protocolos oficiais em todos os cards legados de funis service sem colisão, sem alterar updated_at e 100% idempotente", async () => {
+    const migration83 = readFileSync(
+      resolve(process.cwd(), "src/db/migrations/0083_service_pipeline_mode.sql"),
+      "utf8",
+    );
+    const migration84 = readFileSync(
+      resolve(process.cwd(), "src/db/migrations/0084_backfill_service_protocol_numbers.sql"),
+      "utf8",
+    );
+    const pg = new PGlite();
+
+    await pg.exec(`
+      CREATE TABLE crm_pipelines (
+        id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        order_index INTEGER NOT NULL DEFAULT 0,
+        is_default BOOLEAN NOT NULL DEFAULT false,
+        color TEXT NOT NULL DEFAULT '#0284c7',
+        cooling_days INTEGER NOT NULL DEFAULT 10,
+        created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+      );
+
+      CREATE TABLE crm_stages (
+        id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL,
+        pipeline_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        order_index INTEGER NOT NULL DEFAULT 0,
+        is_win_stage BOOLEAN NOT NULL DEFAULT false,
+        is_loss_stage BOOLEAN NOT NULL DEFAULT false,
+        created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+      );
+
+      CREATE TABLE crm_stage_settings (
+        stage_id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL,
+        cooling_enabled BOOLEAN NOT NULL DEFAULT true,
+        cooling_days INTEGER NOT NULL DEFAULT 10,
+        updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+      );
+
+      CREATE TABLE crm_deals (
+        id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        pipeline_id TEXT NOT NULL,
+        stage_id TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'open',
+        value NUMERIC(12, 2),
+        closed_at TIMESTAMP,
+        won_at TIMESTAMP,
+        lost_at TIMESTAMP,
+        created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+      );
+    `);
+
+    await pg.exec(migration83);
+
+    await pg.exec(`
+      INSERT INTO crm_pipelines (id, tenant_id, name, mode, service_config, protocol_sequence) VALUES
+        ('pipe-tecfag-sup', 'tecfag', 'FUNIL SUPORTE TÉCNICO', 'service', '{"protocolPrefix":"ATD","defaultSlaHours":48}'::jsonb, 2),
+        ('pipe-tecfag-os', 'tecfag', 'Pós-Venda Especial', 'service', '{"protocolPrefix":" os-1 ","defaultSlaHours":24}'::jsonb, 9999),
+        ('pipe-tecfag-lag', 'tecfag', 'Assistência Técnica', 'service', '{"protocolPrefix":"ATD","defaultSlaHours":48}'::jsonb, 4),
+        ('pipe-tecfag-com', 'tecfag', 'FUNIL MÁQUINAS', 'commercial', '{}'::jsonb, 0),
+        ('pipe-valem-com', 'valem', 'Funil Comercial Valem', 'commercial', '{}'::jsonb, 0);
+
+      INSERT INTO crm_stages (id, tenant_id, pipeline_id, name) VALUES
+        ('st-sup', 'tecfag', 'pipe-tecfag-sup', 'SUPORTE'),
+        ('st-os', 'tecfag', 'pipe-tecfag-os', 'ABERTO'),
+        ('st-lag', 'tecfag', 'pipe-tecfag-lag', 'ABERTO'),
+        ('st-com', 'tecfag', 'pipe-tecfag-com', 'ATENDER'),
+        ('st-valem', 'valem', 'pipe-valem-com', 'ATENDER');
+
+      INSERT INTO crm_deals (id, tenant_id, title, pipeline_id, stage_id, status, protocol_number, created_at, updated_at) VALUES
+        -- Já possuem protocolo: devem ser preservados intactos
+        ('deal-sup-new-1', 'tecfag', 'Chamado novo 1', 'pipe-tecfag-sup', 'st-sup', 'open', 'ATD-0001', '2026-12-10 10:00:00', '2026-12-10 10:00:00'),
+        ('deal-sup-new-2', 'tecfag', 'Chamado novo 2', 'pipe-tecfag-sup', 'st-sup', 'open', 'ATD-0002', '2026-12-10 11:00:00', '2026-12-10 11:00:00'),
+        -- Legados sem protocolo (ou string em branco): ordem cronológica created_at ASC, id ASC
+        ('deal-sup-old-1', 'tecfag', 'CRISTINA legado aberto', 'pipe-tecfag-sup', 'st-sup', 'open', NULL, '2026-09-30 10:46:00', '2026-09-30 12:37:00'),
+        ('deal-sup-old-2', 'tecfag', 'Legado finalizado', 'pipe-tecfag-sup', 'st-sup', 'won', '', '2026-10-08 11:34:00', '2026-10-16 14:27:00'),
+        ('deal-sup-old-3', 'tecfag', 'Legado pausado', 'pipe-tecfag-sup', 'st-sup', 'paused', '   ', '2026-11-01 09:00:00', '2026-11-02 09:00:00'),
+        -- Pipeline com prefixo customizado e sequência >= 10000 (sem truncar LPAD)
+        ('deal-os-1', 'tecfag', 'OS antiga 1', 'pipe-tecfag-os', 'st-os', 'open', NULL, '2026-08-01 08:00:00', '2026-08-02 08:00:00'),
+        ('deal-os-2', 'tecfag', 'OS antiga 2', 'pipe-tecfag-os', 'st-os', 'won', NULL, '2026-08-05 08:00:00', '2026-08-06 08:00:00'),
+        -- Pipeline onde já existe ATD-0010 mas protocol_sequence ficou em 4 -> deve continuar em ATD-0011
+        ('deal-lag-existing', 'tecfag', 'Existente 10', 'pipe-tecfag-lag', 'st-lag', 'open', 'ATD-0010', '2026-12-01 08:00:00', '2026-12-01 08:00:00'),
+        ('deal-lag-old', 'tecfag', 'Legado lag', 'pipe-tecfag-lag', 'st-lag', 'open', NULL, '2026-07-01 08:00:00', '2026-07-01 09:00:00'),
+        -- Comerciais e tenant valem: devem permanecer intocados
+        ('deal-com-1', 'tecfag', 'Venda comercial', 'pipe-tecfag-com', 'st-com', 'open', NULL, '2026-09-01 10:00:00', '2026-09-01 10:00:00'),
+        ('deal-valem-1', 'valem', 'Pedido Valem', 'pipe-valem-com', 'st-valem', 'open', NULL, '2026-09-01 10:00:00', '2026-09-01 10:00:00');
+    `);
+
+    // 1a execução
+    await pg.exec(migration84);
+    // 2a execução (idempotente)
+    await pg.exec(migration84);
+
+    const dealsRes = await pg.query<{
+      id: string;
+      protocol_number: string | null;
+      updated_at: Date;
+    }>(`SELECT id, protocol_number, updated_at FROM crm_deals ORDER BY id`);
+    const dealMap = new Map(dealsRes.rows.map((r) => [r.id, r]));
+
+    // Existentes preservados
+    expect(dealMap.get("deal-sup-new-1")?.protocol_number).toBe("ATD-0001");
+    expect(dealMap.get("deal-sup-new-2")?.protocol_number).toBe("ATD-0002");
+
+    // Legados numerados em ordem cronológica após base_sequence=2
+    expect(dealMap.get("deal-sup-old-1")?.protocol_number).toBe("ATD-0003");
+    expect(dealMap.get("deal-sup-old-2")?.protocol_number).toBe("ATD-0004");
+    expect(dealMap.get("deal-sup-old-3")?.protocol_number).toBe("ATD-0005");
+
+    // updated_at dos legados preservado exatamente
+    expect(dealMap.get("deal-sup-old-1")?.updated_at.toISOString().startsWith("2026-09-30")).toBe(true);
+    expect(dealMap.get("deal-sup-old-2")?.updated_at.toISOString().startsWith("2026-10-16")).toBe(true);
+
+    // Prefixo customizado + sequência >= 10000 sem truncamento
+    expect(dealMap.get("deal-os-1")?.protocol_number).toBe("OS1-10000");
+    expect(dealMap.get("deal-os-2")?.protocol_number).toBe("OS1-10001");
+
+    // Sequência defasada respeita maior protocolo existente no funil
+    expect(dealMap.get("deal-lag-existing")?.protocol_number).toBe("ATD-0010");
+    expect(dealMap.get("deal-lag-old")?.protocol_number).toBe("ATD-0011");
+
+    // Funis comerciais e tenant valem intocados
+    expect(dealMap.get("deal-com-1")?.protocol_number).toBeNull();
+    expect(dealMap.get("deal-valem-1")?.protocol_number).toBeNull();
+
+    // protocol_sequence atualizado corretamente em cada funil
+    const pipesRes = await pg.query<{ id: string; protocol_sequence: number }>(
+      `SELECT id, protocol_sequence FROM crm_pipelines ORDER BY id`,
+    );
+    const seqMap = new Map(pipesRes.rows.map((r) => [r.id, r.protocol_sequence]));
+    expect(seqMap.get("pipe-tecfag-sup")).toBe(5);
+    expect(seqMap.get("pipe-tecfag-os")).toBe(10001);
+    expect(seqMap.get("pipe-tecfag-lag")).toBe(11);
+    expect(seqMap.get("pipe-tecfag-com")).toBe(0);
+    expect(seqMap.get("pipe-valem-com")).toBe(0);
+
+    // Próximo chamado criado via resolveServiceDealInitializationInTx continua em ATD-0006 sem colisão
+    const db = drizzle(pg);
+    const nextDeal = await resolveServiceDealInitializationInTx(db, {
+      tenantId: "tecfag",
+      pipelineId: "pipe-tecfag-sup",
+      stageId: "st-sup",
+      now: new Date("2026-12-11T12:00:00.000Z"),
+    });
+    expect(nextDeal.protocolNumber).toBe("ATD-0006");
+
+    await pg.close();
+  });
+
+  test("DealDetailModal exibe campo Protocolo na coluna lateral Chamado / Atendimento com SystemTooltip e cópia", () => {
+    const modalSource = readFileSync(
+      resolve(process.cwd(), "src/components/crm/DealDetailModal.tsx"),
+      "utf8",
+    );
+    expect(modalSource).toContain("Número de Protocolo (modo Pós-Venda / Suporte)");
+    expect(modalSource).toContain("Copiar número de protocolo");
+    expect(modalSource).toContain("Sem protocolo oficial");
+  });
+});

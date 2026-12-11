@@ -5017,6 +5017,45 @@ export function DealDetailModal({
                 </span>
 
                 <div className="space-y-3 text-xs">
+                  {/* Número de Protocolo (modo Pós-Venda / Suporte) */}
+                  {isServiceMode && (deal?.protocolNumber || deal?.id) && (
+                    <div className="space-y-1">
+                      <label className="text-[10px] text-muted-foreground font-semibold block">
+                        Protocolo
+                      </label>
+                      {deal?.protocolNumber ? (
+                        <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/40 px-2.5 py-1.5">
+                          <span className="font-mono text-xs font-extrabold text-foreground tracking-tight select-all">
+                            #{deal.protocolNumber}
+                          </span>
+                          <SystemTooltip content="Copiar número de protocolo">
+                            <button
+                              type="button"
+                              aria-label="Copiar número de protocolo"
+                              onClick={() => {
+                                void navigator.clipboard.writeText(deal.protocolNumber);
+                                toast.success(`Protocolo ${deal.protocolNumber} copiado!`);
+                              }}
+                              className="inline-flex h-7 md:h-6 items-center gap-1 rounded-md border border-border bg-card px-2 text-[10px] font-bold text-muted-foreground hover:border-primary/50 hover:text-primary transition-colors cursor-pointer shrink-0"
+                            >
+                              <Copy className="h-3 w-3" />
+                              <span>Copiar</span>
+                            </button>
+                          </SystemTooltip>
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-between gap-2 rounded-lg border border-border/70 bg-muted/30 px-2.5 py-1.5">
+                          <span className="font-mono text-xs font-semibold text-muted-foreground select-all">
+                            #{deal.id.slice(-5).toUpperCase()}
+                          </span>
+                          <span className="text-[10px] text-muted-foreground/80">
+                            Sem protocolo oficial
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   {/* Link de origem (para oportunidades comerciais geradas a partir do Pós-Venda) */}
                   {!isServiceMode && deal?.originDeal && (
                     <div className="rounded-lg border border-border bg-muted/30 p-2 space-y-1">

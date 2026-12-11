@@ -425,6 +425,13 @@ const migrations = [
       import.meta.url,
     ),
   },
+  {
+    name: "0084_backfill_service_protocol_numbers",
+    url: new URL(
+      "../src/db/migrations/0084_backfill_service_protocol_numbers.sql",
+      import.meta.url,
+    ),
+  },
 ];
 const databaseUrl = process.env.DATABASE_URL;
 
