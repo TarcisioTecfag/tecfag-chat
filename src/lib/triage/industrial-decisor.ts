@@ -7,7 +7,9 @@ import {
 import type { IndustrialMachine, IndustrialSettings } from "./industrial-settings.ts";
 import {
   expandIndustrialSynonymTerms,
+  hasExplicitCatalogModelToken,
   hasManufacturingProcessingIntent,
+  isGenericCatalogCategoryPhrase,
   isManufacturingProcessingCatalogItem,
 } from "./industrial-catalog-enrichment.ts";
 
@@ -512,8 +514,15 @@ export function prepareMachineDecision(
   if (integratedLineDecision) {
     return { decision: integratedLineDecision, candidates: [] };
   }
-  const exact = active.filter((machine) =>
-    [machine.code, machine.sku, machine.name, ...machine.aliases]
+  const exact = active.filter((machine) => {
+    const isManufacturingItem = isManufacturingProcessingCatalogItem(machine);
+    const eligibleAliases = (machine.aliases || []).filter(
+      (alias) =>
+        isManufacturingItem ||
+        hasExplicitCatalogModelToken(alias) ||
+        !isGenericCatalogCategoryPhrase(alias),
+    );
+    return [machine.code, machine.sku, machine.name, ...eligibleAliases]
       .filter((term) => term.length >= 3)
       .some((term) => {
         const referenceIn = (text: string) =>
@@ -521,8 +530,8 @@ export function prepareMachineDecision(
             ? ["sku", "codigo", "cod", "modelo"].some((prefix) => termIn(text, `${prefix} ${term}`))
             : termIn(text, term);
         return referenceIn(input.interest) && referenceIn(input.customerContext);
-      }),
-  );
+      });
+  });
   if (exact.length > 1) {
     const compatibleExact = exact.filter((machine) => compatibleCategory(input.interest, machine));
     if (compatibleExact.length > 0) {

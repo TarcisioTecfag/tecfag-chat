@@ -485,3 +485,53 @@ export function evaluateIndustrialApprovalGovernance(
     requiresDivergenceJustification: diverged,
   };
 }
+
+export interface GovernanceQuickReclassifyAction {
+  targetLine: "Semi" | "Personnalité";
+  label: string;
+  allowAmbos: boolean;
+}
+
+/**
+ * Calcula a ação rápida de reclassificação exibida no alerta vermelho da regra R1
+ * quando o SDR altera o Setor de Destino antes de alterar `SEMI - PERSONNALITÉ`.
+ * Mantém intacta a exigência posterior da justificativa R2.
+ */
+export function resolveGovernanceQuickReclassifyAction(
+  governance: Pick<
+    IndustrialApprovalGovernanceResult,
+    "blocked" | "blockCode" | "destinationKind" | "operatorScope"
+  >,
+): GovernanceQuickReclassifyAction | null {
+  if (!governance.blocked || governance.blockCode !== "LINE_DESTINATION_BLOCKED") {
+    return null;
+  }
+
+  const targetingPersonnalite =
+    governance.destinationKind === "PERSONNALITE" ||
+    (governance.operatorScope === "PERSONNALITE_ONLY" &&
+      governance.destinationKind !== "NON_COMMERCIAL" &&
+      governance.destinationKind !== "SDR_REVIEW");
+  if (targetingPersonnalite) {
+    return {
+      targetLine: "Personnalité",
+      label: 'Reclassificar para "Personnalité"',
+      allowAmbos: true,
+    };
+  }
+
+  const targetingMaquinas =
+    governance.destinationKind === "MAQUINAS" ||
+    (governance.operatorScope === "MAQUINAS_ONLY" &&
+      governance.destinationKind !== "NON_COMMERCIAL" &&
+      governance.destinationKind !== "SDR_REVIEW");
+  if (targetingMaquinas) {
+    return {
+      targetLine: "Semi",
+      label: 'Reclassificar para "Semi"',
+      allowAmbos: true,
+    };
+  }
+
+  return null;
+}

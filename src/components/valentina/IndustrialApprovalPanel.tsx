@@ -22,6 +22,7 @@ import {
   Save,
   Cpu,
   Check,
+  ArrowRightLeft,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -52,6 +53,7 @@ import {
   classifyApprovalDestinationKind,
   evaluateIndustrialApprovalGovernance,
   resolveDestinationKeyFromCommercialLine,
+  resolveGovernanceQuickReclassifyAction,
   validateApprovalDivergenceReason,
 } from "@/lib/triage/industrial-approval-governance";
 import { formatSitePartialWhatsappFallbackReason } from "@/lib/livechat/site-partial-rescue";
@@ -321,9 +323,11 @@ export const IndustrialApprovalPanel = React.memo(function IndustrialApprovalPan
   const [divergenceNote, setDivergenceNote] = useState("");
 
   const userEditedCrmRef = useRef(false);
+  const userEditedSectorRef = useRef(false);
   const userEditedOperatorRef = useRef(false);
   const userEditedClassificationRef = useRef(false);
   const autoSyncedLegacyConvRef = useRef<string | null>(null);
+  const divergenceBoxRef = useRef<HTMLDivElement | null>(null);
   const frozenOriginalLineRef = useRef<{ conversationId: string; line: string | null }>({
     conversationId: "",
     line: null,
@@ -344,6 +348,7 @@ export const IndustrialApprovalPanel = React.memo(function IndustrialApprovalPan
     setDismissReason("");
     setShowAllOperators(false);
     userEditedCrmRef.current = false;
+    userEditedSectorRef.current = false;
     userEditedOperatorRef.current = false;
     userEditedClassificationRef.current = false;
     autoSyncedLegacyConvRef.current = null;
@@ -375,6 +380,7 @@ export const IndustrialApprovalPanel = React.memo(function IndustrialApprovalPan
     setStageId(pending?.suggestedStageId || "");
     setShowAllOperators(false);
     userEditedCrmRef.current = false;
+    userEditedSectorRef.current = false;
     userEditedOperatorRef.current = false;
   }, [
     session.conversationId,
@@ -754,6 +760,7 @@ export const IndustrialApprovalPanel = React.memo(function IndustrialApprovalPan
     if (!options || !isAwaitingApproval) return;
     if (autoSyncedLegacyConvRef.current === session.conversationId) return;
     if (
+      userEditedSectorRef.current ||
       userEditedOperatorRef.current ||
       userEditedClassificationRef.current ||
       isDirectOperatorRequest
@@ -773,6 +780,29 @@ export const IndustrialApprovalPanel = React.memo(function IndustrialApprovalPan
     isDirectOperatorRequest,
     syncDestinationFromCommercialLine,
   ]);
+
+  const quickReclassifyAction = useMemo(
+    () => (isCommercialTargetPipeline ? resolveGovernanceQuickReclassifyAction(governance) : null),
+    [isCommercialTargetPipeline, governance],
+  );
+
+  const handleQuickReclassifyLine = useCallback(
+    (nextLine: "Semi" | "Personnalité" | "Ambos") => {
+      userEditedClassificationRef.current = true;
+      setSemiPersonnalite(nextLine);
+      if (nextLine === "Semi" && governance.destinationKind !== "MAQUINAS") {
+        syncDestinationFromCommercialLine("Semi");
+      } else if (nextLine === "Personnalité" && governance.destinationKind !== "PERSONNALITE") {
+        syncDestinationFromCommercialLine("Personnalité");
+      }
+      if (typeof window !== "undefined") {
+        window.requestAnimationFrame(() => {
+          divergenceBoxRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        });
+      }
+    },
+    [governance.destinationKind, syncDestinationFromCommercialLine],
+  );
 
   const divergenceReasonOptions = useMemo(
     () =>
@@ -918,6 +948,7 @@ export const IndustrialApprovalPanel = React.memo(function IndustrialApprovalPan
   if (isAlreadyDone) return null;
 
   const handleSectorChange = (nextSectorId: string) => {
+    userEditedSectorRef.current = true;
     setSectorId(nextSectorId);
     setShowAllOperators(false);
     userEditedCrmRef.current = false;
@@ -1689,16 +1720,55 @@ export const IndustrialApprovalPanel = React.memo(function IndustrialApprovalPan
                   className="flex items-start gap-2 rounded-xl border border-rose-500/50 bg-rose-500/12 p-2.5 text-[11px] text-rose-900 dark:text-rose-200"
                 >
                   <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
-                  <div className="space-y-0.5 min-w-0">
-                    <p className="font-extrabold">Encaminhamento bloqueado</p>
-                    <p className="leading-snug">{governance.blockMessage}</p>
+                  <div className="space-y-2 min-w-0 flex-1">
+                    <div className="space-y-0.5">
+                      <p className="font-extrabold">Encaminhamento bloqueado</p>
+                      <p className="leading-snug">{governance.blockMessage}</p>
+                    </div>
+                    {quickReclassifyAction && (
+                      <div className="space-y-1.5 pt-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <SystemTooltip
+                            content={`Altera SEMI - PERSONNALITÉ para "${quickReclassifyAction.targetLine}" e abre a justificativa obrigatória abaixo`}
+                          >
+                            <button
+                              type="button"
+                              disabled={submittingAction !== null}
+                              onClick={() => handleQuickReclassifyLine(quickReclassifyAction.targetLine)}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 active:scale-[0.99] text-white text-[11px] font-extrabold shadow-2xs transition cursor-pointer disabled:opacity-50"
+                            >
+                              <ArrowRightLeft className="h-3 w-3 shrink-0" />
+                              <span>{quickReclassifyAction.label}</span>
+                            </button>
+                          </SystemTooltip>
+                          {quickReclassifyAction.allowAmbos && (
+                            <SystemTooltip content='Altera SEMI - PERSONNALITÉ para "Ambos", mantém o setor escolhido e abre a justificativa obrigatória abaixo'>
+                              <button
+                                type="button"
+                                disabled={submittingAction !== null}
+                                onClick={() => handleQuickReclassifyLine("Ambos")}
+                                className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-rose-500/40 bg-card hover:bg-rose-500/10 text-rose-800 dark:text-rose-200 text-[11px] font-bold transition cursor-pointer disabled:opacity-50"
+                              >
+                                <span>Usar &ldquo;Ambos&rdquo;</span>
+                              </button>
+                            </SystemTooltip>
+                          )}
+                        </div>
+                        <p className="text-[10px] text-rose-900/80 dark:text-rose-200/80 leading-snug">
+                          Ao reclassificar, o campo de justificativa obrigatória será liberado logo abaixo.
+                        </p>
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
 
               {/* R2: Justificativa obrigatória ao divergir da sugestão do Fagner */}
               {!governance.blocked && governance.requiresDivergenceJustification && (
-                <div className="rounded-xl border border-amber-500/45 bg-amber-500/10 p-2.5 space-y-2">
+                <div
+                  ref={divergenceBoxRef}
+                  className="rounded-xl border border-amber-500/45 bg-amber-500/10 p-2.5 space-y-2"
+                >
                   <div className="flex items-center justify-between gap-1.5 flex-wrap">
                     <span className="text-[10px] font-extrabold uppercase tracking-wide text-amber-900 dark:text-amber-200 inline-flex items-center gap-1">
                       <AlertTriangle className="h-3.5 w-3.5 text-amber-600 dark:text-amber-300 shrink-0" />
