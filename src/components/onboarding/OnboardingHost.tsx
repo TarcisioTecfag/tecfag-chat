@@ -173,21 +173,38 @@ function OnboardingHostContent({ inverseZoom }: { inverseZoom: number }) {
     onboarding.activeModuleChapter &&
       onboarding.completedModuleIds.includes(onboarding.activeModuleChapter.id),
   );
-  const primaryChapters = onboarding.chapters.filter((ch) => ch.id !== "profile");
   const allModulesCompleted =
-    primaryChapters.length > 0 &&
-    primaryChapters.every((ch) => onboarding.completedModuleIds.includes(ch.id));
+    onboarding.chapters.length > 0 &&
+    onboarding.chapters.every((ch) => onboarding.completedModuleIds.includes(ch.id));
+
+  const sidebarChapters = onboarding.chapters.filter((ch) => ch.id !== "profile");
+  const onlyProfileRemains =
+    !allModulesCompleted &&
+    sidebarChapters.length > 0 &&
+    sidebarChapters.every((ch) => onboarding.completedModuleIds.includes(ch.id)) &&
+    onboarding.nextPendingChapter?.id === "profile";
 
   const isTourFullyCompleted =
     onboarding.progress?.status === "completed" ||
-    (onboarding.progress?.completionPct ?? 0) >= 100;
+    (onboarding.progress?.completionPct ?? 0) >= 100 ||
+    allModulesCompleted;
+
+  const targetChapterForMascot =
+    currentModuleCompleted && onlyProfileRemains
+      ? onboarding.nextPendingChapter
+      : onboarding.activeModuleChapter;
+  const targetChapterProgress = targetChapterForMascot
+    ? onboarding.moduleProgressById[targetChapterForMascot.id]
+    : undefined;
+  const mascotModuleTitle =
+    targetChapterForMascot?.shortTitle || targetChapterForMascot?.title || moduleTitle;
 
   const showPeekingMascot =
     !onboarding.isRunnerActive &&
     !onboarding.isWelcomeOpen &&
     !onboarding.isCompletionOpen &&
     onboarding.isPeekingMascotVisible &&
-    !currentModuleCompleted &&
+    (!currentModuleCompleted || onlyProfileRemains) &&
     !allModulesCompleted &&
     !isTourFullyCompleted;
 
@@ -257,7 +274,7 @@ function OnboardingHostContent({ inverseZoom }: { inverseZoom: number }) {
       e.stopPropagation();
       return;
     }
-    onboarding.openTourEntryModal();
+    onboarding.openTourEntryModal(undefined, { preferNextPending: true });
   };
 
   return (
@@ -287,12 +304,22 @@ function OnboardingHostContent({ inverseZoom }: { inverseZoom: number }) {
             className="fixed z-[10070] pointer-events-none select-none"
           >
             <SystemTooltip
-              content={`Clique para iniciar o tour de ${moduleTitle} • Arraste para mover`}
+              content={
+                onlyProfileRemains
+                  ? `Último módulo pendente: ${mascotModuleTitle} • Clique para concluir 100%`
+                  : targetChapterProgress?.isInProgress
+                    ? `Continuar ${mascotModuleTitle} (${targetChapterProgress.completedSteps}/${targetChapterProgress.totalSteps}) • Arraste para mover`
+                    : `Clique para iniciar o tour de ${mascotModuleTitle} • Arraste para mover`
+              }
             >
               <motion.button
                 type="button"
                 data-tour="onboarding.peeking-mascot"
-                aria-label={`Iniciar tour do módulo ${moduleTitle} com ${onboarding.personaName}`}
+                aria-label={
+                  targetChapterProgress?.isInProgress
+                    ? `Continuar tour do módulo ${mascotModuleTitle} com ${onboarding.personaName}`
+                    : `Iniciar tour do módulo ${mascotModuleTitle} com ${onboarding.personaName}`
+                }
                 onMouseEnter={() => setIsMascotHovered(true)}
                 onMouseLeave={() => setIsMascotHovered(false)}
                 onPointerDown={handlePointerDown}
@@ -365,7 +392,17 @@ function OnboardingHostContent({ inverseZoom }: { inverseZoom: number }) {
                   >
                     <Sparkles className="h-3 w-3 shrink-0 text-primary animate-pulse" />
                     <span className="whitespace-nowrap">
-                      {isMascotHovered ? `Tour: ${moduleTitle}` : "Tour"}
+                      {onlyProfileRemains
+                        ? isMascotHovered
+                          ? `Último: ${mascotModuleTitle}`
+                          : "Falta 1 mód."
+                        : targetChapterProgress?.isInProgress
+                          ? isMascotHovered
+                            ? `Continuar: ${mascotModuleTitle}`
+                            : `${targetChapterProgress.completedSteps}/${targetChapterProgress.totalSteps}`
+                          : isMascotHovered
+                            ? `Tour: ${mascotModuleTitle}`
+                            : "Tour"}
                     </span>
                   </motion.div>
                 </motion.div>

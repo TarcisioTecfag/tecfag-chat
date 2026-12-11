@@ -1032,9 +1032,21 @@ export interface OperatorWizardSummary {
   wizardCompletedAt: string | null;
 }
 
+export interface ResolveOperatorGroupForOnboarding {
+  (
+    groupRow: typeof accessGroups.$inferSelect | null,
+    role: string,
+    tenantId: string,
+  ): {
+    permissions: OnboardingEligibilityContext["permissions"];
+    allowedChannels: readonly string[];
+  };
+}
+
 export async function computeTenantOperatorsOnboardingMap(
   tenantId: string,
   operatorsList: Array<{ id: string; role: string; groupId: string | null; name?: string }>,
+  options?: { resolveGroup?: ResolveOperatorGroupForOnboarding },
 ): Promise<Map<string, OperatorWizardSummary>> {
   const result = new Map<string, OperatorWizardSummary>();
   if (!operatorsList.length) return result;
@@ -1082,50 +1094,105 @@ export async function computeTenantOperatorsOnboardingMap(
     consultantRows.filter((r) => Boolean(r.division?.trim())).map((r) => r.operatorId),
   );
   const onboardingByOperatorId = new Map(onboardingRows.map((r) => [r.operatorId, r]));
-  const hasWa = waRows.length > 0;
 
   for (const op of operatorsList) {
     const groupRow = op.groupId ? (groupsById.get(op.groupId) ?? null) : null;
     const isAdmin = op.role === "admin";
-    const rawPerms = (groupRow?.permissions ?? {}) as Record<string, any>;
-    const rawViews = (rawPerms.views ?? {}) as Record<string, boolean>;
-    const rawCrm = (rawPerms.crm ?? {}) as Record<string, boolean>;
-    const rawChat = (rawPerms.chat ?? {}) as Record<string, boolean>;
 
-    const permissions = {
-      ...rawPerms,
-      views: {
-        commercialHome: isAdmin ? true : (rawViews.commercialHome ?? true),
-        chat: isAdmin ? true : (rawViews.chat ?? true),
-        crm: isAdmin ? true : (rawViews.crm ?? true),
-        tasks: isAdmin ? true : (rawViews.tasks ?? true),
-        contacts: isAdmin ? true : (rawViews.contacts ?? true),
-        internalChat: isAdmin ? true : (rawViews.internalChat ?? true),
-        wallet: isAdmin ? true : (rawViews.wallet ?? true),
-        ligacoes: isAdmin ? true : (rawViews.ligacoes ?? false),
-        valentina: isAdmin ? true : (rawViews.valentina ?? false),
-        monitor: isAdmin ? true : (rawViews.monitor ?? false),
-        analytics: isAdmin ? true : (rawViews.analytics ?? false),
-        groups: isAdmin ? true : (rawViews.groups ?? false),
-        settings: isAdmin ? true : (rawViews.settings ?? false),
-      },
-      crm: {
-        ...rawCrm,
-        canViewCrm: isAdmin ? true : (rawCrm.canViewCrm ?? true),
-        canCreateDeals: isAdmin ? true : (rawCrm.canCreateDeals ?? true),
-      },
-      chat: {
-        ...rawChat,
-        canCaptureChat: isAdmin ? true : (rawChat.canCaptureChat ?? groupRow?.canCaptureChat ?? true),
-        canTransferChat: isAdmin ? true : (rawChat.canTransferChat ?? groupRow?.canTransferChat ?? true),
-        canFinishChat: isAdmin ? true : (rawChat.canFinishChat ?? groupRow?.canFinishChat ?? true),
-      },
-    } as OnboardingEligibilityContext["permissions"];
+    let permissions: OnboardingEligibilityContext["permissions"];
+    let allowedChannels: OnboardingEligibilityContext["allowedChannels"];
 
-    const allowedChannels = Array.isArray(groupRow?.allowedChannels)
-      ? groupRow.allowedChannels
-      : ["whatsapp", "instagram", "messenger", "livechat"];
-    const canPair = waRows.some((r) => r.ownerOperatorId === op.id || isAdmin);
+    if (options?.resolveGroup) {
+      const resolved = options.resolveGroup(groupRow, op.role, tenantId);
+      permissions = resolved.permissions;
+      allowedChannels = resolved.allowedChannels as OnboardingEligibilityContext["allowedChannels"];
+    } else {
+      const rawPerms = (groupRow?.permissions ?? {}) as Record<string, any>;
+      const rawViews = (rawPerms.views ?? {}) as Record<string, boolean>;
+      const rawCrm = (rawPerms.crm ?? {}) as Record<string, boolean>;
+      const rawChat = (rawPerms.chat ?? {}) as Record<string, boolean>;
+      const rawContacts = (rawPerms.contacts ?? {}) as Record<string, boolean>;
+      const rawValentina = (rawPerms.valentina ?? {}) as Record<string, boolean>;
+      const rawSecurity = (rawPerms.security ?? {}) as Record<string, boolean>;
+
+      permissions = {
+        ...rawPerms,
+        views: {
+          commercialHome: isAdmin ? true : (rawViews.commercialHome ?? true),
+          chat: isAdmin ? true : (rawViews.chat ?? true),
+          crm: isAdmin ? true : (rawViews.crm ?? true),
+          tasks: isAdmin ? true : (rawViews.tasks ?? true),
+          contacts: isAdmin ? true : (rawViews.contacts ?? true),
+          internalChat: isAdmin ? true : (rawViews.internalChat ?? true),
+          wallet: isAdmin ? true : (rawViews.wallet ?? true),
+          ligacoes: isAdmin ? true : (rawViews.ligacoes ?? false),
+          valentina: isAdmin ? true : (rawViews.valentina ?? false),
+          monitor: isAdmin ? true : (rawViews.monitor ?? false),
+          analytics: isAdmin ? true : (rawViews.analytics ?? false),
+          groups: isAdmin ? true : (rawViews.groups ?? false),
+          settings: isAdmin ? true : (rawViews.settings ?? false),
+        },
+        crm: {
+          ...rawCrm,
+          canViewCrm: isAdmin ? true : (rawCrm.canViewCrm ?? true),
+          canCreateDeals: isAdmin ? true : (rawCrm.canCreateDeals ?? true),
+          canEditDeals: isAdmin ? true : (rawCrm.canEditDeals ?? true),
+          canMoveStages: isAdmin ? true : (rawCrm.canMoveStages ?? true),
+          canCloseDeals: isAdmin ? true : (rawCrm.canCloseDeals ?? true),
+          canExportDeals: isAdmin ? true : (rawCrm.canExportDeals ?? false),
+          canDeleteDeals: isAdmin ? true : (rawCrm.canDeleteDeals ?? false),
+        },
+        chat: {
+          ...rawChat,
+          canViewQueueMine: isAdmin ? true : (rawChat.canViewQueueMine ?? true),
+          canViewQueueWaiting: isAdmin ? true : (rawChat.canViewQueueWaiting ?? true),
+          canViewQueueBot: isAdmin ? true : (rawChat.canViewQueueBot ?? true),
+          canViewQueueClosed: isAdmin ? true : (rawChat.canViewQueueClosed ?? true),
+          canViewAllChats: isAdmin ? true : (rawChat.canViewAllChats ?? groupRow?.canViewAllChats ?? false),
+          restrictToOwnChats: isAdmin ? false : (rawChat.restrictToOwnChats ?? false),
+          canCaptureChat: isAdmin ? true : (rawChat.canCaptureChat ?? groupRow?.canCaptureChat ?? true),
+          canTransferChat: isAdmin ? true : (rawChat.canTransferChat ?? groupRow?.canTransferChat ?? true),
+          canFinishChat: isAdmin ? true : (rawChat.canFinishChat ?? groupRow?.canFinishChat ?? true),
+          canOverrideChat: isAdmin ? true : (rawChat.canOverrideChat ?? groupRow?.canOverrideChat ?? false),
+          canSendInternalNotes: isAdmin ? true : (rawChat.canSendInternalNotes ?? true),
+          canEditClientInfo: isAdmin ? true : (rawChat.canEditClientInfo ?? true),
+          canManageTags: isAdmin ? true : (rawChat.canManageTags ?? true),
+          canManageRdCrm: isAdmin ? true : (rawChat.canManageRdCrm ?? true),
+        },
+        contacts: {
+          ...rawContacts,
+          canCreateContact: isAdmin ? true : (rawContacts.canCreateContact ?? true),
+          canEditContact: isAdmin ? true : (rawContacts.canEditContact ?? true),
+        },
+        valentina: {
+          ...rawValentina,
+          canAccessChat: isAdmin ? true : (rawValentina.canAccessChat ?? true),
+        },
+        security: {
+          ...rawSecurity,
+          canManageGlobalTemplates: isAdmin ? true : (rawSecurity.canManageGlobalTemplates ?? false),
+        },
+      } as unknown as OnboardingEligibilityContext["permissions"];
+
+      allowedChannels = Array.isArray(groupRow?.allowedChannels)
+        ? (groupRow.allowedChannels as OnboardingEligibilityContext["allowedChannels"])
+        : [];
+    }
+
+    // Mirror whatsappConnectionAccessCondition(session, "send"): admins can send on any enabled
+    // tenant Baileys connection; non-admins only on connections they own.
+    const operatorWaRows = isAdmin
+      ? waRows
+      : waRows.filter((r) => r.ownerOperatorId === op.id);
+    const hasOpWa = operatorWaRows.length > 0;
+    const canManageWa =
+      isAdmin &&
+      canManageWhatsappConnection({
+        tenantId,
+        operator: { id: op.id, role: op.role },
+        permissions,
+      } as unknown as AuthSessionContext);
+    const canPair = operatorWaRows.some((r) => r.ownerOperatorId === op.id || canManageWa);
 
     const ctx: OnboardingEligibilityContext = {
       tenantId,
@@ -1136,8 +1203,8 @@ export async function computeTenantOperatorsOnboardingMap(
       isCommercialConsultant: consultantIds.has(op.id),
       permissions,
       allowedChannels,
-      hasPersonalWhatsappConnection: hasWa,
-      hasPersonalWhatsappConnections: hasWa,
+      hasPersonalWhatsappConnection: hasOpWa,
+      hasPersonalWhatsappConnections: hasOpWa,
       canPairPersonalWhatsapp: canPair,
     };
 

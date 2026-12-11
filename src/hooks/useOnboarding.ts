@@ -1,5 +1,6 @@
 import { createContext, useContext } from "react";
 import type { OnboardingDemoRuntimeState } from "@/lib/onboarding/demo-runtime";
+import type { ModuleProgressStats } from "@/lib/onboarding/module-progression";
 import type {
   OnboardingCoverageReport,
   OnboardingEligibilityContext,
@@ -47,10 +48,12 @@ export interface OnboardingContextValue {
   currentStepIndex: number;
   currentChapter: TourChapter | null;
   activeModuleChapter: TourChapter | null;
+  nextPendingChapter: TourChapter | null;
   scopedChapterId: TourChapterId | null;
   setScopedChapterId: (chapterId: TourChapterId | null) => void;
   isPeekingMascotVisible: boolean;
   completedModuleIds: TourChapterId[];
+  moduleProgressById: Partial<Record<TourChapterId, ModuleProgressStats>>;
   demoState: OnboardingDemoRuntimeState;
   personaName: string;
   operatorFirstName: string;
@@ -58,7 +61,10 @@ export interface OnboardingContextValue {
   setTargetNotFoundReason: (reason: string | null) => void;
   interactiveReady: boolean;
   startTour: () => Promise<void>;
-  startModuleTour: (chapterId?: TourChapterId) => Promise<void>;
+  startModuleTour: (
+    chapterId?: TourChapterId,
+    options?: { restart?: boolean },
+  ) => Promise<void>;
   resumeTour: () => Promise<void>;
   pauseTour: () => Promise<void>;
   deferTour: (minutes?: number) => Promise<void>;
@@ -66,11 +72,14 @@ export interface OnboardingContextValue {
   restartTour: () => Promise<void>;
   completeTour: () => Promise<boolean>;
   returnToRealOperation: () => void;
-  openTourEntryModal: (chapterId?: TourChapterId) => void;
+  openTourEntryModal: (
+    chapterId?: TourChapterId,
+    options?: { preferNextPending?: boolean },
+  ) => void;
   nextStep: () => Promise<void>;
   prevStep: () => Promise<void>;
   goToStep: (stepId: string) => Promise<void>;
-  goToChapter: (chapterId: TourChapterId) => Promise<void>;
+  goToChapter: (chapterId: TourChapterId, targetStepId?: string) => Promise<void>;
   dispatchCommand: (command: TourCommand) => Promise<boolean>;
   applyDemoCommand: (command: TourCommand) => void;
   satisfyCurrentInteractiveStep: (stepId: string, runId: string) => void;

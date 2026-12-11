@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { CheckCircle2, Circle, Layers, Pause, Play, RotateCcw, X } from "lucide-react";
 import { SystemTooltip } from "@/components/ui/tooltip";
 import { useOnboarding } from "@/hooks/useOnboarding";
+import { getModuleTourSteps } from "@/lib/onboarding/module-progression";
 
 export function OnboardingControls() {
   const {
@@ -14,8 +15,6 @@ export function OnboardingControls() {
     progress,
     coverage,
     goToChapter,
-    goToStep,
-    setScopedChapterId,
     pauseTour,
     restartTour,
     setIsCompletionOpen,
@@ -71,7 +70,7 @@ export function OnboardingControls() {
 
             <div className="flex-1 space-y-4 overflow-y-auto p-4">
               {chapters.map((chapter, idx) => {
-                const chapterSteps = allApplicableSteps.filter((s) => s.chapterId === chapter.id);
+                const chapterSteps = getModuleTourSteps(chapter.id, allApplicableSteps);
                 const completedCount = chapterSteps.filter((s) => completedSet.has(s.id)).length;
                 const isCurrentChapter = currentStep?.chapterId === chapter.id;
 
@@ -116,8 +115,7 @@ export function OnboardingControls() {
                             type="button"
                             onClick={() => {
                               setIsChapterDrawerOpen(false);
-                              setScopedChapterId(step.chapterId);
-                              void goToStep(step.id);
+                              void goToChapter(step.chapterId, step.id);
                             }}
                             className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs transition cursor-pointer ${
                               active
@@ -161,19 +159,21 @@ export function OnboardingControls() {
               </motion.button>
 
               <div className="flex items-center gap-2">
-                <motion.button
-                  type="button"
-                  whileHover={{ scale: 1.03 }}
-                  whileTap={{ scale: 0.96 }}
-                  onClick={() => {
-                    setIsChapterDrawerOpen(false);
-                    void restartTour();
-                  }}
-                  className="flex items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-1.5 text-xs font-semibold text-foreground transition hover:bg-muted cursor-pointer"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  <span>Reiniciar</span>
-                </motion.button>
+                <SystemTooltip content="Volta para a etapa 1 deste módulo sem apagar o que você já concluiu">
+                  <motion.button
+                    type="button"
+                    whileHover={{ scale: 1.03 }}
+                    whileTap={{ scale: 0.96 }}
+                    onClick={() => {
+                      setIsChapterDrawerOpen(false);
+                      void restartTour();
+                    }}
+                    className="flex items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-1.5 text-xs font-semibold text-foreground transition hover:bg-muted cursor-pointer"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span>Reiniciar módulo</span>
+                  </motion.button>
+                </SystemTooltip>
 
                 <motion.button
                   type="button"

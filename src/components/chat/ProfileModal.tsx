@@ -571,9 +571,12 @@ export function ProfileModalForm({ onClose }: ProfileModalFormProps) {
                         Tour do {onboarding.personaName} ({onboarding.coverage.completionPct}%)
                       </div>
                       <div className="text-[10px] text-muted-foreground truncate">
-                        {onboarding.progress?.status === "completed"
-                          ? "Treinamento concluído"
-                          : "Guia interativo das funções"}
+                        {onboarding.progress?.status === "completed" ||
+                        onboarding.coverage.completionPct >= 100
+                          ? `Todos os ${onboarding.chapters.length} módulos concluídos`
+                          : onboarding.nextPendingChapter
+                            ? `${onboarding.completedModuleIds.length}/${onboarding.chapters.length} mód. • Próx: ${onboarding.nextPendingChapter.shortTitle}`
+                            : "Guia interativo das funções"}
                       </div>
                     </div>
                   </div>
@@ -583,14 +586,18 @@ export function ProfileModalForm({ onClose }: ProfileModalFormProps) {
                     onClick={() => {
                       onClose();
                       if (trainingFrame) trainingFrame.onReplay?.();
-                      else onboarding.openTourEntryModal();
+                      else onboarding.openTourEntryModal(undefined, { preferNextPending: true });
                     }}
                     className="inline-flex items-center justify-center min-h-10 md:min-h-0 rounded-md bg-primary px-3 md:px-2.5 py-1.5 md:py-1 text-[11px] md:text-[10px] font-bold text-primary-foreground hover:opacity-90 shrink-0 cursor-pointer"
                   >
-                    {onboarding.progress?.status === "in_progress" ||
-                    onboarding.progress?.status === "paused"
-                      ? "Retomar"
-                      : "Abrir Tour"}
+                    {onboarding.progress?.status === "completed" ||
+                    onboarding.coverage.completionPct >= 100
+                      ? "Rever Tour"
+                      : onboarding.progress?.status === "in_progress" ||
+                          onboarding.progress?.status === "paused" ||
+                          onboarding.completedModuleIds.length > 0
+                        ? "Continuar"
+                        : "Abrir Tour"}
                   </button>
                 </div>
               )}

@@ -41,6 +41,8 @@ export function OnboardingSpotlight({ rect, found, avoidRect }: OnboardingSpotli
     setTargetNotFoundReason,
     progress,
     isCompletionOpen,
+    chapters,
+    completedModuleIds,
   } = useOnboarding();
 
   const persona = getAiPersona(eligibilityContext.tenantId);
@@ -413,7 +415,15 @@ export function OnboardingSpotlight({ rect, found, avoidRect }: OnboardingSpotli
                   className="flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-1.5 text-xs font-bold text-primary-foreground shadow-soft transition hover:opacity-95 disabled:opacity-40 cursor-pointer"
                 >
                   <span>
-                    {currentStepIndex >= applicableSteps.length - 1 ? "Finalizar Tour" : "Próximo"}
+                    {currentStepIndex >= applicableSteps.length - 1
+                      ? chapters.every(
+                          (ch) =>
+                            ch.id === currentStep.chapterId ||
+                            completedModuleIds.includes(ch.id),
+                        )
+                        ? "Finalizar Tour"
+                        : "Concluir Módulo"
+                      : "Próximo"}
                   </span>
                   {currentStepIndex >= applicableSteps.length - 1 ? (
                     <CheckCircle2 className="h-3.5 w-3.5" />

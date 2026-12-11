@@ -13,6 +13,16 @@ import {
 } from "@/lib/onboarding/demo-runtime";
 import { ONBOARDING_CHAPTERS, ONBOARDING_STEPS } from "@/lib/onboarding/manifest";
 import {
+  computeModuleProgressStats,
+  getModuleTourSteps,
+  resolveAuthoritativeCompletedChapterIds,
+  resolveEntryChapterId,
+  resolveModuleResumeStepId,
+  resolveNextPendingChapterId,
+  VIEW_TO_CHAPTER_ID,
+  type ModuleProgressStats,
+} from "@/lib/onboarding/module-progression";
+import {
   computeOnboardingCoverage,
   evaluateStepEligibility,
   type OnboardingEligibilityContext,
@@ -25,15 +35,6 @@ import type {
   TourChapterId,
   TourCommand,
 } from "@/lib/onboarding/types";
-
-const VIEW_TO_CHAPTER_ID: Partial<Record<string, TourChapterId>> = {
-  commercialHome: "home",
-  chat: "chat",
-  crm: "crm",
-  tasks: "tasks",
-  contacts: "contacts",
-  wallet: "wallet",
-};
 
 export function OnboardingProvider({ children }: { children: React.ReactNode }) {
   const {
@@ -57,7 +58,6 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
     [isChapterDrawerOpen, setIsChapterDrawerOpen] = useState(false);
   const [scopedChapterId, setScopedChapterId] = useState<TourChapterId | null>(null);
   const [isPeekingMascotVisible, setIsPeekingMascotVisible] = useState(false);
-  const [completedModuleIds, setCompletedModuleIds] = useState<TourChapterId[]>([]);
   const [demoState, setDemoState] = useState(() =>
     createInitialDemoRuntimeState(tenant, operatorProfile?.name),
   );
@@ -67,6 +67,7 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
   progressRef.current = progress;
   const readyRef = useRef<string | null>(null),
     savingRef = useRef(false);
+  const autoCompletingKeyRef = useRef<string | null>(null);
   const identity = JSON.stringify([tenant, currentOperatorId]);
   const identityRef = useRef(identity);
   identityRef.current = identity;
@@ -97,10 +98,10 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
     setIsCompletionOpen(false);
     setScopedChapterId(null);
     setIsPeekingMascotVisible(false);
-    setCompletedModuleIds([]);
     promptedModulesRef.current = new Set();
     storageReadyRef.current = false;
     readyRef.current = null;
+    autoCompletingKeyRef.current = null;
     setReadyInteraction(null);
     setIsLoading(false);
     if (!isAuthenticated || isRestoringSession || !tenant || !currentOperatorId) return;
@@ -111,11 +112,6 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
       if (rawPrompted) {
         const parsed = JSON.parse(rawPrompted);
         if (Array.isArray(parsed)) promptedModulesRef.current = new Set(parsed);
-      }
-      const rawCompleted = localStorage.getItem(`${prefix}:completed`);
-      if (rawCompleted) {
-        const parsed = JSON.parse(rawCompleted);
-        if (Array.isArray(parsed)) setCompletedModuleIds(parsed);
       }
       const rawPeeking = localStorage.getItem(`${prefix}:peeking`);
       if (rawPeeking === "1") {
@@ -207,7 +203,6 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
             const allChapIds = ONBOARDING_CHAPTERS.filter((ch) => ch.id !== "welcome").map(
               (ch) => ch.id,
             );
-            setCompletedModuleIds(allChapIds);
             if (storagePrefix) {
               try {
                 localStorage.setItem(`${storagePrefix}:completed`, JSON.stringify(allChapIds));
@@ -222,6 +217,73 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
     window.addEventListener("valem:onboarding-updated", handleExternalUpdate);
     return () => window.removeEventListener("valem:onboarding-updated", handleExternalUpdate);
   }, [identity, isAuthenticated, tenant, currentOperatorId, storagePrefix, updateProgress]);
+
+  const completedModuleIds = useMemo<TourChapterId[]>(
+    () =>
+      resolveAuthoritativeCompletedChapterIds({
+        eligibleChapters,
+        allApplicableSteps,
+        completedStepIds: progress?.completedStepIds ?? [],
+        serverCompletedChapterIds: progress?.completedChapterIds,
+        status: progress?.status,
+        completionPct: progress?.completionPct,
+      }),
+    [
+      eligibleChapters,
+      allApplicableSteps,
+      progress?.completedStepIds,
+      progress?.completedChapterIds,
+      progress?.status,
+      progress?.completionPct,
+    ],
+  );
+
+  const moduleProgressById = useMemo<Partial<Record<TourChapterId, ModuleProgressStats>>>(() => {
+    const map: Partial<Record<TourChapterId, ModuleProgressStats>> = {};
+    const doneSteps = progress?.completedStepIds ?? [];
+    for (const ch of eligibleChapters) {
+      map[ch.id] = computeModuleProgressStats(
+        ch.id,
+        allApplicableSteps,
+        doneSteps,
+        progress?.currentStepId,
+      );
+    }
+    return map;
+  }, [eligibleChapters, allApplicableSteps, progress?.completedStepIds, progress?.currentStepId]);
+
+  const inProgressChapterId = useMemo<TourChapterId | null>(() => {
+    const currentStepObj = progress?.currentStepId
+      ? allApplicableSteps.find((s) => s.id === progress.currentStepId)
+      : null;
+    if (
+      currentStepObj &&
+      currentStepObj.chapterId !== "welcome" &&
+      moduleProgressById[currentStepObj.chapterId]?.isInProgress
+    ) {
+      return currentStepObj.chapterId;
+    }
+    const found = eligibleChapters.find((ch) => moduleProgressById[ch.id]?.isInProgress);
+    return found?.id ?? null;
+  }, [progress?.currentStepId, allApplicableSteps, eligibleChapters, moduleProgressById]);
+
+  const nextPendingChapterId = useMemo(
+    () =>
+      resolveNextPendingChapterId({
+        eligibleChapters,
+        completedChapterIds: completedModuleIds,
+        preferredChapterId: inProgressChapterId,
+      }),
+    [eligibleChapters, completedModuleIds, inProgressChapterId],
+  );
+
+  const nextPendingChapter = useMemo(
+    () =>
+      nextPendingChapterId
+        ? (eligibleChapters.find((ch) => ch.id === nextPendingChapterId) ?? null)
+        : null,
+    [eligibleChapters, nextPendingChapterId],
+  );
 
   // First-time module visit detector: when the operator clicks a module for the first time,
   // Fagner pops up asking if they want to do the tour of THAT module now or later.
@@ -267,6 +329,7 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
     isWelcomeOpen,
     completedModuleIds,
     storagePrefix,
+    mustChangePassword,
   ]);
 
   const activeModuleChapterId = scopedChapterId ?? currentViewChapterId;
@@ -281,8 +344,8 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
 
   const applicableSteps = useMemo(() => {
     if (!scopedChapterId) return allApplicableSteps;
-    const filtered = allApplicableSteps.filter((step) => step.chapterId === scopedChapterId);
-    return filtered.length > 0 ? filtered : allApplicableSteps;
+    const moduleSteps = getModuleTourSteps(scopedChapterId, allApplicableSteps);
+    return moduleSteps.length > 0 ? moduleSteps : allApplicableSteps;
   }, [allApplicableSteps, scopedChapterId]);
 
   const currentStep =
@@ -297,31 +360,49 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
     [eligibilityContext, progress?.completedStepIds],
   );
 
-  // Record module completion when completion dialog opens for a scoped module
+  // Sync authoritative server-backed module completion to localStorage and peeking mascot state.
+  // If all sidebar modules are done and only "profile" remains, surface the peeking mascot so the
+  // operator has a clear path to reach 100% completion.
   useEffect(() => {
-    if (!isCompletionOpen || !scopedChapterId) return;
-    setCompletedModuleIds((prev) => {
-      const next = prev.includes(scopedChapterId) ? prev : [...prev, scopedChapterId];
+    if (!progress?.enabled || !storageReadyRef.current) return;
+    if (storagePrefix) {
+      try {
+        localStorage.setItem(`${storagePrefix}:completed`, JSON.stringify(completedModuleIds));
+      } catch {}
+    }
+
+    const allEligibleDone =
+      eligibleChapters.length > 0 &&
+      eligibleChapters.every((ch) => completedModuleIds.includes(ch.id));
+
+    if (allEligibleDone || progress.status === "completed" || progress.completionPct >= 100) {
+      setIsPeekingMascotVisible(false);
       if (storagePrefix) {
         try {
-          localStorage.setItem(`${storagePrefix}:completed`, JSON.stringify(next));
+          localStorage.removeItem(`${storagePrefix}:peeking`);
         } catch {}
       }
-      const primaryModuleChapters = eligibleChapters.filter((ch) => ch.id !== "profile");
-      const allPrimaryDone =
-        primaryModuleChapters.length > 0 &&
-        primaryModuleChapters.every((ch) => next.includes(ch.id));
-      if (allPrimaryDone) {
-        setIsPeekingMascotVisible(false);
-        if (storagePrefix) {
-          try {
-            localStorage.removeItem(`${storagePrefix}:peeking`);
-          } catch {}
-        }
-      }
-      return next;
-    });
-  }, [isCompletionOpen, scopedChapterId, storagePrefix, eligibleChapters]);
+      return;
+    }
+
+    const sidebarChapters = eligibleChapters.filter((ch) => ch.id !== "profile");
+    const onlyProfileRemains =
+      sidebarChapters.length > 0 &&
+      sidebarChapters.every((ch) => completedModuleIds.includes(ch.id)) &&
+      eligibleChapters.some((ch) => ch.id === "profile") &&
+      !completedModuleIds.includes("profile");
+
+    if (onlyProfileRemains) {
+      setIsPeekingMascotVisible(true);
+    }
+  }, [
+    progress?.enabled,
+    progress?.status,
+    progress?.completionPct,
+    completedModuleIds,
+    eligibleChapters,
+    storagePrefix,
+  ]);
 
   const persona = tenant ? getAiPersona(tenant) : { name: "Assistente" };
   const sendPatch = useCallback(
@@ -365,25 +446,60 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
     setReadyInteraction(null);
     setTargetNotFoundReason(null);
   }, []);
-  const startModuleTour = useCallback(
-    async (chapterId?: TourChapterId) => {
-      if (!progressRef.current?.enabled || !allApplicableSteps.length) return;
-      const targetChapter = chapterId ?? scopedChapterId ?? currentViewChapterId;
-      setScopedChapterId(targetChapter);
-      const moduleSteps = allApplicableSteps.filter((step) => step.chapterId === targetChapter);
-      const stepsToUse = moduleSteps.length > 0 ? moduleSteps : allApplicableSteps;
-      const firstStep = stepsToUse[0];
-      if (!firstStep) return;
 
-      const welcomeIds = allApplicableSteps
-        .filter((s) => s.chapterId === "welcome" && !s.isControlStep)
+  // Automatically finalize the tour in the database as soon as 100% of eligible steps are done.
+  useEffect(() => {
+    if (!progress?.enabled || !progress.runId) return;
+    if (progress.status === "completed") {
+      autoCompletingKeyRef.current = null;
+      return;
+    }
+    if (!coverage.canComplete || isSaving || savingRef.current) return;
+    const attemptKey = `${progress.runId}:${progress.revision}`;
+    if (autoCompletingKeyRef.current === attemptKey) return;
+    autoCompletingKeyRef.current = attemptKey;
+    void sendPatch({ action: "complete" });
+  }, [
+    progress?.enabled,
+    progress?.runId,
+    progress?.revision,
+    progress?.status,
+    coverage.canComplete,
+    isSaving,
+    sendPatch,
+  ]);
+
+  const startModuleTour = useCallback(
+    async (chapterId?: TourChapterId, options?: { restart?: boolean }) => {
+      const currentProgress = progressRef.current;
+      if (!currentProgress?.enabled || !allApplicableSteps.length) return;
+      const targetChapter = chapterId ?? scopedChapterId ?? currentViewChapterId;
+      const restart = Boolean(options?.restart);
+      setScopedChapterId(targetChapter);
+
+      const targetStepId =
+        resolveModuleResumeStepId({
+          chapterId: targetChapter,
+          allApplicableSteps,
+          completedStepIds: currentProgress.completedStepIds ?? [],
+          currentStepId: currentProgress.currentStepId,
+          mode: restart ? "restart" : "resume",
+        }) ?? allApplicableSteps[0]?.id;
+      if (!targetStepId) return;
+
+      const completedSet = new Set(currentProgress.completedStepIds ?? []);
+      const missingWelcomeIds = allApplicableSteps
+        .filter((s) => s.chapterId === "welcome" && !s.isControlStep && !completedSet.has(s.id))
         .map((s) => s.id);
 
+      const action =
+        !restart && currentProgress.status === "paused" ? "resume" : "start";
+
       const dto = await sendPatch({
-        action: "start",
-        currentStepId: firstStep.id,
-        visitedStepIds: [firstStep.id, ...welcomeIds],
-        completedStepIds: welcomeIds,
+        action,
+        currentStepId: targetStepId,
+        visitedStepIds: [targetStepId, ...missingWelcomeIds],
+        ...(missingWelcomeIds.length > 0 ? { completedStepIds: missingWelcomeIds } : {}),
       });
       if (!dto) return;
       resetExercise();
@@ -403,28 +519,9 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
       operatorProfile?.name,
     ],
   );
-  const activate = useCallback(
-    async (action: "start" | "resume" | "restart") => {
-      if (!progressRef.current?.enabled || !applicableSteps.length) return;
-      const dto = await sendPatch({
-        action,
-        ...(action === "restart" || progressRef.current.status === "not_started"
-          ? { currentStepId: applicableSteps[0]?.id }
-          : {}),
-      });
-      if (!dto) return;
-      resetExercise();
-      setDemoState(createInitialDemoRuntimeState(tenant, operatorProfile?.name));
-      setIsWelcomeOpen(false);
-      setIsCompletionOpen(false);
-      setIsChapterDrawerOpen(false);
-      setIsRunnerActive(true);
-    },
-    [sendPatch, applicableSteps, resetExercise, tenant, operatorProfile?.name],
-  );
-  const startTour = useCallback(() => startModuleTour(), [startModuleTour]);
-  const resumeTour = useCallback(() => startModuleTour(), [startModuleTour]);
-  const restartTour = useCallback(() => startModuleTour(), [startModuleTour]);
+  const startTour = useCallback(() => startModuleTour(undefined, { restart: false }), [startModuleTour]);
+  const resumeTour = useCallback(() => startModuleTour(undefined, { restart: false }), [startModuleTour]);
+  const restartTour = useCallback(() => startModuleTour(undefined, { restart: true }), [startModuleTour]);
   const pauseTour = useCallback(async () => {
     const dto = await sendPatch({ action: "pause", currentStepId: currentStep?.id });
     if (dto) {
@@ -545,9 +642,23 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
     if (currentStepIndex > 0) await goToStep(applicableSteps[currentStepIndex - 1].id);
   }, [currentStepIndex, goToStep, applicableSteps]);
   const goToChapter = useCallback(
-    async (id: TourChapterId) => {
+    async (id: TourChapterId, targetStepId?: string) => {
       setScopedChapterId(id);
-      const step = allApplicableSteps.find((s) => s.chapterId === id);
+      const explicitStep = targetStepId
+        ? allApplicableSteps.find((s) => s.chapterId === id && s.id === targetStepId)
+        : null;
+      const resolvedStepId =
+        explicitStep?.id ??
+        resolveModuleResumeStepId({
+          chapterId: id,
+          allApplicableSteps,
+          completedStepIds: progressRef.current?.completedStepIds ?? [],
+          currentStepId: progressRef.current?.currentStepId,
+          mode: "resume",
+        });
+      const step = resolvedStepId
+        ? allApplicableSteps.find((s) => s.id === resolvedStepId)
+        : allApplicableSteps.find((s) => s.chapterId === id);
       if (step) {
         const dto = await sendPatch({
           action: "checkpoint",
@@ -580,11 +691,19 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
     resetExercise();
   }, [resetExercise]);
   const openTourEntryModal = useCallback(
-    (chapterId?: TourChapterId) => {
-      setScopedChapterId(chapterId ?? currentViewChapterId);
+    (chapterId?: TourChapterId, options?: { preferNextPending?: boolean }) => {
+      const resolved = resolveEntryChapterId({
+        explicitChapterId: chapterId,
+        preferNextPending: options?.preferNextPending ?? false,
+        activeViewChapterId: currentViewChapterId,
+        eligibleChapters,
+        completedChapterIds: completedModuleIds,
+        inProgressChapterId,
+      });
+      setScopedChapterId(resolved);
       setIsWelcomeOpen(true);
     },
-    [currentViewChapterId],
+    [currentViewChapterId, eligibleChapters, completedModuleIds, inProgressChapterId],
   );
   const value: OnboardingContextValue = {
     enabled: Boolean(progress?.enabled),
@@ -608,10 +727,12 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
     currentStepIndex,
     currentChapter,
     activeModuleChapter,
+    nextPendingChapter,
     scopedChapterId,
     setScopedChapterId,
     isPeekingMascotVisible,
     completedModuleIds,
+    moduleProgressById,
     demoState,
     personaName: persona.name,
     operatorFirstName: operatorProfile?.name?.split(/\s+/)[0] || "Operador",

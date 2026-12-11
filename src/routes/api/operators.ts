@@ -29,7 +29,10 @@ import {
 import {
   computeTenantOperatorsOnboardingMap,
   forceCompleteOperatorOnboarding,
+  type ResolveOperatorGroupForOnboarding,
 } from "../../lib/onboarding/service.js";
+import { effectiveLegacyGroup } from "../../lib/access-control/legacy-session-group";
+import { normalizeGroupPermissions } from "../../lib/rbac.js";
 import { SessionManager } from "../../lib/baileys/session-manager.js";
 import { persistDataUrlToObjectStorage } from "../../lib/object-storage";
 import { invalidateAllGestaoCachesForTenant } from "../../lib/gestao-response-cache";
@@ -38,6 +41,19 @@ const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, Authorization",
+};
+
+const resolveOnboardingGroup: ResolveOperatorGroupForOnboarding = (
+  groupRow,
+  role,
+  tenantId,
+) => {
+  const effectiveGroup = effectiveLegacyGroup(groupRow, role, tenantId);
+  const permissions = normalizeGroupPermissions(effectiveGroup);
+  const allowedChannels = Array.isArray(effectiveGroup?.allowedChannels)
+    ? effectiveGroup.allowedChannels
+    : [];
+  return { permissions, allowedChannels };
 };
 
 export const Route = createFileRoute("/api/operators")({
@@ -233,7 +249,9 @@ export const Route = createFileRoute("/api/operators")({
               .catch(() => {});
           }
 
-          const wizardMap = await computeTenantOperatorsOnboardingMap(tenantId, list);
+          const wizardMap = await computeTenantOperatorsOnboardingMap(tenantId, list, {
+            resolveGroup: resolveOnboardingGroup,
+          });
 
           // NUNCA expor passwordHash em respostas da API!
           const sanitizedList = list.map((op) => {
@@ -313,7 +331,9 @@ export const Route = createFileRoute("/api/operators")({
             }
 
             await forceCompleteOperatorOnboarding(tenantId, id);
-            const wizardMap = await computeTenantOperatorsOnboardingMap(tenantId, [targetOp]);
+            const wizardMap = await computeTenantOperatorsOnboardingMap(tenantId, [targetOp], {
+              resolveGroup: resolveOnboardingGroup,
+            });
             const wizard = wizardMap.get(id);
 
             const sm = SessionManager.getInstance();
