@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import type { SQL } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import {
   buildReturningClientTaskAndNoteContent,
   extractRodizioLeaveEntriesFromConfig,
@@ -309,9 +311,12 @@ describe("RD Marketing — Regra de Retorno de Cliente em Atendimento (Meus)", (
   });
 
   describe("4. Destino do novo card (FUNIL CWR → ATENDER, multi-tenant seguro)", () => {
+    const pgDialect = new PgDialect();
+
     function createMockExecutor(
       pipelines: Array<{ id: string; name: string; orderIndex?: number }>,
       stagesByPipeline: Record<string, Array<{ id: string; name: string; orderIndex: number }>>,
+      capturedSql?: string[],
     ) {
       let callIndex = 0;
       return {
@@ -320,7 +325,10 @@ describe("RD Marketing — Regra de Retorno de Cliente em Atendimento (Meus)", (
           return {
             from() {
               return {
-                where() {
+                where(cond: SQL) {
+                  const built = pgDialect.sqlToQuery(cond);
+                  capturedSql?.push(built.sql);
+                  expect(built.sql).not.toMatch(/(?:^|\(|and\s+|or\s+)\s*is\s+null\b/i);
                   return {
                     limit() {
                       if (idx === 0) return Promise.resolve(pipelines.slice(0, 1));
@@ -347,14 +355,19 @@ describe("RD Marketing — Regra de Retorno de Cliente em Atendimento (Meus)", (
       };
     }
 
-    test("resolve dinamicamente para etapa ATENDER dentro do FUNIL CWR", async () => {
-      const exec = createMockExecutor([{ id: "pipe-cwr", name: "FUNIL CWR", orderIndex: 9 }], {
-        "pipe-cwr": [
-          { id: "stg-contatar", name: "CONTATAR", orderIndex: 1 },
-          { id: "stg-qualificando", name: "QUALIFICANDO", orderIndex: 4 },
-          { id: "stg-atender", name: "ATENDER", orderIndex: 5 },
-        ],
-      });
+    test("resolve dinamicamente para etapa ATENDER dentro do FUNIL CWR com SQL válido (sem archived_at inexistente)", async () => {
+      const capturedSql: string[] = [];
+      const exec = createMockExecutor(
+        [{ id: "pipe-cwr", name: "FUNIL CWR", orderIndex: 9 }],
+        {
+          "pipe-cwr": [
+            { id: "stg-contatar", name: "CONTATAR", orderIndex: 1 },
+            { id: "stg-qualificando", name: "QUALIFICANDO", orderIndex: 4 },
+            { id: "stg-atender", name: "ATENDER", orderIndex: 5 },
+          ],
+        },
+        capturedSql,
+      );
 
       const dest = await resolveReturningClientNewDealDestination(exec, "tenant-a", {
         pipelineId: "pipe-cwr",
@@ -364,9 +377,12 @@ describe("RD Marketing — Regra de Retorno de Cliente em Atendimento (Meus)", (
       expect(dest.pipelineId).toBe("pipe-cwr");
       expect(dest.stageId).toBe("stg-atender");
       expect(dest.stageName).toBe("ATENDER");
+      expect(capturedSql.length).toBeGreaterThanOrEqual(2);
+      expect(capturedSql.every((q) => q.includes('"tenant_id" = $1'))).toBe(true);
     });
 
-    test("faz fallback seguro para funil/etapa do fluxo em tenants sem etapa ATENDER (ex.: Valem)", async () => {
+    test("faz fallback seguro para funil/etapa do fluxo em tenants sem etapa ATENDER (ex.: Valem) e gera SQL válido em todos os passos", async () => {
+      const capturedSql: string[] = [];
       const exec = createMockExecutor(
         [{ id: "pipe-valem", name: "Funil Comercial", orderIndex: 0 }],
         {
@@ -375,6 +391,7 @@ describe("RD Marketing — Regra de Retorno de Cliente em Atendimento (Meus)", (
             { id: "stg-proposta", name: "Proposta", orderIndex: 1 },
           ],
         },
+        capturedSql,
       );
 
       const dest = await resolveReturningClientNewDealDestination(exec, "tenant-b", {
@@ -384,6 +401,8 @@ describe("RD Marketing — Regra de Retorno de Cliente em Atendimento (Meus)", (
 
       expect(dest.pipelineId).toBe("pipe-valem");
       expect(dest.stageId).toBe("stg-entrada");
+      expect(capturedSql.length).toBe(4);
+      expect(capturedSql.every((q) => q.includes('"tenant_id" = $1'))).toBe(true);
     });
   });
 

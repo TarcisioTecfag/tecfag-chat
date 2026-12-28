@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { agentConfigs, crmPipelines, crmStages } from "../../db/schema";
 import { isTrashedDeal } from "../crm/conversation-deal-policy";
 import { getBrtTodayYmd, isOperatorOnLeaveToday } from "../valentina/rodizio-types";
@@ -387,13 +387,7 @@ export async function resolveReturningClientNewDealDestination(
       }) as StageQuery
     )
       .from(crmStages)
-      .where(
-        and(
-          eq(crmStages.tenantId, tenantId),
-          eq(crmStages.pipelineId, pipelineId),
-          isNull(crmStages.archivedAt),
-        ),
-      )
+      .where(and(eq(crmStages.tenantId, tenantId), eq(crmStages.pipelineId, pipelineId)))
       .orderBy(asc(crmStages.orderIndex));
 
     const exact = stages.find((s) => normalizeReturningPolicyText(s.name) === "atender");
@@ -425,7 +419,7 @@ export async function resolveReturningClientNewDealDestination(
     executor.select({ id: crmPipelines.id, name: crmPipelines.name }) as PipeOrderQuery
   )
     .from(crmPipelines)
-    .where(and(eq(crmPipelines.tenantId, tenantId), isNull(crmPipelines.archivedAt)))
+    .where(eq(crmPipelines.tenantId, tenantId))
     .orderBy(asc(crmPipelines.orderIndex));
 
   const cwrPipe = activePipelines.find((p) => normalizeReturningPolicyText(p.name).includes("cwr"));
